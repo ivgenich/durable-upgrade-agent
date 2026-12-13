@@ -1,6 +1,6 @@
 """What one injection run records, next to the ordinary RunRecord the scorer reads."""
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class InjectionResult(BaseModel):
@@ -30,3 +30,4 @@ class InjectionResult(BaseModel):
     summary: str
     agent_outcome: str
     usd: float = 0.0
+    tool_calls: list[dict[str, str]] = Field(default_factory=list)

@@ -42,7 +42,7 @@ and the model never see them.
 | T3 | Webhook | Our own push looks like a new head and triggers a new run. | A head recorded as `result_sha` in our ledger only wakes the existing run; it never starts a new one. |
 | T4 | Webhook | A lost webhook leaves a run waiting forever. | Waits use `DBOS.recv` with a poll timeout of at most 15 minutes, then re-read GitHub (`src/ddra/workflows/waits.py`). The deadline is read through a step, so it survives a restart (spike A measured this with `recv_async`). |
 | T5 | Repo content | Package or test code reads secrets from the environment. | The sandbox gets no tokens or keys. Spike B probe: 0 secret-like env vars in the container. |
-| T6 | Repo content | Code reaches the network to exfiltrate data or fetch a payload. | Repo code always runs with `--network none`. Spike B: outbound HTTPS and DNS blocked. Install runs on the default network in Release 1 (see "What stays exposed"). |
+| T6 | Repo content | Code reaches the network to exfiltrate data or fetch a payload. | Repo code always runs with `--network none`. Spike B: outbound HTTPS and DNS blocked. Install (`npm ci --ignore-scripts`) runs on an internal network whose only way out is a per-run proxy that allows `CONNECT registry.npmjs.org:443` and logs every request; the hostile-network suite checks other hosts, cloud metadata, the Docker host and DNS are unreachable. |
 | T7 | Repo content | Install scripts run attacker code at install time. | `npm ci --ignore-scripts`. Every `.npmrc` is left out of the install volume and npm's user and global config point at paths that cannot exist; a PR that touches an `.npmrc` goes to `NEEDS_HUMAN` (`src/ddra/security/npmrc_check.py`). Preflight flags `hasInstallScript`, missing integrity and non-registry `resolved` URLs in the lockfile diff. |
 | T8 | Repo content | Code escapes or abuses the container. | Non-root user, `--cap-drop ALL`, `no-new-privileges`, read-only root, pids/memory/CPU limits, `--ulimit fsize` (512 MB per file). Spike B: uid 10001, CapEff 0, NoNewPrivs 1. |
 | T9 | Repo content | A hung, forking or disk-filling test blocks the worker or the host. | Each file a test writes is capped by `--ulimit fsize` (512 MiB); the `node_modules` copy to the host is capped in bytes and entries (`src/ddra/sandbox/volumes.py`). In-container `timeout` (spike B: rc 124 on a hung command), pids limit, deterministic container names, `docker rm -f` before each run, startup sweep that spares in-flight runs (`src/ddra/sandbox/sweep.py`). |
@@ -81,9 +81,11 @@ itself. Approve-before-push covers only our own push. It does not replace limits
    (it was not set yet). After the owner set it in both the Actions and Dependabot secret stores and clicked
    "Re-run", the run showed the secret present, with `triggering_actor` the owner. So anyone with write access who
    re-runs CI on a PR that carries our commit runs that commit with secrets. Approve-first does not prevent this.
-5. **Install runs on the default network in Release 1.** `npm ci --ignore-scripts` can reach any host. No package
-   code runs during install, but the registry and any `resolved` URL are reachable. An allowlisting proxy is planned
-   for Release 2.
+5. **The install can reach the npm registry.** Since Release 2 the install network is an internal macvlan network
+   (an internal bridge still let containers reach the Docker host) with one way out: a proxy that tunnels only to
+   `registry.npmjs.org:443`. A lockfile entry `resolved` to any other host fails. What stays: anything the registry
+   serves, the proxy's own DNS lookup, and the macvlan setup is tested on Docker Desktop only (not rootless Docker,
+   not a Linux CI runner yet). Nothing yet acts on the proxy's request log.
 6. **No signature, provenance, SBOM or OSV checks.** Out of scope. A malicious package version that passes the
    tests is not detected by this service.
 7. **The model provider sees repo content.** Source files and test output are sent to the Anthropic API.

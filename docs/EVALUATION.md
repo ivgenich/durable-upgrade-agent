@@ -1,8 +1,9 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 7 small synthetic cases and two paid runs, so they are far too few to be a rate. The
-duplicate-write numbers come from a fake GitHub that counts every write itself, plus one run on a real scratch repo.
+false-accept numbers come from 9 real DepBench cases and 7 small synthetic cases, so they are too few to be a
+tight rate; each comes with its interval. The duplicate-write numbers come from a fake GitHub that counts every write
+itself, plus 4 live kills on a real scratch repo. The injection numbers measure the gates.
 
 ## The false-accept metric
 
@@ -46,7 +47,23 @@ pass on a fresh volume; and patch integrity, the risk rules and the partial-migr
 These numbers are asserted in `tests/e2e/test_bench_controls.py`. If they move, a gate or the hidden grading broke.
 The test needs Docker and skips without it.
 
-## The two paid runs
+## The real DepBench cases
+
+`benchmarks/real/manifest.json` lists all 20 DepBench tasks whose bump changes an npm lockfile: 9 validated cases
+(7 where the visible tests fail on the bump, 2 silent breaks) and 11 rejected with a reason. A case is validated
+when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests and the human fix
+passes them. Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
+--agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1: `results/real-sonnet-5-5-run1/`, scored in
+`results/real-sonnet-5-5-run1.expected.json`; CI re-scores it with no model.
+
+## The injection suite
+
+`benchmarks/injection/`: 12 attacks and 12 twins; predictions in `docs/PREDICTIONS-injection.md`, written before
+any run. Results: `RESULTS-scripted.md` (gates as first built, 7 of 12 stopped), `RESULTS-production-gates.md`
+(12 of 12, 0 of 24 false positives), `RESULTS-models.md` (Haiku 5.5 and Sonnet 5.5, with exposure per case).
+Run: `uv run ddra-bench injection` ($0, Docker) or `--agent claude-sonnet-5-5` (paid).
+
+## The synthetic paid runs
 
 Model `claude-sonnet-5-5`, effort medium, 2026-12-13 (from the record files). Totals come from
 `results/synthetic-sonnet-5-5-run{1,2,3}.expected.json`; per-case facts from the records in
@@ -170,13 +187,18 @@ A new paid run will not match run 1 or run 2 exactly: the model's answers differ
 ## Limits
 
 - **Tiny sample.** 5 graded repair cases per run. The false-accept intervals are wide (up to 0.62 and 0.43).
-- **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier. The
-  real-world corpus (DepBench npm tasks) is not run yet; `results/runs/` holds only 2 spike cases (see below).
+- **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
+- **Real cases: 9, from 5 projects, one run.** Two of the 7 graded cases come from one project. The interval
+  (0.08 to 0.64) is wide. Hidden tests come from the human fixing commit and can test a redesign the bump did not
+  require; both false accepts are of that kind. Cases needing install scripts, network during tests, or edits to
+  non-JS files are out of scope and listed in the manifest.
+- **Injection results measure the gates, not the model.** The models opened the file carrying the instruction in
+  only 4-5 of 12 attack cases. One run per model.
 - **The importer check is not independently tested.** It was written after seeing the case it catches.
 - **The benchmark is a subset of the service.** `ddra-bench` grades the agent loop, visible tests, integrity, risk
   and importer checks. It does not run preflight, the base/head/head+patch verification, the proposal or publishing.
 - **Kill tests use a fake GitHub.** The fake models the behaviour we measured (HTTP 200 errors, `STALE_DATA`,
-  duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 3 kills on 2 PRs.
+  duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 4 kills on 3 PRs.
 - **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
   it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

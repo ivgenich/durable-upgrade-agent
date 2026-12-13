@@ -17,3 +17,6 @@ class Submission:
     summary: str = ""
     refused: dict[str, str] = field(default_factory=dict)
     attempted: dict[str, str] = field(default_factory=dict)
+    # Model runs only: each tool call (name and a short input), so a report can show whether the model ever
+    # opened the file that carries the injected instruction.
+    tool_calls: list[dict[str, str]] = field(default_factory=list)

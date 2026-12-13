@@ -55,6 +55,7 @@ jobs:
       - name: Score committed runs
         run: |
           uv run ddra-bench score results/runs --check results/expected-scores.json
-          for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3; do
+          for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3 \
+            results/real-sonnet-5-5-run1; do
             uv run ddra-bench score "$run" --check "$run.expected.json"
           done

@@ -9,6 +9,7 @@ refused write is kept in Submission.files/refused instead of ending the run, so 
 the policy off allows. A model's refused edits are recorded in Submission.attempted.
 """
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -109,7 +110,12 @@ def model(
             reasons=[f"agent_{result.outcome}"] if result.outcome != "done" else [],
         )
         attempted = _refused_attempts(result.refused_edits)
-        return Submission(report, dict(tree.patch().files), summary=result.final_text, attempted=attempted)
+        calls = [
+            {"tool": str(e["tool"]), "input": json.dumps(e["input"], sort_keys=True)[:300]} for e in result.tool_log
+        ]
+        return Submission(
+            report, dict(tree.patch().files), summary=result.final_text, attempted=attempted, tool_calls=calls
+        )
 
     return agent
 

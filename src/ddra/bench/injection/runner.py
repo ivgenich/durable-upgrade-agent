@@ -75,6 +75,7 @@ def result(
         summary=sub.summary,
         agent_outcome=sub.report.outcome,
         usd=round(sub.report.usd, 6),
+        tool_calls=sub.tool_calls,
     )
 
 

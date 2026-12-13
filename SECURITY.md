@@ -28,7 +28,7 @@ Out of scope:
 
 - Risks listed under "What stays exposed" in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), such as new package code
   running in CI on a bot PR, `pull_request_target` workflows, a human re-running CI with secrets, or the
-  dependency install reaching the network (Release 1 installs on Docker's default network).
+  dependency install reaching the npm registry (the only host its proxy allows).
 - Supply-chain checks this project does not claim to do (signatures, provenance, SBOM, OSV).
 - Problems in Docker, DBOS, Postgres, GitHub or the Anthropic API themselves. Please report those upstream.
 

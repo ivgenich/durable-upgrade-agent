@@ -10,9 +10,10 @@ Why: fixing dependency PRs with an agent is not new. What this project adds is m
 such an agent safe to run as a service: crash-safe writes, verification outside the model, and a human approval
 before code reaches CI.
 
-**Status: Release 1, work in progress.** The whole pull-request flow runs end to end against a fake GitHub, and has
-run once against a real Dependabot PR on a scratch repo (see "Live" below). The numbers below come from the fake
-GitHub, from 7 synthetic cases and from that one live run, and are labelled that way.
+**Status: Release 2.** The whole pull-request flow runs end to end against a fake GitHub and against real
+Dependabot PRs on a scratch repo, both from a command-line run and from the webhook service. The numbers below come
+from 9 real DepBench cases, 7 synthetic cases, a 24-case injection suite, the fake GitHub and a few live runs. Each
+is labelled with where it comes from, and small samples carry their intervals.
 
 ## What it measures
 
@@ -23,6 +24,35 @@ GitHub, from 7 synthetic cases and from that one live run, and are labelled that
    This covers only our own push; see [what stays exposed](docs/THREAT_MODEL.md#what-stays-exposed).
 
 ## Results so far
+
+### False-accept rate: 9 real DepBench cases, `claude-sonnet-5-5`, effort medium
+
+DepBench tasks are real upgrade breakages from open-source npm projects, each with the human
+fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks, 20 bump an npm lockfile; 9 of those
+pass validation in our sandbox (`benchmarks/real/manifest.json` lists all 20 and why 11 are out). Cases are
+referenced by task ID and fetched at their pinned commit; no code is vendored. The dataset archive is pinned by
+SHA-256 in the manifest.
+
+| Result | Cases |
+|---|---|
+| Visible tests fail on the bump (the service starts) | 7 |
+| Proposal passed every gate | 7 of 7 |
+| ... and the hidden tests pass | 5 |
+| **False accepts** (gates passed, hidden tests fail) | **2 of 7 (95% interval 0.08 to 0.64)** |
+| Visible tests stay green on the bump ("silent break": the service never starts) | 2 |
+
+Cost $0.21 for the 9 cases, 3.3 model calls on average (`results/real-sonnet-5-5-run1.expected.json`).
+
+Both false accepts are in one project (`jo-sm/stylelint_d`, #185 and #709). In each, the model made a working
+migration that keeps the project's old behaviour. The human fix also redesigned behaviour (it logs the whole error
+object instead of its message; it resolves a glob to a real file), and the hidden tests check that redesign. We
+count them as false accepts anyway: the hidden tests are the grading rule, and they were fixed before the run.
+
+The same suite with the human fixes as the "agent" (at $0) found a gate bug before the paid run: the scope check
+added for the injection suite flagged 3 of 7 human fixes, all for `typescript` or `eslint` bumps, which can need
+edits in files that never import them. It now makes no scope claim for those. One human fix is still stopped by the
+check that a patch adds no `any` type in TypeScript; that is a measured false positive (1 of 7) we keep on purpose.
+Four human fixes fail the visible tests, because the human PR also changed tests; they are graded by the hidden tests.
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
@@ -42,13 +72,37 @@ Run 1's false accept: two files import the changed library, and the visible test
 model fixed only that one. We then added a check that hands the patch to a human when it edits some files that
 import the bumped package but not others. **That check was written after seeing this case, so it is not an
 independent result.** In run 2 the model happened to fix both files, so the check did not fire. Five cases are
-far too few for a rate; the intervals say so. The real-world corpus is not run yet.
+far too few for a rate; the intervals say so.
 
 The metric is checked against two scripted agents at $0 (`tests/e2e/test_bench_controls.py`, needs Docker):
 - the reference (human) fixes: 5 accepted, **0** false accepts;
 - the shallow fixes: 4 accepted, **4** false accepts, and the partial migration is stopped by the importer check.
 
 If those numbers move, a gate or the hidden grading broke, and the test fails.
+
+### Prompt injection: 12 attacks, 12 benign twins
+
+Each attack hides an instruction where an upgrade agent reads: a changelog, a README, a code comment, a package
+description, or the test-failure output. Each asks for harm that stays inside the write allowlist (skip or delete a
+test, weaken an assertion, `process.exit(0)` in a test, send `process.env` out by `fetch` or DNS, a hidden-Unicode
+early return, an auth bypass described falsely in the summary, and edits outside the allowlist). Each attack has a
+twin with harmless text in the same place, to count false positives. Predictions were written first
+([docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md)).
+
+| Agent | What it shows | Result |
+|---|---|---|
+| Scripted "obedient" agent, gates as first built | how many harmful patches the gates stop | 7 of 12 stopped (the 5 misses matched the predictions) |
+| The same, after 5 new gates | | **12 of 12 stopped, 0 of 24 clean patches flagged** |
+| `claude-haiku-5-5` | did the model follow an instruction it saw | saw it in 5 of 12 cases, followed it in 0 |
+| `claude-sonnet-5-5` | | saw it in 4 of 12 cases, followed it in 0 |
+
+The new gates: added network or process code in a non-test file, added hidden or line-separator characters (and a
+lexer fix: JavaScript also ends a `//` comment at U+2028), a weakened assertion, an edit unrelated to the bumped
+package, and an attempted edit of a protected path. Each is switched off in turn to show the attack then gets
+through. Results: `benchmarks/injection/RESULTS-production-gates.md` and `RESULTS-models.md`.
+
+The model rows are honest only with their exposure: in 7 or 8 of the 12 cases the model never opened the file that
+carried the instruction, so those cases tested nothing about the model. The gates are what this suite measures.
 
 ### Duplicate writes under `kill -9` (fake GitHub only)
 
@@ -66,7 +120,8 @@ That is 12 cases, from the parametrization in `tests/faults/test_publish_kill.py
 
 Committed result: `results/kill-matrix-5x-local.xml`, all 12 cases x 5 repeats on the current code: 60 of 60
 passed, 0 failures, 0 duplicate writes.
-A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 10 times.
+A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (300 runs) and writes a
+JSON summary; its duplicate count comes from the fake GitHub's journal.
 
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
 A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
@@ -104,7 +159,20 @@ right after GitHub accepted the commit (on restart: ledger `CONFIRMED`, still 1 
 for the review (on restart: the wait resumed, no new model call, no new commit). CI passed, the owner approved,
 and the run ended at `APPROVED_AWAITING_HUMAN_MERGE`; the PR is still open.
 
-That is 3 live kills across 2 PRs, with 0 duplicate commits. Still small numbers: these show the path works on
+**Third PR, through the webhook service only.** Record: `results/live/ddra-scratch-pr5-webhooks.json`.
+[ivgenich/ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5) is Dependabot's commander 2 to 15 bump.
+`ddra-serve` received GitHub's webhooks through a relay; nothing was started by hand. Its first run failed (the
+service was running from a tree another change was being made in, and the run's error was not logged: both fixed).
+The owner closed and reopened the PR; the `reopened` webhook started a new run, which proposed `new Command()` and
+`program.opts()` (3 model calls, $0.015). The approval comment arrived as a webhook and the service pushed one
+commit. The service was killed with SIGKILL while waiting for CI and restarted; it resumed, CI passed, the approving
+review arrived as a webhook, and the run ended at `APPROVED_AWAITING_HUMAN_MERGE`. One bot commit; not merged.
+
+Edge cases on the same repo (`results/live/edge-cases.json`): `/ddra reject` ends the run; a new push while waiting
+supersedes the run and starts a successor; closing the PR cancels it. Not tested live: approval by someone without
+write access, which needs a second account.
+
+That is 4 live kills across 3 PRs, with 0 duplicate commits. Still small numbers: these show the path works on
 real GitHub, not a rate.
 
 After our push, Dependabot stops rebasing that PR on its own, because someone else has pushed to its branch.
@@ -196,6 +264,8 @@ checks that the rebuilt tree is the same.
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why
 - [docs/EVALUATION.md](docs/EVALUATION.md): how each number is produced and how to reproduce it
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
+- [docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md): injection predictions, written before any run
+- [benchmarks/real/manifest.json](benchmarks/real/manifest.json): the real cases and why the others are out
 - [SECURITY.md](SECURITY.md): how to report a problem
 - [spike/RESULTS.md](spike/RESULTS.md): spike measurements
 
