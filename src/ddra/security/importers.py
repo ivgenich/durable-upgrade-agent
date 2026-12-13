@@ -69,6 +69,10 @@ def tested_with(root: Path, package: str) -> set[str]:
     return found
 
 
+def _type_checks_everything(package: str) -> bool:
+    return package == "typescript" or package.startswith("@types/")
+
+
 def check(root: Path, patched_paths: set[str], packages: list[str]) -> list[Finding]:
     """Partial migration per package, then the scope of all packages together (a grouped bump may touch both)."""
     findings: list[Finding] = []
@@ -85,6 +89,11 @@ def check(root: Path, patched_paths: set[str], packages: list[str]) -> list[Find
                 Finding(Reason.UNTOUCHED_IMPORTER, path, f"imports {package}; the patch edits other importers only")
                 for path in sorted(users - patched_paths)
             )
+        if not users or _type_checks_everything(package):
+            # A tool nothing imports (eslint), or the compiler and type packages, which re-check every file: their
+            # upgrade can need edits anywhere, so import-based scope says nothing (3 of 7 real DepBench human fixes
+            # were flagged before this rule).
+            in_scope = None
         if in_scope is not None:
             in_scope |= users
             try:

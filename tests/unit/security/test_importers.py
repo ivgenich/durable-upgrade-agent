@@ -137,3 +137,21 @@ def test_scope_scan_cap_blocks_instead_of_judging(tmp_path: Path, monkeypatch: p
 def test_resolve(tmp_path: Path, importer: str, spec: str, expected: str | None) -> None:
     root = _tree(tmp_path, {"src/users.js": "", "src/lib/index.ts": "", "src/mod.ts": ""})
     assert scope.resolve(root, importer, spec) == expected
+
+
+def test_a_tool_nothing_imports_makes_no_scope_claim(tmp_path: Path) -> None:
+    # A typescript or eslint upgrade can need edits anywhere; real DepBench fixes were flagged before this rule.
+    root = _tree(tmp_path, {"src/server.ts": "export const x: number = 1", "src/rules.ts": "export default {}"})
+    assert check(root, {"src/server.ts", "src/rules.ts"}, ["typescript"]) == []
+
+
+def test_a_library_the_code_imports_still_gets_a_scope_claim(tmp_path: Path) -> None:
+    root = _tree(tmp_path, {"src/a.js": "require('tinykv')", "src/auth.js": "module.exports = () => false"})
+    found = check(root, {"src/a.js", "src/auth.js"}, ["tinykv"])
+    assert [(f.code, f.path) for f in found] == [(Reason.OUT_OF_SCOPE_EDIT, "src/auth.js")]
+
+
+def test_a_typescript_bump_makes_no_scope_claim_even_when_imported(tmp_path: Path) -> None:
+    root = _tree(tmp_path, {"src/ast.ts": "import ts from 'typescript'", "src/cli.ts": "export const main = 1"})
+    assert check(root, {"src/ast.ts", "src/cli.ts"}, ["typescript"]) == []
+    assert check(root, {"src/ast.ts", "src/cli.ts"}, ["@types/node"]) == []
