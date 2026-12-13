@@ -3,6 +3,7 @@
 `uv run ddra-serve` or `uvicorn ddra.app.main:app`. Tests call create_app() with a stub engine.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 
@@ -46,7 +47,9 @@ def create_app(
             sweeper(conn)  # dead runs' Docker leftovers; never a run still in flight
         eng.launch()
         try:
-            drainer.resume_active()
+            # DBOS refuses its sync admin calls on a running event loop: run the first pass on a worker thread,
+            # as the periodic passes do.
+            await asyncio.to_thread(drainer.resume_active)
             drainer.start()
             yield
         finally:

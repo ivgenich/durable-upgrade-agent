@@ -1,4 +1,4 @@
-"""REST JSON shapes, modelled on spike/out/github_fixtures/commit_rest.json (only the fields we use)."""
+"""REST JSON shapes, modelled on tests/fixtures/github_responses/commit_rest.json (only the fields we use)."""
 
 from typing import Any
 

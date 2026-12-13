@@ -20,6 +20,7 @@ from ddra.storage.db import apply_schema, connect
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
+from ddra.workflows.workflow_health import DBOSWorkflows
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     DBOS(config=dbos_config(args.database_url, name="ddra-live"))
     DBOS.launch()
+    # A run may belong to a process that died holding another executor slot (e.g. a successor started by an earlier
+    # ddra-live that exited). DBOS only recovers its own slot at launch, so pick up dead slots' work here too.
+    recovered = DBOSWorkflows(args.database_url, name="ddra-live").recover_dead_executors()
+    if recovered:
+        print(f"recovered pending work of dead executors: {', '.join(recovered)}", flush=True)
     with SetWorkflowID(run_id):
         handle = DBOS.start_workflow(pr_run, run_id)
     print(f"run {run_id}: running; it may stop to wait for an approval comment, CI or a review on the PR", flush=True)

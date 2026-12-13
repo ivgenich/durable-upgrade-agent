@@ -1,0 +1,65 @@
+{
+  "captured": "2026-12-13",
+  "code": "after the deep-review fixes (ddra-3) plus the two ddra-live fixes found here",
+  "cases": [
+    {
+      "case": "reject",
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/3",
+      "action": "owner commented /ddra reject while the run waited for approval",
+      "expected": "NEEDS_HUMAN rejected_by_human, nothing pushed"
+    },
+    {
+      "case": "new push while waiting",
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/4",
+      "action": "a new commit pushed to the PR branch while the proposal waited",
+      "expected": "old run SUPERSEDED, a successor run for the new head posts its own proposal"
+    },
+    {
+      "case": "dead process during the successor's start",
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/4",
+      "action": "ddra-live exited while the successor started (bug, fixed: it now follows the chain); a restart took a different executor slot (bug, fixed: it now recovers dead slots' work)",
+      "expected": "successor resumed and posted its proposal"
+    },
+    {
+      "case": "PR closed while waiting",
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/4",
+      "action": "owner closed the PR",
+      "expected": "CANCELLED pr_closed, nothing pushed"
+    }
+  ],
+  "runs": [
+    {
+      "pr": 3,
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:3:38c1926dca44dcd06c53a75f6a89ae15524b2616",
+      "state": "NEEDS_HUMAN",
+      "reason": "rejected_by_human",
+      "created": "2026-12-13T19:07:43.531163+00:00"
+    },
+    {
+      "pr": 4,
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:4:38c1926dca44dcd06c53a75f6a89ae15524b2616",
+      "state": "SUPERSEDED",
+      "reason": "stale_before_push",
+      "created": "2026-12-13T19:07:43.555528+00:00"
+    },
+    {
+      "pr": 4,
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:4:baaf295ea57db1ec245d54f42cbbd495eab4d8ff",
+      "state": "CANCELLED",
+      "reason": "pr_closed",
+      "created": "2026-12-13T19:08:19.644156+00:00"
+    }
+  ],
+  "commits_by_bot": {
+    "3": 0,
+    "4": 0
+  },
+  "proposal_comments": {
+    "3": 1,
+    "4": 2
+  },
+  "not_tested_live": [
+    "approval by a user without write access (needs a second account)",
+    "reopened PR (router path; needs the webhook service)"
+  ]
+}

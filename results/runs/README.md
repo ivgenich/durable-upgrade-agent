@@ -1,7 +1,7 @@
 # results/runs: spike transcriptions
 
-The two records here were copied by hand from the spike C output (`spike/out/repair_*.json`, summarised in
-`spike/RESULTS.md`), not written by `ddra-bench run`. Each carries `"source": "spike-transcription"`.
+The two records here were copied by hand from the spike C output (written to the git-ignored `spike/out/` when
+the spike ran; the numbers are summarised in `spike/RESULTS.md`), not written by `ddra-bench run`. Each carries `"source": "spike-transcription"`.
 
 What that means when reading them:
 
