@@ -1,0 +1,6 @@
+{
+  "name": "slugkit",
+  "version": "3.0.0",
+  "description": "Turn titles into URL slugs (3.x: named export, options object).",
+  "main": "index.js"
+}

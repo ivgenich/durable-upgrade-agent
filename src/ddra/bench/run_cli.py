@@ -7,12 +7,17 @@ committed records CI re-scores.
 
 import argparse
 import functools
+import inspect
 import os
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from ddra.bench import agents
-from ddra.bench.cases import list_cases
+from ddra.bench.cases import Case, list_cases
+from ddra.bench.real.case import RealCase
+from ddra.bench.real.suite import list_real_cases
 from ddra.bench.run import Agent, run_case
 from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
@@ -23,9 +28,29 @@ def default_out() -> Path:
     return work_dir("bench-runs", datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
 
 
+# One loader per suite (folder under --benchmarks); a new suite adds one entry here.
+SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
+    "synthetic": list_cases,
+    "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
+}
+
+
+def case_options(case: Case) -> dict[str, Any]:
+    """What differs per case: a real case brings its own pinned image and test command."""
+    if isinstance(case, RealCase):
+        return {"image": case.image, "test_cmd": case.test_cmd, "suite": "real"}
+    return {"image": NODE_IMAGE}
+
+
+def _check_run_case_supports(case: Case) -> None:
+    missing = set(case_options(case)) - set(inspect.signature(run_case).parameters)
+    if missing:
+        raise SystemExit(f"ddra.bench.run.run_case lacks {sorted(missing)}: apply the run.py change for real cases")
+
+
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("run", help="run a benchmark suite (Docker required)")
-    p.add_argument("--suite", default="synthetic", choices=["synthetic"])
+    p.add_argument("--suite", default="synthetic", choices=sorted(SUITES))
     p.add_argument("--agent", default="reference", help="reference | shallow | claude-sonnet-5-5 | claude-haiku-5-5")
     p.add_argument("--effort", default="medium")
     p.add_argument("--cases", nargs="*", help="only these case ids")
@@ -64,7 +89,9 @@ def main(args: argparse.Namespace) -> int:
     suite_dir: Path = args.benchmarks / args.suite
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")
-    cases = [c for c in list_cases(suite_dir) if not args.cases or c.case_id in args.cases]
+    cases = [c for c in SUITES[args.suite](suite_dir) if not args.cases or c.case_id in args.cases]
+    for case in cases[:1]:
+        _check_run_case_supports(case)
     out: Path = args.out or default_out()
     out.mkdir(parents=True, exist_ok=True)
     print(f"records -> {out}", flush=True)
@@ -81,8 +108,8 @@ def main(args: argparse.Namespace) -> int:
             model=args.agent,
             effort=args.effort,
             pricing_version=pricing,
-            image=NODE_IMAGE,
             work=work,
+            **case_options(case),
         )
         spent += record.usd
         (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")

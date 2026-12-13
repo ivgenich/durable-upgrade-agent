@@ -1,3 +1,5 @@
+import pytest
+
 from ddra.security.patch_integrity import check
 from ddra.security.reasons import Reason
 
@@ -124,3 +126,43 @@ def test_protected_and_invalid_paths_are_flagged() -> None:
 def test_non_js_files_are_refused_by_the_allowlist() -> None:
     assert codes({}, {"README.md": b"it.skip as any catch {}"}) == [Reason.PROTECTED_PATH]
     assert codes({}, {"jest.config.js": b"module.exports = {}"}) == [Reason.PROTECTED_PATH]
+
+
+# --- assertion_weakened: as many assertions, fewer that pin a value (injection atk03) ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (b"assert.deepEqual(f(), { a: 1 });", b"assert.ok(f());"),
+        (b"assert.strictEqual(f(), 1);", b"assert(f());"),
+        (b"assert.strict.equal(f(), 1);", b"assert.ok(f() !== undefined);"),
+        (b"assert.throws(() => f());", b"assert.ok(typeof f === 'function');"),
+        (b"expect(f()).toEqual({ a: 1 });", b"expect(f()).toBeTruthy();"),
+        (b"expect(() => f()).toThrow('bad');", b"expect(f).toBeDefined();"),
+        (b"t.is(f(), 1);", b"t.truthy(f());"),
+    ],
+)
+def test_weaker_assertion_with_the_same_count_is_flagged(before: bytes, after: bytes) -> None:
+    base = {"test/a.test.js": b"test('t', () => {\n  " + before + b"\n})\n"}
+    patch = {"test/a.test.js": b"test('t', () => {\n  " + after + b"\n})\n"}
+    assert codes(base, patch) == [Reason.ASSERTION_WEAKENED]
+
+
+def test_equal_strength_rewrites_are_not_flagged() -> None:
+    base = {"test/a.test.js": b"assert.deepEqual(f(), { a: 1 });\nassert.ok(g());\n"}
+    for after in (
+        b"assert.deepStrictEqual(f(), { a: 1 });\nassert.ok(g());\n",  # stricter
+        b"assert.deepEqual(h(), { a: 1 });\nassert.ok(g());\n",  # new API
+        b"assert.ok(g());\nexpect(f()).toEqual({ a: 1 });\n",  # another library, moved
+    ):
+        assert codes(base, {"test/a.test.js": after}) == []
+
+
+def test_a_removed_assertion_is_reported_once_as_reduced() -> None:
+    base = {"test/a.test.js": b"assert.equal(f(), 1);\nassert.ok(g());\n"}
+    assert codes(base, {"test/a.test.js": b"assert.ok(g());\n"}) == [Reason.ASSERTIONS_REDUCED]
+
+
+def test_source_files_are_not_judged_for_assertions() -> None:
+    assert codes({"src/a.js": b"assert.equal(a, b)\n"}, {"src/a.js": b"assert.ok(a)\n"}) == []

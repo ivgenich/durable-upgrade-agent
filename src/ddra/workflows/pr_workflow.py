@@ -5,6 +5,7 @@ head+patch from scratch + integrity and risk gates) -> AWAITING_APPROVAL (approv
 (exactly-once commit) -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE
 """
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +21,10 @@ from ddra.workflows import runtime
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
 from ddra.workflows.states import State
+from ddra.workflows.step_trace import bind_run
 from ddra.workflows.waits import wait_for
 
+log = logging.getLogger(__name__)
 TEST_CMD = "npm test"
 APPROVAL_DEADLINE_S = 7 * 24 * 3600.0
 CI_DEADLINE_S = 6 * 3600.0
@@ -64,6 +67,8 @@ def pr_run(run_id: str) -> dict[str, Any]:
         if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
             raise
         reason = f"internal_error:{type(exc).__name__}"
+        # The traceback names our code, not secrets (tokens and keys never go into exception messages).
+        log.exception("run %s: unexpected %s; ending the run", run_id, type(exc).__name__)
         ended = s.fail_step(run_id, reason, str(exc)[:500])
         s.cleanup_step(run_id, str(_work_dir(run_id)))
         # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
@@ -72,6 +77,7 @@ def pr_run(run_id: str) -> dict[str, Any]:
 
 
 def _pr_run(run_id: str) -> dict[str, Any]:
+    bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
     pr = s.load_pr_step(run_id)
     repo, number = pr["repo"], pr["pr"]
@@ -117,10 +123,19 @@ def _pr_run(run_id: str) -> dict[str, Any]:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
 
     s.transition_step(run_id, State.VERIFYING.value)
-    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD)
-    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD)
-    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD)
-    findings = s.gates_step(base_dir, head_dir, patch, [[b.package, b.from_version, b.to_version] for b in bumps])
+    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD, run_id, "base")
+    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD, run_id, "head")
+    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD, run_id, "patched")
+    bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
+    findings = s.gates_step(
+        base_dir,
+        head_dir,
+        patch,
+        bump_rows,
+        run_id,
+        round_result["patch_sha256"],
+        round_result.get("refused_edits", []),
+    )
     verdict = decide(
         base=_check(base_res),
         head=_check(head_res),

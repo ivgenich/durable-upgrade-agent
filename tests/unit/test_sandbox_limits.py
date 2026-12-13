@@ -3,11 +3,13 @@
 import io
 import itertools
 import tarfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from ddra.sandbox import checks, volumes
+from ddra.sandbox import checks, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.docker_runner import MAX_FILE_BYTES, Completed, Mount, RunSpec, run_argv
 
@@ -39,8 +41,14 @@ def test_install_drops_npmrc_and_ignores_user_and_global_config(
         seen["argv"] = run_argv(spec)
         return Completed(1, "fail", 0.1, False)
 
+    @contextmanager
+    def fake_session(run_id: str, **_: object) -> Iterator[egress_proxy.Egress]:
+        yield egress_proxy.Egress(egress_proxy.EgressNames.for_run(run_id), "http://10.9.0.2:3128")
+
     monkeypatch.setattr(volumes, "fill", fake_fill)
     monkeypatch.setattr(checks, "run", fake_run)
+    monkeypatch.setattr(egress_proxy, "session", fake_session)
+    monkeypatch.setattr(egress_proxy.Egress, "records", lambda self: ())
     tree = _tree({".npmrc": b"registry=https://evil/", "package.json": b"{}"})
     checks.install(tree, run_id="r1", image="node:24", snapshot_dir=tmp_path)
     assert _names(seen["tar"]) == {"repo/package.json"}  # type: ignore[arg-type]

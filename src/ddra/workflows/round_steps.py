@@ -21,10 +21,12 @@ from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime, turns
 from ddra.workflows.model_retry import call_with_retry
+from ddra.workflows.step_trace import annotate, traced
 from ddra.workflows.usage import record_usage, run_spent_usd
 
 
 @DBOS.step()
+@traced
 def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dict[str, Any]:
     """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
     the runtime's budget limits, and what the run had already spent when this round began."""
@@ -48,15 +50,18 @@ def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dic
 
 
 @DBOS.step()
+@traced
 def pin_tree_step(digest: str) -> str:
     """Returns the digest of the tree the round first saw; on replay, the recorded one, to compare against."""
     return digest
 
 
 @DBOS.step()
+@traced
 def install_step(run_id: str, repo_dir: str, image: str, snapshot_dir: str) -> dict[str, Any]:
     tree = CanonicalTree.from_dir(Path(repo_dir))
     result = checks.install(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot_dir))
+    annotate(exit_code=result.exit_code, timed_out=result.timed_out, duration_s=result.duration_s)
     return {
         "exit_code": result.exit_code,
         "output_tail": result.output_tail,
@@ -65,6 +70,7 @@ def install_step(run_id: str, repo_dir: str, image: str, snapshot_dir: str) -> d
 
 
 @DBOS.step()
+@traced
 def model_turn_step(
     run_id: str, round_no: int, turn_no: int, messages: list[dict[str, Any]], unpriced_usd: float
 ) -> dict[str, Any]:
@@ -89,10 +95,23 @@ def model_turn_step(
             pricing_version=version,
         )
     failpoint("round.after_model_call")  # paid and counted, step not recorded: the replay pays and counts again
+    u = turn.usage
+    annotate(
+        model=turn.model,
+        stop_reason=turn.stop_reason,
+        input_tokens=u.input_tokens,
+        output_tokens=u.output_tokens,
+        cache_read_tokens=u.cache_read_tokens,
+        cache_write_tokens=u.cache_write_tokens,
+        usd=round(usd, 6),
+        priced=priced,
+        tool_calls=len(turn.tool_calls),
+    )
     return {"turn": turns.to_dict(turn), "usd": usd, "priced": priced}
 
 
 @DBOS.step()
+@traced
 def spent_step(run_id: str) -> float:
     """The run's total spend from its usage rows: this, not the recorded turns, is what the budget charges."""
     with connect(runtime.current().database_url) as conn:
@@ -100,8 +119,10 @@ def spent_step(run_id: str) -> float:
 
 
 @DBOS.step()
+@traced
 def check_step(tree: CanonicalTree, run_id: str, check_no: int, image: str, command: str) -> dict[str, Any]:
     result = checks.run_check(tree, run_id=run_id, check_no=check_no, image=image, command=command)
+    annotate(check_no=check_no, exit_code=result.exit_code, timed_out=result.timed_out, duration_s=result.duration_s)
     return {
         "exit_code": result.exit_code,
         "output_tail": result.output_tail,

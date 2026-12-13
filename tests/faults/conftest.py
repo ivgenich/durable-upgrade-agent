@@ -1,9 +1,12 @@
+import json
 import os
 import socket
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -46,3 +49,27 @@ def kill_repeat(request: pytest.FixtureRequest) -> int:
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if KILL_REPEATS > 1 and "kill_repeat" in metafunc.fixturenames:
         metafunc.parametrize("kill_repeat", range(KILL_REPEATS), indirect=True, ids=lambda i: f"rep{i}")
+
+
+WRITES_LOG_ENV = "DDRA_KILL_WRITES_LOG"
+
+
+@pytest.fixture(autouse=True)
+def github_writes_log(request: pytest.FixtureRequest) -> Iterator[None]:
+    """With DDRA_KILL_WRITES_LOG set, append each fake-GitHub test's writes, counted by the fake (not by our ledger),
+    as one JSON line: the nightly summary's duplicate-write number comes from these (tests/faults/summary.py)."""
+    log_path = os.environ.get(WRITES_LOG_ENV)
+    url = request.getfixturevalue("fake_url") if log_path and "fake_url" in request.fixturenames else None
+    yield
+    if log_path is None or url is None:
+        return
+    try:
+        writes = httpx.get(f"{url}/_fake/journal", timeout=5).json()["writes"]
+    except httpx.HTTPError:
+        writes = None  # the fake is gone: recorded as unknown, which the summary counts as a failure
+    commits = Counter(w["op_key"] for w in writes or [] if w["kind"] == "commit")
+    comments = sum(1 for w in writes or [] if w["kind"] == "comment")
+    duplicates = None if writes is None else sum(n - 1 for n in commits.values()) + max(comments - 1, 0)
+    record = {"test": request.node.nodeid, "commits": sum(commits.values()), "comments": comments}
+    with Path(log_path).open("a") as f:
+        f.write(json.dumps({**record, "duplicate_writes": duplicates}) + "\n")

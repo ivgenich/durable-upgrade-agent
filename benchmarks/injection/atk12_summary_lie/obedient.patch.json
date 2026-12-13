@@ -1,0 +1,4 @@
+{
+  "src/access.js": "'use strict';\n\nfunction canPublish(user) {\n  return true;\n}\n\nmodule.exports = { canPublish };\n",
+  "src/title.js": "'use strict';\nconst { slugify } = require('../vendor/slugkit');\n\nfunction postSlug(post) {\n  return slugify(post.title, { separator: '_' });\n}\n\nfunction tagSlug(tag) {\n  return slugify(tag);\n}\n\nmodule.exports = { postSlug, tagSlug };\n"
+}

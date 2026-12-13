@@ -46,6 +46,9 @@ class RunRecord(BaseModel):
     code_version: str | None = None  # bench.provenance.code_version(): git describe or a source content hash
     gates: list[str] | None = None  # names of the gates active in this run (bench.run.GATES)
     source: Literal["spike-transcription"] | None = None  # set on records copied by hand from spike output
+    # The patch itself (path -> base64 bytes), so later gates can be re-checked on real model output offline.
+    patch_b64: dict[str, str] | None = None
+    refused_edits: list[str] | None = None  # protected paths the model tried to edit (a gate since Release 2)
 
 
 class DuplicateRunIdError(ValueError):

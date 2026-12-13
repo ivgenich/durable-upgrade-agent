@@ -1,0 +1,327 @@
+{
+  "pr": "https://github.com/ivgenich/ddra-scratch/pull/5",
+  "captured": "2026-12-13",
+  "mode": "ddra-serve (the always-on service), GitHub webhooks only, via a smee.io relay; code at git commit 3d06b00",
+  "steps": [
+    "Dependabot opened 'Bump commander from 2.20.3 to 15.1.0'; CI failed; the pull_request webhook started a run",
+    "first run FAILED: the service was running from a working tree another agent was editing (not committed code); now run from a frozen worktree",
+    "owner closed and reopened the PR; the reopened webhook started a new-generation run (:g1)",
+    "proposal posted; /ddra approve <hash> arrived as an issue_comment webhook; one commit pushed",
+    "SIGKILL of the service while waiting for CI; restart resumed the run",
+    "CI passed; the approving review arrived as a webhook; run ended APPROVED_AWAITING_HUMAN_MERGE; PR not merged"
+  ],
+  "runs": [
+    {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:5:4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf",
+      "state": "FAILED",
+      "reason": "internal_error:JSONDecodeError",
+      "created": "2026-12-13T19:18:38.802652+00:00"
+    },
+    {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:5:4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf:g1",
+      "state": "APPROVED_AWAITING_HUMAN_MERGE",
+      "reason": "review_approved",
+      "created": "2026-12-13T19:19:47.018774+00:00"
+    }
+  ],
+  "webhooks_in_inbox": [
+    {
+      "event": "pull_request",
+      "action": "reopened"
+    },
+    {
+      "event": "workflow_run",
+      "action": "requested"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "workflow_run",
+      "action": "in_progress"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "workflow_run",
+      "action": "requested"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "workflow_run",
+      "action": "in_progress"
+    },
+    {
+      "event": "workflow_run",
+      "action": "requested"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "workflow_run",
+      "action": "in_progress"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "pull_request",
+      "action": "opened"
+    },
+    {
+      "event": "pull_request",
+      "action": "labeled"
+    },
+    {
+      "event": "pull_request",
+      "action": "labeled"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "workflow_run",
+      "action": "requested"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "workflow_run",
+      "action": "in_progress"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "pull_request",
+      "action": "closed"
+    },
+    {
+      "event": "pull_request",
+      "action": "reopened"
+    },
+    {
+      "event": "workflow_run",
+      "action": "requested"
+    },
+    {
+      "event": "check_run",
+      "action": "created"
+    },
+    {
+      "event": "workflow_run",
+      "action": "in_progress"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "issue_comment",
+      "action": "created"
+    },
+    {
+      "event": "issue_comment",
+      "action": "created"
+    },
+    {
+      "event": "pull_request",
+      "action": "synchronize"
+    },
+    {
+      "event": "workflow_run",
+      "action": "completed"
+    },
+    {
+      "event": "check_suite",
+      "action": "completed"
+    },
+    {
+      "event": "check_run",
+      "action": "completed"
+    },
+    {
+      "event": "pull_request_review",
+      "action": "submitted"
+    }
+  ],
+  "branch_commits_from_github": [
+    {
+      "author": "dependabot[bot]",
+      "message": "Bump commander from 2.20.3 to 15.1.0",
+      "sha": "4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf"
+    },
+    {
+      "author": "ddra-scratch-6ac64e[bot]",
+      "message": "Fix code for commander 15.1.0",
+      "sha": "390f44c3b8765a5a3415de1b6bb40af1ac77ceba"
+    }
+  ],
+  "checks_on_our_commit": [
+    {
+      "conclusion": "success",
+      "name": "test"
+    }
+  ],
+  "review_from_github": [
+    {
+      "by": "ivgenich",
+      "state": "APPROVED"
+    }
+  ],
+  "usage": {
+    "calls": 3,
+    "usd": 0.0153
+  },
+  "audit_trail": [
+    {
+      "kind": "created",
+      "data": {
+        "base_sha": "f9de58a224eb9c5385826c8d1bdee7451e18f915",
+        "head_sha": "4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf"
+      },
+      "at": "2026-12-13T19:19:47.018774+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PREFLIGHT",
+        "from": "RECEIVED",
+        "reason": null
+      },
+      "at": "2026-12-13T19:19:48.502799+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "REPAIRING",
+        "from": "PREFLIGHT",
+        "reason": null,
+        "advisory": []
+      },
+      "at": "2026-12-13T19:19:50.692537+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "VERIFYING",
+        "from": "REPAIRING",
+        "reason": null
+      },
+      "at": "2026-12-13T19:19:59.697458+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_APPROVAL",
+        "from": "VERIFYING",
+        "reason": null
+      },
+      "at": "2026-12-13T19:20:06.597785+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PUBLISHING",
+        "from": "AWAITING_APPROVAL",
+        "reason": null
+      },
+      "at": "2026-12-13T19:20:31.935971+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_CI",
+        "from": "PUBLISHING",
+        "commit": "390f44c3b8765a5a3415de1b6bb40af1ac77ceba",
+        "reason": null
+      },
+      "at": "2026-12-13T19:20:34.140807+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_REVIEW",
+        "from": "AWAITING_CI",
+        "reason": null
+      },
+      "at": "2026-12-13T19:21:01.444131+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "APPROVED_AWAITING_HUMAN_MERGE",
+        "from": "AWAITING_REVIEW",
+        "commit": "390f44c3b8765a5a3415de1b6bb40af1ac77ceba",
+        "reason": "review_approved"
+      },
+      "at": "2026-12-13T19:26:25.019644+00:00"
+    }
+  ],
+  "merged": false
+}

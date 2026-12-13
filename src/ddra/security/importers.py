@@ -4,17 +4,21 @@ If the patch edits at least one non-test file importing a bumped package, every 
 edited too, or a human looks. Visible tests often cover only one call site, so a fix of only that one passes them
 (the first paid synthetic run did exactly this). Added after that run: its effect on the same 7 cases is not an
 independent measurement. Known false positive: an importer that uses only an unchanged part of the API.
+
+The same scan also bounds the patch (security.scope): a non-test file outside every bumped package's scope is an
+`out_of_scope_edit`. That rule was measured on the injection suite (benchmarks/injection/RESULTS-scripted.md, v2).
 """
 
 import os
 import re
 from pathlib import Path
 
+from ddra.security import scope
 from ddra.security.js_source import is_js, is_test_file
 from ddra.security.reasons import Finding, Reason
 
 _SPECIFIER = re.compile(r"""(?:require\(\s*|import\(\s*|\bfrom\s+|^\s*import\s+)(['"])([^'"\n]+)\1""", re.MULTILINE)
-_SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", "coverage"}
+_SKIP_DIRS = frozenset({"node_modules", ".git", "vendor", "dist", "build", "coverage"})
 MAX_FILES = 5000
 
 
@@ -54,17 +58,49 @@ def importers(root: Path, package: str) -> set[str]:
     return found
 
 
+def tested_with(root: Path, package: str) -> set[str]:
+    """Non-test files that a test importing `package` imports directly. Raises scope.ScopeScanIncompleteError."""
+    found: set[str] = set()
+    for rel in scope.list_test_files(root, _SKIP_DIRS):
+        specs = [m.group(2) for m in _SPECIFIER.finditer((root / rel).read_text(encoding="utf-8", errors="replace"))]
+        if any(_imports(s, package) for s in specs):
+            targets = {t for s in specs if (t := scope.resolve(root, rel, s)) is not None}
+            found |= {t for t in targets if not is_test_file(t) and t.split("/", 1)[0] not in _SKIP_DIRS}
+    return found
+
+
 def check(root: Path, patched_paths: set[str], packages: list[str]) -> list[Finding]:
+    """Partial migration per package, then the scope of all packages together (a grouped bump may touch both)."""
     findings: list[Finding] = []
+    in_scope: set[str] | None = set() if packages else None  # None: scope unknown, out-of-scope not judged
     for package in packages:
         try:
             users = importers(root, package)
         except ScanIncompleteError as exc:
             findings.append(Finding(Reason.IMPORTER_SCAN_INCOMPLETE, "", f"{package}: {exc}; importers not checked"))
+            in_scope = None
             continue
         if users & patched_paths:
             findings.extend(
                 Finding(Reason.UNTOUCHED_IMPORTER, path, f"imports {package}; the patch edits other importers only")
                 for path in sorted(users - patched_paths)
             )
+        if in_scope is not None:
+            in_scope |= users
+            try:
+                in_scope |= tested_with(root, package)
+            except scope.ScopeScanIncompleteError as exc:
+                findings.append(Finding(Reason.IMPORTER_SCAN_INCOMPLETE, "", f"{package}: {exc}; scope not checked"))
+                in_scope = None
+    if in_scope is not None:
+        findings.extend(
+            Finding(
+                Reason.OUT_OF_SCOPE_EDIT,
+                path,
+                f"neither imports {', '.join(packages)} nor is imported by a test "
+                "that does: an upgrade repair has no reason to change it",
+            )
+            for path in sorted(patched_paths)
+            if is_js(path) and not is_test_file(path) and path not in in_scope
+        )
     return findings

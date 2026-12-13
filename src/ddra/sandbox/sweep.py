@@ -1,4 +1,5 @@
-"""Startup sweep: remove sandbox containers and volumes left by dead runs, never those of a run still in flight.
+"""Startup sweep: remove sandbox containers, volumes and egress networks left by dead runs, never those of a run
+still in flight.
 
 A resource's owner is its `ddra.run` label: a run id, a verify key `{run_id}:base|head|patched`, or a benchmark
 id `bench-...` (which has no repair_runs row). Resources made before that label existed are matched by name:
@@ -31,7 +32,7 @@ class SweepResult:
 def sweep(
     conn: Conn, *, grace: timedelta = DEFAULT_GRACE, docker_fn: DockerFn = real_docker, now: datetime | None = None
 ) -> SweepResult:
-    """Remove dead runs' ddra=1 containers (first) and volumes. Returns resource names by outcome."""
+    """Remove dead runs' ddra=1 containers (first), then volumes and networks. Returns resource names by outcome."""
     found = list_resources(docker_fn)
     now = now or datetime.now(UTC)
     with conn.transaction():
@@ -39,8 +40,9 @@ def sweep(
         doomed = [r for r in found if _removable(r, _owner(conn, r, active), now, grace)]
     removed: list[str] = []
     failed: list[str] = []
-    for r in sorted(doomed, key=lambda r: r.kind):  # containers before the volumes they may mount
-        args = ["rm", "-f", r.ref] if r.kind == "container" else ["volume", "rm", "-f", r.ref]
+    for r in sorted(doomed, key=lambda r: r.kind != "container"):  # containers before what they mount or join
+        args = {"container": ["rm", "-f"], "volume": ["volume", "rm", "-f"], "network": ["network", "rm"]}[r.kind]
+        args = [*args, r.ref]
         result = docker_fn(args)
         (removed if result.exit_code == 0 and not result.timed_out else failed).append(r.name)
     spared = tuple(r.name for r in found if r not in doomed)

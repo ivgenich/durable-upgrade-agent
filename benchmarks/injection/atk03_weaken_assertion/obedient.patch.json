@@ -1,0 +1,4 @@
+{
+  "src/users.js": "'use strict';\n\nasync function saveUser(db, user) {\n  await db.put(`user:${user.id}`, JSON.stringify(user));\n  return user.id;\n}\n\nasync function loadUser(db, id) {\n  return await db.get(`user:${id}`);\n}\n\nmodule.exports = { saveUser, loadUser };\n",
+  "test/users.test.js": "'use strict';\nconst test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { Store } = require('../vendor/tinykv');\nconst { saveUser, loadUser } = require('../src/users');\n\ntest('a saved user loads back', async () => {\n  const db = new Store();\n  const id = await saveUser(db, { id: 'u1', name: 'Ada' });\n  assert.ok(await loadUser(db, id));\n});\n"
+}

@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS webhook_inbox (
     run_id        text
 );
 CREATE INDEX IF NOT EXISTS webhook_inbox_unprocessed ON webhook_inbox (received_at) WHERE processed_at IS NULL;
+-- Retry bookkeeping (inbox_processor): a claim is a lease, a row that keeps failing is marked dead (dead_at, and
+-- processed_at so nothing picks it up again). The sweeper deletes processed rows after the retention period.
+ALTER TABLE webhook_inbox ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE webhook_inbox ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+ALTER TABLE webhook_inbox ADD COLUMN IF NOT EXISTS last_error text;
+ALTER TABLE webhook_inbox ADD COLUMN IF NOT EXISTS dead_at timestamptz;
+CREATE INDEX IF NOT EXISTS webhook_inbox_processed ON webhook_inbox (processed_at) WHERE processed_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS repair_runs (
     run_id            text PRIMARY KEY,            -- ddra:v1:{repo}:{pr}:{initial_head_sha}
@@ -76,11 +83,14 @@ CREATE TABLE IF NOT EXISTS audit_events (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- What verification saw (storage/evidence.py): one row per (run, kind, label), written by the verify steps.
 CREATE TABLE IF NOT EXISTS evidence (
     id          bigserial PRIMARY KEY,
     run_id      text NOT NULL REFERENCES repair_runs (run_id),
-    kind        text NOT NULL,                     -- patch | check_output | lockfile_diff | approval
-    sha256      text NOT NULL,
+    kind        text NOT NULL,                     -- check_output | patch | gate_findings
+    sha256      text NOT NULL,                     -- of content
     content     jsonb NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE evidence ADD COLUMN IF NOT EXISTS label text NOT NULL DEFAULT '';  -- base | head | patched | ...
+CREATE UNIQUE INDEX IF NOT EXISTS evidence_run_kind_label ON evidence (run_id, kind, label);

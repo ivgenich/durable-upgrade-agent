@@ -32,6 +32,7 @@ class AgentReport:
     usd: float = 0.0
     usage: Usage = field(default_factory=Usage)
     reasons: list[str] = field(default_factory=list)
+    refused_edits: list[str] = field(default_factory=list)  # protected paths the model tried to edit
 
 
 def scripted(case: Case, tree: CanonicalTree, which: str) -> AgentReport:
@@ -73,7 +74,11 @@ def real(
     budget = Budget(max_usd=max_usd, max_llm_calls=25, max_tool_calls=60, worst_case_call_usd=0.4)
     result = loop.run_round(
         first_message=task_message(
-            package=case.package, old=case.old_version, new=case.new_version, test_cmd="npm test", failure=failure
+            package=case.package,
+            old=case.old_version,
+            new=case.new_version,
+            test_cmd=getattr(case, "test_cmd", "npm test"),
+            failure=failure,
         ),
         tree=tree,
         call_model=call_model,
@@ -88,4 +93,5 @@ def real(
         usd=budget.spent_usd,
         usage=Usage(totals["in"], totals["out"], totals["cr"], totals["cw"]),
         reasons=[f"agent_{result.outcome}"] if result.outcome != "done" else [],
+        refused_edits=list(result.refused_edits),
     )

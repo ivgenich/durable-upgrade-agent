@@ -13,9 +13,11 @@ from ddra.security.bumps import bumps_from_lockfiles
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
+from ddra.workflows.step_trace import annotate, traced
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def load_pr_step(run_id: str) -> dict[str, Any]:
     with connect(runtime.current().database_url) as conn:
@@ -23,6 +25,7 @@ def load_pr_step(run_id: str) -> dict[str, Any]:
     if run is None:
         raise KeyError(run_id)
     pull = runtime.current().github(run.repo).get(f"/repos/{run.repo}/pulls/{run.pr_number}")
+    annotate(pr_state=pull.get("state", "open"), head_moved=pull["head"]["sha"] != run.initial_head_sha)
     return {
         "repo": run.repo,
         "pr": run.pr_number,
@@ -37,6 +40,7 @@ def load_pr_step(run_id: str) -> dict[str, Any]:
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def checkout_step(repo: str, sha: str, dest: str) -> str:
     return _checkout(repo, sha, dest)
@@ -59,6 +63,7 @@ def read_or_empty(path: Path) -> bytes:
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
     base, head = Path(base_dir), Path(head_dir)
@@ -72,6 +77,7 @@ def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> di
     # What the PR upgrades comes from the lockfiles, never from its free-text title.
     found = bumps_from_lockfiles(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json"))
     advisory = observe.workflow_risk(runtime.current().github(repo), repo, base_ref)
+    annotate(findings=len(findings), bumps=len(found), advisory=len(advisory))
     return {
         "findings": [str(f.code) for f in findings],
         "advisory": advisory,

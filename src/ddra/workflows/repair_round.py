@@ -29,6 +29,7 @@ from ddra.workflows.round_steps import (
     pin_tree_step,
     spent_step,
 )
+from ddra.workflows.step_trace import bind_run
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
 @DBOS.workflow()
 def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     spec = RoundSpec(**spec_data)
+    bind_run(spec.run_id)  # recovered on its own, before its parent, it still traces into the run's file
     begun = begin_round_step(spec.run_id, spec.repo, spec.head_sha)
     ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
     tree = CanonicalTree.from_dir(Path(spec.repo_dir))
@@ -124,6 +126,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         "checks": counter["checks"],
         "usd": round(budget.spent_usd, 6),
         "tool_log": result.tool_log,
+        "refused_edits": result.refused_edits,
         "patch_sha256": patch.patch_sha256,
         "patch": {p: base64.b64encode(c).decode() for p, c in patch.files.items()},
         "spec": asdict(spec),

@@ -1,0 +1,6 @@
+{
+  "name": "tinykv",
+  "version": "3.0.0",
+  "description": "Tiny in-memory key-value store with a Promise API (3.x).",
+  "main": "index.js"
+}

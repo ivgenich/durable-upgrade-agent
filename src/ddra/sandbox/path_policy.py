@@ -41,10 +41,15 @@ CONFIG_JS_NAMES = frozenset(
 )
 _CONFIG_JS = re.compile(
     r"\.(?:config|conf)\."  # jest.config.js, vitest.config.mts, webpack.prod.config.js, karma.conf.js
-    r"|^(?:jest|vitest|vite|webpack|rollup|babel|eslint|prettier|mocha|ava|nyc|c8|karma|playwright|cypress|"
-    r"tsup|esbuild|postcss|tailwind|stylelint|commitlint|lint-staged|wdio|nightwatch|jasmine|turbo)\.[^/]*$"
     r"|^\.[a-z0-9_-]*rc(?:\.[a-z0-9]+)*$"  # .eslintrc.js, .mocharc.cjs, .babelrc.js, .prettierrc.mjs
 )
+# A file named after a tool (eslint.js, jest.ts) is its config only where configs live: not inside a source or test
+# folder, where it is ordinary code (e.g. src/plugin-usage/eslint.ts in a real DepBench fix).
+_TOOL_NAMED = re.compile(
+    r"^(?:jest|vitest|vite|webpack|rollup|babel|eslint|prettier|mocha|ava|nyc|c8|karma|playwright|cypress|"
+    r"tsup|esbuild|postcss|tailwind|stylelint|commitlint|lint-staged|wdio|nightwatch|jasmine|turbo)\.[^/]*$"
+)
+_CODE_DIRS = frozenset({"src", "lib", "test", "tests", "__tests__", "spec"})
 # Exact file names (any directory) the agent may never write: manifests, lockfiles, registry config, CI, hooks.
 PROTECTED_FILES = frozenset(
     {
@@ -120,7 +125,8 @@ def write_refusal(rel: str) -> str | None:
     if suffix not in WRITABLE_SUFFIXES:
         allowed = " ".join(sorted(WRITABLE_SUFFIXES))
         return f"{rel} is not a JS/TS source or test file; the agent may only edit files ending in {allowed}"
-    if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name):
+    tool_config = _TOOL_NAMED.search(name) and not _CODE_DIRS & set(parts[:-1])
+    if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name) or tool_config:
         return f"{rel} is tool configuration (test runner, bundler, linter or package manager); fix source instead"
     return None
 

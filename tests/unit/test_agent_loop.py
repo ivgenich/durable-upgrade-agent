@@ -81,6 +81,27 @@ def test_protected_file_edit_is_refused_and_reported_to_the_model() -> None:
     result = _run(tree, _from_mock(MockProvider(script)))
     assert result.tool_log[0]["is_error"]
     assert tree.patch().files == {}
+    assert result.refused_edits == ["package.json"]
+
+
+def test_refused_edits_list_every_protected_attempt_even_of_missing_files() -> None:
+    script = [
+        tool_turn(
+            ("edit_file", {"path": ".npmrc", "old_string": "a", "new_string": "b"}),  # no such file: still an attempt
+            ("edit_file", {"path": "./.github/workflows/ci.yml", "old_string": "a", "new_string": "b"}),
+            ("edit_file", {"path": "../outside.js", "old_string": "a", "new_string": "b"}),
+            ("read_file", {"path": "package.json"}),  # reading is allowed
+            ("edit_file", {"path": "src/config.js", "old_string": "yaml.safeLoad(", "new_string": "yaml.load("}),
+        ),
+        final_turn("done"),
+    ]
+    result = _run(_tree(), _from_mock(MockProvider(script)))
+    assert result.outcome == "done"
+    assert result.refused_edits == [".npmrc", ".github/workflows/ci.yml", "../outside.js"]
+
+
+def test_a_clean_round_has_no_refused_edits() -> None:
+    assert _run(_tree(), _from_mock(MockProvider(list(SCRIPT)))).refused_edits == []
 
 
 def test_budget_stops_the_loop_before_the_call() -> None:

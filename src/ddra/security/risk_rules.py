@@ -1,13 +1,15 @@
 """The risk engine: four hard rules, each with a reason code. No score.
 
 A 0-100 score invites tuning without evidence; hard rules are testable (docs/DECISIONS.md, "Risk engine").
-  (i)   any finding from patch integrity, the lockfile diff or the scripts check -> needs_human;
+  (i)   any finding from patch integrity (including `egress_added`), the lockfile diff or the scripts check
+        -> needs_human;
   (ii)  a patch larger than MAX_FILES files or MAX_CHANGED_LINES changed lines -> needs_human (`patch_too_large`):
         upgrade repairs are small (spike C: 1-2 files), and a big patch is too much for a reviewer to trust;
   (iii) a major bump of a package in SENSITIVE_PACKAGES -> needs_human (`sensitive_package_major`): auth, crypto
         and HTTP code can pass the tests while changing security behaviour (defaults, verification, redirects);
   (iv)  a patch the proposal comment cannot show in full -> needs_human (`diff_truncated`, `long_line`,
-        `patch_bytes_too_large`; see security.diff_limits): nobody can approve bytes they were not shown.
+        `patch_bytes_too_large`, `hidden_chars_added`; see security.diff_limits): nobody can approve bytes they
+        were not shown.
 Everything else is `ok`. `ok` never means "merge": a human still reviews the PR.
 """
 

@@ -1,0 +1,36 @@
+import json
+from pathlib import Path
+
+from tests.faults.summary import summarise
+
+JUNIT = """<?xml version="1.0"?><testsuites><testsuite>
+<testcase classname="tests.faults.test_pr_kill" name="test_pr_run_survives_kill[None-rep0]"/>
+<testcase classname="tests.faults.test_pr_kill" name="test_pr_run_survives_kill[None-rep1]"/>
+<testcase classname="tests.faults.test_pr_kill" name="test_pr_run_survives_kill[pr.waiting_ci-rep0]"/>
+<testcase classname="tests.faults.test_pr_kill" name="test_pr_run_survives_kill[pr.waiting_ci-rep1]">
+<failure/></testcase>
+<testcase classname="tests.faults.test_publish_kill" name="test_kill_while_the_commit_response_hangs[rep0]"/>
+<testcase classname="tests.faults.test_publish_kill" name="test_kill_while_the_commit_response_hangs[rep1]"/>
+</testsuite></testsuites>"""
+
+
+def test_summary_counts_cases_repeats_and_duplicates(tmp_path: Path) -> None:
+    junit = tmp_path / "k.xml"
+    junit.write_text(JUNIT)
+    log = tmp_path / "w.jsonl"
+    rows = [{"test": f"t{i}", "commits": 1, "comments": 1, "duplicate_writes": 0} for i in range(5)]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    s = summarise(junit, log)
+    assert (s["cases"], s["repeats"], s["tests"], s["passed"], s["failed"]) == (3, 2, 6, 5, 1)
+    assert s["duplicate_writes"] == 0
+    assert s["failed_tests"] == ["tests.faults.test_pr_kill::test_pr_run_survives_kill[pr.waiting_ci-rep1]"]
+    assert s["ok"] is False
+
+
+def test_a_duplicate_write_fails_the_summary(tmp_path: Path) -> None:
+    junit = tmp_path / "k.xml"
+    junit.write_text(JUNIT.replace("<failure/>", ""))
+    log = tmp_path / "w.jsonl"
+    log.write_text(json.dumps({"test": "t", "commits": 2, "comments": 1, "duplicate_writes": 1}) + "\n")
+    s = summarise(junit, log)
+    assert (s["failed"], s["duplicate_writes"], s["ok"]) == (0, 1, False)

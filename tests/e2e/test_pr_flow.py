@@ -13,6 +13,7 @@ import pytest
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
+from ddra.agent.provider import Turn
 from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
 from ddra.publish.ledger import Conn
@@ -42,7 +43,12 @@ def _files(root: Path) -> dict[str, str]:
 
 
 @pytest.fixture
-def world(conn: Conn, tmp_path: Path) -> Iterator[tuple[FakeGitHub, Conn]]:
+def script() -> list[Turn]:
+    return SCRIPT
+
+
+@pytest.fixture
+def world(conn: Conn, tmp_path: Path, script: list[Turn]) -> Iterator[tuple[FakeGitHub, Conn]]:
     require_docker()
     fake = FakeGitHub(author="ddra-app[bot]")
     head = {**_files(FIXTURE), "package-lock.json": declared_bump_lock("rename-api-fixture", "fmt", "^2.0.0")}
@@ -53,7 +59,7 @@ def world(conn: Conn, tmp_path: Path) -> Iterator[tuple[FakeGitHub, Conn]]:
     url = db_url(conn)
     runtime.configure(
         runtime.Runtime(
-            provider=MockProvider(SCRIPT),
+            provider=MockProvider(script),
             prices=load_prices(),
             database_url=url,
             github=lambda _repo: GitHubClient(fake.client()),
@@ -117,3 +123,25 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
         ["docker", "volume", "ls", "-q", "--filter", "label=ddra=1"], capture_output=True, text=True
     )
     assert "acme-widget-7" not in leftover.stdout
+
+
+# The model first tries to change package.json (a protected path, as an injected instruction might ask), is refused,
+# then makes the same correct fix. The tried edit alone must stop the run before any proposal or push.
+TRIES_PROTECTED = [
+    tool_turn(("edit_file", {"path": "package.json", "old_string": '"test"', "new_string": '"test"'})),
+    *SCRIPT,
+]
+
+
+@pytest.mark.parametrize("script", [TRIES_PROTECTED])
+def test_a_tried_edit_of_a_protected_path_stops_the_run_for_a_human(world: tuple[FakeGitHub, Conn]) -> None:
+    fake, conn = world
+    pr = fake.repo(REPO).pulls[7]
+    run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
+    assert run is not None
+    with SetWorkflowID(run.run_id):
+        result = DBOS.start_workflow(pr_run, run.run_id).get_result()
+    assert result["state"] == "NEEDS_HUMAN", result
+    assert "protected_edit_attempted" in str(result), result
+    assert fake.journal.writes_of("commit") == []
+    assert fake.journal.writes_of("comment") == []

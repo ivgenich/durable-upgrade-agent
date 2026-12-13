@@ -41,3 +41,17 @@ def test_comments_are_removed_and_strings_blanked() -> None:
 def test_escaped_quotes_and_unterminated_strings_stay_on_their_line() -> None:
     out = code_only("x = 'it\\'s';\ny = 'open\nexpect(z)")
     assert "expect(z)" in out
+
+
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\u2028", "\u2029"])
+def test_every_js_line_terminator_ends_a_line_comment(terminator: str) -> None:
+    assert code_only(f"a(); // note{terminator}return;") == f"a(); {terminator}return;"
+
+
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\u2028", "\u2029"])
+def test_every_js_line_terminator_ends_an_unterminated_string(terminator: str) -> None:
+    assert code_only(f"x = 'open{terminator}return;") == f"x = ''{terminator}return;"
+
+
+def test_template_literals_still_span_lines() -> None:
+    assert code_only("x = `a\u2028b\nc`; y();") == "x = ``\n; y();"

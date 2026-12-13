@@ -17,9 +17,11 @@ from ddra.publish.publisher import PublishResult, publish
 from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
+from ddra.workflows.step_trace import annotate, traced
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def post_proposal_step(
     repo: str, pr: int, run_id: str, patch_sha256: str, head_dir: str, patch_b64: dict[str, str], summary: str
@@ -33,10 +35,12 @@ def post_proposal_step(
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
         comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)
     failpoints.failpoint("pr.after_proposal_post")  # posted, but the step's output is not recorded yet
+    annotate(comment_id=comment_id)
     return comment_id
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: str) -> dict[str, Any]:
     d = decision.find_decision(
@@ -47,10 +51,12 @@ def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: 
         patch_sha256=patch_sha256,
         expected_head=head,
     )
+    annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}
 
 
 @DBOS.step()
+@traced
 def publish_step(
     run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str
 ) -> dict[str, Any]:
@@ -67,7 +73,9 @@ def publish_step(
     try:
         result = _publish(run_id, req)
     except (*TRANSIENT, psycopg.OperationalError) as exc:
+        annotate(status="UNKNOWN")
         return {"status": "UNKNOWN", "sha": None, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    annotate(status=result.status.value)
     return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
 
 
@@ -79,18 +87,25 @@ def _publish(run_id: str, req: CommitRequest) -> PublishResult:
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def ci_step(repo: str, sha: str) -> dict[str, Any]:
-    return dict(observe.ci_status(runtime.current().github(repo), repo, sha))
+    ci = dict(observe.ci_status(runtime.current().github(repo), repo, sha))
+    annotate(state=ci.get("state"))
+    return ci
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def review_step(repo: str, pr: int, sha: str) -> str:
-    return observe.review_state(runtime.current().github(repo), repo, pr, sha)
+    state = observe.review_state(runtime.current().github(repo), repo, pr, sha)
+    annotate(state=state)
+    return state
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
     pull = runtime.current().github(repo).get(f"/repos/{repo}/pulls/{pr}")

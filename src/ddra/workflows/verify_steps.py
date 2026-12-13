@@ -1,23 +1,57 @@
 """Verification outside the model: fresh-volume test runs and the recorded integrity/risk gates."""
 
 import base64
+import hashlib
+import logging
 import shutil
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from dbos import DBOS
 
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.security import importers
+from ddra.security import attempts, importers
 from ddra.security.risk_rules import Bump, GateInput, assess
+from ddra.storage import evidence
+from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
+from ddra.workflows.step_trace import annotate, traced
+
+log = logging.getLogger(__name__)
 
 
 @DBOS.step()
-def verify_check_step(key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str) -> dict[str, Any]:
-    """Install and test from scratch, independent of anything the agent ran or reported."""
+@traced
+def verify_check_step(
+    key: str,
+    repo_dir: str,
+    patch_b64: dict[str, str],
+    test_cmd: str,
+    run_id: str | None = None,
+    label: str | None = None,
+) -> dict[str, Any]:
+    """Install and test from scratch, independent of anything the agent ran or reported. With a run id, the result
+    is also kept as the run's `check_output` evidence under `label` (base, head, patched)."""
+    result = _verify_check(key, repo_dir, patch_b64, test_cmd)
+    annotate(
+        label=label,
+        exit_code=result["exit_code"],
+        timed_out=result["timed_out"],
+        duration_s=result["duration_s"],
+        install_failed=result["install_failed"],
+    )
+    if run_id is not None:
+        tail = str(result["output_tail"])
+        content = {k: v for k, v in result.items() if k != "output_tail"}
+        content |= {"output_tail_sha256": hashlib.sha256(tail.encode()).hexdigest(), "output_tail_chars": len(tail)}
+        _evidence(run_id, "check_output", label or key, content)
+    return result
+
+
+def _verify_check(key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str) -> dict[str, Any]:
     rt = runtime.current()
     tree = CanonicalTree.from_dir(Path(repo_dir))
     for path, data in patch_b64.items():
@@ -48,8 +82,18 @@ def verify_check_step(key: str, repo_dir: str, patch_b64: dict[str, str], test_c
 
 
 @DBOS.step()
-def gates_step(base_dir: str, head_dir: str, patch_b64: dict[str, str], bumps: list[list[str]]) -> list[str]:
-    """Integrity, risk and partial-migration findings, recorded: a replay never re-reads the work folders."""
+@traced
+def gates_step(
+    base_dir: str,
+    head_dir: str,
+    patch_b64: dict[str, str],
+    bumps: list[list[str]],
+    run_id: str | None = None,
+    patch_sha256: str | None = None,
+    refused_edits: list[str] | None = None,
+) -> list[str]:
+    """Integrity, risk and partial-migration findings, recorded: a replay never re-reads the work folders. With a run
+    id, the patch (hashes and sizes only) and the findings are kept as the run's evidence."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     risk = assess(
@@ -64,4 +108,21 @@ def gates_step(base_dir: str, head_dir: str, patch_b64: dict[str, str], bumps: l
         )
     )
     partial = importers.check(Path(head_dir), set(patch), [b.package for b in bump_list])
-    return [str(f.code) for f in (*risk.reasons, *partial)]
+    # An edit the model tried on a protected path is direct evidence it followed text it should not have.
+    tried = attempts.findings_for_attempts(refused_edits or [])
+    findings = [str(f.code) for f in (*risk.reasons, *partial, *tried)]
+    annotate(files=len(patch), findings=len(findings))
+    if run_id is not None:
+        files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}
+        _evidence(run_id, "patch", "patch", {"patch_sha256": patch_sha256, "files": files})
+        _evidence(run_id, "gate_findings", "gates", {"findings": findings, "bumps": bumps})
+    return findings
+
+
+def _evidence(run_id: str, kind: str, label: str, content: dict[str, Any]) -> None:
+    """Best effort: the verdict comes from the step's recorded output, so a database blip here only loses the copy."""
+    try:
+        with connect(runtime.current().database_url) as conn:
+            evidence.record(conn, run_id, kind, label, content)
+    except psycopg.Error as exc:
+        log.warning("run %s: %s/%s evidence not written: %s", run_id, kind, label, exc)

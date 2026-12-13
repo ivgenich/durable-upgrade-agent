@@ -24,6 +24,7 @@ class Runtime:
     database_url: str
     github: Callable[[str], GitHubClient] = _no_github  # repo -> client authenticated for that repo
     work_dir: Path = Path(".cache/runs")
+    trace_dir: Path | None = None  # one <run>.spans.jsonl per run; None: <work_dir>/traces
     image: str = "node:24-bookworm-slim"
     push_policy: PushPolicy = "approve_first"
     bot_login: str | None = None

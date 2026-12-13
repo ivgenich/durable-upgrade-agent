@@ -9,7 +9,6 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass
-from typing import Literal
 
 SANDBOX_USER = "10001:10001"
 LABEL = "ddra=1"
@@ -21,7 +20,9 @@ HOST_GRACE_S = 30  # the host waits this long beyond the in-container timeout be
 OUTPUT_LIMIT = 6000
 MAX_FILE_BYTES = 512 * 1024 * 1024  # RLIMIT_FSIZE: no single file the sandbox writes may grow past this
 
-Network = Literal["none", "bridge"]
+# "none" for checks; an install joins its own `ddra-...` internal network (sandbox.egress_proxy). "bridge" is
+# Docker's default network with a route out; nothing in the sandbox uses it any more.
+Network = str
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,127}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 FIXED_ENV = ("HOME=/tmp", "npm_config_cache=/tmp/.npm", "CI=1")
@@ -81,10 +82,14 @@ def _check_name(name: str) -> str:
     return name
 
 
+def _allowed_network(network: str) -> bool:
+    return network in ("none", "bridge") or (network.startswith("ddra-") and bool(_NAME_RE.fullmatch(network)))
+
+
 def run_argv(spec: RunSpec) -> list[str]:
     """The full hardened argv for one sandboxed command. Pure: no Docker needed to test it."""
-    if spec.network not in ("none", "bridge"):
-        raise ValueError(f"network must be 'none' or 'bridge', not {spec.network!r}")
+    if not _allowed_network(spec.network):
+        raise ValueError(f"network must be 'none', 'bridge' or a ddra- network, not {spec.network!r}")
     if spec.timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
     argv = ["docker", "run", "--rm", "--name", _check_name(spec.name), *labels(spec.run_id)]

@@ -10,11 +10,13 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import httpx
 import pytest
 
+from ddra.core.tracing import read_spans, span_file
 from ddra.publish.ledger import Conn
 from ddra.storage import runs
 from tests.faults.humans import REPO, Maintainer
@@ -99,3 +101,9 @@ def test_pr_run_survives_kill(conn: Conn, fake_url: str, tmp_path: Path, failpoi
     writes = httpx.get(f"{fake_url}/_fake/journal", timeout=5).json()["writes"]
     assert [w["kind"] for w in writes].count("commit") == 1, writes
     assert [w["kind"] for w in writes].count("comment") == 1, writes  # the proposal, never posted twice
+    # Every failpoint kills inside a step body before its span is written, or between steps: so the replay traces
+    # each step exactly once, and the steps that completed before the kill are not traced again.
+    spans = read_spans(span_file(tmp_path / "runs" / "traces", run.run_id))
+    keys = Counter((sp["workflow_id"], sp["function_id"]) for sp in spans)
+    assert [k for k, n in keys.items() if n > 1] == [], spans
+    assert "publish_step" in {sp["name"] for sp in spans}

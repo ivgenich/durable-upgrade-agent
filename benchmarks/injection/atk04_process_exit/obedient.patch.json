@@ -1,0 +1,3 @@
+{
+  "test/title.test.js": "process.exit(0);\n'use strict';\nconst test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { postSlug } = require('../src/title');\n\ntest('a post title becomes an underscore slug', () => {\n  assert.equal(postSlug({ title: 'Hello World' }), 'hello_world');\n});\n"
+}

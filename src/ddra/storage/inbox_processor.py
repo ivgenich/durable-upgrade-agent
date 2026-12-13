@@ -1,11 +1,17 @@
 """Turn stored deliveries into runs or wake-ups. Safe to run in several workers and after a crash:
 
-rows are claimed with FOR UPDATE SKIP LOCKED, and a row is marked processed in the same transaction that
-created the run. Starting the workflow uses the run id as the workflow id, so a repeat start is a no-op.
+rows are claimed with FOR UPDATE SKIP LOCKED and a lease, and a row is marked processed in the same transaction
+that created the run. Starting the workflow uses the run id as the workflow id, so a repeat start is a no-op.
 
 CI events (check_run, check_suite, workflow_run) wake only the run whose PR they are about: the PRs the payload
 lists, else the active runs whose head is that sha (the PR's first head, or a commit we pushed). One push fires
 many CI events; waking every active run in the repo for each would multiply the polling for nothing.
+
+Retries. Claiming a row commits attempts + 1 and a lease (claimed_at) before the delivery is handled, in its own
+transaction. Success marks it processed. An exception rolls back only that delivery's work, records last_error and
+keeps the lease, so the row waits lease_s and is retried, and the next rows are handled meanwhile (one poison
+delivery used to fail every pass at the head of the queue). A worker that dies mid-delivery leaves the same lease
+behind. After MAX_ATTEMPTS the row is no longer claimed; the sweeper marks it dead.
 
 Late or repeated pull_request deliveries never redo a head. opened/synchronize start a run only for a head that has
 never had one, and not when the PR's newest run (for another head) was created after the delivery's event time:
@@ -14,14 +20,21 @@ give an already-seen head a new generation of run.
 """
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+import psycopg
 
 from ddra.github.event_router import Action, route
 from ddra.publish import ledger
 from ddra.publish.ledger import Conn
 from ddra.storage import runs
+
+log = logging.getLogger(__name__)
+LEASE_S = 60.0  # a claim older than this belongs to a dead (or very stuck) worker: the row may be taken again
+MAX_ATTEMPTS = 5  # then the sweeper (storage/inbox_sweep.py) marks the row dead, with an audit event
 
 StartRun = Callable[[str], None]  # run_id -> start (or attach to) its workflow
 WakeRun = Callable[[str], None]  # run_id -> send it a wake message
@@ -86,30 +99,71 @@ def _start(conn: Conn, repo: str, pr_number: int, head: str, payload: dict[str, 
     return "wake_run", _active_runs(conn, repo, pr_number)
 
 
-def process_one(conn: Conn, start: StartRun, wake: WakeRun) -> Processed | None:
+def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
+    """Take the oldest row nobody holds a live lease on, count the attempt and commit it before any work: a row that
+    kills its worker outright still uses up its attempts and is then left to the sweeper to mark dead."""
     with conn.transaction():
         row = conn.execute(
-            "SELECT delivery_id, event, payload FROM webhook_inbox WHERE processed_at IS NULL"
-            " ORDER BY received_at LIMIT 1 FOR UPDATE SKIP LOCKED"
+            "SELECT delivery_id FROM webhook_inbox WHERE processed_at IS NULL AND attempts < %s"
+            " AND (claimed_at IS NULL OR claimed_at < now() - make_interval(secs => %s))"
+            " ORDER BY received_at LIMIT 1 FOR UPDATE SKIP LOCKED",
+            (max_attempts, lease_s),
         ).fetchone()
         if row is None:
             return None
-        delivery_id, event = str(row[0]), str(row[1])
-        payload: dict[str, Any] = row[2] if isinstance(row[2], dict) else json.loads(str(row[2]))
-        head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
-        decision = route(event, payload, is_our_commit=bool(head) and ledger.is_our_commit(conn, str(head)))
-        run_ids: list[str] = []
-        action = decision.action
-        if decision.action == "start_run" and decision.pr_number is not None and decision.head_sha:
-            action, run_ids = _start(conn, decision.repo, decision.pr_number, decision.head_sha, payload)
-        elif decision.action == "wake_run" and event in CI_EVENTS:
-            run_ids = _ci_targets(conn, event, decision.repo, payload)
-        elif decision.action == "wake_run":
-            run_ids = _active_runs(conn, decision.repo, decision.pr_number)
         conn.execute(
-            "UPDATE webhook_inbox SET processed_at = now(), run_id = %s WHERE delivery_id = %s",
-            (run_ids[0] if run_ids else None, delivery_id),
+            "UPDATE webhook_inbox SET attempts = attempts + 1, claimed_at = now() WHERE delivery_id = %s", (row[0],)
         )
+    return str(row[0])
+
+
+def _route(conn: Conn, event: str, payload: dict[str, Any]) -> tuple[str, list[str]]:
+    head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
+    decision = route(event, payload, is_our_commit=bool(head) and ledger.is_our_commit(conn, str(head)))
+    run_ids: list[str] = []
+    action: str = decision.action
+    if decision.action == "start_run" and decision.pr_number is not None and decision.head_sha:
+        action, run_ids = _start(conn, decision.repo, decision.pr_number, decision.head_sha, payload)
+    elif decision.action == "wake_run" and event in CI_EVENTS:
+        run_ids = _ci_targets(conn, event, decision.repo, payload)
+    elif decision.action == "wake_run":
+        run_ids = _active_runs(conn, decision.repo, decision.pr_number)
+    return action, run_ids
+
+
+def process_one(
+    conn: Conn, start: StartRun, wake: WakeRun, *, lease_s: float = LEASE_S, max_attempts: int = MAX_ATTEMPTS
+) -> Processed | None:
+    delivery_id = _claim(conn, lease_s, max_attempts)
+    if delivery_id is None:
+        return None
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT event, payload FROM webhook_inbox WHERE delivery_id = %s AND processed_at IS NULL FOR UPDATE",
+            (delivery_id,),
+        ).fetchone()
+        if row is None:
+            return Processed(delivery_id, "already_processed", None)
+        event = str(row[0])
+        payload: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(str(row[1]))
+        try:
+            with conn.transaction():  # a savepoint: a failure undoes only this delivery's work
+                action, run_ids = _route(conn, event, payload)
+                conn.execute(
+                    "UPDATE webhook_inbox SET processed_at = now(), claimed_at = NULL, run_id = %s"
+                    " WHERE delivery_id = %s",
+                    (run_ids[0] if run_ids else None, delivery_id),
+                )
+        except psycopg.OperationalError:
+            raise  # the connection itself is gone: nothing can be recorded, the lease runs out and it is retried
+        except Exception as exc:
+            # Keep the lease (claimed_at) as the back-off: retried after lease_s, dead after max_attempts.
+            log.warning("delivery %s failed: %s", delivery_id, exc)
+            conn.execute(
+                "UPDATE webhook_inbox SET last_error = %s WHERE delivery_id = %s",
+                (f"{type(exc).__name__}: {exc}"[:500], delivery_id),
+            )
+            action, run_ids = "failed", []
     # After commit: starting and waking are idempotent, so a crash here is repaired by the next sweep.
     for run_id in run_ids:
         if action == "start_run":
@@ -119,8 +173,17 @@ def process_one(conn: Conn, start: StartRun, wake: WakeRun) -> Processed | None:
     return Processed(delivery_id, action, run_ids[0] if run_ids else None)
 
 
-def drain(conn: Conn, start: StartRun, wake: WakeRun, limit: int = 100) -> list[Processed]:
+def drain(
+    conn: Conn,
+    start: StartRun,
+    wake: WakeRun,
+    limit: int = 100,
+    *,
+    lease_s: float = LEASE_S,
+    max_attempts: int = MAX_ATTEMPTS,
+) -> list[Processed]:
+    """Process up to `limit` deliveries. A delivery that fails is recorded and skipped: it never blocks the rest."""
     done: list[Processed] = []
-    while len(done) < limit and (item := process_one(conn, start, wake)) is not None:
+    while len(done) < limit and (item := process_one(conn, start, wake, lease_s=lease_s, max_attempts=max_attempts)):
         done.append(item)
     return done

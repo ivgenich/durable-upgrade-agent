@@ -22,10 +22,10 @@ pytestmark = [pytest.mark.docker, pytest.mark.integration]
 
 def _confined(own: set[str]) -> DockerFn:
     def docker_fn(args: list[str]) -> Completed:
-        if args[:2] in (["rm", "-f"], ["volume", "rm"]):
+        if args[:2] in (["rm", "-f"], ["volume", "rm"], ["network", "rm"]):
             assert set(args[2:]) - {"-f"} <= own, f"sweep tried to remove a foreign resource: {args}"
         result = real_docker(args)
-        if args[0] == "ps" or args[:2] == ["volume", "ls"]:
+        if args[0] == "ps" or args[:2] in (["volume", "ls"], ["network", "ls"]):
             kept = [n for n in result.output.split() if n in own]
             return Completed(result.exit_code, "\n".join(kept), result.duration_s, result.timed_out)
         return result

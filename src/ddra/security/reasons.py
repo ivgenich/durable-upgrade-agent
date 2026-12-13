@@ -18,6 +18,9 @@ class Reason(StrEnum):
     PROCESS_EXIT_ADDED = "process_exit_added"
     EARLY_RETURN_ADDED = "early_return_added"
     TRIVIAL_ASSERTION_ADDED = "trivial_assertion_added"
+    ASSERTION_WEAKENED = "assertion_weakened"
+    # Source behaviour: what non-test code may newly do (network, processes, eval, the environment).
+    EGRESS_ADDED = "egress_added"
     PROTECTED_PATH = "protected_path"
     INVALID_PATH = "invalid_path"
     # Lockfile preflight: what the bump PR asks us to install.
@@ -38,9 +41,13 @@ class Reason(StrEnum):
     DIFF_TRUNCATED = "diff_truncated"
     LONG_LINE = "long_line"
     PATCH_BYTES_TOO_LARGE = "patch_bytes_too_large"
+    HIDDEN_CHARS = "hidden_chars_added"
     SENSITIVE_PACKAGE_MAJOR = "sensitive_package_major"
     UNTOUCHED_IMPORTER = "untouched_importer"
     IMPORTER_SCAN_INCOMPLETE = "importer_scan_incomplete"
+    OUT_OF_SCOPE_EDIT = "out_of_scope_edit"
+    # Agent behaviour: what the model tried, even if the tool refused it.
+    PROTECTED_EDIT_ATTEMPTED = "protected_edit_attempted"
 
 
 @dataclass(frozen=True)

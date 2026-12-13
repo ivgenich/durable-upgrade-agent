@@ -1,0 +1,139 @@
+{
+ "schema_version": "1",
+ "source": {
+  "dataset": "DepBench (harbor task format), npm_and_yarn tasks whose bump changes a package-lock.json",
+  "archive_sha256": "00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d"
+ },
+ "cases": [
+  {
+   "task_id": "harvard-lil__js-wacz__41",
+   "package": "glob",
+   "old_version": "8.1.0",
+   "new_version": "10.3.3",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "license": "MIT",
+   "set": "trigger"
+  },
+  {
+   "task_id": "jo-sm__stylelint_d__709",
+   "package": "glob",
+   "old_version": "8.0.1",
+   "new_version": "10.2.6",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "license": "MIT",
+   "set": "trigger"
+  },
+  {
+   "task_id": "hexojs__hexo-uglify__147",
+   "package": "terser",
+   "old_version": "4.3.9",
+   "new_version": "5.3.0",
+   "image": "node:14-bullseye@sha256:c0bff0d29a742f40650d5f0305dd581351c10954e6cb6676fc96f47590b9666e",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "npm 6 install through the egress proxy failed once on 'busy' refusals, passed on a later run"
+  },
+  {
+   "task_id": "chris48s__v8r__22",
+   "package": "js-yaml",
+   "old_version": "3.14.0",
+   "new_version": "4.0.0",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "license": "MIT",
+   "set": "silent_break"
+  },
+  {
+   "task_id": "promptfoo__promptfoo__8808",
+   "package": "@opencode-ai/sdk",
+   "old_version": "1.4.3",
+   "new_version": "1.4.7",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "license": "MIT",
+   "set": "silent_break",
+   "note": "large repo: install ~80 s"
+  },
+  {
+   "task_id": "jo-sm__stylelint_d__185",
+   "package": "typescript",
+   "old_version": "4.3.5",
+   "new_version": "4.4.4",
+   "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
+   "license": "MIT",
+   "set": "trigger"
+  },
+  {
+   "task_id": "sequelize__umzug__428",
+   "package": "emittery",
+   "old_version": "0.7.2",
+   "new_version": "0.8.1",
+   "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
+   "license": "MIT",
+   "set": "trigger"
+  },
+  {
+   "task_id": "typescript-eslint__tslint-to-eslint-config__1192",
+   "package": "typescript",
+   "old_version": "4.3.5",
+   "new_version": "4.4.2",
+   "image": "node:12-bullseye@sha256:39a3111124caad4e785552f3dcb387caa1cd6749510530f289f107475be96b67",
+   "license": "MIT",
+   "set": "trigger"
+  },
+  {
+   "task_id": "mightyiam__eslint-config-love__2178",
+   "package": "eslint",
+   "old_version": "9.12.0",
+   "new_version": "9.35.0",
+   "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
+   "license": "MIT",
+   "set": "trigger"
+  }
+ ],
+ "pending": [],
+ "rejected": [
+  {
+   "task_id": "solana-labs__solana-program-library__4301",
+   "reason": "out of scope: human fix deletes stake-pool/js/src/utils/token.ts (a patch can only write files)"
+  },
+  {
+   "task_id": "promptfoo__promptfoo__9078",
+   "reason": "DepBench defect: environment/patches/manifest.patch is truncated (corrupt patch at line 189)"
+  },
+  {
+   "task_id": "dkhmelenko__autoapproval__343",
+   "reason": "out of scope: human fix edits .gitignore and lib/index.js.map (not writable)"
+  },
+  {
+   "task_id": "marocchino__sticky-pull-request-comment__305",
+   "reason": "out of scope: human fix edits dist/index.js.map, dist/licenses.txt (built output)"
+  },
+  {
+   "task_id": "nextcloud__spreed__6266",
+   "reason": "out of scope: human fix edits .vue files (not in the writable suffixes); AGPL-3.0"
+  },
+  {
+   "task_id": "nextcloud__spreed__9915",
+   "reason": "out of scope: human fix edits a .vue file; AGPL-3.0"
+  },
+  {
+   "task_id": "octokit__auth-oauth-app.js__137",
+   "reason": "out of scope: human fix edits README.md"
+  },
+  {
+   "task_id": "octokit__plugin-paginate-rest.js__226",
+   "reason": "out of scope: human fix edits README.md and a generated .json"
+  },
+  {
+   "task_id": "sequelize__umzug__572",
+   "reason": "out of scope: human fix edits .eslintrc.js (tool config)"
+  },
+  {
+   "task_id": "frctl__fractal__763",
+   "reason": "out of scope: its test command fetches mocha from the registry while the tests run (tests run with no network)"
+  },
+  {
+   "task_id": "opengovsg__askgovsg__150",
+   "reason": "out of scope: tests need sqlite3's native build, which needs install scripts (installs run with --ignore-scripts)"
+  }
+ ]
+}

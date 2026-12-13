@@ -15,6 +15,7 @@ from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.states import State
+from ddra.workflows.step_trace import annotate, traced
 
 SUCCESSOR_GRACE_S = 300.0  # how long GitHub may still show a superseded run's own head before we believe it
 
@@ -23,23 +24,28 @@ NEEDS_FOLDERS = frozenset({State.RECEIVED, State.PREFLIGHT, State.REPAIRING, Sta
 
 
 @DBOS.step()
+@traced
 def now_step() -> float:
     return time.time()
 
 
 @DBOS.step()
+@traced
 def policy_step() -> str:
     """Recorded once, so a config change between a crash and the restart cannot change a run's path."""
     return runtime.current().push_policy
 
 
 @DBOS.step()
+@traced
 def transition_step(run_id: str, state: str, reason: str | None = None, data: dict[str, Any] | None = None) -> None:
+    annotate(to=state, reason=reason)
     with connect(runtime.current().database_url) as conn:
         runs.transition(conn, run_id, State(state), reason=reason, data=data)
 
 
 @DBOS.step()
+@traced
 def fail_step(run_id: str, reason: str, detail: str) -> dict[str, str] | None:
     """End the run after an unexpected error: FAILED, unless the ledger shows it may have pushed (then NEEDS_HUMAN,
     never FAILED, which would free the PR for a second write). If the run had already ended, its actual ending.
@@ -79,6 +85,7 @@ def needs_work_folders(run_id: str) -> bool:
 
 
 @DBOS.step()
+@traced
 def cleanup_step(run_id: str, work: str) -> None:
     """Every ending removes the run's Docker volumes and host work folder (idempotent)."""
     checks.cleanup(run_id)
@@ -86,6 +93,7 @@ def cleanup_step(run_id: str, work: str) -> None:
 
 
 @DBOS.step()
+@traced
 @transient_retry
 def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
     """After a run is superseded, the PR's current head gets its own run (the new head's webhook was spent as a

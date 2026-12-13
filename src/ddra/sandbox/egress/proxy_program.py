@@ -1,0 +1,215 @@
+"""Allowlisting HTTP CONNECT proxy. Standard library only: the host runs it as `python -I -B -c <this source>`.
+
+Only `CONNECT registry.npmjs.org:443` is tunnelled: exact host, port 443, no IP literals, no other method (a plain
+HTTP request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
+tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host
+reads with `docker logs`; the first line is {"event": "ready"}.
+"""
+
+import asyncio
+import ipaddress
+import json
+import random
+import re
+import socket
+import sys
+from datetime import UTC, datetime
+
+ALLOWED_HOST = "registry.npmjs.org"
+ALLOWED_PORT = 443
+LISTEN_PORT = 3128
+MAX_HEADER_BYTES = 8192
+MAX_TUNNELS = 128
+SLOT_WAIT_S = 60  # a request waits this long for a free tunnel before it is refused as busy
+HEADER_TIMEOUT_S = 10
+CONNECT_TIMEOUT_S = 10  # per address tried
+CONNECT_TRIES = 3
+CONNECTS_IN_FLIGHT = 16
+IDLE_TIMEOUT_S = 30  # npm keeps idle keep-alive sockets open; each one holds a tunnel slot until this
+CHUNK = 65536
+_TARGET_RE = re.compile(r"^([A-Za-z0-9.-]{1,253}):([0-9]{1,5})$")
+
+
+def refusal(method: str, target: str) -> str | None:
+    """Why a request is refused, or None when it may be tunnelled."""
+    if method != "CONNECT":
+        return "method"
+    m = _TARGET_RE.fullmatch(target)
+    if m is None:
+        return "target"
+    host, port = m[1], int(m[2])
+    if _is_ip(host):
+        return "ip-literal"
+    if host != ALLOWED_HOST:
+        return "host"
+    if port != ALLOWED_PORT:
+        return "port"
+    return None
+
+
+def split_target(method: str, target: str) -> tuple[str, int]:
+    """The host and port a request names, for the log (best effort; never used to connect)."""
+    m = _TARGET_RE.fullmatch(target)
+    if method == "CONNECT" and m is not None:
+        return m[1], int(m[2])
+    hostport = target.split("://", 1)[-1].split("/", 1)[0]
+    host, _, port = hostport.rpartition(":")
+    if host and port.isdigit():
+        return host[:253], int(port)
+    return hostport[:253], 80 if "://" in target else 0
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return bool(re.fullmatch(r"[0-9.]+", host))  # 2130706433, 127.1: what inet_aton still reads as an address
+    return True
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def log(record: dict[str, object]) -> None:
+    sys.stdout.write(json.dumps(record, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+class HeaderTimeoutError(TimeoutError):
+    """The client sent no complete request head in time."""
+
+
+class ConnectTimeoutError(TimeoutError):
+    """The registry did not accept the upstream connection in time."""
+
+
+async def _global_addresses(host: str, port: int) -> list[str]:
+    """The host's global addresses, shuffled so tunnels spread over them; empty if it resolves only privately."""
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    found = list(dict.fromkeys(str(i[4][0]) for i in infos if ipaddress.ip_address(str(i[4][0])).is_global))
+    random.shuffle(found)
+    return found
+
+
+async def _global_address(host: str, port: int) -> str | None:
+    found = await _global_addresses(host, port)
+    return found[0] if found else None
+
+
+async def _connect(
+    addresses: list[str], port: int, connecting: asyncio.Semaphore
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open the upstream connection, at most CONNECTS_IN_FLIGHT at a time, trying up to CONNECT_TRIES addresses.
+
+    A real `npm ci` opens hundreds of tunnels in bursts; letting them all connect at once made connects time out on
+    Docker Desktop (measured on real DepBench installs), while a bounded number in flight goes through."""
+    async with connecting:
+        for address in addresses[:CONNECT_TRIES]:
+            try:
+                return await asyncio.wait_for(asyncio.open_connection(address, port), CONNECT_TIMEOUT_S)
+            except TimeoutError:
+                continue
+    raise ConnectTimeoutError
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, counter: list[int]) -> None:
+    try:
+        while data := await asyncio.wait_for(reader.read(CHUNK), IDLE_TIMEOUT_S):
+            counter[0] += len(data)
+            writer.write(data)
+            await writer.drain()
+    except TimeoutError, OSError:
+        pass
+    finally:
+        writer.close()
+
+
+async def _tunnel(
+    client_r: asyncio.StreamReader,
+    client_w: asyncio.StreamWriter,
+    host: str,
+    port: int,
+    connecting: asyncio.Semaphore,
+) -> int:
+    """Connect upstream, answer 200, copy both ways. Returns bytes moved; -1 when upstream was refused."""
+    addresses = await _global_addresses(host, port)
+    if not addresses:
+        return -1
+    up_r, up_w = await _connect(addresses, port, connecting)
+    client_w.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+    await client_w.drain()
+    up, down = [0], [0]
+    await asyncio.gather(_pipe(client_r, up_w, up), _pipe(up_r, client_w, down))
+    return up[0] + down[0]
+
+
+class Proxy:
+    def __init__(self) -> None:
+        self.slots = asyncio.Semaphore(MAX_TUNNELS)
+        self.connecting = asyncio.Semaphore(CONNECTS_IN_FLIGHT)
+
+    async def _take_slot(self) -> bool:
+        """Wait for a free tunnel slot; False when none frees up within SLOT_WAIT_S."""
+        try:
+            await asyncio.wait_for(self.slots.acquire(), SLOT_WAIT_S)
+        except TimeoutError:
+            return False
+        return True
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        record: dict[str, object] = {"event": "request", "time": _now(), "host": "", "port": 0}
+        record |= {"allowed": False, "bytes": 0}
+        try:
+            try:
+                head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEADER_TIMEOUT_S)
+            except TimeoutError as exc:
+                raise HeaderTimeoutError from exc
+            method, target = _request_line(head)
+            record["host"], record["port"] = split_target(method, target)
+            reason = refusal(method, target)
+            if reason is None and not await self._take_slot():
+                reason = "busy"
+            if reason is not None:
+                record["reason"] = reason
+                writer.write(_status(405 if reason == "method" else 403))
+                return
+            try:
+                moved = await _tunnel(reader, writer, ALLOWED_HOST, ALLOWED_PORT, self.connecting)
+            finally:
+                self.slots.release()
+            if moved < 0:
+                record["reason"] = "upstream-address"
+                writer.write(_status(403))
+                return
+            record["allowed"], record["bytes"] = True, moved
+        except (TimeoutError, OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
+            record["reason"] = f"error:{type(exc).__name__}"
+            writer.write(_status(400))
+        finally:
+            log(record)
+            writer.close()
+
+
+def _request_line(head: bytes) -> tuple[str, str]:
+    parts = head.split(b"\r\n", 1)[0].decode("ascii").split(" ")
+    if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
+        raise ValueError("bad request line")
+    return parts[0], parts[1]
+
+
+def _status(code: int) -> bytes:
+    text = {400: "Bad Request", 403: "Forbidden", 405: "Method Not Allowed"}[code]
+    return f"HTTP/1.1 {code} {text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode()
+
+
+async def main() -> None:
+    proxy = Proxy()
+    server = await asyncio.start_server(proxy.handle, "0.0.0.0", LISTEN_PORT, limit=MAX_HEADER_BYTES)  # noqa: S104
+    log({"event": "ready", "time": _now(), "port": LISTEN_PORT})
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

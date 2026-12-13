@@ -1,7 +1,9 @@
 """Install dependencies once per run and run the project's checks offline, each in a fresh volume.
 
-install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore-scripts` with network, user
-and global npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply;
+install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore-scripts` with user and global
+npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply. The install
+container sits on the run's internal network; its only way out is the allowlisting proxy (sandbox.egress_proxy),
+which tunnels to registry.npmjs.org:443 and nothing else, and whose log comes back as `CheckResult.egress`.
 node_modules exported to a host snapshot the agent can read. run_check: fresh volume <- tree + edits + node_modules;
 `--network none`.
 """
@@ -9,9 +11,19 @@ node_modules exported to a host snapshot the agent can read. run_check: fresh vo
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import volumes
+from ddra.sandbox import egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.sandbox.docker_runner import OUTPUT_LIMIT, VOLUME_MOUNT, Completed, Mount, RunSpec, resource_name, run
+from ddra.sandbox.docker_runner import (
+    HOST_GRACE_S,
+    OUTPUT_LIMIT,
+    VOLUME_MOUNT,
+    Completed,
+    Mount,
+    RunSpec,
+    resource_name,
+    run,
+)
+from ddra.sandbox.egress.records import EgressRecord
 
 INSTALL_CMD = "npm ci --ignore-scripts --no-audit --no-fund --userconfig=/ddra-none/user-npmrc"
 # A repo's .npmrc could point installs at another registry, add auth headers or set options such as script-shell.
@@ -32,6 +44,7 @@ class CheckResult:
     output_tail: str
     duration_s: float
     timed_out: bool
+    egress: tuple[EgressRecord, ...] = ()  # install only: every request the proxy saw
 
     @property
     def passed(self) -> bool:
@@ -63,17 +76,22 @@ def install(
     """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
-    spec = RunSpec(
-        name=resource_name(run_id, "install"),
-        image=image,
-        mounts=(Mount(volume, VOLUME_MOUNT),),
-        script=_script(command, 2000),
-        timeout_s=timeout_s,
-        network="bridge",
-        run_id=run_id,
-        env=INSTALL_ENV,
-    )
-    result = _result(run(spec), 2000)
+    name = resource_name(run_id, "install")
+    lifetime_s = timeout_s + 2 * HOST_GRACE_S
+    with egress_proxy.session(run_id, lifetime_s=lifetime_s, attached=(name,)) as egress:
+        spec = RunSpec(
+            name=name,
+            image=image,
+            mounts=(Mount(volume, VOLUME_MOUNT),),
+            script=_script(command, 2000),
+            timeout_s=timeout_s,
+            network=egress.network,
+            run_id=run_id,
+            env=INSTALL_ENV + egress.env,
+        )
+        done = run(spec)
+        log = egress.records()
+    result = CheckResult(done.exit_code, done.output[-2000:], done.duration_s, done.timed_out, egress=log)
     if result.passed:
         tree.deps_snapshot = volumes.export_node_modules(volume, snapshot_dir, run_id=run_id)
     return result

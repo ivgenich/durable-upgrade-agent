@@ -52,7 +52,7 @@ Terms used below:
 | Publisher + ledger | Write one commit with `createCommitOnBranch`; reconcile before any retry. | `src/ddra/publish/publisher.py`, `ledger.py`, `src/ddra/github/commits.py` |
 | Observe | Read CI status and review state for our commit. | `src/ddra/github/observe.py` |
 | Live runner | Run one real PR by polling, no webhook needed (the scratch-repo demo). | `src/ddra/live/run_pr.py`, `github_app.py`, `setup_app.py` |
-| Tracing | Planned (Release 2): a JSONL span file per run. The writer exists but no run calls it. | `src/ddra/core/tracing.py` |
+| Tracing | One JSONL span file per run, `<work_dir>/traces/<run>.spans.jsonl`: a span per executed step (name, run, workflow and step id, attempt, start, end, outcome, and small attributes such as a model call's tokens and cost; never prompts or file contents). Written when a step body runs, so a replay does not trace completed steps again. Optional OTLP export: `DDRA_OTLP_ENDPOINT=http://collector:4318 python -m ddra.core.trace_export <files>` (OTLP/HTTP JSON, no extra dependency). | `src/ddra/core/tracing.py`, `src/ddra/workflows/step_trace.py`, `src/ddra/core/trace_export.py` |
 
 ## The PR flow
 
@@ -205,7 +205,7 @@ and the PR head has not moved.
 | Where | What |
 |---|---|
 | One Python process (`ddra-serve`, FastAPI + uvicorn) | Webhook endpoint, drainer, DBOS workflows and steps, agent loop, canonical tree, publisher. Holds the GitHub App key path and tokens. |
-| Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (`src/ddra/storage/schema.sql`). The schema also creates an `evidence` table that no code writes yet. |
+| Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (`src/ddra/storage/schema.sql`). `evidence` keeps what verification saw (base/head/patched check results, the patch hashes, the gate findings), each row also named in the run's audit events. |
 | Docker on the same host | Install and test containers, plus `alpine:3.23` helpers for volumes. Started through the `docker` CLI, never a shell. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |

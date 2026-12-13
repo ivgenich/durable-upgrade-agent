@@ -5,6 +5,7 @@ from typing import Any
 
 import psycopg
 
+from ddra.approval import summary_scope
 from ddra.approval.diff import MAX_CHARS, cap, visible
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -61,7 +62,7 @@ def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "")
             "",
             "#### The agent's own summary (model-written, unverified; the patch above is what counts)",
             "",
-            *_block(_summary(summary), "text"),
+            *_block(_summary(summary) + visible(summary_scope.note(summary, diff_text)), "text"),
         ]
     return "\n".join(lines) + "\n"
 

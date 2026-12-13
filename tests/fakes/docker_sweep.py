@@ -12,10 +12,11 @@ from ddra.sandbox.docker_runner import LABEL, RUN_LABEL_KEY, Completed
 
 @dataclass
 class FakeDocker:
-    """Answers ps / volume ls / inspect / rm the way the docker CLI does, and records every removal."""
+    """Answers ps / volume ls / network ls / inspect / rm the way the docker CLI does, and records every removal."""
 
     containers: dict[str, dict[str, object]] = field(default_factory=dict)  # id -> inspect JSON
     volumes: dict[str, dict[str, object]] = field(default_factory=dict)  # name -> inspect JSON
+    networks: dict[str, dict[str, object]] = field(default_factory=dict)  # id -> inspect JSON
     removed: list[str] = field(default_factory=list)
 
     def add_container(self, cid: str, name: str, created: str, run_key: str | None = None) -> None:
@@ -26,12 +27,24 @@ class FakeDocker:
         labels = {"ddra": "1", **({RUN_LABEL_KEY: run_key} if run_key else {})}
         self.volumes[name] = {"Name": name, "CreatedAt": created, "Labels": labels}
 
+    def add_network(self, nid: str, name: str, created: str, run_key: str | None = None) -> None:
+        labels = {"ddra": "1", **({RUN_LABEL_KEY: run_key} if run_key else {})}
+        self.networks[nid] = {"Id": nid, "Name": name, "Created": created, "Labels": labels}
+
     def __call__(self, args: list[str]) -> Completed:
         match args:
             case ["ps", "-aq", "--no-trunc", "--filter", f] if f == f"label={LABEL}":
                 return _ok("\n".join(self.containers))
             case ["volume", "ls", "-q", "--filter", f] if f == f"label={LABEL}":
                 return _ok("\n".join(self.volumes))
+            case ["network", "ls", "-q", "--no-trunc", "--filter", f] if f == f"label={LABEL}":
+                return _ok("\n".join(self.networks))
+            case ["network", "inspect", nid]:
+                return _found(self.networks.get(nid))
+            case ["network", "rm", nid]:
+                net = self.networks.pop(nid, None)
+                self.removed.append(str(net["Name"]) if net else nid)
+                return _ok("")
             case ["container", "inspect", cid]:
                 return _found(self.containers.get(cid))
             case ["volume", "inspect", name]:

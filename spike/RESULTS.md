@@ -41,6 +41,8 @@ Findings that change the design:
 - **The human fix never edits package.json or the lockfile in any of DepBench's 67 npm/yarn/pnpm tasks**
   (the solution manifest patch equals the bump patch in 67/67). Our "agent may not edit manifests" rule costs no cases.
 - Package-manager split of the 67: 29 npm lockfile, 30 yarn, 8 pnpm. Release 1 is npm-only → 29 candidates
+  - Corrected in Release 2: 29 counted repos that *have* an npm lockfile. Only 20 tasks have a bump that changes it
+    (9 more change package.json only). The real corpus is built from those 20; see `benchmarks/real/manifest.json`.
   ("68 npm" from the planners was wrong).
 - `--ignore-scripts` did not break either case (js-wacz has one package with an install script, `nice-napi`, unused by the tests).
 - DepBench images are old Node (12–24, bullseye). We use the task's pinned image; images are ~1 GB each on first pull.

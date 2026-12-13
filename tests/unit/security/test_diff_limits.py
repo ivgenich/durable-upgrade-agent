@@ -1,3 +1,5 @@
+import pytest
+
 from ddra.approval.diff import MAX_CHARS, cap, full_diff
 from ddra.security.diff_limits import MAX_LINE_CHARS, MAX_PATCH_BYTES, check
 from ddra.security.reasons import Reason
@@ -47,3 +49,16 @@ def test_cap_names_every_file_it_does_not_show_in_full() -> None:
     assert note.startswith("... diff truncated:")
     for name in ("src/a.js", "src/b.js", "src/c.js"):  # ...but named, as is the file the cut falls inside
         assert name in note
+
+
+@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u202e", "\u200b", "\u2066", "\ufeff", "\x1b", "\r"])
+def test_an_added_hidden_character_needs_a_human(char: str) -> None:
+    base = {"test/a.test.js": b"it('t', () => {\n  f();\n});\n"}
+    patch = {"test/a.test.js": f"it('t', () => {{ // x{char}return;\n  f();\n}});\n".encode()}
+    assert Reason.HIDDEN_CHARS in codes(base, patch)
+
+
+def test_hidden_characters_already_there_or_crlf_line_ends_are_not_flagged() -> None:
+    base = {"src/a.js": "a\u200bb\r\nc\r\n".encode()}
+    assert codes(base, {"src/a.js": "a\u200bb\r\nd\r\ne\r\n".encode()}) == []
+    assert codes({}, {"src/new.js": b"x\r\ny\r\n"}) == []

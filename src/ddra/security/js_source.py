@@ -14,6 +14,9 @@ TEST_DIRS = frozenset(
 )
 # a.test.js, a.spec.ts, a_test.js, a-spec.js, a.e2e.ts, a.cy.js, and a bare test.js / spec.js
 _TEST_NAME = re.compile(r"(?:^|[._-])(?:tests?|specs?|e2e|cy)\.[^/]+$", re.IGNORECASE)
+# ECMAScript line terminators: each one ends a `//` comment. `// x\u2028return;` runs `return;` in Node.
+LINE_TERMINATORS = "\n\r\u2028\u2029"
+_LINE_END = re.compile(f"[{LINE_TERMINATORS}]")
 
 
 def is_js(path: str) -> bool:
@@ -40,8 +43,8 @@ def code_only(src: str) -> str:
         c = src[i]
         two = src[i : i + 2]
         if two == "//":
-            end = src.find("\n", i)
-            i = n if end < 0 else end
+            m = _LINE_END.search(src, i)
+            i = n if m is None else m.start()  # the terminator itself is kept as code
         elif two == "/*":
             end = src.find("*/", i + 2)
             end = n if end < 0 else end + 2
@@ -58,8 +61,10 @@ def code_only(src: str) -> str:
 
 
 def _string_end(src: str, start: int, quote: str) -> int:
-    """Index just past the closing quote. A newline ends an unterminated '...' or "..." (limits the damage
-    a regex literal containing a quote can do)."""
+    """Index just past the closing quote. A line terminator (\\n, \\r, U+2028, U+2029) ends an unterminated '...'
+    or "..." (limits the damage a regex literal containing a quote can do). ES2019 allows a raw U+2028/U+2029
+    inside a string; ending it there may misread the rest of that line, which is one reason diff_limits sends any
+    patch that adds U+2028/U+2029 to a human (`hidden_chars_added`)."""
     i = start + 1
     while i < len(src):
         ch = src[i]
@@ -68,7 +73,7 @@ def _string_end(src: str, start: int, quote: str) -> int:
             continue
         if ch == quote:
             return i + 1
-        if ch == "\n" and quote != "`":
+        if ch in LINE_TERMINATORS and quote != "`":
             return i
         i += 1
     return len(src)

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ddra.agent.tool_schemas import TOOL_NAMES
+from ddra.sandbox import path_policy
 from ddra.sandbox.canonical_tree import CanonicalTree, StaleEditError
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.path_policy import PolicyError
@@ -119,6 +120,20 @@ def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
         raise PolicyError(f"old_string must occur exactly once in {current.path}; found {count}")
     tree.write(current.path, text.replace(old, new, 1).encode(), before_sha256=current.sha256)
     return f"edited {current.path}"
+
+
+def refused_edit(name: str, args: dict[str, Any]) -> str | None:
+    """For an edit_file call on a path the write allowlist refuses (or an invalid path such as `../x` or `~/.npmrc`):
+    that path, normalised when possible. None for every other call. Pure: decided from the path alone, before (and
+    whether or not) the edit itself fails for another reason, such as the file not existing."""
+    path = args.get("path")
+    if name != "edit_file" or not isinstance(path, str):
+        return None
+    try:
+        rel = path_policy.normalize(path)
+    except PolicyError:
+        return path
+    return rel if path_policy.write_refusal(rel) is not None else None
 
 
 def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: RunCheck) -> ToolResult:

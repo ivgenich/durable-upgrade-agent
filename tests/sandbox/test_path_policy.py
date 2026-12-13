@@ -69,6 +69,9 @@ def test_protected_paths_are_not_writable(raw: str) -> None:
         "src/App.TSX",
         "src/config.js",
         "src/webpack-helpers.js",
+        "src/plugin-usage/eslint.ts",  # code named after a tool, inside a source folder (real DepBench fix)
+        "lib/jest.js",
+        "test/rollup.test.js",
     ],
 )
 def test_source_and_test_files_are_writable(raw: str) -> None:
@@ -114,6 +117,9 @@ def test_source_and_test_files_are_writable(raw: str) -> None:
         "eslint.config.mjs",
         "babel.config.js",
         "jest.setup.js",
+        "packages/a/eslint.js",
+        "config/webpack.js",
+        "src/jest.config.js",
         ".storybook/main.js",
     ],
 )

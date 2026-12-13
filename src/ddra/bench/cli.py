@@ -1,4 +1,8 @@
-"""ddra-bench: score a directory of run records offline. No model, Docker or network."""
+"""ddra-bench: score run records offline (`score`), run a suite (`run`), validate a suite's cases (`cases validate`).
+
+`score` needs no model, Docker or network. `cases validate --suite synthetic` runs node on the host (our own
+vendored fixtures only); `--suite real` fetches the pinned repos and runs them in the Docker sandbox.
+"""
 
 import argparse
 import json
@@ -6,7 +10,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ddra.bench import run_cli
+from ddra.bench import cases_cli, run_cli
+from ddra.bench.injection import cli as injection_cli
 from ddra.bench.records import load_dir
 from ddra.bench.score import score
 
@@ -46,13 +51,19 @@ def _parser() -> argparse.ArgumentParser:
     sc.add_argument("--check", type=Path, metavar="EXPECTED", help="exit 1 if the score differs from this file")
     sc.add_argument("--write", type=Path, metavar="EXPECTED", help="write the score to this file")
     run_cli.add_parser(sub)
+    injection_cli.add_parser(sub)
+    cases_cli.add_parser(sub)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "injection":
+        return injection_cli.main(args)
     if args.command == "run":
         return run_cli.main(args)
+    if args.command == "cases":
+        return cases_cli.main(args)
     result = score(load_dir(args.runs_dir))
     print(to_json(result), end="")
     if args.write is not None:

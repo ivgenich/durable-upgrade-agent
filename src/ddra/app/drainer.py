@@ -16,6 +16,7 @@ from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.storage.inbox_processor import Processed, drain
+from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S as SUCCESSOR_GRACE_S
 from ddra.workflows.run_steps import create_successor
@@ -42,7 +43,9 @@ class Drainer:
         cleanup: Callable[[str], object] = checks.cleanup,
         successor: Successor = create_successor,
         workflows: Workflows | None = None,
+        inbox_retention_days: float = RETENTION_DAYS,
     ) -> None:
+        self._retention_days = inbox_retention_days
         self._url = database_url
         if workflows is None:
             dbos = isinstance(engine, DBOSEngine)
@@ -60,6 +63,14 @@ class Drainer:
     def run_once(self) -> list[Processed]:
         with connect(self._url) as conn:
             return drain(conn, self._engine.start, self._engine.wake)
+
+    def sweep_inbox(self) -> Swept:
+        """Mark deliveries that used up their attempts dead (audited) and delete processed rows past retention."""
+        with connect(self._url) as conn:
+            swept = sweep(conn, retention_days=self._retention_days)
+        if swept.dead:
+            log.error("inbox deliveries marked dead after repeated failures: %s", swept.dead)
+        return swept
 
     def resume_active(self) -> int:
         """For every non-terminal run: start its workflow if it never started (a crash between commit and start), or
@@ -114,7 +125,8 @@ class Drainer:
             return
         if ended is not None:
             self._cleanup(run_id)
-            log.warning("run %s: workflow %s; marked %s (%s)", run_id, status, ended[0], ended[1])
+            error = info.error if info else None
+            log.error("run %s: workflow %s; marked %s (%s); error: %s", run_id, status, ended[0], ended[1], error)
 
     @staticmethod
     def _end_unhealthy(conn: Conn, run_id: str, status: str, info: WorkflowInfo | None) -> tuple[State, str] | None:
@@ -184,3 +196,7 @@ class Drainer:
                     await asyncio.to_thread(self.resume_active)
                 except Exception:
                     log.exception("resume pass failed")
+                try:
+                    await asyncio.to_thread(self.sweep_inbox)
+                except Exception:
+                    log.exception("inbox sweep failed")

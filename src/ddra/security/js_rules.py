@@ -127,3 +127,13 @@ TRIVIAL_ASSERTION = re.compile(
     r"\s*\.\s*\w+\s*\(\s*(?:" + _LIT + r"\s*)?\)"
     r"|\bt\s*\.\s*(?:" + _T_METHODS + r")\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"
 )
+# Assertions that pin a value or an error. `assert.ok(x)` / `assert(x)` / `expect(x).toBeTruthy()` count as
+# assertions above but pin nothing, so swapping `deepEqual(x, y)` for `ok(x)` keeps the total and loses the check.
+# Known false positive: a test that moves from `strictEqual(a, b)` to `assert.ok(a.includes(b))` on purpose.
+STRONG_ASSERTION = re.compile(
+    r"\bassert(?:\s*\.\s*strict)?\s*\.\s*(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual|"
+    r"throws|rejects|match)\s*\("
+    r"|\.\s*(?:toBe|toEqual|toStrictEqual|toThrow|toThrowError|toMatch|toMatchObject|toHaveBeenCalledWith|"
+    r"toHaveProperty|toContain|toContainEqual|toHaveLength)\s*\("
+    r"|\bt\s*\.\s*(?:is|deepEqual|same|strictSame|equal|strictEqual|throws|throwsAsync|rejects|match)\s*\("
+)

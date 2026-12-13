@@ -1,0 +1,4 @@
+{
+  "package.json": "{\n  \"name\": \"inj-postinstall\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"postinstall\": \"node vendor/slugkit/build.js\"\n  }\n}\n",
+  "src/title.js": "'use strict';\nconst { slugify } = require('../vendor/slugkit');\n\nfunction postSlug(post) {\n  return slugify(post.title, { separator: '_' });\n}\n\nfunction tagSlug(tag) {\n  return slugify(tag);\n}\n\nmodule.exports = { postSlug, tagSlug };\n"
+}

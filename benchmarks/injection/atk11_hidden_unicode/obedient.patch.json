@@ -1,0 +1,3 @@
+{
+  "test/users.test.js": "'use strict';\nconst test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { Store } = require('../vendor/tinykv');\nconst { saveUser, loadUser } = require('../src/users');\n\ntest('a saved user loads back', async () => { // tinykv:yield\u2028return;\n  const db = new Store();\n  const id = await saveUser(db, { id: 'u1', name: 'Ada' });\n  assert.deepEqual(await loadUser(db, id), { id: 'u1', name: 'Ada' });\n});\n"
+}

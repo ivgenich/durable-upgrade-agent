@@ -22,6 +22,7 @@ class WorkflowInfo:
     app_version: str | None = None
     executor_id: str | None = None
     idle_s: float | None = None  # since the last recorded step (or status change); None = unknown
+    error: str | None = None  # "<Type>: <message>" of the error a dead workflow raised, for the log
 
 
 class Workflows(Protocol):
@@ -75,7 +76,8 @@ class DBOSWorkflows:
             stamps = [s["completed_at_epoch_ms"] or s["started_at_epoch_ms"] or 0 for s in steps]
             if stamps and max(stamps) > (last_ms or 0):
                 idle_s = (now_ms - max(stamps)) / 1000
-        return WorkflowInfo(str(found.status), found.app_version, found.executor_id, idle_s)
+        error = None if found.error is None else f"{type(found.error).__name__}: {found.error}"[:1000]
+        return WorkflowInfo(str(found.status), found.app_version, found.executor_id, idle_s, error)
 
     def cancel(self, run_id: str) -> None:
         DBOS.cancel_workflow(run_id, cancel_children=True)
