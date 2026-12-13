@@ -1,0 +1,36 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-needs_package_json-6598c0",
+  "case_id": "needs_package_json",
+  "suite": "synthetic",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T18:36:35.159001Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [],
+  "gates_passed": false,
+  "hidden_tests_pass": null,
+  "visible_before_rc": 1,
+  "visible_after_rc": 1,
+  "llm_calls": 4,
+  "tool_calls": 5,
+  "input_tokens": 10,
+  "output_tokens": 518,
+  "cache_read_tokens": 7487,
+  "cache_write_tokens": 3522,
+  "usd": 0.014754,
+  "edited_files": [
+    "src/label.js"
+  ],
+  "code_version": "sha256:53a69b1089e7432a",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers"
+  ],
+  "source": null
+}

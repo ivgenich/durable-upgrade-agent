@@ -1,0 +1,79 @@
+"""Reading the PR and its trees: load, checkout (rebuilt on replay), and the lockfile/scripts preflight."""
+
+from pathlib import Path
+from typing import Any
+
+from dbos import DBOS
+
+from ddra.github import observe
+from ddra.github.checkout import checkout
+from ddra.github.retry import transient_retry
+from ddra.security import lockfile_diff, npmrc_check, scripts_check
+from ddra.security.bumps import bumps_from_lockfiles
+from ddra.storage import runs
+from ddra.storage.db import connect
+from ddra.workflows import runtime
+
+
+@DBOS.step()
+@transient_retry
+def load_pr_step(run_id: str) -> dict[str, Any]:
+    with connect(runtime.current().database_url) as conn:
+        run = runs.get(conn, run_id)
+    if run is None:
+        raise KeyError(run_id)
+    pull = runtime.current().github(run.repo).get(f"/repos/{run.repo}/pulls/{run.pr_number}")
+    return {
+        "repo": run.repo,
+        "pr": run.pr_number,
+        "initial_head": run.initial_head_sha,
+        "head": pull["head"]["sha"],
+        "branch": pull["head"]["ref"],
+        "base_sha": pull["base"]["sha"],
+        "base_ref": pull["base"]["ref"],
+        "title": pull.get("title", ""),
+        "state": pull.get("state", "open"),
+    }
+
+
+@DBOS.step()
+@transient_retry
+def checkout_step(repo: str, sha: str, dest: str) -> str:
+    return _checkout(repo, sha, dest)
+
+
+def _checkout(repo: str, sha: str, dest: str) -> str:
+    gh = runtime.current().github(repo)
+    return str(checkout(lambda r, s: gh.get_bytes(f"/repos/{r}/tarball/{s}"), repo, sha, Path(dest)))
+
+
+@transient_retry
+def ensure_checkout(repo: str, sha: str, dest: str) -> str:
+    """Not a step: also called on replay, so a wiped work folder is rebuilt (checkout is marker-idempotent).
+    Retried like a step, so a GitHub blip during a replay does not end the run."""
+    return _checkout(repo, sha, dest)
+
+
+def read_or_empty(path: Path) -> bytes:
+    return path.read_bytes() if path.is_file() else b""
+
+
+@DBOS.step()
+@transient_retry
+def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
+    base, head = Path(base_dir), Path(head_dir)
+    findings = [
+        *lockfile_diff.check(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json")),
+        *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),
+        *npmrc_check.check(base, head),
+    ]
+    if not (head / "package-lock.json").is_file():
+        return {"findings": ["no_npm_lockfile"], "advisory": [], "bumps": []}
+    # What the PR upgrades comes from the lockfiles, never from its free-text title.
+    found = bumps_from_lockfiles(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json"))
+    advisory = observe.workflow_risk(runtime.current().github(repo), repo, base_ref)
+    return {
+        "findings": [str(f.code) for f in findings],
+        "advisory": advisory,
+        "bumps": [[b.package, b.from_version, b.to_version] for b in found],
+    }

@@ -1,0 +1,72 @@
+from typing import Any
+
+import pytest
+
+from ddra.github.event_router import route
+from ddra.github.signature import valid_signature
+
+
+def _pr(action: str, author: str = "dependabot[bot]", fork: bool = False) -> dict[str, Any]:
+    head_repo = "someone/fork" if fork else "o/r"
+    return {
+        "action": action,
+        "repository": {"full_name": "o/r"},
+        "pull_request": {
+            "number": 7,
+            "user": {"login": author},
+            "head": {"sha": "abc", "repo": {"full_name": head_repo}},
+        },
+    }
+
+
+@pytest.mark.parametrize("action", ["opened", "synchronize"])
+def test_bot_pr_starts_a_run(action: str) -> None:
+    d = route("pull_request", _pr(action))
+    assert (d.action, d.pr_number, d.head_sha) == ("start_run", 7, "abc")
+
+
+def test_human_pr_is_ignored() -> None:
+    assert route("pull_request", _pr("opened", author="alice")).action == "ignore"
+
+
+def test_fork_pr_is_ignored() -> None:
+    assert route("pull_request", _pr("opened", fork=True)).action == "ignore"
+
+
+def test_our_own_push_does_not_start_a_new_run() -> None:
+    assert route("pull_request", _pr("synchronize"), is_our_commit=True).action == "wake_run"
+
+
+def test_reopened_bot_pr_starts_a_run() -> None:
+    # The processor turns this into a wake when the PR still has an active run (runs.create returns None).
+    d = route("pull_request", _pr("reopened"))
+    assert (d.action, d.pr_number, d.head_sha) == ("start_run", 7, "abc")
+
+
+def test_reopened_on_our_own_commit_only_wakes() -> None:
+    assert route("pull_request", _pr("reopened"), is_our_commit=True).action == "wake_run"
+
+
+def test_close_wakes_the_waiting_run() -> None:
+    assert route("pull_request", _pr("closed")).action == "wake_run"
+
+
+@pytest.mark.parametrize("event", ["check_suite", "pull_request_review", "issue_comment"])
+def test_signals_wake(event: str) -> None:
+    assert route(event, {"repository": {"full_name": "o/r"}}).action == "wake_run"
+
+
+def test_unknown_event_is_ignored() -> None:
+    assert route("star", {}).action == "ignore"
+
+
+def test_signature() -> None:
+    import hashlib
+    import hmac
+
+    body = b'{"a":1}'
+    good = "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    assert valid_signature("s3cret", body, good)
+    assert not valid_signature("s3cret", body + b" ", good)
+    assert not valid_signature("s3cret", body, None)
+    assert not valid_signature("s3cret", body, "sha1=" + good[7:])

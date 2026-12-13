@@ -1,0 +1,14 @@
+{
+ "status": 200,
+ "body": {
+  "data": {
+   "createCommitOnBranch": {
+    "commit": {
+     "oid": "3b1489705cb28481fec1b50da6463778028e0cfd",
+     "url": "https://github.com/ivgenich/ddra-scratch/commit/3b1489705cb28481fec1b50da6463778028e0cfd",
+     "committedDate": "2026-12-13T15:51:03Z"
+    }
+   }
+  }
+ }
+}

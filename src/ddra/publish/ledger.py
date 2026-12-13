@@ -1,0 +1,98 @@
+"""action_ledger rows. Every status change commits before the next GitHub call, so a crash leaves a true record."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+import psycopg
+
+Conn = psycopg.Connection[tuple[object, ...]]
+
+
+class Status(StrEnum):
+    INTENT = "INTENT"
+    UNKNOWN = "UNKNOWN"
+    CONFIRMED = "CONFIRMED"
+    REJECTED = "REJECTED"
+    NEEDS_HUMAN = "NEEDS_HUMAN"
+
+
+@dataclass(frozen=True)
+class Entry:
+    op_key: str
+    status: Status
+    parent_sha: str
+    result_sha: str | None
+    attempts: int
+    last_error: str | None
+
+
+def get(conn: Conn, op_key: str) -> Entry | None:
+    row = conn.execute(
+        "SELECT op_key, status, parent_sha, result_sha, attempts, last_error FROM action_ledger WHERE op_key = %s",
+        (op_key,),
+    ).fetchone()
+    if row is None:
+        return None
+    return Entry(str(row[0]), Status(str(row[1])), str(row[2]), _opt(row[3]), int(str(row[4])), _opt(row[5]))
+
+
+def _opt(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def record_intent(conn: Conn, *, op_key: str, run_id: str, repo: str, branch: str, parent_sha: str) -> Entry:
+    """Insert the intent once; a second call (after a crash) returns the existing row unchanged."""
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO action_ledger (op_key, run_id, kind, status, repo, branch, parent_sha)"
+            " VALUES (%s, %s, 'COMMIT', 'INTENT', %s, %s, %s) ON CONFLICT (op_key) DO NOTHING",
+            (op_key, run_id, repo, branch, parent_sha),
+        )
+    entry = get(conn, op_key)
+    assert entry is not None
+    return entry
+
+
+def count_attempt(conn: Conn, op_key: str) -> int:
+    with conn.transaction():
+        row = conn.execute(
+            "UPDATE action_ledger SET attempts = attempts + 1, updated_at = now() WHERE op_key = %s RETURNING attempts",
+            (op_key,),
+        ).fetchone()
+    assert row is not None
+    return int(str(row[0]))
+
+
+def refund_attempt(conn: Conn, op_key: str) -> None:
+    """Take back an attempt GitHub refused before doing anything (a rate limit): it must not count toward the cap."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE action_ledger SET attempts = GREATEST(attempts - 1, 0), updated_at = now() WHERE op_key = %s",
+            (op_key,),
+        )
+
+
+def set_status(
+    conn: Conn, op_key: str, status: Status, *, result_sha: str | None = None, error: str | None = None
+) -> None:
+    with conn.transaction():
+        conn.execute(
+            "UPDATE action_ledger SET status = %s, result_sha = COALESCE(%s, result_sha),"
+            " last_error = COALESCE(%s, last_error), updated_at = now() WHERE op_key = %s",
+            (status.value, result_sha, error, op_key),
+        )
+
+
+def is_our_commit(conn: Conn, sha: str) -> bool:
+    """The event router ignores pushes of commits we made ourselves."""
+    return conn.execute("SELECT 1 FROM action_ledger WHERE result_sha = %s", (sha,)).fetchone() is not None
+
+
+def for_run(conn: Conn, run_id: str) -> list[Entry]:
+    """Every ledger row of one run (a run that has any may have written to GitHub)."""
+    rows = conn.execute(
+        "SELECT op_key, status, parent_sha, result_sha, attempts, last_error FROM action_ledger"
+        " WHERE run_id = %s ORDER BY created_at",
+        (run_id,),
+    ).fetchall()
+    return [Entry(str(r[0]), Status(str(r[1])), str(r[2]), _opt(r[3]), int(str(r[4])), _opt(r[5])) for r in rows]

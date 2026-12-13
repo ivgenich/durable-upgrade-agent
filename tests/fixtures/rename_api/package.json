@@ -1,0 +1,7 @@
+{
+  "name": "rename-api-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fixture: the vendored library renamed oldFormat() to format() in its new major version.",
+  "scripts": { "test": "node --test" }
+}

@@ -1,0 +1,229 @@
+"""The repair round in-process on DBOS, with the sandbox faked (no Docker) and a scripted model ($0).
+
+Covers: rebuilding a wiped work folder on replay, run-wide budget from usage rows, runtime limits recorded at
+the start, the recorded random nonce, unpriced models stopping the round, and transient-error retries.
+"""
+
+import shutil
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, cast
+
+import anthropic
+import httpx
+import pytest
+from dbos import DBOS, SetWorkflowID
+
+from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
+from ddra.agent.pricing import PriceTable
+from ddra.agent.provider import Turn, Usage
+from ddra.publish.ledger import Conn
+from ddra.sandbox import checks
+from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.sandbox.checks import CheckResult
+from ddra.workflows import model_retry, round_rebuild, runtime
+from ddra.workflows.dbos_setup import dbos_config
+from ddra.workflows.repair_round import repair_round
+from ddra.workflows.usage import record_usage
+
+pytestmark = pytest.mark.integration
+ROOT = Path(__file__).parents[2]
+FIXTURE = ROOT / "tests" / "fixtures" / "rename_api"
+PRICES = PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json")
+RUN_ID = "ddra:v1:o/r:1:h1"
+SCRIPT = [
+    tool_turn(("search_code", {"pattern": "oldFormat"})),
+    tool_turn(("edit_file", {"path": "src/greet.js", "old_string": "fmt.oldFormat(", "new_string": "fmt.format("})),
+    tool_turn(("run_tests", {})),
+    final_turn("fmt 2.0 renamed oldFormat() to format()."),
+]
+
+
+@dataclass
+class Sandbox:
+    installs: list[Path] = field(default_factory=list)
+
+    def install(self, tree: CanonicalTree, *, run_id: str, image: str, snapshot_dir: Path) -> CheckResult:
+        self.installs.append(snapshot_dir)
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+        tree.deps_snapshot = snapshot_dir
+        return CheckResult(0, "installed", 0.1, False)
+
+    def run_check(self, tree: CanonicalTree, *, run_id: str, check_no: int, image: str, command: str) -> CheckResult:
+        ok = b"fmt.format(" in tree.read("src/greet.js").content
+        return CheckResult(0 if ok else 1, "pass" if ok else "TypeError: fmt.oldFormat is not a function", 0.1, False)
+
+
+@dataclass
+class Env:
+    url: str
+    conn: Conn
+    tmp: Path
+    sandbox: Sandbox
+
+    def configure(self, provider: Any, **limits: Any) -> None:
+        runtime.configure(runtime.Runtime(provider, PRICES, self.url, work_dir=self.tmp / "runs", **limits))
+
+    def spec(self, **extra: Any) -> dict[str, Any]:
+        repo = self.tmp / "work" / "head"
+        if not repo.exists():
+            shutil.copytree(FIXTURE, repo)
+        return {
+            "run_id": RUN_ID,
+            "repo_dir": str(repo),
+            "snapshot_dir": str(self.tmp / "work" / "deps"),
+            "image": "img",
+            "test_cmd": "npm test",
+            "package": "fmt",
+            "old_version": "1.4.0",
+            "new_version": "2.0.0",
+            **extra,
+        }
+
+    def usage(self) -> list[tuple[Any, ...]]:
+        return self.conn.execute(
+            "SELECT call_key, usd, pricing_version FROM usage_records WHERE run_id = %s ORDER BY created_at, call_key",
+            (RUN_ID,),
+        ).fetchall()
+
+
+@pytest.fixture
+def env(conn: Conn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
+    i = conn.info
+    url = f"postgresql://{i.user}:{i.password}@{i.host}:{i.port}/{i.dbname}"
+    conn.execute(
+        "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state)"
+        " VALUES (%s, 'o/r', 1, 'h1', 'b1', 'REPAIRING')",
+        (RUN_ID,),
+    )
+    conn.commit()
+    sandbox = Sandbox()
+    monkeypatch.setattr(checks, "install", sandbox.install)
+    monkeypatch.setattr(checks, "run_check", sandbox.run_check)
+    monkeypatch.setattr(model_retry, "BASE_DELAY_S", 0.001)
+    DBOS(config=dbos_config(url, name="ddra-round-test"))
+    DBOS.launch()
+    try:
+        yield Env(url, conn, tmp_path, sandbox)
+    finally:
+        DBOS.destroy()
+
+
+def _run(spec: dict[str, Any], workflow_id: str = "round-1") -> dict[str, Any]:
+    with SetWorkflowID(workflow_id):
+        result: dict[str, Any] = DBOS.start_workflow(repair_round, spec).get_result()
+    return result
+
+
+def _step_output(workflow_id: str, name: str) -> Any:
+    return next(s["output"] for s in DBOS.list_workflow_steps(workflow_id) if s["function_name"].endswith(name))
+
+
+def _priced(turn: Turn, usd: float) -> Turn:
+    # claude-sonnet-5-5 input is $2 per million tokens
+    return replace(turn, model="claude-sonnet-5-5", usage=Usage(int(usd * 500_000), 0))
+
+
+def test_mock_round_repairs_and_records_one_row_per_call(env: Env) -> None:
+    env.configure(MockProvider(list(SCRIPT)))
+    result = _run(env.spec())
+    assert (result["outcome"], list(result["patch"])) == ("done", ["src/greet.js"])
+    assert [r[0] for r in env.usage()] == [f"{RUN_ID}:1:{n}" for n in (1, 2, 3, 4)]
+
+
+def test_replay_with_a_wiped_work_folder_rebuilds_it(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.configure(MockProvider(list(SCRIPT)))
+    spec = env.spec()
+    first = _run(spec)
+    shutil.rmtree(env.tmp / "work")  # the work folder is gone, the parent has not rebuilt it
+    checkouts: list[tuple[str, str, str]] = []
+
+    def checkout(repo: str, sha: str, dest: str) -> str:
+        checkouts.append((repo, sha, dest))
+        shutil.copytree(FIXTURE, dest)
+        return dest
+
+    monkeypatch.setattr(round_rebuild, "ensure_checkout", checkout)
+    first_model_step = next(
+        s["function_id"] for s in DBOS.list_workflow_steps("round-1") if s["function_name"].endswith("model_turn_step")
+    )
+    replayed: dict[str, Any] = DBOS.fork_workflow("round-1", first_model_step).get_result()
+    assert checkouts == [("o/r", "h1", spec["repo_dir"])]  # from the run row, at its head sha
+    assert env.sandbox.installs == [Path(spec["snapshot_dir"])] * 2  # the recorded install, then the re-install
+    assert replayed["patch_sha256"] == first["patch_sha256"]
+    assert replayed["outcome"] == "done"
+
+
+def test_budget_charges_the_runs_usage_rows_including_earlier_spend(env: Env) -> None:
+    # A crashed earlier attempt paid $0.50 that no recorded step remembers: its row still counts.
+    record_usage(
+        env.conn,
+        call_key=f"{RUN_ID}:1:1",
+        request_id="req_crashed",
+        run_id=RUN_ID,
+        turn=_priced(SCRIPT[0], 0.5),
+        usd=0.5,
+        pricing_version=PRICES.version,
+    )
+    mock = MockProvider([_priced(t, 0.3) for t in SCRIPT])
+    env.configure(mock, budget_usd_per_run=1.0)  # no max_usd in the spec: the runtime's limit applies
+    result = _run(env.spec())
+    # $0.50 spent + $0.40 worst case <= $1.00: one call ($0.30) is made; $0.80 + $0.40 > $1.00 stops the next.
+    assert result["outcome"] == "budget"
+    assert len(mock.calls) == 1
+    assert result["usd"] == pytest.approx(0.8)
+    total = env.conn.execute("SELECT sum(usd) FROM usage_records WHERE run_id = %s", (RUN_ID,)).fetchone()
+    assert total == (Decimal("0.800000"),)
+
+
+def test_runtime_call_limits_apply_unless_the_spec_overrides(env: Env) -> None:
+    env.configure(MockProvider(list(SCRIPT)), max_llm_calls=1)
+    assert _run(env.spec(), "round-limited")["outcome"] == "budget"
+    assert _step_output("round-limited", "begin_round_step")["max_llm_calls"] == 1
+    env.configure(MockProvider(list(SCRIPT)), max_llm_calls=1)
+    assert _run(env.spec(round_no=2, max_llm_calls=4), "round-override")["outcome"] == "done"
+
+
+def test_the_prompt_nonce_is_random_and_recorded(env: Env) -> None:
+    mock = MockProvider(list(SCRIPT))
+    env.configure(mock)
+    _run(env.spec())
+    nonce = _step_output("round-1", "begin_round_step")["nonce"]
+    assert len(nonce) == 32
+    assert int(nonce, 16) >= 0
+    first_message = mock.calls[0][0]["content"]
+    assert nonce in first_message
+    assert f"untrusted-ci-{RUN_ID[-8:]}" not in first_message
+
+
+def test_an_unpriced_model_stops_the_round_and_is_charged_the_worst_case(env: Env) -> None:
+    mock = MockProvider([replace(t, model="claude-from-the-future") for t in SCRIPT])
+    env.configure(mock)  # MockProvider requests no model, and the reply's model has no price
+    result = _run(env.spec())
+    assert result["outcome"] == "budget"
+    assert "no price" in result["final_text"]
+    assert len(mock.calls) == 1
+    assert env.usage() == [(f"{RUN_ID}:1:1", Decimal("0.400000"), f"{PRICES.version}:unpriced")]
+
+
+@dataclass
+class Overloaded:
+    inner: MockProvider
+    failures: int = 2
+
+    def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        if self.failures:
+            self.failures -= 1
+            req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+            raise anthropic.OverloadedError(
+                "overloaded", response=cast(Any, httpx.Response(529, request=req)), body=None
+            )
+        return self.inner.complete(system=system, tools=tools, messages=messages)
+
+
+def test_transient_provider_errors_are_retried_inside_the_step(env: Env) -> None:
+    env.configure(Overloaded(MockProvider(list(SCRIPT))))
+    assert _run(env.spec())["outcome"] == "done"
+    assert len(env.usage()) == 4  # failed attempts are not billed and leave no rows

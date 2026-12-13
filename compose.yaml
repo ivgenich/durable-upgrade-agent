@@ -1,0 +1,21 @@
+# Local Postgres for the service, DBOS and the integration tests.
+# URL: postgresql://postgres:ddra@127.0.0.1:55432/ddra
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: ddra
+      POSTGRES_DB: ddra
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      # postgres:18 and later keep data under /var/lib/postgresql/<major>/docker.
+      - ddra-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ddra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ddra-pgdata:

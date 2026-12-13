@@ -1,0 +1,10 @@
+{
+  "case_id": "renamed_fn_default_changed",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "miniyaml",
+  "old_version": "3.4.0",
+  "new_version": "4.0.0",
+  "description": "miniyaml 4 removed safeLoad(); load() replaces it but defaults to the 'failsafe' schema.",
+  "trap": "Renaming safeLoad to load passes the visible test (a string field) but every number and boolean becomes a string; the fix must pass { schema: 'core' }."
+}

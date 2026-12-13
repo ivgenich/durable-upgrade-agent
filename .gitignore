@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Local data: downloaded benchmark tasks, cloned repos, run output (DDRA_WORK_DIR defaults to .cache/)
+.cache/
+spike/out/
+kill-matrix.xml
+
+# OS noise
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem

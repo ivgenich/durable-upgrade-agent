@@ -1,0 +1,57 @@
+"""Shared plumbing for route handlers: context, JSON responses and GitHub's error bodies."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from tests.fakes.github_state import GitHubState
+from tests.fakes.journal import Journal
+
+API = "https://api.github.com"
+WEB = "https://github.com"
+DOCS = "https://docs.github.com/rest"
+
+
+@dataclass
+class Ctx:
+    state: GitHubState
+    journal: Journal
+    author: str  # login of the token's identity (the App's bot user in production)
+
+
+Handler = Callable[[Ctx, httpx.Request, dict[str, str]], httpx.Response]
+
+
+def json_response(status: int, body: Any, headers: dict[str, str] | None = None) -> httpx.Response:
+    return httpx.Response(
+        status,
+        content=json.dumps(body).encode(),
+        headers={"content-type": "application/json; charset=utf-8", **(headers or {})},
+    )
+
+
+def error(status: int, message: str) -> httpx.Response:
+    return json_response(status, {"message": message, "documentation_url": DOCS, "status": str(status)})
+
+
+def not_found() -> httpx.Response:
+    return error(404, "Not Found")
+
+
+def read_json(request: httpx.Request) -> Any:
+    raw = request.read()
+    return json.loads(raw) if raw else None
+
+
+def page_of[T](request: httpx.Request, items: list[T]) -> list[T]:
+    """The slice GitHub's `page`/`per_page` query (default 30, max 100) selects from a list endpoint."""
+    per_page = min(int(request.url.params.get("per_page", "30")), 100)
+    page = int(request.url.params.get("page", "1"))
+    return items[(page - 1) * per_page : page * per_page]
+
+
+def user(login: str) -> dict[str, Any]:
+    return {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"}

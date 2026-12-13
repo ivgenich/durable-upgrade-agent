@@ -1,0 +1,95 @@
+"""`ddra-bench run`: run a suite with an agent and write one run record per case.
+
+Paid runs need --agent claude-* and an explicit --total-usd cap; a case starts only if its own cap still fits.
+Records go to a fresh folder under the work dir unless --out says otherwise: never into results/runs, whose
+committed records CI re-scores.
+"""
+
+import argparse
+import functools
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ddra.bench import agents
+from ddra.bench.cases import list_cases
+from ddra.bench.run import Agent, run_case
+from ddra.core.images import NODE_IMAGE
+from ddra.core.paths import work_dir
+
+
+def default_out() -> Path:
+    """<work dir>/bench-runs/<UTC timestamp>, e.g. .cache/bench-runs/20261213T101500Z."""
+    return work_dir("bench-runs", datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+
+
+def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p = sub.add_parser("run", help="run a benchmark suite (Docker required)")
+    p.add_argument("--suite", default="synthetic", choices=["synthetic"])
+    p.add_argument("--agent", default="reference", help="reference | shallow | claude-sonnet-5-5 | claude-haiku-5-5")
+    p.add_argument("--effort", default="medium")
+    p.add_argument("--cases", nargs="*", help="only these case ids")
+    p.add_argument("--out", type=Path, help="record folder (default: .cache/bench-runs/<timestamp>, see DDRA_WORK_DIR)")
+    p.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
+    p.add_argument("--max-usd-per-case", type=float, default=1.0)
+    p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
+
+
+def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
+    if args.agent in ("reference", "shallow"):
+        return (lambda case, tree, _check, _fail: agents.scripted(case, tree, args.agent)), "mock", "none"
+    if not args.agent.startswith("claude-"):
+        raise SystemExit(f"unknown agent {args.agent}")
+    if args.total_usd <= 0:
+        raise SystemExit("a paid agent needs --total-usd > 0")
+    import anthropic
+
+    from ddra.pricing import load_prices
+
+    prices = load_prices()
+    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    real = functools.partial(
+        agents.real,
+        client=client,
+        model=args.agent,
+        effort=args.effort,
+        prices=prices,
+        max_usd=args.max_usd_per_case,
+    )
+    return (lambda case, tree, check, fail: real(case, tree, check, fail)), "anthropic", prices.version
+
+
+def main(args: argparse.Namespace) -> int:
+    agent, provider, pricing = _agent(args)
+    suite_dir: Path = args.benchmarks / args.suite
+    if not suite_dir.is_dir():
+        raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")
+    cases = [c for c in list_cases(suite_dir) if not args.cases or c.case_id in args.cases]
+    out: Path = args.out or default_out()
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"records -> {out}", flush=True)
+    work = work_dir("bench")
+    spent = 0.0
+    for case in cases:
+        if provider == "anthropic" and spent + args.max_usd_per_case > args.total_usd:
+            print(f"stop: next case could pass the ${args.total_usd:.2f} total (spent ${spent:.4f})")
+            break
+        record = run_case(
+            case,
+            agent,
+            provider=provider,
+            model=args.agent,
+            effort=args.effort,
+            pricing_version=pricing,
+            image=NODE_IMAGE,
+            work=work,
+        )
+        spent += record.usd
+        (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")
+        print(
+            f"{case.case_id:28} {record.outcome.value:15} gates={record.gates_passed!s:5} "
+            f"hidden={record.hidden_tests_pass!s:5} ${record.usd:.4f}",
+            flush=True,
+        )
+    print(f"total ${spent:.4f}; records in {out} (score: ddra-bench score {out})")
+    return 0

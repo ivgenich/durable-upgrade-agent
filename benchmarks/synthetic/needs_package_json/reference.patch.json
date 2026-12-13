@@ -1,0 +1,4 @@
+{
+  "package.json": "{\n  \"name\": \"needs-package-json-case\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"pricetag\": {\n    \"currency\": \"EUR\"\n  }\n}\n",
+  "src/label.js": "'use strict';\nconst { formatPrice } = require('../vendor/pricetag');\n\nfunction priceLabel(item) {\n  return `${item.name}: ${formatPrice(item.cents)}`;\n}\n\nmodule.exports = { priceLabel };\n"
+}

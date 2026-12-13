@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: ddra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check
+
+      - name: Format
+        run: uv run ruff format --check
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Tests
+        env:
+          DDRA_TEST_DATABASE_URL: postgresql://postgres:ddra@localhost:5432/postgres
+          DDRA_REQUIRE_DOCKER: "1"  # a missing Docker daemon fails the sandbox, e2e and kill tests instead of skipping
+        run: uv run pytest -q
+
+      # Re-scores the committed run records. No model, Docker or network.
+      - name: Score committed runs
+        run: |
+          uv run ddra-bench score results/runs --check results/expected-scores.json
+          for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3; do
+            uv run ddra-bench score "$run" --check "$run.expected.json"
+          done

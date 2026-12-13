@@ -1,0 +1,97 @@
+"""The loop at $0: scripted model, in-memory tree, a fake check. Includes the replay property durability needs."""
+
+from typing import Any
+
+from ddra.agent.budget import Budget
+from ddra.agent.loop import CallModel, LoopResult, run_round
+from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
+from ddra.agent.provider import Turn
+from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
+from ddra.sandbox.checks import CheckResult
+
+SRC = b"const yaml = require('js-yaml');\nmodule.exports = (t) => yaml.safeLoad(t);\n"
+SCRIPT = [
+    tool_turn(("search_code", {"pattern": "safeLoad"})),
+    tool_turn(("edit_file", {"path": "src/config.js", "old_string": "yaml.safeLoad(", "new_string": "yaml.load("})),
+    tool_turn(("run_tests", {})),
+    final_turn("Switched safeLoad to load; js-yaml 4 removed safeLoad."),
+]
+
+
+def _tree() -> CanonicalTree:
+    files = {"src/config.js": SRC, "package.json": b'{"dependencies":{"js-yaml":"4.1.0"}}'}
+    return CanonicalTree({p: BaseFile(c, sha256(c), False) for p, c in files.items()}, {})
+
+
+def _check(tree: CanonicalTree) -> CheckResult:
+    ok = b"yaml.load(" in tree.read("src/config.js").content
+    return CheckResult(0 if ok else 1, "pass" if ok else "TypeError: yaml.safeLoad is not a function", 0.1, False)
+
+
+def _budget(max_usd: float = 1.0) -> Budget:
+    return Budget(max_usd=max_usd, max_llm_calls=25, max_tool_calls=60, worst_case_call_usd=0.1)
+
+
+def _run(tree: CanonicalTree, call_model: CallModel, budget: Budget | None = None) -> LoopResult:
+    return run_round(
+        first_message="fix it",
+        tree=tree,
+        call_model=call_model,
+        run_check=lambda: _check(tree),
+        budget=budget or _budget(),
+        cost_of=lambda _t: 0.01,
+    )
+
+
+def _from_mock(mock: MockProvider) -> CallModel:
+    return lambda _n, messages: mock.complete(system="", tools=[], messages=messages)
+
+
+def test_mock_repairs_the_fixture() -> None:
+    tree = _tree()
+    result = _run(tree, _from_mock(MockProvider(list(SCRIPT))))
+    assert (result.outcome, result.turns) == ("done", 4)
+    assert list(tree.patch().files) == ["src/config.js"]
+    assert _check(tree).passed
+
+
+def test_replaying_recorded_turns_rebuilds_the_same_patch_with_no_model_calls() -> None:
+    recorded: dict[int, Turn] = {}
+    mock = MockProvider(list(SCRIPT))
+
+    def recording(n: int, messages: list[dict[str, Any]]) -> Turn:
+        recorded[n] = mock.complete(system="", tools=[], messages=messages)
+        return recorded[n]
+
+    first = _tree()
+    _run(first, recording)
+    calls_before = len(mock.calls)
+    replayed = _tree()  # a restarted process: fresh tree from the same base, recorded steps only
+    _run(replayed, lambda n, _m: recorded[n])
+    assert len(mock.calls) == calls_before
+    assert replayed.patch().patch_sha256 == first.patch().patch_sha256
+
+
+def test_protected_file_edit_is_refused_and_reported_to_the_model() -> None:
+    tree = _tree()
+    script = [
+        tool_turn(("edit_file", {"path": "package.json", "old_string": "4.1.0", "new_string": "3.14.1"})),
+        final_turn("cannot"),
+    ]
+    result = _run(tree, _from_mock(MockProvider(script)))
+    assert result.tool_log[0]["is_error"]
+    assert tree.patch().files == {}
+
+
+def test_budget_stops_the_loop_before_the_call() -> None:
+    mock = MockProvider(list(SCRIPT))
+    result = _run(_tree(), _from_mock(mock), _budget(max_usd=0.115))
+    assert result.outcome == "budget"
+    # $0.01 per call, $0.10 reserved as worst case: call 3 would risk passing $0.115, so it is never made
+    assert len(mock.calls) == 2
+
+
+def test_refusal_ends_the_round() -> None:
+    refusal = Turn("refusal", [], refusal_category="cyber")
+    result = _run(_tree(), lambda _n, _m: refusal)
+    assert (result.outcome, result.final_text) == ("refusal", "cyber")

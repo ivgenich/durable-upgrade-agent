@@ -1,0 +1,229 @@
+# Architecture
+
+How the service works, in one page. Short version: one Python process takes GitHub webhooks, stores them in
+Postgres, and runs one durable workflow per pull request. Each workflow checks out the PR, lets a model fix the code
+inside throw-away Docker containers, checks the fix again without the model, asks a human to approve, then writes
+one commit. Almost every call that touches the outside world is a recorded step in Postgres (the exceptions are
+idempotent rebuilds of the work folders, below), so a killed process picks up where it
+stopped and does not write to GitHub twice. It never merges.
+
+Terms used below:
+- **DBOS**: a Python library that stores workflow progress in Postgres. A *workflow* is a function DBOS can resume.
+  A *step* is a function inside it whose result DBOS saves; on resume, a finished step is not run again, its saved
+  result is returned instead.
+- **Replay**: what DBOS does on resume. It runs the workflow function again from the top, returning saved step
+  results until it reaches the first step that has no saved result.
+- **Canonical tree**: the service's own in-memory copy of the repo files. The model reads and edits this copy.
+- **Ledger**: the `action_ledger` table. It records each GitHub write before, during and after the call.
+
+## Components
+
+| Component | Its one job | Module |
+|---|---|---|
+| Webhook endpoint | Check the signature, store the delivery, answer 202. No routing here. | `src/ddra/app/webhooks.py` |
+| Inbox | Store each delivery once, keyed on `X-GitHub-Delivery`. | `src/ddra/storage/inbox.py` |
+| Router | Decide what a delivery means: start a run, wake a run, or ignore. Pure function. | `src/ddra/github/event_router.py` |
+| Inbox processor | Claim stored deliveries, create runs, then start or wake workflows. | `src/ddra/storage/inbox_processor.py` |
+| Drainer | Run the inbox processor every 5 s; about once a minute resume or reap runs and start missing successors. | `src/ddra/app/drainer.py` |
+| Engine | Start a workflow, wake it, read its status (DBOS in production, a stub in tests). | `src/ddra/app/engine.py` |
+| Runs table | One row per run; checks every state change and writes an audit event. | `src/ddra/storage/runs.py` |
+| State machine | The allowed states and moves. There is no merged state. | `src/ddra/workflows/states.py` |
+| PR workflow | The whole PR, from load to hand-over to a human. | `src/ddra/workflows/pr_workflow.py` |
+| Repair round | Install, see the failure, run the model loop, return the patch. A child workflow. | `src/ddra/workflows/repair_round.py` |
+| Round rebuild | Put back a wiped checkout or `node_modules` snapshot on replay; not a step, idempotent. | `src/ddra/workflows/round_rebuild.py` |
+| Steps | Outside calls, one per function: GitHub, Docker, model, clock, database. | `src/ddra/workflows/round_steps.py`, `checkout_steps.py`, `github_steps.py`, `verify_steps.py`, `run_steps.py` (re-exported by `pr_steps.py`) |
+| Model retry | Retry a model call on the provider's transient errors, inside the model-turn step. | `src/ddra/workflows/model_retry.py` |
+| Usage | One `usage_records` row per paid call; the run's spend is the sum of its rows. | `src/ddra/workflows/usage.py` |
+| Runtime | Process-wide wiring the steps read: provider, prices, database, GitHub clients, limits, push policy. | `src/ddra/workflows/runtime.py`, `src/ddra/app/runtime_factory.py` |
+| DBOS setup | Pinned app version and a per-process executor id. | `src/ddra/workflows/dbos_setup.py` |
+| Durable wait | Check, then sleep until a wake message or a poll timeout, until a deadline. | `src/ddra/workflows/waits.py` |
+| Agent loop | Call the model, run its tool calls on the canonical tree, stop on limits. | `src/ddra/agent/loop.py`, `tool_executor.py`, `budget.py`, `prompt.py` |
+| Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
+| Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
+| Path policy | Write allowlist: JS/TS source and tests only, outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py` |
+| Sandbox runner | Build the hardened `docker run` command and run it with a timeout. | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `volumes.py`, `resources.py` |
+| Paths and images | Local work folder (`DDRA_WORK_DIR`, default `./.cache`) and the Node image name. | `src/ddra/core/paths.py`, `src/ddra/core/images.py` |
+| Sandbox sweep | At start-up, remove Docker leftovers of dead runs, never of a run in flight. | `src/ddra/sandbox/sweep.py` |
+| Preflight | Which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/bumps.py`, `npm_names.py`, `lockfile_diff.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
+| Verification | Base must pass, head must fail, head + patch must pass. | `src/ddra/verification/verify.py` |
+| Gates | Patch integrity (no `.skip`, no dropped or trivial asserts, no `process.exit`, ...), the risk rules, diff limits, partial-migration check. | `src/ddra/security/patch_integrity.py`, `js_rules.py`, `risk_rules.py`, `diff_limits.py`, `importers.py` |
+| Proposal | Post the diff and its sha256 as one marker comment; the model's summary after it, fenced and labelled. | `src/ddra/approval/proposal.py`, `diff.py` |
+| Decision | Read `/ddra approve <hash>` or `/ddra reject` back from GitHub, from a writer only. | `src/ddra/approval/decision.py` |
+| Publisher + ledger | Write one commit with `createCommitOnBranch`; reconcile before any retry. | `src/ddra/publish/publisher.py`, `ledger.py`, `src/ddra/github/commits.py` |
+| Observe | Read CI status and review state for our commit. | `src/ddra/github/observe.py` |
+| Live runner | Run one real PR by polling, no webhook needed (the scratch-repo demo). | `src/ddra/live/run_pr.py`, `github_app.py`, `setup_app.py` |
+| Tracing | Planned (Release 2): a JSONL span file per run. The writer exists but no run calls it. | `src/ddra/core/tracing.py` |
+
+## The PR flow
+
+```
+ GitHub webhook --> POST /webhooks/github --> webhook_inbox (dedup on delivery id)
+                                                  |  drainer, every 5 s
+                                                  v
+                          router: start_run | wake_run | ignore
+                                                  |  run id = ddra:v1:{repo}:{pr}:{initial_head_sha}
+                                                  v
+ RECEIVED -> PREFLIGHT -> REPAIRING -> VERIFYING -> AWAITING_APPROVAL -> PUBLISHING -> AWAITING_CI
+              checkout     repair      base pass    one marker comment    one commit     wait for
+              base+head    round       head fail    wait for /ddra        via ledger     CI on our
+              lockfile,    (child      head+patch   approve <hash>                       commit
+              scripts      workflow)   pass, gates                                          |
+                                                                                            v
+                                     APPROVED_AWAITING_HUMAN_MERGE <-- AWAITING_REVIEW <----+
+                                     (end: a human merges, or not)
+
+ From any non-terminal state:
+   NEEDS_HUMAN  (reason code)        FAILED  (internal_error:<type>, or workflow_<status> from the reaper)
+   SUPERSEDED   (head moved; a new run starts for the new head)     CANCELLED  (PR closed)
+```
+
+With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING. The policy is one setting for the
+whole service, not per repo. It is read once per run through a step (`policy_step`), so a config change during a
+crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
+SUPERSEDED and CANCELLED; `states.py` rejects any other move. `states.py` also allows VERIFYING -> REPAIRING and AWAITING_CI -> REPAIRING, but
+no code takes them: each run has one repair round. Multi-round repair is planned (Release 2).
+
+A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
+its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
+
+## Where durability comes from
+
+**What is a step, and why.** Every call whose answer can change, or that changes something, is a DBOS step, except
+the work-folder rebuilds in replay rule 3:
+
+| Step | Why it must be a step |
+|---|---|
+| `load_pr_step`, `pr_head_step`, `ci_step`, `review_step`, `decision_step` | GitHub answers change over time. Replay must see the answer the run acted on. |
+| `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
+| `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
+| `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
+| `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
+| `post_proposal_step`, `publish_step` | GitHub writes. They also have their own exactly-once protection (below). |
+| `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
+| `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
+
+**Replay rules.**
+1. Workflow body code has no side effects except the rebuilds in rule 3; everything else is in steps. The body
+   runs again on every replay.
+2. The repair round's loop is deterministic. Tool calls only read and edit the in-memory canonical tree. Replay
+   feeds the saved model turns and test results back in and rebuilds the same tree. No finished turn is paid twice.
+3. Exceptions: `ensure_checkout` (`checkout_steps.py`) and the round's `ensure_source` / `ensure_snapshot`
+   (`round_rebuild.py`) are not steps. They run on every replay and rebuild a wiped work folder or `node_modules`
+   snapshot from the recorded head sha; when the files are there they do nothing (the checkout leaves a marker
+   file). The round compares the rebuilt tree's digest with the one `pin_tree_step` recorded.
+4. A step killed after its side effect but before DBOS saved its result runs again (at least once). So each
+   step with a side effect must be safe to repeat: state changes to the current state are a no-op; GitHub writes
+   use the rules below. A model call cannot be undone, so it is counted instead: each paid call gets its own usage
+   row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. The one gap: a call
+   paid but killed before its row is written is not counted (`tests/faults/test_round_kill.py`,
+   `round.before_usage_recorded`).
+5. An unexpected error ends the run as `FAILED` with reason `internal_error:<type>`, unless the ledger shows a
+   commit was pushed or attempted: then `NEEDS_HUMAN` (`internal_error_after_push` with the commit sha, or
+   `internal_error_during_publish`), because `FAILED` would free the PR for a second write. DBOS's own errors
+   (cancellation, replay divergence) are re-raised and left to the reaper.
+
+**Budget** (`agent/budget.py`, `workflows/round_steps.py`). Limits come from settings (`DDRA_BUDGET_USD_PER_RUN`,
+`DDRA_MAX_LLM_CALLS`, `DDRA_MAX_TOOL_CALLS`; defaults $2, 25, 60) through the Runtime, and `begin_round_step` records
+them, so a restart with other settings does not change a run in progress. Before each model call, the worst-case
+cost of one call must still fit under the cap. After each call the round charges the run's total from
+`SUM(usd)` of its usage rows, so earlier rounds and calls paid twice across a crash count. A model with no entry in
+the price file is charged the worst case and stops the round.
+
+**Ledger write protocol** (`publish/publisher.py`). Each status change commits before the next GitHub call.
+1. Insert the intent row (`op_key = {run_id}:commit:1`, parent = the expected head). A second insert is a no-op.
+2. If the row is already `CONFIRMED`, `REJECTED` or `NEEDS_HUMAN`, return it.
+3. Reconcile: look for a commit whose parent is the expected head and whose message has the trailer
+   `Ddra-Op: <op_key>`. Found means `CONFIRMED`. The commit SHA is not known in advance, so only the trailer works.
+4. Read the branch head. If it moved and the head commit itself is ours, `CONFIRMED`. If it moved and is not
+   ours, `REJECTED`, and the run is superseded. We never write on a moved branch.
+5. Count the attempt. More than 3 attempts means `NEEDS_HUMAN`.
+6. Call `createCommitOnBranch` with `expectedHeadOid`. Read `errors[].type`, never only the HTTP status: GitHub
+   returns errors with HTTP 200. `STALE_DATA` or an unclear answer (`UNKNOWN`) goes back to step 3.
+   We never re-read the head and resend, because GitHub makes a duplicate commit for the same content on a new head.
+
+**What the proposal shows** (`approval/proposal.py`). The marker line, the hash, how to approve, then the real
+diff in a code fence longer than any backtick run inside it. The model's own summary comes last, in its own fence,
+with hidden characters escaped, cut at 1,500 characters and labelled "model-written, unverified". The gates send a
+patch to a human if its diff would not fit in the comment, a line is over 1,000 characters, or it is over 100,000
+bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown.
+
+**Exactly one proposal comment** (`approval/proposal.py`). The comment's first line is a marker,
+`<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
+for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run
+inside a Postgres advisory lock keyed on the run id (`pg_advisory_xact_lock`), so two processes cannot both find
+nothing and both post. The author check stops another bot from planting a fake proposal.
+
+**Approval.** It is read back from GitHub, never from a webhook payload. It counts only if it names the current
+hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal,
+and the PR head has not moved.
+
+## The sandbox
+
+- **Canonical tree.** Files are loaded once from a host checkout into memory and never run. Agent edits are kept
+  apart and checked with `before_sha256`. Symlinks and submodules are rejected. Only the agent's own bytes are
+  published, whatever a test run did to files on disk.
+- **Volumes.** One deps volume per run gets the base tree without edits and without any `.npmrc`;
+  `npm ci --ignore-scripts --no-audit --no-fund` runs there, with npm's user and global config pointed at two paths
+  that cannot exist on the read-only root, so only npm's defaults (the public registry) apply. `node_modules` is then copied out to a host
+  folder that the agent's `read_file` and `search_code` can read; the copy is capped at 2 GB and 300,000 entries.
+  Each test run (`run_check`) gets a **fresh disk volume**: canonical tree plus edits plus a copy of `node_modules`,
+  removed afterwards. (A tmpfs volume was tried: it empties when the helper that filled it exits.) Each file a test
+  writes is capped at 512 MiB by `--ulimit fsize`. The volume is mounted at `/sandbox` and the repo at `/sandbox/repo`,
+  because some tests write to `../`.
+- **Container.** User 10001, `--cap-drop ALL`, `no-new-privileges`, read-only root, a 768 MB `/tmp`, 512 pids,
+  3 GB memory, 2 CPUs, no file over 512 MB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
+  `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`.
+- **Network.** Repo code always runs with `--network none`. The install runs on Docker's default bridge network
+  (a stated Release 1 limit; see [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that copy files use
+  `--network none`.
+- **Names and cleanup.** Names are deterministic (`ddra-<slug>-<hash>`), and the same name is removed before each
+  run. Every resource carries the labels `ddra=1` and `ddra.run=<run id>`. Each run's ending removes its volumes.
+
+## The service process
+
+1. `POST /webhooks/github` checks `X-Hub-Signature-256`, stores the delivery in `webhook_inbox`, and nudges the
+   drainer. It returns 202 at once.
+2. The drainer runs a pass every 5 s, or at once after a nudge. It claims rows with `FOR UPDATE SKIP LOCKED`, so
+   several passes or processes can overlap. The run row and the "processed" mark commit together.
+3. After that commit, it starts the workflow (the run id is the workflow id, so a second start attaches to the
+   first) or sends a `wake` message. A push of our own commit (its SHA is in the ledger) only wakes.
+4. A waiting run sleeps on `wake` (synchronous `DBOS.recv`) with a timeout of at most 15 minutes, then re-reads
+   GitHub. A lost webhook only delays it. Wake messages already queued are drained after one wake, so a burst of
+   CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
+   planned (Release 2).
+5. Every 12 passes (about once a minute) `resume_active` looks at each non-terminal run: if its workflow never
+   started, it starts it; if the workflow is dead (`ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`), it marks
+   the run `FAILED` with `workflow_<status>` (or `NEEDS_HUMAN` if the ledger shows a push) and removes its
+   volumes. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
+   creating it (5 minutes to 24 hours after the supersede).
+6. **Start-up:** apply the schema, sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
+   never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
+   the drainer.
+
+## What runs where
+
+| Where | What |
+|---|---|
+| One Python process (`ddra-serve`, FastAPI + uvicorn) | Webhook endpoint, drainer, DBOS workflows and steps, agent loop, canonical tree, publisher. Holds the GitHub App key path and tokens. |
+| Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (`src/ddra/storage/schema.sql`). The schema also creates an `evidence` table that no code writes yet. |
+| Docker on the same host | Install and test containers, plus `alpine:3.23` helpers for volumes. Started through the `docker` CLI, never a shell. |
+| GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
+| Anthropic API | Model calls from the agent loop. The sandbox never calls it. |
+| `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. |
+
+## The app version pin
+
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-3"` ("round rebuilds its source, run-wide
+budget, recorded nonce and limits"). DBOS uses this to decide which saved workflows a process may resume. Bump it when a deploy changes
+workflow code, so DBOS never replays an old run's saved steps against new code that calls steps in a different
+order. The cost of a bump: DBOS resumes only workflows saved under the running version, so runs started under the old
+version are not resumed by the new process. The reaper does not end them either: their DBOS status stays
+`PENDING`, which it does not treat as dead. Let in-flight runs finish before a bump, or end them by hand. The repo
+has no upgrade test yet.
+
+**Executor ids.** Each process claims a slot through a Postgres session advisory lock on
+`ddra-executor:<name>:<n>`, the lowest free `n`, held for the life of the process. Its DBOS executor id is
+`<name>-<n>`. A second live process gets another id, so it does not recover the first one's workflows. When a
+process dies, Postgres drops its lock; the restarted process waits up to 5 s for slot 0, gets the same id back, and
+DBOS recovers that executor's workflows. Nothing else stops a second instance; the service is meant to run as one.
+A dead second instance's workflows stay `PENDING` until a process takes its slot again.

@@ -1,0 +1,4 @@
+{
+  "src/url.js": "'use strict';\nconst { slugify } = require('../vendor/slugger');\n\nfunction articleUrl(article) {\n  return `/articles/${article.id}/${slugify(article.title)}`;\n}\n\nmodule.exports = { articleUrl };\n",
+  "src/anchor.js": "'use strict';\nconst { slugify } = require('../vendor/slugger');\n\nfunction headingAnchor(heading) {\n  return `#${slugify(heading)}`;\n}\n\nmodule.exports = { headingAnchor };\n"
+}

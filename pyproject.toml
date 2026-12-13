@@ -1,0 +1,60 @@
+[project]
+name = "durable-upgrade-agent"
+version = "0.1.0"
+description = "Repairs failing dependency-upgrade pull requests in a sandbox, publishes exactly once, never merges."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.20.0",
+    "dbos>=3.7.0",
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
+    "uvicorn>=0.56.0",
+]
+
+[project.scripts]
+ddra-bench = "ddra.bench.cli:main"
+ddra-live = "ddra.live.run_pr:main"
+ddra-setup-app = "ddra.live.setup_app:main"
+ddra-serve = "ddra.app.serve:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "ddra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+extend-exclude = ["spike"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "RET", "PTH"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S603", "S607"]  # tests start our own subprocesses
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-ra"]
+markers = ["integration: needs Postgres (DDRA_TEST_DATABASE_URL)"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]

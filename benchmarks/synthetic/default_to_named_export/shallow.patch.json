@@ -1,0 +1,3 @@
+{
+  "src/url.js": "'use strict';\nconst { slugify } = require('../vendor/slugger');\n\nfunction articleUrl(article) {\n  return `/articles/${article.id}/${slugify(article.title)}`;\n}\n\nmodule.exports = { articleUrl };\n"
+}

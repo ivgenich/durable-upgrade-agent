@@ -1,0 +1,3 @@
+{
+  "src/report.js": "'use strict';\nconst { withDeadline } = require('../vendor/deadline');\n\n// Reports may take up to two seconds to build.\nfunction fetchReport(load) {\n  return withDeadline(load, { timeoutMs: 2000 });\n}\n\nmodule.exports = { fetchReport };\n"
+}

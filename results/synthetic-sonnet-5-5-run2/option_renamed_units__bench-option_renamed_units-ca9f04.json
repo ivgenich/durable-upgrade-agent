@@ -1,0 +1,27 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-option_renamed_units-ca9f04",
+  "case_id": "option_renamed_units",
+  "suite": "synthetic",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T16:40:43.568386Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 4,
+  "input_tokens": 8,
+  "output_tokens": 341,
+  "cache_read_tokens": 3977,
+  "cache_write_tokens": 2674,
+  "usd": 0.010509,
+  "edited_files": [
+    "src/report.js"
+  ]
+}

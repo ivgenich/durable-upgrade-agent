@@ -1,0 +1,154 @@
+{
+  "pr": "https://github.com/ivgenich/ddra-scratch/pull/2",
+  "captured": "2026-12-13",
+  "code": "after the deep-review fixes (APPLICATION_VERSION ddra-3)",
+  "run_id": "ddra:v1:ivgenich/ddra-scratch:2:607a883a59a125f6608c708f078e87bf9d74e38d",
+  "kills": [
+    {
+      "at": "publish.after_write_before_ledger",
+      "how": "DDRA_FAILPOINT, process SIGKILLed itself (exit 137) after GitHub accepted the commit and before the ledger recorded it",
+      "ledger_after_kill": "INTENT, no result_sha"
+    },
+    {
+      "at": "AWAITING_REVIEW",
+      "how": "process SIGKILLed from outside while waiting for the review",
+      "after_restart": "resumed the wait; no new model calls, no new commit"
+    }
+  ],
+  "branch_commits_from_github": [
+    {
+      "author": "dependabot[bot]",
+      "message": "Bump uuid from 3.4.0 to 14.0.3",
+      "sha": "607a883a59a125f6608c708f078e87bf9d74e38d"
+    },
+    {
+      "author": "ddra-scratch-6ac64e[bot]",
+      "message": "Fix code for uuid 14.0.3",
+      "sha": "93477f927b7bd52d14f839439f6baae50a02117f"
+    }
+  ],
+  "pr_comments_from_github": [
+    {
+      "by": "ddra-scratch-6ac64e[bot]",
+      "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch:2:607a883a59a125f6608c708f078e87bf9d74e38d sha=dc314c000ad21a450aee9148fd286b8b855bc9c07a2f4f4c9ad89726f5ffd18f -->"
+    },
+    {
+      "by": "ivgenich",
+      "first_line": "/ddra approve dc314c000ad2"
+    }
+  ],
+  "checks_on_our_commit": [
+    {
+      "conclusion": "success",
+      "name": "test",
+      "url": "https://github.com/ivgenich/ddra-scratch/actions/runs/49149526771/job/151192967251"
+    }
+  ],
+  "review_from_github": [
+    {
+      "by": "ivgenich",
+      "state": "APPROVED"
+    }
+  ],
+  "ledger": [
+    {
+      "op_key": "ddra:v1:ivgenich/ddra-scratch:2:607a883a59a125f6608c708f078e87bf9d74e38d:commit:1",
+      "status": "CONFIRMED",
+      "result_sha": "93477f927b7bd52d14f839439f6baae50a02117f"
+    }
+  ],
+  "usage": {
+    "calls": 4,
+    "usd": 0.018
+  },
+  "audit_trail": [
+    {
+      "kind": "created",
+      "data": {
+        "base_sha": "12b91174279ad3e6af692d9813034d92343ffb2f",
+        "head_sha": "607a883a59a125f6608c708f078e87bf9d74e38d"
+      },
+      "at": "2026-12-13T18:51:22.293693+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PREFLIGHT",
+        "from": "RECEIVED",
+        "reason": null
+      },
+      "at": "2026-12-13T18:51:22.83896+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "REPAIRING",
+        "from": "PREFLIGHT",
+        "reason": null,
+        "advisory": []
+      },
+      "at": "2026-12-13T18:51:24.614149+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "VERIFYING",
+        "from": "REPAIRING",
+        "reason": null
+      },
+      "at": "2026-12-13T18:51:32.761666+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_APPROVAL",
+        "from": "VERIFYING",
+        "reason": null
+      },
+      "at": "2026-12-13T18:51:38.122227+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PUBLISHING",
+        "from": "AWAITING_APPROVAL",
+        "reason": null
+      },
+      "at": "2026-12-13T18:52:02.396454+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_CI",
+        "from": "PUBLISHING",
+        "commit": "93477f927b7bd52d14f839439f6baae50a02117f",
+        "reason": null
+      },
+      "at": "2026-12-13T18:52:19.807515+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_REVIEW",
+        "from": "AWAITING_CI",
+        "reason": null
+      },
+      "at": "2026-12-13T18:52:21.174755+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "APPROVED_AWAITING_HUMAN_MERGE",
+        "from": "AWAITING_REVIEW",
+        "commit": "93477f927b7bd52d14f839439f6baae50a02117f",
+        "reason": "review_approved"
+      },
+      "at": "2026-12-13T18:54:55.005668+00:00"
+    }
+  ],
+  "final_state": {
+    "state": "APPROVED_AWAITING_HUMAN_MERGE",
+    "reason": "review_approved"
+  },
+  "merged": false
+}

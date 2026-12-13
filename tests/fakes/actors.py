@@ -1,0 +1,48 @@
+"""Outside actors for the approval and observation tests: humans commenting, roles, CI reporting results."""
+
+from tests.fakes.ci_state import ROLE_TO_PERMISSION, CheckRun, CommitStatus
+from tests.fakes.github_state import GitHubState, IssueComment, Repo
+from tests.fakes.journal import Journal
+
+
+class ActorsMixin:
+    state: GitHubState
+    journal: Journal
+
+    def repo(self, full_name: str = "acme/widget") -> Repo:
+        raise NotImplementedError  # provided by FakeGitHub
+
+    def add_comment(self, number: int, body: str, *, user: str, repo: str = "acme/widget") -> IssueComment:
+        """A comment by someone other than the service. Journaled as external_comment, not comment."""
+        r = self.repo(repo)
+        c = IssueComment(id=self.state.tick(), body=body, user=user, created_at=self.state.now())
+        r.comments.setdefault(number, []).append(c)
+        self.journal.record_write("external_comment", r.full_name, None, str(c.id))
+        return c
+
+    def set_role(self, user: str, role: str, *, repo: str = "acme/widget") -> None:
+        """role_name: admin | maintain | write | triage | read | none."""
+        if role not in ROLE_TO_PERMISSION:
+            raise ValueError(role)
+        self.repo(repo).roles[user] = role
+
+    def add_check_run(
+        self,
+        sha: str,
+        name: str,
+        *,
+        status: str = "completed",
+        conclusion: str | None = "success",
+        repo: str = "acme/widget",
+    ) -> CheckRun:
+        run = CheckRun(self.state.tick(), name, status, conclusion if status == "completed" else None)
+        self.repo(repo).check_runs.setdefault(sha, []).append(run)
+        return run
+
+    def set_status(self, sha: str, context: str, state: str, *, repo: str = "acme/widget") -> CommitStatus:
+        """Latest status per context wins, as in the combined-status endpoint."""
+        statuses = self.repo(repo).statuses.setdefault(sha, [])
+        statuses[:] = [s for s in statuses if s.context != context]
+        status = CommitStatus(self.state.tick(), context, state)
+        statuses.append(status)
+        return status

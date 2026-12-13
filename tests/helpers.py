@@ -1,0 +1,55 @@
+"""Helpers shared by the Docker- and Postgres-backed tests.
+
+DDRA_REQUIRE_DOCKER=1 (set in CI) turns a missing Docker daemon into a test failure instead of a silent skip,
+so a broken runner cannot report green while every sandbox, e2e and kill test was skipped.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from functools import cache
+
+import pytest
+
+from ddra.publish.ledger import Conn
+
+REQUIRE_DOCKER_ENV = "DDRA_REQUIRE_DOCKER"
+
+
+@cache
+def docker_ok() -> bool:
+    """True when the docker CLI exists and `docker info` reaches a daemon. Checked once per process."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        proc = subprocess.run(["docker", "info"], capture_output=True, timeout=20, check=False)
+    except OSError, subprocess.TimeoutExpired:
+        return False
+    return proc.returncode == 0
+
+
+def docker_required() -> bool:
+    return os.environ.get(REQUIRE_DOCKER_ENV) == "1"
+
+
+def require_docker() -> None:
+    """Skip the calling test without Docker, or fail it when DDRA_REQUIRE_DOCKER=1."""
+    if docker_ok():
+        return
+    if docker_required():
+        pytest.fail(f"Docker is not available and {REQUIRE_DOCKER_ENV}=1", pytrace=False)
+    pytest.skip("Docker is not available")
+
+
+def db_url(conn: Conn) -> str:
+    """The URL of the database `conn` is connected to, for handing to a subprocess."""
+    i = conn.info
+    return f"postgresql://{i.user}:{i.password}@{i.host}:{i.port}/{i.dbname}"
+
+
+def declared_bump_lock(name: str, package: str, version_range: str) -> str:
+    """A lockfile that declares `package` without installing it, so `npm ci` stays offline while the workflow still
+    reads a bump from base -> head lockfiles, as it does for a real Dependabot PR."""
+    root = {"name": name, "version": "1.0.0", "devDependencies": {package: version_range}}
+    return json.dumps({"name": name, "version": "1.0.0", "lockfileVersion": 3, "packages": {"": root}})

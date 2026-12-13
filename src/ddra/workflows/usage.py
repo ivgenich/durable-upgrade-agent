@@ -1,0 +1,43 @@
+"""usage_records: one row per PAID model call, and the run's total spend read back from them.
+
+The key is (call_key, request_id). call_key names the turn ({run_id}:{round}:{turn}); request_id names the API
+call. A step that crashes after its row commits but before DBOS records the step runs again on recovery and pays
+again: that second call has its own request id, so it gets its own row and the run's total stays true. Writing
+the same call twice (a retried transaction) is still a no-op.
+"""
+
+from decimal import Decimal
+
+from ddra.agent.provider import Turn
+from ddra.publish.ledger import Conn
+
+
+def record_usage(
+    conn: Conn, *, call_key: str, request_id: str, run_id: str, turn: Turn, usd: float, pricing_version: str
+) -> None:
+    u = turn.usage
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO usage_records (call_key, request_id, run_id, model, input_tokens, output_tokens, cache_read,"
+            " cache_write, usd, pricing_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " ON CONFLICT (call_key, request_id) DO NOTHING",
+            (
+                call_key,
+                request_id,
+                run_id,
+                turn.model,
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read_tokens,
+                u.cache_write_tokens,
+                usd,
+                pricing_version,
+            ),
+        )
+
+
+def run_spent_usd(conn: Conn, run_id: str) -> float:
+    """Everything paid for this run so far, across rounds, retries and crashes."""
+    row = conn.execute("SELECT coalesce(sum(usd), 0) FROM usage_records WHERE run_id = %s", (run_id,)).fetchone()
+    total = row[0] if row else 0
+    return float(total) if isinstance(total, (Decimal, int, float)) else 0.0

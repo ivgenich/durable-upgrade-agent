@@ -1,0 +1,180 @@
+"""DBOS configuration. The application version is pinned: a deploy that changes workflow code bumps it.
+
+Executor ids, and why they matter. DBOS marks every workflow with the executor (process) running it, and on
+launch a process recovers the PENDING workflows of its own executor id. With the default id ("local") for
+everyone, a second process started against the same database would "recover" - run a second copy of - every
+workflow the first process is still running.
+
+So each process claims an executor slot: a Postgres session advisory lock on "ddra-executor:<name>:<n>", held
+on a connection kept open for the life of the process, for the lowest free n. The slot's executor id is
+"<name>-<n>". A second live process finds slot 0 locked and takes slot 1: a different id, so it recovers none
+of the first's workflows. When a process dies, Postgres drops its lock with its connection; the next process
+gets the freed slot, the same executor id, and DBOS recovers that dead executor's workflows at launch. (A
+process waits up to TAKEOVER_GRACE_S for slot 0 before taking a higher one, since Postgres may take a moment
+to drop a killed process's lock.)
+
+The service is meant to run as ONE instance (slot 0). A dead executor whose slot is never reclaimed (e.g. a
+crashed second instance, slot 1) keeps its workflows PENDING until a process takes slot 1 again or someone
+calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that for every executor whose slot it finds
+free (dead_executors below). An explicit DBOS__VMID in the environment overrides all of this.
+
+Holding the slot. The lock connection uses TCP keepalives, so a dead network path is noticed in about a minute
+instead of hours. The service also runs a watch (start_slot_watch, from the drainer): every SLOT_WATCH_S it checks
+the connection still answers and pg_locks still shows our lock. If not, Postgres has released the slot and another
+process may take the same executor id and recover our running workflows, so this process exits at once (a second
+copy of a workflow could write to GitHub twice). The supervisor restarts it and it claims a slot again.
+"""
+
+import logging
+import os
+import re
+import threading
+import time
+from collections.abc import Callable, Iterable
+from typing import Any
+
+import psycopg
+from dbos import DBOSConfig
+
+APPLICATION_VERSION = "ddra-3"  # ddra-3: round rebuilds its source, run-wide budget, recorded nonce and limits
+MAX_SLOTS = 64
+TAKEOVER_GRACE_S = 5.0
+SLOT_WATCH_S = 30.0
+
+log = logging.getLogger(__name__)
+
+_held: dict[tuple[str, str], tuple[psycopg.Connection[Any], str]] = {}  # (database_url, name) -> (lock conn, id)
+
+
+def executor_id(database_url: str, name: str) -> str:
+    """This process's executor id: DBOS__VMID if set, else the lowest free advisory-lock slot (see above)."""
+    if vmid := os.environ.get("DBOS__VMID"):
+        return vmid
+    key = (database_url, name)
+    if key in _held and not _held[key][0].closed:
+        return _held[key][1]  # the same process configuring DBOS again keeps its slot
+    # TCP keepalives: a dead path to Postgres is noticed in about a minute (30 s idle + 3 probes 10 s apart).
+    conn: psycopg.Connection[Any] = psycopg.connect(
+        database_url, autocommit=True, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3
+    )
+    deadline = time.monotonic() + TAKEOVER_GRACE_S
+    while True:
+        slot = _lowest_free_slot(conn, name)
+        # A higher slot only after the grace period: a process killed a moment ago may still hold slot 0 until
+        # Postgres notices its connection is gone, and its restart should get the same id back to recover it.
+        if slot == 0 or (slot is not None and time.monotonic() >= deadline):
+            _held[key] = (conn, f"{name}-{slot}")
+            return _held[key][1]
+        if slot is not None:
+            conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (_lock_name(name, slot),))
+        if slot is None and time.monotonic() >= deadline:
+            conn.close()
+            raise RuntimeError(
+                f"all {MAX_SLOTS} executor slots for {name} are taken: is the service running many times?"
+            )
+        time.sleep(0.1)
+
+
+def _lock_name(name: str, slot: int) -> str:
+    return f"ddra-executor:{name}:{slot}"
+
+
+def _lowest_free_slot(conn: psycopg.Connection[Any], name: str) -> int | None:
+    """Lock and return the lowest free slot, or None."""
+    for slot in range(MAX_SLOTS):
+        row = conn.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (_lock_name(name, slot),)).fetchone()
+        if row and row[0]:
+            return slot
+    return None
+
+
+def _slot_of(name: str, executor: str) -> int | None:
+    found = re.fullmatch(rf"{re.escape(name)}-(\d+)", executor)
+    return int(found.group(1)) if found and int(found.group(1)) < MAX_SLOTS else None
+
+
+def slot_held(conn: psycopg.Connection[Any], name: str, slot: int) -> bool:
+    """Does this session still hold the slot's advisory lock? (pg_locks splits the bigint key in classid/objid.)"""
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted"
+        " AND objsubid = 1 AND ((classid::bigint << 32) | objid::bigint) = hashtext(%s)::bigint)",
+        (_lock_name(name, slot),),
+    ).fetchone()
+    return bool(row and row[0])
+
+
+def _die(message: str) -> None:
+    log.critical(message)
+    os._exit(70)  # not sys.exit: no cleanup that could keep running workflows going under a lost executor id
+
+
+def start_slot_watch(
+    database_url: str,
+    name: str = "ddra",
+    *,
+    interval_s: float = SLOT_WATCH_S,
+    on_lost: Callable[[str], None] = _die,
+) -> threading.Event | None:
+    """Watch this process's slot from a daemon thread. Returns an event that stops the watch (None: no slot held,
+    e.g. DBOS__VMID is set). `on_lost` defaults to logging and terminating the process."""
+    held = _held.get((database_url, name))
+    if held is None:
+        return None
+    conn, executor = held
+    slot = _slot_of(name, executor)
+    if slot is None:
+        return None
+    stop = threading.Event()
+
+    def watch() -> None:
+        while not stop.wait(interval_s):
+            try:
+                ok = slot_held(conn, name, slot)
+            except psycopg.Error as exc:
+                ok, why = False, f"{type(exc).__name__}: {exc}"
+            else:
+                why = "pg_locks no longer shows the lock"
+            if not ok and not stop.is_set():
+                on_lost(f"executor slot {executor} lost ({why}); exiting so no other process runs our workflows too")
+                return
+
+    threading.Thread(target=watch, name=f"ddra-slot-watch-{executor}", daemon=True).start()
+    return stop
+
+
+def dead_executors(database_url: str, name: str, executors: Iterable[str]) -> list[str]:
+    """The given executor ids whose slot no live process holds (try-lock succeeds; released at once). Our own id
+    and ids not of the "<name>-<n>" form are never reported."""
+    own = _held.get((database_url, name))
+    candidates = sorted({e for e in executors if _slot_of(name, e) is not None and (own is None or e != own[1])})
+    if not candidates:
+        return []
+    dead: list[str] = []
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        for executor in candidates:
+            lock = _lock_name(name, _slot_of(name, executor) or 0)
+            row = conn.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (lock,)).fetchone()
+            if row and row[0]:
+                conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (lock,))
+                dead.append(executor)
+    return dead
+
+
+def executor_alive(database_url: str, name: str, executor: str | None) -> bool:
+    """Is a live process other than us holding this executor's slot? Unknown forms count as not alive."""
+    if executor is None or _slot_of(name, executor) is None:
+        return False
+    own = _held.get((database_url, name))
+    if own is not None and executor == own[1]:
+        return False
+    return not dead_executors(database_url, name, [executor])
+
+
+def dbos_config(database_url: str, *, name: str = "ddra") -> DBOSConfig:
+    return {
+        "name": name,
+        "system_database_url": database_url,
+        "application_version": APPLICATION_VERSION,
+        "executor_id": executor_id(database_url, name),
+        "log_level": "WARNING",
+    }

@@ -1,0 +1,204 @@
+# durable-upgrade-agent
+
+A service that repairs failing Dependabot and Renovate npm pull requests. It takes the failing PR, fixes the
+project code in a locked-down Docker container with a bounded LLM loop, checks the fix outside the model, and
+proposes the patch in a PR comment. It pushes one commit only after a writer approves the patch's hash. Then it
+waits for CI and a human review. It never merges. It is built to survive `kill -9` at any step without repeating
+a GitHub write.
+
+Why: fixing dependency PRs with an agent is not new. What this project adds is measurement of the parts that make
+such an agent safe to run as a service: crash-safe writes, verification outside the model, and a human approval
+before code reaches CI.
+
+**Status: Release 1, work in progress.** The whole pull-request flow runs end to end against a fake GitHub, and has
+run once against a real Dependabot PR on a scratch repo (see "Live" below). The numbers below come from the fake
+GitHub, from 7 synthetic cases and from that one live run, and are labelled that way.
+
+## What it measures
+
+1. **False-accept rate.** Of the patches that passed every gate, how many failed the hidden tests.
+2. **Duplicate writes under kill.** Duplicate GitHub writes across forced kills, on a fake GitHub and on a real
+   scratch repo. Numbers from the fake only are labelled fake-only.
+3. **Approve-before-push.** The patch does not run in CI with repo secrets until a human approves its hash.
+   This covers only our own push; see [what stays exposed](docs/THREAT_MODEL.md#what-stays-exposed).
+
+## Results so far
+
+### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
+
+Each repair case has a trap: a shallow fix passes the visible tests and fails hidden tests the agent never sees.
+Two controls: one has nothing to fix, and one can only be fixed by editing `package.json`, which the agent may not do.
+
+| Run | Accepted by the gates | Hidden tests failed (false accepts) | 95% interval | Handed to a human | Cost |
+|---|---|---|---|---|---|
+| 1 | 5 of 5 repair cases | **1** | 0.04 to 0.62 | both controls | $0.080 |
+| 2 (with the importer check) | 5 of 5 | 0 | 0.00 to 0.43 | both controls | $0.084 |
+| 3 (after the security review's stricter gates) | 5 of 5 | 0 | 0.00 to 0.43 | both controls | $0.089 |
+
+Source: `results/synthetic-sonnet-5-5-run{1,2,3}.expected.json`. Run 3 checks that the write allowlist and the new
+test-weakening rules did not block a legitimate repair.
+
+Run 1's false accept: two files import the changed library, and the visible test covers only one of them. The
+model fixed only that one. We then added a check that hands the patch to a human when it edits some files that
+import the bumped package but not others. **That check was written after seeing this case, so it is not an
+independent result.** In run 2 the model happened to fix both files, so the check did not fire. Five cases are
+far too few for a rate; the intervals say so. The real-world corpus is not run yet.
+
+The metric is checked against two scripted agents at $0 (`tests/e2e/test_bench_controls.py`, needs Docker):
+- the reference (human) fixes: 5 accepted, **0** false accepts;
+- the shallow fixes: 4 accepted, **4** false accepts, and the partial migration is stopped by the importer check.
+
+If those numbers move, a gate or the hidden grading broke, and the test fails.
+
+### Duplicate writes under `kill -9` (fake GitHub only)
+
+The tests kill the service with SIGKILL at a named point, restart it, and count writes in the fake GitHub's own
+write journal, not in the service's ledger.
+
+| What was killed | Cases | Commits | Proposal comments | Model usage rows |
+|---|---|---|---|---|
+| The publisher alone: after intent, before the write, after the write but before the ledger, while the response hangs | 4 | 1 each | – | – |
+| One repair round: no kill, after the first test run, after a model call but before its usage row, after the usage row | 4 | – | – | one per paid call (see below) |
+| The whole PR run: no kill, after posting the proposal, after the push but before the ledger, while waiting for CI | 4 | 1 each | 1 each | – |
+
+That is 12 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
+`test_pr_kill.py`.
+
+Committed result: `results/kill-matrix-5x-local.xml`, all 12 cases x 5 repeats on the current code: 60 of 60
+passed, 0 failures, 0 duplicate writes.
+A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 10 times.
+
+Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
+A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
+5 paid calls in the test). A kill after the call but before its row is written also makes the restart pay again,
+but the first call has no row (4 rows for 5 paid calls). That one call per crash is the remaining gap in the
+spend count.
+
+### Live: two real Dependabot PRs on a scratch repo
+
+Record: `results/live/ddra-scratch-pr1.json` (captured 2026-12-13).
+[ivgenich/ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1) bumps js-yaml 3.14.1 to 5.6.0, and CI
+fails with `yaml.safeLoad is not a function`. The service, running as a GitHub App:
+
+1. repaired it in the sandbox (`safeLoad` to `load`, 3 model calls, $0.0111) and verified it from scratch;
+2. posted one proposal comment with the diff and its sha256, and pushed nothing;
+3. after a maintainer replied `/ddra approve <hash>`, pushed one commit, and **was killed with SIGKILL right
+   after GitHub accepted the commit, before the ledger recorded it**;
+4. restarted, found its own commit by parent and op-key trailer, marked the ledger row `CONFIRMED`, and did not
+   push again: GitHub's commit list shows exactly one bot commit, and one proposal comment;
+5. CI ran on that commit and passed;
+6. the owner approved the PR on GitHub, and the run ended at `APPROVED_AWAITING_HUMAN_MERGE`. It did not merge:
+   [ivgenich/ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1) is still open.
+
+What CI got on that push matters: an App push onto a Dependabot branch started a `pull_request` run with the
+repository's **normal Actions secrets** (the log says "Secret source: Actions", and the dummy probe secret was
+present). Without approve-first, model-written code would run next to those secrets. This is why approve-first is
+the default. This is one run on one repo; it is not a rate.
+
+**Second PR, on the code after the deep-review fixes.** Record: `results/live/ddra-scratch-pr2.json`.
+[ivgenich/ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2) bumps uuid 3.4.0 to 14.0.3; CI fails
+because `require('uuid/v4')` no longer exists. The model changed it to `const { v4: uuidv4 } = require('uuid')`
+(4 model calls, $0.018) and noted that uuid 14 is ESM-only, so this `require` needs a Node that can `require()`
+ES modules. The proposal showed the real diff first and the model's note in its own fenced block. Two kills:
+right after GitHub accepted the commit (on restart: ledger `CONFIRMED`, still 1 bot commit), and while waiting
+for the review (on restart: the wait resumed, no new model call, no new commit). CI passed, the owner approved,
+and the run ended at `APPROVED_AWAITING_HUMAN_MERGE`; the PR is still open.
+
+That is 3 live kills across 2 PRs, with 0 duplicate commits. Still small numbers: these show the path works on
+real GitHub, not a rate.
+
+After our push, Dependabot stops rebasing that PR on its own, because someone else has pushed to its branch.
+A newer upstream version then comes as a new Dependabot PR, or a maintainer asks Dependabot to recreate it.
+
+### Spike
+
+Spike results (2 DepBench cases, not a benchmark; details in [spike/RESULTS.md](spike/RESULTS.md)):
+
+- Both cases fail on the bump (with DepBench's hidden tests) and pass with the human fix in the hardened, offline
+  container.
+- `claude-sonnet-5-5` repaired both; DepBench's hidden tests passed. 3 LLM calls each, $0.012 and $0.026.
+- A step killed after its side effect runs again on restart, and GitHub creates a duplicate commit when the same
+  content is sent on a new head. So every write goes through a ledger and is reconciled before any retry.
+
+The two spike repairs are kept as records in `results/runs/` (hand-copied; see
+[results/runs/README.md](results/runs/README.md)). Scored, they give 2 accepted, 0 false accepts, interval 0.00 to
+0.66 (`results/expected-scores.json`). One of the two, `chris48s__v8r__22`, had green visible tests before the fix
+(`visible_before_rc: 0`): the current pipeline would not have attempted it, yet `score.py` counts it as an
+accepted repair.
+
+## Quickstart
+
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/) and Docker.
+
+```sh
+cp .env.example .env            # fill in values; never commit .env
+docker compose up -d            # Postgres 19 on 127.0.0.1:55432
+uv sync
+uv run pytest -q                # set DDRA_TEST_DATABASE_URL for the integration tests
+uv run ddra-bench score results/runs --check results/expected-scores.json
+uv run ddra-bench run --agent reference   # the 7 synthetic cases at $0 (Docker)
+uv run ddra-bench run --agent shallow     # the negative control: must show false accepts
+# paid: ANTHROPIC_API_KEY set, explicit cap
+uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5
+```
+
+`ddra-bench run` writes its records to `.cache/bench-runs/<UTC timestamp>/` (or `--out <folder>`; `DDRA_WORK_DIR`
+moves `.cache`). Score them with `uv run ddra-bench score <that folder>`.
+
+## Running it
+
+```sh
+# once: create a private GitHub App (two clicks), then install it on that one repo only
+uv run ddra-setup-app owner/repo
+
+# one real PR, polling GitHub (the demo above): App id/slug in ~/.config/ddra/app.json, key in app.pem;
+# database from DDRA_DATABASE_URL (or --database-url)
+uv run ddra-live ivgenich/ddra-scratch 1
+
+# the webhook service: DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG, DDRA_GITHUB_PRIVATE_KEY_PATH,
+# DDRA_WEBHOOK_SECRET and DDRA_DATABASE_URL set; GitHub sends events to POST /webhooks/github
+uv run ddra-serve --port 8000
+```
+
+Both resume unfinished runs after a restart. Per-run limits come from `DDRA_BUDGET_USD_PER_RUN`,
+`DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60; `src/ddra/core/config.py`).
+`DDRA_PUSH_POLICY` (`approve_first` or `auto`) applies to every repo the service handles.
+
+An unexpected error ends a run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if
+nothing reached the branch, `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha
+when known), because `FAILED` would free the PR for a second write.
+
+## How a pull request flows
+
+```
+webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
+  -> PREFLIGHT   checkout base + head; bumps read from the lockfiles; lockfile: registry only, no install scripts,
+                 integrity; scripts unchanged; no .npmrc change
+  -> REPAIRING   bounded model loop; edits apply to an in-memory tree; tests run in a fresh, offline container
+  -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts, ...);
+                 size, diff-visibility and sensitive-package rules; partial-migration check
+  -> AWAITING_APPROVAL  one marker comment with the diff and its sha256; a writer replies /ddra approve <hash>
+  -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first
+  -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE   (it never merges)
+anything unclear -> NEEDS_HUMAN with a reason code
+```
+
+Each call whose answer can change, or that writes (GitHub, Docker, the model, the clock, the database), is a DBOS
+durable step in Postgres. A restarted process resumes where it stopped. Finished model turns are replayed from the
+database, not called again. The work folders are not steps: if a replay finds them wiped, they are rebuilt from
+the recorded head sha (`ensure_checkout` in `src/ddra/workflows/checkout_steps.py`, and
+`src/ddra/workflows/round_rebuild.py`), and a recorded tree digest
+checks that the rebuilt tree is the same.
+
+## Docs
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, module by module
+- [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why
+- [docs/EVALUATION.md](docs/EVALUATION.md): how each number is produced and how to reproduce it
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
+- [SECURITY.md](SECURITY.md): how to report a problem
+- [spike/RESULTS.md](spike/RESULTS.md): spike measurements
+
+## License
+
+MIT. See [LICENSE](LICENSE).

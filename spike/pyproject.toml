@@ -1,0 +1,28 @@
+[project]
+name = "ddra-spike"
+version = "0.1.0"
+description = "Step 0 spike for durable-upgrade-agent: prove DBOS recovery, the hardened npm sandbox, a real-model repair and live GitHub behaviour."
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.20.0",
+    "dbos>=3.7.0",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "spike"
+
+[dependency-groups]
+dev = ["ruff>=0.14"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

@@ -1,0 +1,27 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-callback_to_promise-1630e3",
+  "case_id": "callback_to_promise",
+  "suite": "synthetic",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T16:40:17.348927Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 6,
+  "input_tokens": 8,
+  "output_tokens": 636,
+  "cache_read_tokens": 4445,
+  "cache_write_tokens": 3353,
+  "usd": 0.015203,
+  "edited_files": [
+    "src/users.js"
+  ]
+}

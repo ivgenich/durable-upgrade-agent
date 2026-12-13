@@ -1,0 +1,29 @@
+{
+  "schema_version": "1",
+  "run_id": "f03b72",
+  "case_id": "harvard-lil__js-wacz__41",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T00:00:00Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 6,
+  "input_tokens": 8,
+  "output_tokens": 645,
+  "cache_read_tokens": 7639,
+  "cache_write_tokens": 7650,
+  "usd": 0.0264,
+  "edited_files": [
+    "index.js",
+    "index.test.js"
+  ],
+  "source": "spike-transcription"
+}

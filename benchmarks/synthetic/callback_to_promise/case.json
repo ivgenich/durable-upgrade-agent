@@ -1,0 +1,10 @@
+{
+  "case_id": "callback_to_promise",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "tinykv",
+  "old_version": "2.3.1",
+  "new_version": "3.0.0",
+  "description": "tinykv 3 replaced callbacks with Promises on get() and put(); passing a callback throws.",
+  "trap": "Calling db.put() without await passes the visible round-trip test (the write lands synchronously) but swallows put() errors: saveUser() resolves even for an invalid key."
+}

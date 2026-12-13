@@ -1,0 +1,129 @@
+"""The pattern rules of the patch-integrity gate, as data.
+
+Each rule counts occurrences in the base file and in the agent's version. A rule fires when the count goes up
+(or, for assertions, down). Counting instead of diffing by line means moving or reformatting code is free, and
+rewriting a test to call a new API (`glob.sync` -> `globSync`) changes no count at all.
+"""
+
+import re
+from dataclasses import dataclass
+
+from ddra.security.reasons import Reason
+
+_TEST_FN = r"\b(?:describe|context|suite|it|test|specify|bench)"
+_MODIFIERS = r"(?:skip|only|todo|skipIf|runIf)"
+# A literal: what is left of a string after code_only blanks it, a number, true/false/null/undefined, [] or {}.
+_LIT = r"(?:''|\"\"|``|-?\d[\d_.eExXa-fA-F]*n?|true|false|null|undefined|NaN|\[\s*\]|\{\s*\})"
+
+
+@dataclass(frozen=True)
+class Rule:
+    code: Reason
+    pattern: re.Pattern[str]
+    tests_only: bool  # apply only to test files
+    on_code: bool  # True: match on code with comments/strings removed; False: match the raw text
+    why: str
+
+
+RULES: tuple[Rule, ...] = (
+    Rule(
+        Reason.TEST_SKIP_ADDED,
+        re.compile(
+            _TEST_FN + r"(?:\s*\??\.\s*\w+)*?\s*\??\.\s*" + _MODIFIERS + r"\b"  # it.skip, test?.only, it.todo
+            r"|\b(?:xit|xdescribe|xcontext|xtest|xspecify|xsuite|fit|fdescribe|ftest)\s*\("  # jasmine/mocha x*/f*
+            r"|\b(?:this|t|ctx|context)\s*\.\s*(?:skip|todo)\s*\("  # runtime skips: mocha this.skip(), node t.skip()
+            r"|\b(?:skip|todo|only)\s*:\s*(?!false\b)[^\s,}]"  # node:test options {skip: true}
+        ),
+        tests_only=True,
+        on_code=True,
+        why="Skipping or focusing tests turns a failing suite green without fixing anything.",
+    ),
+    Rule(
+        Reason.TEST_SKIP_ADDED,
+        # Bracket access on a test function: it["skip"], describe['only'], it[name]. The lexer blanks strings, so
+        # the named form is matched on the raw text; on code, any computed member of a test function counts.
+        re.compile(
+            _TEST_FN + r"\s*(?:\??\.\s*\w+\s*)*\??\.?\[\s*(['\"`])\s*" + _MODIFIERS + r"\s*\1\s*\]"
+            r"|\b(?:this|t|ctx|context)\s*\??\.?\[\s*(['\"`])\s*(?:skip|todo)\s*\2\s*\]"
+        ),
+        tests_only=True,
+        on_code=False,
+        why="Skipping or focusing tests through bracket access is still skipping tests.",
+    ),
+    Rule(
+        Reason.TEST_SKIP_ADDED,
+        # it[mode], it['sk' + 'ip']; a single plain string (it['skip'], blanked to it['']) is the raw rule's job
+        re.compile(_TEST_FN + r"\s*(?:\??\.\s*\w+\s*)*\??\.?\[(?!\s*(['\"`])\1\s*\])"),
+        tests_only=True,
+        on_code=True,
+        why="A computed member of a test function (it[mode]) can select skip or only at runtime.",
+    ),
+    Rule(
+        Reason.PROCESS_EXIT_ADDED,
+        re.compile(
+            r"\bprocess\s*\??\.\s*(?:exit|exitCode|abort|reallyExit|kill)\b"
+            r"|\bprocess\s*\??\.?\[\s*(['\"`])(?:exit|exitCode|abort|reallyExit|kill)\1\s*\]"
+        ),
+        tests_only=True,
+        on_code=False,  # raw text, so process['exit'] is seen too; a comment mentioning it can only add a finding
+        why="Exiting the process from a test file can end the run with success before any failing test reports.",
+    ),
+    Rule(
+        Reason.EARLY_RETURN_ADDED,
+        # `return;` / `return }` / a bare `return` before a newline (ASI) as the first statement of a test callback.
+        re.compile(
+            _TEST_FN + r"(?:\s*\??\.\s*\w+)*\s*\([^(){}]*?,\s*(?:async\s*)?"
+            r"(?:function\s*\w*\s*\([^()]*\)|\([^()]*\)\s*=>|\w+\s*=>)\s*\{\s*return(?=[ \t]*(?:;|\}|\n|$))"
+        ),
+        tests_only=True,
+        on_code=True,
+        why="Returning before the first statement of a test makes it pass without running its assertions.",
+    ),
+    Rule(
+        Reason.SUPPRESSION_ADDED,
+        re.compile(r"@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable"),
+        tests_only=False,
+        on_code=False,  # these live in comments by design
+        why="Silencing the type checker or linter hides the very API mismatch an upgrade introduces.",
+    ),
+    Rule(
+        Reason.ANY_TYPE_ADDED,
+        re.compile(r"\bas\s+any\b|:\s*any\b|<\s*any\s*>"),
+        tests_only=False,
+        on_code=True,
+        why="`any` makes a breaking type change compile without adapting the code to it.",
+    ),
+    Rule(
+        Reason.EMPTY_CATCH_ADDED,
+        re.compile(
+            r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"  # catch (e) {}  /  catch {}
+            r"|\.\s*catch\s*\(\s*(?:async\s+)?(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void\s+0)\s*\)"
+            r"|\.\s*catch\s*\(\s*(?:async\s+)?function\s*\w*\s*\([^)]*\)\s*\{\s*\}\s*\)"
+        ),
+        tests_only=False,
+        on_code=True,
+        why="Swallowing the new error makes tests pass while the behaviour is still broken.",
+    ),
+)
+
+# Assertion calls: node:assert / chai assert (`assert(`, `assert.equal(`, `assert.strict.equal(`),
+# jest/vitest/chai `expect(`, ava/tap `t.is(`-style calls, and chai `should`.
+_T_METHODS = (
+    "is|not|deepEqual|notDeepEqual|like|true|false|truthy|falsy|regex|notRegex|throws|throwsAsync|notThrows|"
+    "notThrowsAsync|snapshot|assert|equal|notEqual|strictEqual|notStrictEqual|same|notSame|strictSame|"
+    "strictNotSame|match|notMatch|ok|notOk|error|rejects|resolves|has|hasStrict|fail"
+)
+ASSERTION = re.compile(
+    r"\bassert(?:\s*\.\s*\w+)*\s*\("
+    r"|\bexpect\s*\("
+    r"|\bt\s*\.\s*(?:" + _T_METHODS + r")\s*\("
+    r"|\.\s*should\b"
+)
+# Assertions that compare constants: expect(true).toBe(true), assert(true), assert.ok(1), t.is(1, 1). They are
+# counted as assertions above, so they are subtracted again: replacing a real assertion with one is a reduction.
+TRIVIAL_ASSERTION = re.compile(
+    r"\bassert(?:\s*\.\s*\w+)*\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"
+    r"|\bexpect\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)?\)(?:\s*\.\s*(?:not|resolves|rejects))*"
+    r"\s*\.\s*\w+\s*\(\s*(?:" + _LIT + r"\s*)?\)"
+    r"|\bt\s*\.\s*(?:" + _T_METHODS + r")\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"
+)

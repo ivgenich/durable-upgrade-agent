@@ -1,0 +1,27 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-array_to_iterator-cf292f",
+  "case_id": "array_to_iterator",
+  "suite": "synthetic",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T16:40:07.263096Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 7,
+  "input_tokens": 12,
+  "output_tokens": 708,
+  "cache_read_tokens": 8189,
+  "cache_write_tokens": 2817,
+  "usd": 0.014965,
+  "edited_files": [
+    "src/tokens.js"
+  ]
+}

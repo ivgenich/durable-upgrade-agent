@@ -1,0 +1,147 @@
+{
+  "pr": "https://github.com/ivgenich/ddra-scratch/pull/1",
+  "captured": "2026-12-13",
+  "kill": "DDRA_FAILPOINT=publish.after_write_before_ledger: SIGKILL after createCommitOnBranch succeeded, before the ledger recorded it; then restarted",
+  "branch_commits_from_github": [
+    {
+      "author": "ddra-scratch-6ac64e[bot]",
+      "message": "Fix code for js-yaml 5.6.0",
+      "sha": "e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a"
+    },
+    {
+      "author": "dependabot[bot]",
+      "message": "Bump js-yaml from 3.14.1 to 5.6.0",
+      "sha": "36e7876065eb6e799dfd6e172bd5e4552f7449db"
+    },
+    {
+      "author": "ivgenich",
+      "message": "Tiny YAML config loader on js-yaml 3, with CI and Dependabot",
+      "sha": "574f102c363590e6ffc089ac256480bc5f38e245"
+    }
+  ],
+  "pr_comments_from_github": [
+    {
+      "first_line": "@dependabot recreate",
+      "user": "ivgenich"
+    },
+    {
+      "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db sha=637ee6d3f8c5bc02586e15ddb1378612ee1140489fb651e2eef0bde21476",
+      "user": "ddra-scratch-6ac64e[bot]"
+    },
+    {
+      "first_line": "/ddra approve 637ee6d3f8c5",
+      "user": "ivgenich"
+    }
+  ],
+  "ledger": [
+    {
+      "op_key": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db:commit:1",
+      "status": "CONFIRMED",
+      "result_sha": "e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a"
+    }
+  ],
+  "usage": {
+    "calls": 3,
+    "usd": 0.0111
+  },
+  "audit_trail": [
+    {
+      "kind": "created",
+      "data": {
+        "base_sha": "574f102c363590e6ffc089ac256480bc5f38e245",
+        "head_sha": "36e7876065eb6e799dfd6e172bd5e4552f7449db"
+      },
+      "at": "2026-12-13T16:49:16.773035+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PREFLIGHT",
+        "from": "RECEIVED",
+        "reason": null
+      },
+      "at": "2026-12-13T16:49:17.749808+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "REPAIRING",
+        "from": "PREFLIGHT",
+        "reason": null,
+        "advisory": []
+      },
+      "at": "2026-12-13T16:49:20.151391+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "VERIFYING",
+        "from": "REPAIRING",
+        "reason": null
+      },
+      "at": "2026-12-13T16:49:28.060323+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_APPROVAL",
+        "from": "VERIFYING",
+        "reason": null
+      },
+      "at": "2026-12-13T16:49:34.338452+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "PUBLISHING",
+        "from": "AWAITING_APPROVAL",
+        "reason": null
+      },
+      "at": "2026-12-13T17:01:29.370843+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_CI",
+        "from": "PUBLISHING",
+        "commit": "e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a",
+        "reason": null
+      },
+      "at": "2026-12-13T17:02:37.780811+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "AWAITING_REVIEW",
+        "from": "AWAITING_CI",
+        "reason": null
+      },
+      "at": "2026-12-13T17:02:39.056346+00:00"
+    },
+    {
+      "kind": "transition",
+      "data": {
+        "to": "APPROVED_AWAITING_HUMAN_MERGE",
+        "from": "AWAITING_REVIEW",
+        "commit": "e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a",
+        "reason": "review_approved"
+      },
+      "at": "2026-12-13T18:32:54.49076+00:00"
+    }
+  ],
+  "ci_on_our_commit": "https://github.com/ivgenich/ddra-scratch/actions/runs/49137766352 (log: 'Secret source: Actions', probe secret present)",
+  "final_state": {
+    "state": "APPROVED_AWAITING_HUMAN_MERGE",
+    "reason": "review_approved",
+    "review_from_github": {
+      "decision": "APPROVED",
+      "reviews": [
+        {
+          "by": "ivgenich",
+          "state": "APPROVED"
+        }
+      ]
+    },
+    "merged": false
+  }
+}

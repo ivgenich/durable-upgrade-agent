@@ -1,0 +1,120 @@
+"""Run bookkeeping: clock, recorded policy, state changes, cleanup, and the successor run."""
+
+import shutil
+import time
+from typing import Any
+
+import psycopg
+from dbos import DBOS
+
+from ddra.github.retry import transient_retry
+from ddra.publish import ledger
+from ddra.publish.ledger import Conn
+from ddra.sandbox import checks
+from ddra.storage import runs
+from ddra.storage.db import connect
+from ddra.workflows import runtime
+from ddra.workflows.states import State
+
+SUCCESSOR_GRACE_S = 300.0  # how long GitHub may still show a superseded run's own head before we believe it
+
+# States in which the run may still read its work folders (the proposal diff reads the head tree).
+NEEDS_FOLDERS = frozenset({State.RECEIVED, State.PREFLIGHT, State.REPAIRING, State.VERIFYING, State.AWAITING_APPROVAL})
+
+
+@DBOS.step()
+def now_step() -> float:
+    return time.time()
+
+
+@DBOS.step()
+def policy_step() -> str:
+    """Recorded once, so a config change between a crash and the restart cannot change a run's path."""
+    return runtime.current().push_policy
+
+
+@DBOS.step()
+def transition_step(run_id: str, state: str, reason: str | None = None, data: dict[str, Any] | None = None) -> None:
+    with connect(runtime.current().database_url) as conn:
+        runs.transition(conn, run_id, State(state), reason=reason, data=data)
+
+
+@DBOS.step()
+def fail_step(run_id: str, reason: str, detail: str) -> dict[str, str] | None:
+    """End the run after an unexpected error: FAILED, unless the ledger shows it may have pushed (then NEEDS_HUMAN,
+    never FAILED, which would free the PR for a second write). If the run had already ended, its actual ending.
+    None only if the run does not exist."""
+    with connect(runtime.current().database_url) as conn:
+        ended = runs.end_after_error(conn, run_id, reason, detail)
+        conn.commit()
+        return _ending(conn, run_id) if ended is None else {"state": ended[0].value, "reason": ended[1]}
+
+
+def ended_state(run_id: str) -> dict[str, str] | None:
+    """Not a step: the run's recorded ending, read fresh. For an old recorded fail_step output of None."""
+    try:
+        with connect(runtime.current().database_url) as conn:
+            return _ending(conn, run_id)
+    except psycopg.Error:
+        return None
+
+
+def _ending(conn: Conn, run_id: str) -> dict[str, str] | None:
+    run = runs.get(conn, run_id)
+    conn.commit()
+    if run is None:
+        return None
+    return {"state": run.state.value, "reason": run.reason_code or ""}
+
+
+def needs_work_folders(run_id: str) -> bool:
+    """Not a step: read on every replay. Once the run is past approval its folders are never read again, so a replay
+    of a long CI or review wait does not download two tarballs (and cannot fail on them). Unsure -> True."""
+    try:
+        with connect(runtime.current().database_url) as conn:
+            run = runs.get(conn, run_id)
+    except psycopg.Error:
+        return True
+    return run is None or run.state in NEEDS_FOLDERS
+
+
+@DBOS.step()
+def cleanup_step(run_id: str, work: str) -> None:
+    """Every ending removes the run's Docker volumes and host work folder (idempotent)."""
+    checks.cleanup(run_id)
+    shutil.rmtree(work, ignore_errors=True)
+
+
+@DBOS.step()
+@transient_retry
+def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
+    """After a run is superseded, the PR's current head gets its own run (the new head's webhook was spent as a
+    wake for the old run). Returns the new run id, or None. If this step fails, the drainer's reaper retries it."""
+    return create_successor(repo, pr, ended_run_id)
+
+
+def create_successor(repo: str, pr: int, ended_run_id: str) -> str | None:
+    """Shared by successor_step and the reaper. Returns the new run id, or None (PR closed, a run already exists, or
+    not decided yet). The question is recorded as settled whenever it has an answer, so the reaper stops polling.
+
+    GitHub still showing the ended run's own first head means one of two things: its head update has not shown yet
+    (right after the supersede: leave it unsettled, the reaper looks again), or the branch was force-pushed back to
+    that head. Once SUCCESSOR_GRACE_S has passed since the run ended, it is the latter: a real head, so it gets a new
+    generation of run. A head that is our own commit needs no run: settled with none."""
+    rt = runtime.current()
+    pull = rt.github(repo).get(f"/repos/{repo}/pulls/{pr}")
+    head = str(pull["head"]["sha"])
+    with connect(rt.database_url) as conn:
+        ended = runs.get(conn, ended_run_id)
+        if ended is not None and head == ended.initial_head_sha and not ledger.is_our_commit(conn, head):
+            age = runs.seconds_since_update(conn, ended_run_id)
+            if age is None or age < SUCCESSOR_GRACE_S:
+                conn.commit()
+                return None
+        run = None
+        if pull.get("state", "open") == "open" and not ledger.is_our_commit(conn, head):
+            base = str(pull["base"]["sha"])
+            run = runs.create(conn, repo=repo, pr_number=pr, head_sha=head, base_sha=base, generation=None)
+        runs.record_successor(conn, ended_run_id, run.run_id if run else None)
+        conn.commit()
+    return run.run_id if run else None

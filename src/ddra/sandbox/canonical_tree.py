@@ -1,0 +1,169 @@
+"""The canonical tree: the control plane's copy of the source the agent reads and edits.
+
+It is loaded into memory once from a host checkout and never executed. Sandbox volumes are built from it,
+so nothing a container does can change it. Agent edits are kept apart from the base, which makes
+`patch()` exactly the agent's bytes.
+"""
+
+import hashlib
+import os
+import stat
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+from ddra.sandbox import path_policy
+from ddra.sandbox.path_policy import PolicyError
+
+SKIP_DIRS = frozenset({".git", "node_modules"})
+MAX_EDIT_BYTES = 1_000_000
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class StaleEditError(RuntimeError):
+    """The file changed since the agent read it (`before_sha256` does not match)."""
+
+
+@dataclass(frozen=True)
+class BaseFile:
+    content: bytes
+    sha256: str
+    executable: bool
+
+
+@dataclass(frozen=True)
+class ReadResult:
+    path: str
+    content: bytes
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Patch:
+    files: dict[str, bytes]
+    patch_sha256: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One item for a sandbox volume: a regular file (content) or a symlink (link_target)."""
+
+    path: str
+    content: bytes = b""
+    executable: bool = False
+    link_target: str | None = None
+
+
+class CanonicalTree:
+    def __init__(self, files: dict[str, BaseFile], symlinks: dict[str, str], deps_snapshot: Path | None = None):
+        self._base = dict(files)
+        self._symlinks = dict(symlinks)
+        self._edits: dict[str, bytes] = {}
+        self.deps_snapshot = deps_snapshot
+
+    @classmethod
+    def from_dir(cls, root: Path) -> CanonicalTree:
+        """Snapshot a host checkout (without .git and node_modules). Symlinks are recorded, never followed.
+
+        A missing root raises: os.walk would silently yield nothing, and an empty tree looks like a valid project.
+        """
+        if not root.is_dir():
+            raise FileNotFoundError(f"checkout not found: {root}")
+        files: dict[str, BaseFile] = {}
+        links: dict[str, str] = {}
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            here = Path(dirpath)
+            link_dirs = [d for d in dirnames if (here / d).is_symlink()]
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and d not in link_dirs)
+            for name in [*filenames, *link_dirs]:
+                full = here / name
+                rel = full.relative_to(root).as_posix()
+                info = full.lstat()
+                if stat.S_ISLNK(info.st_mode):
+                    links[rel] = str(full.readlink())
+                elif stat.S_ISREG(info.st_mode):
+                    data = full.read_bytes()
+                    files[rel] = BaseFile(data, sha256(data), bool(info.st_mode & stat.S_IXUSR))
+        return cls(files, links)
+
+    def base_digest(self) -> str:
+        """One hash of the base tree (paths, bytes, modes, symlinks; not edits), to tell two checkouts apart."""
+        digest = hashlib.sha256()
+        for entry in self.entries(with_edits=False):
+            kind = b"l" if entry.link_target is not None else b"x" if entry.executable else b"f"
+            for chunk in (kind, entry.path.encode(), (entry.link_target or "").encode(), entry.content):
+                digest.update(len(chunk).to_bytes(8, "big"))
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def base_sha256(self, path: str) -> str | None:
+        found = self._base.get(path_policy.normalize(path))
+        return found.sha256 if found else None
+
+    def list_files(self) -> list[str]:
+        return sorted(set(self._base) | set(self._edits))
+
+    def read(self, path: str) -> ReadResult:
+        rel = path_policy.normalize(path)
+        if path_policy.is_node_modules(rel):
+            if self.deps_snapshot is None:
+                raise PolicyError("dependencies are not installed yet")
+            data = path_policy.resolve_under(self.deps_snapshot, rel).read_bytes()
+        elif rel in self._symlinks or self._under_symlink(rel):
+            raise PolicyError(f"symlinks are not followed: {rel}")
+        elif rel in self._edits:
+            data = self._edits[rel]
+        elif rel in self._base:
+            data = self._base[rel].content
+        else:
+            raise FileNotFoundError(rel)
+        return ReadResult(rel, data, sha256(data))
+
+    def write(self, path: str, content: bytes, *, before_sha256: str | None) -> str:
+        """Apply an agent edit. `before_sha256` is the hash the agent read (None for a new file)."""
+        rel = path_policy.check_writable(path)
+        if rel in self._symlinks or self._under_symlink(rel):
+            raise PolicyError(f"symlinks are not followed: {rel}")
+        if len(content) > MAX_EDIT_BYTES:
+            raise PolicyError(f"edit too large: {len(content)} bytes")
+        current = self._current_sha(rel)
+        if current != before_sha256:
+            raise StaleEditError(f"{rel} changed since it was read; read it again")
+        base = self._base.get(rel)
+        if base is not None and base.content == content:
+            self._edits.pop(rel, None)
+        else:
+            self._edits[rel] = content
+        return sha256(content)
+
+    def patch(self) -> Patch:
+        """The agent's edits as {path: bytes} and a hash that depends only on paths and bytes."""
+        digest = hashlib.sha256()
+        for rel in sorted(self._edits):
+            data = self._edits[rel]
+            for chunk in (rel.encode(), data):
+                digest.update(len(chunk).to_bytes(8, "big"))
+                digest.update(chunk)
+        return Patch(dict(sorted(self._edits.items())), digest.hexdigest())
+
+    def entries(self, *, with_edits: bool = True) -> Iterator[Entry]:
+        """Everything a sandbox volume needs, in a stable order."""
+        for rel in sorted(set(self._base) | (set(self._edits) if with_edits else set())):
+            base = self._base.get(rel)
+            data = self._edits[rel] if with_edits and rel in self._edits else base.content if base else b""
+            yield Entry(rel, data, executable=bool(base and base.executable))
+        for rel, target in sorted(self._symlinks.items()):
+            yield Entry(rel, link_target=target)
+
+    def _current_sha(self, rel: str) -> str | None:
+        if rel in self._edits:
+            return sha256(self._edits[rel])
+        base = self._base.get(rel)
+        return base.sha256 if base else None
+
+    def _under_symlink(self, rel: str) -> bool:
+        parts = rel.split("/")
+        return any("/".join(parts[:i]) in self._symlinks for i in range(1, len(parts)))

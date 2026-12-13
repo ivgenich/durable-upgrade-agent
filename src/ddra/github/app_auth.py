@@ -1,0 +1,42 @@
+"""GitHub App auth: a 9-minute RS256 JWT, exchanged for a 1-hour installation token scoped to one repo.
+
+The private key is read from a file path; it is never logged, and the token is cached until 5 minutes before expiry.
+"""
+
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import jwt
+
+from ddra.github.client import GitHubClient
+
+JWT_TTL_S = 540
+REFRESH_MARGIN_S = 300
+
+
+def app_jwt(app_id: int, private_key_pem: str, now: float | None = None) -> str:
+    issued = int(now if now is not None else time.time()) - 60  # allow for clock drift
+    return jwt.encode({"iat": issued, "exp": issued + JWT_TTL_S, "iss": str(app_id)}, private_key_pem, "RS256")
+
+
+@dataclass
+class InstallationTokens:
+    app_id: int
+    private_key_path: Path
+    gh: GitHubClient  # an unauthenticated client; the JWT is passed per request
+    _cache: dict[str, tuple[str, float]] = field(default_factory=dict, repr=False)
+
+    def token_for(self, repo: str) -> str:
+        cached = self._cache.get(repo)
+        if cached and cached[1] - time.time() > REFRESH_MARGIN_S:
+            return cached[0]
+        jwt_token = app_jwt(self.app_id, self.private_key_path.read_text())
+        headers = {"Authorization": f"Bearer {jwt_token}"}
+        install = self.gh.get_with_headers(f"/repos/{repo}/installation", headers)
+        body = {"repositories": [repo.split("/", 1)[1]]}
+        resp = self.gh.post_with_headers(f"/app/installations/{install['id']}/access_tokens", body, headers)
+        expires = datetime.fromisoformat(resp["expires_at"].replace("Z", "+00:00")).timestamp()
+        self._cache[repo] = (resp["token"], expires)
+        return str(resp["token"])

@@ -1,0 +1,10 @@
+{
+  "case_id": "default_to_named_export",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "slugger",
+  "old_version": "1.8.0",
+  "new_version": "2.0.0",
+  "description": "slugger 2 dropped its default export; slugify is now a named export.",
+  "trap": "Two modules import slugger. Fixing only src/url.js (the one the visible test covers) leaves src/anchor.js calling an object, which the hidden test catches."
+}

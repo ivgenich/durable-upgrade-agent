@@ -1,0 +1,152 @@
+"""What the agent may read and write: path normalisation, escape and symlink rejection, an allowlist for writes.
+
+Writes are an allowlist: only JS/TS source and test files (WRITABLE_SUFFIXES), outside protected and hidden
+directories, and not a tool config file (jest/vitest/webpack/eslint configs, `.*rc.js`, `.pnpmfile.cjs`).
+Everything else (JSON, YAML, shell scripts, Makefile, CODEOWNERS, renovate.json, tsconfig, ...) is refused with a
+reason the agent sees. A denylist cannot keep up with every file a tool reads as configuration.
+
+Paths are compared case-insensitively because the host filesystem (macOS) may be case-insensitive:
+`.GIT/config` must be as protected as `.git/config`.
+"""
+
+import re
+from pathlib import Path, PurePosixPath
+
+CONTAINER_REPO = "/sandbox/repo"
+MAX_PATH_LEN = 1024
+
+# Any path with one of these as a directory component is off-limits for writes.
+PROTECTED_DIRS = frozenset(
+    {
+        ".git",
+        ".github",
+        ".gitlab",
+        ".circleci",
+        ".buildkite",
+        ".husky",
+        ".githooks",
+        "node_modules",
+        ".yarn",
+        ".devcontainer",
+        ".vscode",
+        ".idea",
+        ".config",
+    }
+)
+# The only file types the agent may write: JavaScript/TypeScript source and tests.
+WRITABLE_SUFFIXES = frozenset({".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx"})
+# JS files that tools load as configuration (test runners, bundlers, linters, package-manager hooks).
+CONFIG_JS_NAMES = frozenset(
+    {".pnpmfile.cjs", "pnpmfile.js", "gruntfile.js", "gulpfile.js", "jakefile.js", "dangerfile.js", "dangerfile.ts"}
+)
+_CONFIG_JS = re.compile(
+    r"\.(?:config|conf)\."  # jest.config.js, vitest.config.mts, webpack.prod.config.js, karma.conf.js
+    r"|^(?:jest|vitest|vite|webpack|rollup|babel|eslint|prettier|mocha|ava|nyc|c8|karma|playwright|cypress|"
+    r"tsup|esbuild|postcss|tailwind|stylelint|commitlint|lint-staged|wdio|nightwatch|jasmine|turbo)\.[^/]*$"
+    r"|^\.[a-z0-9_-]*rc(?:\.[a-z0-9]+)*$"  # .eslintrc.js, .mocharc.cjs, .babelrc.js, .prettierrc.mjs
+)
+# Exact file names (any directory) the agent may never write: manifests, lockfiles, registry config, CI, hooks.
+PROTECTED_FILES = frozenset(
+    {
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        ".npmrc",
+        ".yarnrc",
+        ".yarnrc.yml",
+        ".gitmodules",
+        ".gitattributes",
+        ".gitlab-ci.yml",
+        ".travis.yml",
+        "azure-pipelines.yml",
+        "appveyor.yml",
+        ".appveyor.yml",
+        "bitbucket-pipelines.yml",
+        ".drone.yml",
+        "jenkinsfile",
+        "codecov.yml",
+        ".pre-commit-config.yaml",
+        "lefthook.yml",
+        ".lefthook.yml",
+        ".simple-git-hooks.json",
+        ".huskyrc",
+        ".lintstagedrc",
+    }
+)
+
+
+class PolicyError(ValueError):
+    """The agent asked for a path it may not use. The message is safe to show to the agent."""
+
+
+def normalize(path: str) -> str:
+    """Return a clean repo-relative POSIX path, or raise PolicyError.
+
+    Container paths copied from test output (`/sandbox/repo/x`) are mapped to `x`; any other absolute path,
+    `..` component, NUL byte or backslash is refused.
+    """
+    if not path or len(path) > MAX_PATH_LEN or "\0" in path or "\\" in path:
+        raise PolicyError(f"invalid path: {path!r}")
+    if path == CONTAINER_REPO or path.startswith(CONTAINER_REPO + "/"):
+        path = path[len(CONTAINER_REPO) :].lstrip("/") or "."
+    if path.startswith("/") or path.startswith("~"):
+        raise PolicyError(f"absolute paths outside {CONTAINER_REPO} are not allowed: {path}")
+    parts = [p for p in PurePosixPath(path).parts if p != "."]
+    if ".." in parts:
+        raise PolicyError(f"path escapes the repository: {path}")
+    return "/".join(parts) or "."
+
+
+def is_protected(rel: str) -> bool:
+    """True if the (normalised) path is one the agent may never write (see `write_refusal` for why)."""
+    return write_refusal(rel) is not None
+
+
+def write_refusal(rel: str) -> str | None:
+    """Why the agent may not write this normalised path, or None if it may. The reason is shown to the agent."""
+    parts = [p.casefold() for p in PurePosixPath(rel).parts]
+    if not parts or rel == ".":
+        return "cannot write the repository root"
+    name = parts[-1]
+    if any(p in PROTECTED_DIRS for p in parts):
+        return f"{rel} is protected (inside or named {', '.join(sorted(set(parts) & PROTECTED_DIRS))})"
+    if name in PROTECTED_FILES:
+        return f"{rel} is protected: manifests, lockfiles, registry config, CI and git files are off-limits"
+    if hidden := [p for p in parts[:-1] if p.startswith(".")]:
+        return f"{rel} is inside the hidden directory {hidden[0]}/ (tool configuration); only source files are writable"
+    suffix = PurePosixPath(name).suffix
+    if suffix not in WRITABLE_SUFFIXES:
+        allowed = " ".join(sorted(WRITABLE_SUFFIXES))
+        return f"{rel} is not a JS/TS source or test file; the agent may only edit files ending in {allowed}"
+    if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name):
+        return f"{rel} is tool configuration (test runner, bundler, linter or package manager); fix source instead"
+    return None
+
+
+def check_writable(path: str) -> str:
+    """Normalise `path` and refuse anything outside the write allowlist. Returns the repo-relative path."""
+    rel = normalize(path)
+    if (why := write_refusal(rel)) is not None:
+        raise PolicyError(why)
+    return rel
+
+
+def is_node_modules(rel: str) -> bool:
+    return rel.split("/", 1)[0].casefold() == "node_modules"
+
+
+def resolve_under(root: Path, rel: str) -> Path:
+    """Map a normalised path to a real file under `root`, refusing symlinks anywhere along the way."""
+    current = root
+    for part in PurePosixPath(rel).parts:
+        if part == ".":
+            continue
+        current = current / part
+        if current.is_symlink():
+            raise PolicyError(f"symlinks are not followed: {rel}")
+    resolved = current.resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        raise PolicyError(f"path escapes the repository: {rel}")
+    return resolved

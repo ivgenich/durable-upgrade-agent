@@ -1,0 +1,130 @@
+"""One repair round as a DBOS workflow: install, see the failure, let the agent work, return the patch.
+
+Kill it anywhere and DBOS resumes it: finished model turns and test runs come back from the record, the
+canonical tree is rebuilt from the same base plus the same recorded edits, and no finished turn is paid twice.
+The round rebuilds its own checkout and install snapshot if they were wiped (it may be recovered before its
+parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts.
+"""
+
+import base64
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from dbos import DBOS
+
+from ddra.agent import loop
+from ddra.agent.budget import Budget
+from ddra.agent.prompt import task_message
+from ddra.core.failpoints import failpoint
+from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.sandbox.checks import CheckResult
+from ddra.workflows import turns
+from ddra.workflows.round_rebuild import check_same_tree, ensure_snapshot, ensure_source
+from ddra.workflows.round_steps import (
+    begin_round_step,
+    check_step,
+    install_step,
+    model_turn_step,
+    pin_tree_step,
+    spent_step,
+)
+
+
+@dataclass(frozen=True)
+class RoundSpec:
+    run_id: str
+    repo_dir: str
+    snapshot_dir: str
+    image: str
+    test_cmd: str
+    package: str
+    old_version: str
+    new_version: str
+    round_no: int = 1
+    repo: str | None = None  # where repo_dir came from; None: read from the run's row (repo, initial head)
+    head_sha: str | None = None
+    max_usd: float | None = None  # None: the runtime's limits, recorded when the round begins
+    max_llm_calls: int | None = None
+    max_tool_calls: int | None = None
+    worst_case_call_usd: float = 0.4
+
+
+def _result(data: dict[str, Any]) -> CheckResult:
+    return CheckResult(data["exit_code"], data["output_tail"], data["duration_s"], data["timed_out"])
+
+
+def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
+    return Budget(
+        max_usd=spec.max_usd if spec.max_usd is not None else begun["max_usd"],
+        max_llm_calls=spec.max_llm_calls if spec.max_llm_calls is not None else begun["max_llm_calls"],
+        max_tool_calls=spec.max_tool_calls if spec.max_tool_calls is not None else begun["max_tool_calls"],
+        worst_case_call_usd=spec.worst_case_call_usd,
+        spent_usd=begun["spent_usd"],  # earlier rounds of this run count against the same cap
+    )
+
+
+@DBOS.workflow()
+def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
+    spec = RoundSpec(**spec_data)
+    begun = begin_round_step(spec.run_id, spec.repo, spec.head_sha)
+    ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
+    tree = CanonicalTree.from_dir(Path(spec.repo_dir))
+    check_same_tree(tree, pin_tree_step(tree.base_digest()))
+    installed = install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir)
+    if installed["exit_code"] != 0 or installed["snapshot"] is None:
+        return {"outcome": "install_failed", "detail": installed["output_tail"]}
+    ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"])
+    tree.deps_snapshot = Path(installed["snapshot"])
+    counter = {"checks": 0}
+
+    def run_check() -> CheckResult:
+        counter["checks"] += 1
+        return _result(check_step(tree, spec.run_id, counter["checks"], spec.image, spec.test_cmd))
+
+    before = run_check()
+    if before.passed:
+        return {"outcome": "nothing_to_fix", "detail": "visible tests already pass on the bump"}
+    failpoint("round.after_first_check")
+    budget = _budget(spec, begun)
+    run_total = {"usd": budget.spent_usd}
+
+    def call_model(turn_no: int, messages: list[dict[str, Any]]) -> Any:
+        recorded = model_turn_step(spec.run_id, spec.round_no, turn_no, messages, spec.worst_case_call_usd)
+        if not recorded["priced"]:
+            budget.stop(f"no price for model {recorded['turn']['model']!r}: stopped before spending more")
+        # Charge what the run's usage rows say, not this turn's price: a call paid twice across a crash counts twice.
+        run_total["usd"] = spent_step(spec.run_id)
+        return turns.from_dict(recorded["turn"])
+
+    result = loop.run_round(
+        first_message=task_message(
+            package=spec.package,
+            old=spec.old_version,
+            new=spec.new_version,
+            test_cmd=spec.test_cmd,
+            failure=before.output_tail,
+            nonce=begun["nonce"],
+        ),
+        tree=tree,
+        call_model=call_model,
+        run_check=run_check,
+        budget=budget,
+        cost_of=lambda _turn: run_total["usd"] - budget.spent_usd,
+        nonce=begun["nonce"],
+    )
+    outcome, final_text = result.outcome, result.final_text
+    if budget.stopped is not None:  # an unpriced call ends the round as over budget, even on a final turn
+        outcome, final_text = "budget", budget.stopped
+    patch = tree.patch()
+    return {
+        "outcome": outcome,
+        "final_text": final_text,
+        "turns": result.turns,
+        "checks": counter["checks"],
+        "usd": round(budget.spent_usd, 6),
+        "tool_log": result.tool_log,
+        "patch_sha256": patch.patch_sha256,
+        "patch": {p: base64.b64encode(c).decode() for p, c in patch.files.items()},
+        "spec": asdict(spec),
+    }

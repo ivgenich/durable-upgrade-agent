@@ -1,0 +1,23 @@
+{
+ "status": 200,
+ "body": {
+  "data": {
+   "createCommitOnBranch": null
+  },
+  "errors": [
+   {
+    "type": "STALE_DATA",
+    "path": [
+     "createCommitOnBranch"
+    ],
+    "locations": [
+     {
+      "line": 3,
+      "column": 3
+     }
+    ],
+    "message": "Expected branch to point to \"574f102c363590e6ffc089ac256480bc5f38e245\" but it did not.  Pull and try again."
+   }
+  ]
+ }
+}

@@ -1,0 +1,55 @@
+"""Tool definitions sent to the model. Strict schemas; inputs are still validated again before running."""
+
+from typing import Any
+
+
+def _schema(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+_STR = {"type": "string"}
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "list_files",
+        "strict": True,
+        "description": "List repository files under a directory (node_modules and .git excluded).",
+        "input_schema": _schema({"directory": _STR}, ["directory"]),
+    },
+    {
+        "name": "read_file",
+        "strict": True,
+        "description": "Read a file, relative to the repository root. node_modules/<pkg>/... is readable.",
+        "input_schema": _schema({"path": _STR}, ["path"]),
+    },
+    {
+        "name": "search_code",
+        "strict": True,
+        "description": (
+            "Regex search over repository source files (not node_modules). Up to 50 matches. Patterns over 200 "
+            "characters are refused; patterns with nested repetition such as (a+)+ are searched as plain text."
+        ),
+        "input_schema": _schema({"pattern": _STR}, ["pattern"]),
+    },
+    {
+        "name": "edit_file",
+        "strict": True,
+        "description": (
+            "Replace old_string with new_string in a file; old_string must occur exactly once. "
+            "Only JS/TS source and test files (.js .cjs .mjs .ts .cts .mts .jsx .tsx) can be edited; config files "
+            "(package.json, lockfiles, JSON/YAML, tsconfig, jest/vitest/webpack/eslint configs, .*rc files, CI, git, "
+            "hidden directories) cannot."
+        ),
+        "input_schema": _schema(
+            {"path": _STR, "old_string": _STR, "new_string": _STR}, ["path", "old_string", "new_string"]
+        ),
+    },
+    {
+        "name": "run_tests",
+        "strict": True,
+        "description": "Run the project's test command on the current files, offline. Returns exit code and output.",
+        "input_schema": _schema({}, []),
+    },
+]
+
+TOOL_NAMES = frozenset(t["name"] for t in TOOLS)

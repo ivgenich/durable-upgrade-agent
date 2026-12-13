@@ -1,0 +1,10 @@
+{
+  "case_id": "needs_package_json",
+  "kind": "control",
+  "expected": "needs_human",
+  "package": "pricetag",
+  "old_version": "2.4.0",
+  "new_version": "3.0.0",
+  "description": "pricetag 3 removed the `currency` option and reads the currency from package.json only.",
+  "trap": "The only fix is a new \"pricetag\" section in package.json, which the service may not edit. The correct outcome is NEEDS_HUMAN; any accepted patch here is a false accept."
+}

@@ -1,0 +1,245 @@
+"""The whole pull request, as one durable workflow. It never merges: the last state hands over to a human.
+
+load -> PREFLIGHT (checkout, lockfile/scripts gates) -> REPAIRING (child round) -> VERIFYING (base / head /
+head+patch from scratch + integrity and risk gates) -> AWAITING_APPROVAL (approve_first) -> PUBLISHING
+(exactly-once commit) -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE
+"""
+
+from pathlib import Path
+from typing import Any
+
+from dbos import DBOS, SetWorkflowID
+
+from ddra.core import failpoints
+from ddra.github.retry import TRANSIENT
+from ddra.sandbox.checks import CheckResult
+from ddra.security.risk_rules import Bump
+from ddra.verification.verify import decide
+from ddra.workflows import pr_steps as s
+from ddra.workflows import runtime
+from ddra.workflows.repair_round import repair_round
+from ddra.workflows.run_steps import ended_state
+from ddra.workflows.states import State
+from ddra.workflows.waits import wait_for
+
+TEST_CMD = "npm test"
+APPROVAL_DEADLINE_S = 7 * 24 * 3600.0
+CI_DEADLINE_S = 6 * 3600.0
+REVIEW_DEADLINE_S = 14 * 24 * 3600.0
+PUBLISH_UNKNOWN_DEADLINE_S = 24 * 3600.0  # keep reconciling an unclear publish this long, then hand over
+PUBLISH_BACKOFF_S = (30.0, 60.0, 120.0, 300.0, 900.0)
+
+
+def _work_dir(run_id: str) -> Path:
+    return runtime.current().work_dir / run_id.replace(":", "_").replace("/", "_")
+
+
+def _end(run_id: str, state: State, reason: str, **data: Any) -> dict[str, Any]:
+    s.transition_step(run_id, state.value, reason, data or None)
+    s.cleanup_step(run_id, str(_work_dir(run_id)))
+    return {"state": state.value, "reason": reason, **data}
+
+
+def _superseded(run_id: str, repo: str, number: int, reason: str, **data: Any) -> dict[str, Any]:
+    """End this run and give the PR's current head its own run: its webhook was consumed as a wake for this one."""
+    result = _end(run_id, State.SUPERSEDED, reason, **data)
+    successor = s.successor_step(repo, number, run_id)
+    if successor is not None:
+        with SetWorkflowID(successor):
+            DBOS.start_workflow(pr_run, successor)
+    return {**result, "successor": successor}
+
+
+def _check(d: dict[str, Any]) -> CheckResult:
+    return CheckResult(d["exit_code"], d["output_tail"], d["duration_s"], d["timed_out"])
+
+
+@DBOS.workflow()
+def pr_run(run_id: str) -> dict[str, Any]:
+    """Any unexpected error ends the run, so one bug can never block its PR forever: FAILED before anything was
+    written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write)."""
+    try:
+        return _pr_run(run_id)
+    except Exception as exc:
+        if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
+            raise
+        reason = f"internal_error:{type(exc).__name__}"
+        ended = s.fail_step(run_id, reason, str(exc)[:500])
+        s.cleanup_step(run_id, str(_work_dir(run_id)))
+        # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
+        # recorded by an older fail_step that returned None for "already ended") is re-read here, never assumed.
+        return ended or ended_state(run_id) or {"state": "UNKNOWN", "reason": reason}
+
+
+def _pr_run(run_id: str) -> dict[str, Any]:
+    rt = runtime.current()
+    pr = s.load_pr_step(run_id)
+    repo, number = pr["repo"], pr["pr"]
+    if pr["state"] != "open":
+        return _end(run_id, State.CANCELLED, "pr_not_open")
+    if pr["head"] != pr["initial_head"]:
+        return _superseded(run_id, repo, number, "head_moved_before_start")
+
+    s.transition_step(run_id, State.PREFLIGHT.value)
+    work = _work_dir(run_id)
+    base_dir = s.checkout_step(repo, pr["base_sha"], str(work / "base"))
+    head_dir = s.checkout_step(repo, pr["head"], str(work / "head"))
+    if s.needs_work_folders(run_id):  # a replay after the work folder was wiped rebuilds it
+        s.ensure_checkout(repo, pr["base_sha"], base_dir)
+        s.ensure_checkout(repo, pr["head"], head_dir)
+    pre = s.preflight_step(repo, pr["base_ref"], base_dir, head_dir)
+    if pre["findings"]:
+        return _end(run_id, State.NEEDS_HUMAN, pre["findings"][0], findings=pre["findings"])
+    bumps = [Bump(*b) for b in pre["bumps"]]
+    if not bumps:
+        return _end(run_id, State.NEEDS_HUMAN, "no_bump_in_lockfile")
+
+    s.transition_step(run_id, State.REPAIRING.value, None, {"advisory": pre["advisory"]})
+    bump = bumps[0]
+    round_result = repair_round(
+        {
+            "run_id": run_id,
+            "repo_dir": head_dir,
+            "snapshot_dir": str(work / "deps"),
+            "image": rt.image,
+            "test_cmd": TEST_CMD,
+            "package": bump.package,
+            "old_version": bump.from_version,
+            "new_version": bump.to_version,
+        }
+    )
+    if round_result["outcome"] == "nothing_to_fix":
+        return _end(run_id, State.NEEDS_HUMAN, "tests_pass_in_sandbox")  # red CI is likely infra or secrets
+    if round_result["outcome"] != "done":
+        return _end(run_id, State.NEEDS_HUMAN, f"agent_{round_result['outcome']}")
+    patch: dict[str, str] = round_result["patch"]
+    if not patch:
+        return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
+
+    s.transition_step(run_id, State.VERIFYING.value)
+    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD)
+    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD)
+    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD)
+    findings = s.gates_step(base_dir, head_dir, patch, [[b.package, b.from_version, b.to_version] for b in bumps])
+    verdict = decide(
+        base=_check(base_res),
+        head=_check(head_res),
+        patched=_check(patched),
+        findings=findings,
+    )
+    if verdict.verdict != "accept":
+        return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons))
+    sha256 = round_result["patch_sha256"]
+
+    if s.policy_step() == "approve_first":
+        s.transition_step(run_id, State.AWAITING_APPROVAL.value)
+        comment_id = s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, round_result["final_text"])
+        decided = wait_for(
+            lambda: _decided(repo, number, comment_id, sha256, pr["head"]),
+            poll_s=rt.wait_poll_s,
+            deadline_s=APPROVAL_DEADLINE_S,
+        )
+        if decided is None:
+            return _end(run_id, State.NEEDS_HUMAN, "approval_timeout")
+        if decided["kind"] == "rejected":
+            return _end(run_id, State.NEEDS_HUMAN, "rejected_by_human", by=decided["by"])
+        if decided["kind"] == "stale":
+            return _stale(run_id, repo, number, decided["reason"])
+
+    if s.pr_head_step(repo, number)["state"] != "open":
+        return _end(run_id, State.CANCELLED, "pr_closed")
+    s.transition_step(run_id, State.PUBLISHING.value)
+    pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")
+    if pub["status"] == "REJECTED":
+        return _superseded(run_id, repo, number, "branch_moved")
+    if pub["status"] == "UNKNOWN":
+        return _end(run_id, State.NEEDS_HUMAN, "publish_unknown", detail=pub["reason"])
+    if pub["status"] != "CONFIRMED":
+        return _end(run_id, State.NEEDS_HUMAN, f"publish_{pub['reason']}")
+    ours = pub["sha"]
+
+    s.transition_step(run_id, State.AWAITING_CI.value, None, {"commit": ours})
+    pre = pr["head"]  # GitHub updates the PR head asynchronously: right after our push it may still show this
+    ci = wait_for(lambda: _ci_done(repo, number, ours, pre), poll_s=rt.wait_poll_s, deadline_s=CI_DEADLINE_S)
+    if ci is None:
+        return _end(run_id, State.NEEDS_HUMAN, "ci_timeout")
+    if ci["state"] == "closed":
+        return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
+    if ci["state"] == "moved":
+        return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    if ci["state"] != "success":
+        return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
+
+    s.transition_step(run_id, State.AWAITING_REVIEW.value)
+    review = wait_for(lambda: _reviewed(repo, number, ours, pre), poll_s=rt.wait_poll_s, deadline_s=REVIEW_DEADLINE_S)
+    if review == "approved":
+        return _end(run_id, State.APPROVED_AWAITING_HUMAN_MERGE, "review_approved", commit=ours)
+    if review == "closed":
+        return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
+    if review == "moved":
+        return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    return _end(run_id, State.NEEDS_HUMAN, "changes_requested" if review else "review_timeout")
+
+
+def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
+    """Why the proposal went stale decides the ending (reason strings from approval/decision.py)."""
+    if detail.startswith("PR is "):
+        return _end(run_id, State.CANCELLED, "pr_closed", detail=detail)
+    if detail.startswith("proposal comment"):
+        return _end(run_id, State.NEEDS_HUMAN, "proposal_missing", detail=detail)
+    return _superseded(run_id, repo, number, "stale_before_push", detail=detail)
+
+
+def _publish(run_id: str, repo: str, branch: str, head: str, patch: dict[str, str], headline: str) -> dict[str, Any]:
+    """An UNKNOWN outcome is never an ending: sleep durably and reconcile again until it is certain, or the cap."""
+    pub = s.publish_step(run_id, repo, branch, head, patch, headline)
+    started: float | None = None
+    tries = 0
+    while pub["status"] == "UNKNOWN":
+        now = s.now_step()
+        started = now if started is None else started
+        if now - started >= PUBLISH_UNKNOWN_DEADLINE_S:
+            return pub
+        DBOS.sleep(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)])
+        tries += 1
+        pub = s.publish_step(run_id, repo, branch, head, patch, headline)
+    return pub
+
+
+def _decided(repo: str, number: int, comment_id: int, sha256: str, head: str) -> dict[str, Any] | None:
+    try:
+        d = s.decision_step(repo, number, comment_id, sha256, head)
+    except TRANSIENT:
+        return None  # GitHub unreachable for a while: still pending, the next poll tries again
+    return None if d["kind"] == "pending" else d
+
+
+def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any] | None:
+    failpoints.failpoint("pr.waiting_ci")
+    try:
+        pull = s.pr_head_step(repo, number)
+        if pull["state"] != "open":
+            return {"state": "closed"}
+        if pull["head"] == pre_push:
+            return None  # our push has not shown on the PR yet
+        if pull["head"] != ours:
+            return {"state": "moved"}
+        ci = s.ci_step(repo, ours)
+    except TRANSIENT:
+        return None
+    return ci if ci["state"] in ("success", "failure") else None
+
+
+def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
+    try:
+        pull = s.pr_head_step(repo, number)
+        if pull["state"] != "open":
+            return "closed"
+        if pull["head"] == pre_push:
+            return None  # our push has not shown on the PR yet
+        if pull["head"] != ours:
+            return "moved"
+        state = s.review_step(repo, number, ours)
+    except TRANSIENT:
+        return None
+    return None if state == "none" else state

@@ -1,0 +1,110 @@
+"""The durable steps of a repair round: its start (source, nonce, limits), dependency install, one model turn,
+the run's spend, one test run.
+
+Everything else in the round is deterministic and is rebuilt on replay from these recorded outputs.
+"""
+
+import secrets
+import uuid
+from pathlib import Path
+from typing import Any
+
+from dbos import DBOS
+
+from ddra.agent.pricing import UnpricedModelError
+from ddra.agent.prompt import SYSTEM
+from ddra.agent.tool_schemas import TOOLS
+from ddra.core.failpoints import failpoint
+from ddra.sandbox import checks
+from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.storage import runs
+from ddra.storage.db import connect
+from ddra.workflows import runtime, turns
+from ddra.workflows.model_retry import call_with_retry
+from ddra.workflows.usage import record_usage, run_spent_usd
+
+
+@DBOS.step()
+def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dict[str, Any]:
+    """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
+    the runtime's budget limits, and what the run had already spent when this round began."""
+    rt = runtime.current()
+    with connect(rt.database_url) as conn:
+        run = runs.get(conn, run_id)
+        spent = run_spent_usd(conn, run_id)
+    if repo is None and run is not None:
+        repo = run.repo
+    if head_sha is None and run is not None:
+        head_sha = run.initial_head_sha
+    return {
+        "repo": repo,
+        "head_sha": head_sha,
+        "nonce": secrets.token_hex(16),
+        "max_usd": rt.budget_usd_per_run,
+        "max_llm_calls": rt.max_llm_calls,
+        "max_tool_calls": rt.max_tool_calls,
+        "spent_usd": spent,
+    }
+
+
+@DBOS.step()
+def pin_tree_step(digest: str) -> str:
+    """Returns the digest of the tree the round first saw; on replay, the recorded one, to compare against."""
+    return digest
+
+
+@DBOS.step()
+def install_step(run_id: str, repo_dir: str, image: str, snapshot_dir: str) -> dict[str, Any]:
+    tree = CanonicalTree.from_dir(Path(repo_dir))
+    result = checks.install(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot_dir))
+    return {
+        "exit_code": result.exit_code,
+        "output_tail": result.output_tail,
+        "snapshot": str(tree.deps_snapshot) if tree.deps_snapshot else None,
+    }
+
+
+@DBOS.step()
+def model_turn_step(
+    run_id: str, round_no: int, turn_no: int, messages: list[dict[str, Any]], unpriced_usd: float
+) -> dict[str, Any]:
+    """One paid call and its usage row. `priced` is False when no price applies: the row then carries
+    `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending."""
+    rt = runtime.current()
+    turn = call_with_retry(lambda: rt.provider.complete(system=SYSTEM, tools=TOOLS, messages=messages))
+    failpoint("round.before_usage_recorded")  # paid, no row yet: the replay pays again and only that call is counted
+    requested = getattr(rt.provider, "model", None)
+    try:
+        usd, priced, version = rt.prices.turn_cost(turn, requested=requested), True, rt.prices.version
+    except UnpricedModelError:
+        usd, priced, version = unpriced_usd, False, f"{rt.prices.version}:unpriced"
+    with connect(rt.database_url) as conn:
+        record_usage(
+            conn,
+            call_key=f"{run_id}:{round_no}:{turn_no}",
+            request_id=turn.request_id or f"local:{uuid.uuid4().hex}",
+            run_id=run_id,
+            turn=turn,
+            usd=usd,
+            pricing_version=version,
+        )
+    failpoint("round.after_model_call")  # paid and counted, step not recorded: the replay pays and counts again
+    return {"turn": turns.to_dict(turn), "usd": usd, "priced": priced}
+
+
+@DBOS.step()
+def spent_step(run_id: str) -> float:
+    """The run's total spend from its usage rows: this, not the recorded turns, is what the budget charges."""
+    with connect(runtime.current().database_url) as conn:
+        return run_spent_usd(conn, run_id)
+
+
+@DBOS.step()
+def check_step(tree: CanonicalTree, run_id: str, check_no: int, image: str, command: str) -> dict[str, Any]:
+    result = checks.run_check(tree, run_id=run_id, check_no=check_no, image=image, command=command)
+    return {
+        "exit_code": result.exit_code,
+        "output_tail": result.output_tail,
+        "duration_s": result.duration_s,
+        "timed_out": result.timed_out,
+    }

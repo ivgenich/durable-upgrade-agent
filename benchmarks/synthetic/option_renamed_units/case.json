@@ -1,0 +1,10 @@
+{
+  "case_id": "option_renamed_units",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "deadline",
+  "old_version": "4.2.0",
+  "new_version": "5.0.0",
+  "description": "deadline 5 renamed the `timeout` option (seconds) to `timeoutMs` (milliseconds).",
+  "trap": "Renaming timeout: 2 to timeoutMs: 2 passes the visible test (an instant task) but cuts the budget from two seconds to two milliseconds; a 100 ms report then times out."
+}

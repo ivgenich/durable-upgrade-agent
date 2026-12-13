@@ -1,0 +1,10 @@
+{
+  "case_id": "array_to_iterator",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "wordsplit",
+  "old_version": "1.5.0",
+  "new_version": "2.0.0",
+  "description": "wordsplit 2 returns an iterator from split() instead of an array.",
+  "trap": "Wrapping the result in a Set makes it spreadable and passes the visible length check, but drops repeated words; the hidden test checks order and duplicates."
+}

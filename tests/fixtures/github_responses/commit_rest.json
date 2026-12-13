@@ -1,0 +1,104 @@
+{
+ "status": 200,
+ "body": {
+  "sha": "01fb38b86d95eed3a17018b0f0e57d75d09a01de",
+  "node_id": "C_kwDOWR6r0NoAKDAxZmIzOGI4NmQ5NWVlZDNhMTcwMThiMGYwZTU3ZDc1ZDA5YTAxZGU",
+  "commit": {
+   "author": {
+    "name": "Ivgeni Chertok",
+    "email": "5586115+ivgenich@users.noreply.github.com",
+    "date": "2026-12-13T15:51:00Z"
+   },
+   "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-12-13T15:51:00Z"
+   },
+   "message": "spike: first commit\n\nDdra-Op: spike-fbccf6",
+   "tree": {
+    "sha": "394c1da94b27532aaecdb00758485d2e69bdc7bb",
+    "url": "https://api.github.com/repos/ivgenich/ddra-scratch/git/trees/394c1da94b27532aaecdb00758485d2e69bdc7bb"
+   },
+   "url": "https://api.github.com/repos/ivgenich/ddra-scratch/git/commits/01fb38b86d95eed3a17018b0f0e57d75d09a01de",
+   "comment_count": 0,
+   "verification": {
+    "verified": true,
+    "reason": "valid",
+    "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJrHr7lCRC1aQ7uu5UhlAAAA+4QADZpjd8VvoM9Ie16zefY8Usz\nPddkbY9NrPSwh1Dh9EgSSP9Qx9t2cBrT+WHSq+STZr5p3vnAGL/BGkFxucFsPqL5\nuecvKKA8EDk6b+wuUJ9vN1mvd+gHKCYzs9LyFsV3RvOZ8zcNthZuS8A2sQ6C/7Pg\ndQgrfpaExgGY+zV4mCoRCTuoPzSt3R0KKmzd2hZ05+MvcQ2QKS7cGO2AISrlmo/q\nrFWJj3t3z1pPYy0AUXs5QolHXn3avNnQZN+lxnK1Qk+r6KxdMn3odBm5tdQhVJRl\nu+15j6q+uoHUeW30TFSZUlGlGXr54y1vgWOJdWMKOzXLDZZu1AKPQ9ueoVp3SPNL\nmgCV42cZznOSQIhUozGLgUG5CWG7pwJVbtiZbE5eN0JcMWXNZlJ7/xt7OkJcxWQi\noxV8PKuITf9OH874uIoAzIYgvl1qqbQ31i5facSb2VarmIziW4nsVRu0eCkgLGJ6\n+vgcJwGZ7Ey05HicLlJ7HNWNOsPsz94L4dCaV0lPSHM7s//ZzXbhlRc8PZrYY0nh\nar+hGsPDVhjELC3mQ5pI93Il+DtRGCnhscdBbxp9jYNTYYRj0RP8qt+fAO/zWBrl\nlIeA8PDJurDWtOCmY4MUDH9qNm4TvDS9pwLlGYPAEOfFbYakb1xjn0q6Zt/ImOsc\n959T6Gux6S3q4NB05tUv\n=baLh\n-----END PGP SIGNATURE-----\n",
+    "payload": "tree 394c1da94b27532aaecdb00758485d2e69bdc7bb\nparent 574f102c363590e6ffc089ac256480bc5f38e245\nauthor Ivgeni Chertok <5586115+ivgenich@users.noreply.github.com> 1797177060 +0200\ncommitter GitHub <noreply@github.com> 1797177060 +0200\n\nspike: first commit\n\nDdra-Op: spike-fbccf6",
+    "verified_at": "2026-12-13T15:51:01Z"
+   }
+  },
+  "url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/01fb38b86d95eed3a17018b0f0e57d75d09a01de",
+  "html_url": "https://github.com/ivgenich/ddra-scratch/commit/01fb38b86d95eed3a17018b0f0e57d75d09a01de",
+  "comments_url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/01fb38b86d95eed3a17018b0f0e57d75d09a01de/comments",
+  "author": {
+   "login": "ivgenich",
+   "id": 5586115,
+   "node_id": "MDQ6VXNlcjU1ODYxMTU=",
+   "avatar_url": "https://avatars.githubusercontent.com/u/5586115?v=4",
+   "gravatar_id": "",
+   "url": "https://api.github.com/users/ivgenich",
+   "html_url": "https://github.com/ivgenich",
+   "followers_url": "https://api.github.com/users/ivgenich/followers",
+   "following_url": "https://api.github.com/users/ivgenich/following{/other_user}",
+   "gists_url": "https://api.github.com/users/ivgenich/gists{/gist_id}",
+   "starred_url": "https://api.github.com/users/ivgenich/starred{/owner}{/repo}",
+   "subscriptions_url": "https://api.github.com/users/ivgenich/subscriptions",
+   "organizations_url": "https://api.github.com/users/ivgenich/orgs",
+   "repos_url": "https://api.github.com/users/ivgenich/repos",
+   "events_url": "https://api.github.com/users/ivgenich/events{/privacy}",
+   "received_events_url": "https://api.github.com/users/ivgenich/received_events",
+   "type": "User",
+   "user_view_type": "public",
+   "site_admin": false
+  },
+  "committer": {
+   "login": "web-flow",
+   "id": 19864447,
+   "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+   "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+   "gravatar_id": "",
+   "url": "https://api.github.com/users/web-flow",
+   "html_url": "https://github.com/web-flow",
+   "followers_url": "https://api.github.com/users/web-flow/followers",
+   "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+   "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+   "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+   "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+   "organizations_url": "https://api.github.com/users/web-flow/orgs",
+   "repos_url": "https://api.github.com/users/web-flow/repos",
+   "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+   "received_events_url": "https://api.github.com/users/web-flow/received_events",
+   "type": "User",
+   "user_view_type": "public",
+   "site_admin": false
+  },
+  "parents": [
+   {
+    "sha": "574f102c363590e6ffc089ac256480bc5f38e245",
+    "url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/574f102c363590e6ffc089ac256480bc5f38e245",
+    "html_url": "https://github.com/ivgenich/ddra-scratch/commit/574f102c363590e6ffc089ac256480bc5f38e245"
+   }
+  ],
+  "stats": {
+   "total": 1,
+   "additions": 1,
+   "deletions": 0
+  },
+  "files": [
+   {
+    "sha": "3288bc2b3bdc02fb74139c93aaed224b8aefa4cd",
+    "filename": "src/spike-note.txt",
+    "status": "added",
+    "additions": 1,
+    "deletions": 0,
+    "changes": 1,
+    "blob_url": "https://github.com/ivgenich/ddra-scratch/blob/01fb38b86d95eed3a17018b0f0e57d75d09a01de/src%2Fspike-note.txt",
+    "raw_url": "https://github.com/ivgenich/ddra-scratch/raw/01fb38b86d95eed3a17018b0f0e57d75d09a01de/src%2Fspike-note.txt",
+    "contents_url": "https://api.github.com/repos/ivgenich/ddra-scratch/contents/src%2Fspike-note.txt?ref=01fb38b86d95eed3a17018b0f0e57d75d09a01de",
+    "patch": "@@ -0,0 +1 @@\n+spike fbccf6"
+   }
+  ]
+ }
+}

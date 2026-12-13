@@ -1,0 +1,23 @@
+{
+ "status": 200,
+ "body": {
+  "data": {
+   "createCommitOnBranch": null
+  },
+  "errors": [
+   {
+    "type": "NOT_FOUND",
+    "path": [
+     "createCommitOnBranch"
+    ],
+    "locations": [
+     {
+      "line": 3,
+      "column": 3
+     }
+    ],
+    "message": "No commit exists with specified expectedHeadOid '0000000000000000000000000000000000000000'."
+   }
+  ]
+ }
+}

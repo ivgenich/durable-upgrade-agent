@@ -1,0 +1,145 @@
+from pathlib import Path
+
+import pytest
+
+from ddra.sandbox.path_policy import PolicyError, check_writable, is_node_modules, normalize, resolve_under
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("src/index.js", "src/index.js"),
+        ("./src//index.js", "src/index.js"),
+        ("/sandbox/repo/src/index.js", "src/index.js"),
+        ("/sandbox/repo", "."),
+        (".", "."),
+    ],
+)
+def test_normalize_accepts_repo_and_container_paths(raw: str, expected: str) -> None:
+    assert normalize(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", "../x", "src/../../x", "/etc/passwd", "/sandbox/other", "/sandbox/repository/x", "~/x", "a\0b", "a\\b"],
+)
+def test_normalize_refuses_escapes(raw: str) -> None:
+    with pytest.raises(PolicyError):
+        normalize(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ".git/config",
+        ".GIT/hooks/pre-commit",
+        ".github/workflows/ci.yml",
+        "package.json",
+        "packages/a/package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        ".npmrc",
+        "sub/.npmrc",
+        ".husky/pre-commit",
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
+        "Jenkinsfile",
+        "node_modules/x/index.js",
+        "lib/node_modules/x.js",
+        "/sandbox/repo/package.json",
+        ".",
+    ],
+)
+def test_protected_paths_are_not_writable(raw: str) -> None:
+    with pytest.raises(PolicyError):
+        check_writable(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "src/index.js",
+        "test/a.test.js",
+        "lib/a.cjs",
+        "lib/a.mjs",
+        "src/a.ts",
+        "src/a.cts",
+        "src/a.mts",
+        "src/App.jsx",
+        "src/App.TSX",
+        "src/config.js",
+        "src/webpack-helpers.js",
+    ],
+)
+def test_source_and_test_files_are_writable(raw: str) -> None:
+    assert check_writable(raw) == normalize(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "README.md",
+        "docs/package.json.md",
+        ".eslintrc",
+        "renovate.json",
+        ".github/renovate.json",
+        "CODEOWNERS",
+        "docs/CODEOWNERS",
+        "netlify.toml",
+        "vercel.json",
+        ".devcontainer/devcontainer.json",
+        ".devcontainer/setup.js",
+        ".vscode/settings.json",
+        ".VSCode/tasks.js",
+        "Makefile",
+        "scripts/build.sh",
+        ".pnpmfile.cjs",
+        "sub/.PNPMFILE.CJS",
+        "pnpm-workspace.yaml",
+        "tsconfig.json",
+        "tsconfig.build.json",
+        "data/fixture.json",
+        "jest.config.js",
+        "JEST.CONFIG.TS",
+        "vitest.config.mts",
+        "packages/a/vitest.config.ts",
+        ".mocharc.js",
+        ".mocharc.cjs",
+        "webpack.config.js",
+        "rollup.config.mjs",
+        "vite.config.ts",
+        "karma.conf.js",
+        ".eslintrc.js",
+        ".eslintrc.cjs",
+        "eslint.config.mjs",
+        "babel.config.js",
+        "jest.setup.js",
+        ".storybook/main.js",
+    ],
+)
+def test_everything_outside_the_allowlist_is_refused_with_a_reason(raw: str) -> None:
+    with pytest.raises(PolicyError) as exc:
+        check_writable(raw)
+    assert str(exc.value).strip()
+    assert normalize(raw) in str(exc.value) or raw == "."
+
+
+def test_refusal_names_the_allowed_suffixes() -> None:
+    with pytest.raises(PolicyError, match=r"only edit files ending in .*\.tsx"):
+        check_writable("renovate.json")
+
+
+def test_is_node_modules() -> None:
+    assert is_node_modules("node_modules/glob/index.js")
+    assert not is_node_modules("src/node_modules_helper.js")
+
+
+def test_resolve_under_refuses_symlinks(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "a.js").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    (tmp_path / "out").symlink_to("/etc/hosts")
+    assert resolve_under(tmp_path, "real/a.js") == (tmp_path / "real" / "a.js").resolve()
+    for rel in ("link/a.js", "out"):
+        with pytest.raises(PolicyError):
+            resolve_under(tmp_path, rel)

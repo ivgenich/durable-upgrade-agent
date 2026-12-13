@@ -1,0 +1,3 @@
+{
+  "src/config.js": "'use strict';\nconst yaml = require('../vendor/miniyaml');\n\nfunction parseConfig(text) {\n  return yaml.load(text, { schema: 'core' });\n}\n\nmodule.exports = { parseConfig };\n"
+}

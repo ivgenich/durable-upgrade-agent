@@ -1,0 +1,46 @@
+name: nightly kill matrix
+
+# Every kill point x 10 repetitions, each on a fresh database and fake GitHub. $0: the model is scripted.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kill-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: ddra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Kill matrix
+        env:
+          DDRA_TEST_DATABASE_URL: postgresql://postgres:ddra@localhost:5432/postgres
+          DDRA_KILL_REPEATS: "10"
+          DDRA_REQUIRE_DOCKER: "1"
+        run: uv run pytest tests/faults -q --junitxml=kill-matrix.xml
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: kill-matrix
+          path: kill-matrix.xml

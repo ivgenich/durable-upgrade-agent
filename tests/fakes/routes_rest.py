@@ -1,0 +1,126 @@
+"""The REST endpoints the service uses. Route names (for fault rules) are "rest.<name>"."""
+
+import re
+from typing import Any
+
+import httpx
+
+from tests.fakes import rest_shapes as shape
+from tests.fakes import routes_archive, routes_observe
+from tests.fakes.github_state import IssueComment, Repo
+from tests.fakes.journal import parse_op_key
+from tests.fakes.wire import Ctx, Handler, error, json_response, not_found, page_of, read_json
+
+_REPO = r"/repos/(?P<owner>[^/]+)/(?P<repo>[^/]+)"
+
+
+def _repo(ctx: Ctx, p: dict[str, str]) -> Repo | None:
+    return ctx.state.repo(f"{p['owner']}/{p['repo']}")
+
+
+def get_ref(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    if repo is None or p["branch"] not in repo.branches:
+        return not_found()
+    return json_response(200, shape.ref(repo, p["branch"], repo.branches[p["branch"]]))
+
+
+def list_commits(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    start = request.url.params.get("sha", "main")
+    if repo.resolve(start) is None:
+        return error(404, f"No commit found for SHA: {start}")
+    history = page_of(request, repo.history(start))
+    return json_response(200, [shape.commit_summary(repo, c) for c in history])
+
+
+def get_commit(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    commit = repo.resolve(p["sha"])
+    if commit is None:
+        return error(422, f"No commit found for SHA: {p['sha']}")
+    return json_response(200, shape.commit_detail(repo, commit))
+
+
+def get_pull(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    pr = repo.pulls.get(int(p["number"])) if repo else None
+    if repo is None or pr is None:
+        return not_found()
+    return json_response(200, shape.pull(repo, pr))
+
+
+def list_comments(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    number = int(p["number"])
+    if repo is None or number not in repo.pulls:
+        return not_found()
+    since = request.url.params.get("since", "")
+    found = [c for c in repo.comments.get(number, []) if c.created_at >= since]
+    return json_response(200, [shape.comment(repo, number, c) for c in page_of(request, found)])
+
+
+def create_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    number = int(p["number"])
+    if repo is None or number not in repo.pulls:
+        return not_found()
+    payload: Any = read_json(request)
+    if not isinstance(payload, dict) or not isinstance(payload.get("body"), str):
+        return error(422, 'Invalid request.\n\n"body" wasn\'t supplied.')
+    c = IssueComment(id=ctx.state.tick(), body=payload["body"], user=ctx.author, created_at=ctx.state.now())
+    repo.comments.setdefault(number, []).append(c)
+    ctx.journal.record_write("comment", repo.full_name, parse_op_key(c.body), str(c.id))
+    return json_response(201, shape.comment(repo, number, c))
+
+
+def list_reviews(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    number = int(p["number"])
+    if repo is None or number not in repo.pulls:
+        return not_found()
+    return json_response(200, [shape.review(r) for r in page_of(request, repo.reviews.get(number, []))])
+
+
+def create_ref(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    payload: Any = read_json(request)
+    ref, sha = (payload.get("ref"), payload.get("sha")) if isinstance(payload, dict) else (None, None)
+    if not isinstance(ref, str) or not ref.startswith("refs/heads/") or not isinstance(sha, str):
+        return error(422, "Reference name must start with 'refs/' and have at least two slashes.")
+    branch = ref.removeprefix("refs/heads/")
+    if branch in repo.branches:
+        return error(422, "Reference already exists")
+    if sha not in repo.commits:
+        return error(422, "Object does not exist")
+    repo.move_branch(branch, sha)
+    ctx.journal.record_write("ref", repo.full_name, None, sha)
+    return json_response(201, shape.ref(repo, branch, sha))
+
+
+ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
+    ("GET", "rest.get_ref", re.compile(rf"{_REPO}/git/ref/heads/(?P<branch>.+)"), get_ref),
+    ("POST", "rest.create_ref", re.compile(rf"{_REPO}/git/refs"), create_ref),
+    ("GET", "rest.list_commits", re.compile(rf"{_REPO}/commits"), list_commits),
+    ("GET", "rest.get_commit", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)"), get_commit),
+    ("GET", "rest.get_pull", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)"), get_pull),
+    ("GET", "rest.list_comments", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), list_comments),
+    ("POST", "rest.create_comment", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), create_comment),
+    ("GET", "rest.list_reviews", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)/reviews"), list_reviews),
+    *routes_observe.ROUTES,
+    *routes_archive.ROUTES,
+]
+
+
+def match(method: str, path: str) -> tuple[str, Handler, dict[str, str]] | None:
+    for route_method, name, pattern, handler in ROUTES:
+        found = pattern.fullmatch(path)
+        if route_method == method and found:
+            return name, handler, found.groupdict()
+    return None

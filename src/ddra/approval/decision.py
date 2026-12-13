@@ -1,0 +1,98 @@
+"""Read the human decision on a proposal back from GitHub (never from a webhook payload, threat T1).
+
+An approval counts only if it names the current patch hash (12+ hex prefix), comes from a human with
+admin/maintain/write access, is posted after the proposal comment, and the PR head is still the head
+the patch was built on. The first valid command after the proposal decides.
+"""
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from ddra.approval.proposal import HASH_PREFIX_MIN
+from ddra.github.client import GitHubClient
+from ddra.github.observe import list_all
+from ddra.github.permissions import WRITE_ROLES, can_write
+
+__all__ = ["WRITE_ROLES", "Decision", "can_write", "find_decision"]
+
+Kind = Literal["approved", "rejected", "pending", "stale"]
+_APPROVE_RE = re.compile(rf"/ddra approve ([0-9a-fA-F]{{{HASH_PREFIX_MIN},64}})")
+_REJECT_RE = re.compile(r"/ddra reject(?:\s.*)?", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class Decision:
+    kind: Kind
+    by: str | None = None
+    reason: str = ""
+    ignored: tuple[str, ...] = field(default=())  # commands that did not count, and why
+
+
+def _login(comment: dict[str, Any]) -> str:
+    return str((comment.get("user") or {}).get("login", ""))
+
+
+def _is_bot(comment: dict[str, Any]) -> bool:
+    return (comment.get("user") or {}).get("type") == "Bot" or _login(comment).endswith("[bot]")
+
+
+def _order(comment: dict[str, Any]) -> tuple[str, int]:
+    return str(comment.get("created_at", "")), int(comment["id"])
+
+
+def _command(body: str, patch_sha256: str) -> tuple[Kind, str] | None:
+    """('approved' | 'rejected', '') for a valid command, ('pending', why) for one that does not count."""
+    text = body.strip()
+    if found := _APPROVE_RE.fullmatch(text):
+        prefix = found.group(1).lower()
+        if patch_sha256.lower().startswith(prefix):
+            return "approved", ""
+        return "pending", f"hash {prefix} is not current"
+    if _REJECT_RE.fullmatch(text):
+        return "rejected", ""
+    if text.startswith("/ddra "):
+        return "pending", "not a recognised command"
+    return None
+
+
+def find_decision(
+    gh: GitHubClient, repo: str, pr: int, *, proposal_comment_id: int, patch_sha256: str, expected_head: str
+) -> Decision:
+    pull = gh.get(f"/repos/{repo}/pulls/{pr}")
+    head = str(pull["head"]["sha"])
+    if head != expected_head:
+        return Decision("stale", reason=f"PR head moved to {head}")
+    if pull.get("state", "open") != "open":
+        return Decision("stale", reason=f"PR is {pull.get('state')}")
+    comments = sorted(list_all(gh, f"/repos/{repo}/issues/{pr}/comments"), key=_order)
+    proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
+    first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
+    names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line
+    if proposal is None or not names_patch:
+        return Decision("stale", reason="proposal comment missing or no longer names this patch")
+    ignored: list[str] = []
+    writers: dict[str, bool] = {}
+    for comment in comments:
+        parsed = _command(str(comment.get("body", "")), patch_sha256)
+        if parsed is None or comment is proposal:
+            continue
+        who, (kind, why) = _login(comment), parsed
+        if _is_bot(comment):
+            why = "bots cannot decide"
+        elif _order(comment) <= _order(proposal):
+            why = "posted before the proposal"
+        elif kind != "pending" and not _writer(writers, gh, repo, who):
+            why = "no write access"
+        if kind == "pending" or why:
+            ignored.append(f"comment {comment['id']} by {who}: {why}")
+            continue
+        return Decision(kind, by=who, reason=f"comment {comment['id']}", ignored=tuple(ignored))
+    return Decision("pending", reason="no valid approval yet", ignored=tuple(ignored))
+
+
+def _writer(cache: dict[str, bool], gh: Any, repo: str, who: str) -> bool:
+    """One permission lookup per login per check (setdefault would call GitHub every time)."""
+    if who not in cache:
+        cache[who] = can_write(gh, repo, who)
+    return cache[who]

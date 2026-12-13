@@ -1,0 +1,86 @@
+-- durable-upgrade-agent schema. Idempotent: safe to apply on every start.
+
+CREATE TABLE IF NOT EXISTS webhook_inbox (
+    delivery_id   text PRIMARY KEY,                -- X-GitHub-Delivery: duplicates collapse here
+    event         text NOT NULL,
+    action        text,
+    repo          text NOT NULL,
+    pr_number     integer,
+    head_sha      text,
+    payload       jsonb NOT NULL,
+    received_at   timestamptz NOT NULL DEFAULT now(),
+    processed_at  timestamptz,
+    run_id        text
+);
+CREATE INDEX IF NOT EXISTS webhook_inbox_unprocessed ON webhook_inbox (received_at) WHERE processed_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS repair_runs (
+    run_id            text PRIMARY KEY,            -- ddra:v1:{repo}:{pr}:{initial_head_sha}
+    repo              text NOT NULL,
+    pr_number         integer NOT NULL,
+    initial_head_sha  text NOT NULL,
+    base_sha          text NOT NULL,
+    state             text NOT NULL,
+    terminal          boolean NOT NULL DEFAULT false,
+    reason_code       text,
+    patch_sha256      text,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+-- One active run per pull request.
+CREATE UNIQUE INDEX IF NOT EXISTS repair_runs_one_active_per_pr ON repair_runs (repo, pr_number) WHERE NOT terminal;
+
+CREATE TABLE IF NOT EXISTS action_ledger (
+    op_key         text PRIMARY KEY,               -- written into the commit trailer: Ddra-Op: <op_key>
+    run_id         text NOT NULL REFERENCES repair_runs (run_id),
+    kind           text NOT NULL CHECK (kind IN ('COMMIT', 'COMMENT')),
+    status         text NOT NULL CHECK (status IN ('INTENT', 'UNKNOWN', 'CONFIRMED', 'REJECTED', 'NEEDS_HUMAN')),
+    repo           text NOT NULL,
+    branch         text,
+    parent_sha     text,                           -- the expected head we wrote against
+    result_sha     text,                           -- our commit, once confirmed (the router ignores these heads)
+    attempts       integer NOT NULL DEFAULT 0,
+    last_error     text,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS action_ledger_result_sha ON action_ledger (result_sha) WHERE result_sha IS NOT NULL;
+
+-- One row per PAID model call. A recovered step that pays again is a second call with its own request id, so it
+-- gets its own row: SUM(usd) per run is what was really spent. (call_key, request_id) makes a re-sent insert a no-op.
+CREATE TABLE IF NOT EXISTS usage_records (
+    call_key         text NOT NULL,                -- {run_id}:{round}:{turn}
+    request_id       text NOT NULL,                -- the API request id (or a local id when the provider has none)
+    run_id           text NOT NULL REFERENCES repair_runs (run_id),
+    model            text NOT NULL,
+    input_tokens     integer NOT NULL,
+    output_tokens    integer NOT NULL,
+    cache_read       integer NOT NULL DEFAULT 0,
+    cache_write      integer NOT NULL DEFAULT 0,
+    usd              numeric(12, 6) NOT NULL,
+    pricing_version  text NOT NULL,
+    created_at       timestamptz NOT NULL DEFAULT now()
+);
+-- Migration from the first layout (call_key PRIMARY KEY, request_id nullable). Each statement is a no-op after.
+ALTER TABLE usage_records DROP CONSTRAINT IF EXISTS usage_records_pkey;
+UPDATE usage_records SET request_id = 'legacy:' || call_key WHERE request_id IS NULL;
+ALTER TABLE usage_records ALTER COLUMN request_id SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS usage_records_paid_call ON usage_records (call_key, request_id);
+CREATE INDEX IF NOT EXISTS usage_records_run ON usage_records (run_id);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id          bigserial PRIMARY KEY,
+    run_id      text REFERENCES repair_runs (run_id),
+    kind        text NOT NULL,
+    data        jsonb NOT NULL DEFAULT '{}',
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id          bigserial PRIMARY KEY,
+    run_id      text NOT NULL REFERENCES repair_runs (run_id),
+    kind        text NOT NULL,                     -- patch | check_output | lockfile_diff | approval
+    sha256      text NOT NULL,
+    content     jsonb NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);

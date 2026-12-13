@@ -1,0 +1,174 @@
+"""repair_runs: create once per (repo, PR, initial head); every state change is checked and audited atomically."""
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from ddra.publish import ledger
+from ddra.publish.ledger import Conn, Status
+from ddra.workflows.states import TERMINAL, State, check_transition
+
+SUCCESSOR_AUDIT = "successor"  # written once the superseded run's successor question is settled
+
+
+def run_id_for(repo: str, pr_number: int, initial_head_sha: str, generation: int = 0) -> str:
+    """Generation 0 keeps the v1 id; a later run for the same head (force-push back, reopen) gets `:g<n>`."""
+    base = f"ddra:v1:{repo}:{pr_number}:{initial_head_sha}"
+    return base if generation == 0 else f"{base}:g{generation}"
+
+
+@dataclass(frozen=True)
+class Run:
+    run_id: str
+    repo: str
+    pr_number: int
+    initial_head_sha: str
+    base_sha: str
+    state: State
+    reason_code: str | None
+
+
+def create(
+    conn: Conn, *, repo: str, pr_number: int, head_sha: str, base_sha: str, generation: int | None = None
+) -> Run | None:
+    """Return the new run, or None when this PR already has an active run (one active run per PR).
+
+    `generation` None picks the next free one for this head, so a head that already had an ended run (the branch
+    was force-pushed back to it, or the PR was reopened) gets a fresh run instead of colliding with the old id.
+    Only deliberate callers use that (a reopen, a confirmed successor): a late or repeated opened/synchronize
+    delivery must not, or it would redo paid work a human already rejected (see inbox_processor).
+    """
+    with conn.transaction():
+        if generation is None:
+            found = conn.execute(
+                "SELECT count(*) FROM repair_runs WHERE repo = %s AND pr_number = %s AND initial_head_sha = %s",
+                (repo, pr_number, head_sha),
+            ).fetchone()
+            generation = int(str(found[0])) if found else 0
+        run_id = run_id_for(repo, pr_number, head_sha, generation)
+        row = conn.execute(
+            "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state)"
+            " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING run_id",
+            (run_id, repo, pr_number, head_sha, base_sha, State.RECEIVED.value),
+        ).fetchone()
+        if row is not None:
+            _audit(conn, run_id, "created", {"head_sha": head_sha, "base_sha": base_sha})
+    return get(conn, run_id) if row is not None else None
+
+
+def has_run_for_head(conn: Conn, repo: str, pr_number: int, head_sha: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM repair_runs WHERE repo = %s AND pr_number = %s AND initial_head_sha = %s LIMIT 1",
+        (repo, pr_number, head_sha),
+    ).fetchone()
+    return row is not None
+
+
+def newer_run_for_other_head(conn: Conn, repo: str, pr_number: int, head_sha: str, event_at: str) -> bool:
+    """True when the PR's newest run is for another head and was created after `event_at` (an ISO-8601 time from
+    the delivery): the delivery describes a head that was already replaced when that run started."""
+    row = conn.execute(
+        "SELECT initial_head_sha <> %s AND created_at > %s::timestamptz FROM repair_runs"
+        " WHERE repo = %s AND pr_number = %s ORDER BY created_at DESC, run_id DESC LIMIT 1",
+        (head_sha, event_at, repo, pr_number),
+    ).fetchone()
+    return bool(row and row[0])
+
+
+def seconds_since_update(conn: Conn, run_id: str) -> float | None:
+    row = conn.execute(
+        "SELECT EXTRACT(EPOCH FROM now() - updated_at) FROM repair_runs WHERE run_id = %s", (run_id,)
+    ).fetchone()
+    return None if row is None else float(str(row[0]))
+
+
+def active_for(conn: Conn, repo: str, pr_number: int) -> Run | None:
+    """The PR's one non-terminal run, if any (the partial unique index allows at most one)."""
+    row = conn.execute(
+        "SELECT run_id FROM repair_runs WHERE repo = %s AND pr_number = %s AND state <> ALL(%s)",
+        (repo, pr_number, [s.value for s in TERMINAL]),
+    ).fetchone()
+    return get(conn, str(row[0])) if row else None
+
+
+def get(conn: Conn, run_id: str) -> Run | None:
+    row = conn.execute(
+        "SELECT run_id, repo, pr_number, initial_head_sha, base_sha, state, reason_code"
+        " FROM repair_runs WHERE run_id = %s",
+        (run_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    r = [str(v) if v is not None else None for v in row]
+    return Run(str(r[0]), str(r[1]), int(str(r[2])), str(r[3]), str(r[4]), State(str(r[5])), r[6])
+
+
+def transition(
+    conn: Conn, run_id: str, target: State, *, reason: str | None = None, data: dict[str, Any] | None = None
+) -> Run:
+    """Move a run to `target`. Idempotent: moving to the state it is already in is a no-op (step replay)."""
+    with conn.transaction():
+        row = conn.execute("SELECT state FROM repair_runs WHERE run_id = %s FOR UPDATE", (run_id,)).fetchone()
+        if row is None:
+            raise KeyError(run_id)
+        current = State(str(row[0]))
+        if current != target:
+            check_transition(current, target)
+            conn.execute(
+                "UPDATE repair_runs SET state = %s, terminal = %s, reason_code = COALESCE(%s, reason_code),"
+                " updated_at = now() WHERE run_id = %s",
+                (target.value, target in TERMINAL, reason, run_id),
+            )
+            _audit(
+                conn,
+                run_id,
+                "transition",
+                {"from": current.value, "to": target.value, "reason": reason, **(data or {})},
+            )
+    run = get(conn, run_id)
+    assert run is not None
+    return run
+
+
+def _audit(conn: Conn, run_id: str, kind: str, data: dict[str, Any]) -> None:
+    conn.execute("INSERT INTO audit_events (run_id, kind, data) VALUES (%s, %s, %s)", (run_id, kind, json.dumps(data)))
+
+
+def end_after_error(conn: Conn, run_id: str, reason: str, detail: str) -> tuple[State, str] | None:
+    """End a run that hit an unexpected error. FAILED frees the PR for a fresh run, so it is only used when the run
+    never touched GitHub's branch: with any ledger row (a confirmed, unknown or attempted commit) the run hands over
+    to a human instead. Returns (state, reason), or None if the run had already ended."""
+    run = get(conn, run_id)
+    if run is None or run.state in TERMINAL:
+        return None
+    entries = ledger.for_run(conn, run_id)
+    confirmed = next((e.result_sha for e in entries if e.status is Status.CONFIRMED and e.result_sha), None)
+    if confirmed is not None:
+        target, why, data = State.NEEDS_HUMAN, "internal_error_after_push", {"commit": confirmed}
+    elif entries or run.state is State.PUBLISHING:
+        target, why, data = State.NEEDS_HUMAN, "internal_error_during_publish", {}
+    else:
+        target, why, data = State.FAILED, reason, {}
+    transition(conn, run_id, target, reason=why, data={"error": reason, "detail": detail, **data})
+    return target, why
+
+
+def record_successor(conn: Conn, run_id: str, successor: str | None) -> None:
+    """Mark a superseded run's successor as settled (created, or not needed), so the reaper stops retrying it."""
+    _audit(conn, run_id, SUCCESSOR_AUDIT, {"successor": successor})
+
+
+def unsettled_superseded(conn: Conn, *, min_age_s: float, max_age_s: float) -> list[Run]:
+    """PRs whose newest run ended SUPERSEDED but whose successor was never settled (the successor step failed or the
+    process died after the terminal transition). Only rows between min_age_s (the workflow may still be on it) and
+    max_age_s old, so a PR that keeps looking unsettled is not polled forever."""
+    rows = conn.execute(
+        "SELECT run_id FROM ("
+        " SELECT DISTINCT ON (repo, pr_number) run_id, state, updated_at FROM repair_runs"
+        " ORDER BY repo, pr_number, created_at DESC, run_id DESC) newest"
+        " WHERE state = %s"
+        " AND updated_at < now() - make_interval(secs => %s) AND updated_at > now() - make_interval(secs => %s)"
+        " AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.run_id = newest.run_id AND a.kind = %s)",
+        (State.SUPERSEDED.value, min_age_s, max_age_s, SUCCESSOR_AUDIT),
+    ).fetchall()
+    return [run for (raw,) in rows if (run := get(conn, str(raw))) is not None]

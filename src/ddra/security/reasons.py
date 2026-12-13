@@ -1,0 +1,52 @@
+"""Reason codes shared by every gate, and the finding record they produce.
+
+Codes are stable strings: they end up in run reports and PR comments, so renaming one is a breaking change.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Reason(StrEnum):
+    # Patch integrity: the agent must fix code, not weaken the checks that judge it.
+    TEST_SKIP_ADDED = "test_skip_added"
+    ASSERTIONS_REDUCED = "assertions_reduced"
+    SUPPRESSION_ADDED = "suppression_added"
+    ANY_TYPE_ADDED = "any_type_added"
+    EMPTY_CATCH_ADDED = "empty_catch_added"
+    TEST_FILE_DELETED = "test_file_deleted"
+    PROCESS_EXIT_ADDED = "process_exit_added"
+    EARLY_RETURN_ADDED = "early_return_added"
+    TRIVIAL_ASSERTION_ADDED = "trivial_assertion_added"
+    PROTECTED_PATH = "protected_path"
+    INVALID_PATH = "invalid_path"
+    # Lockfile preflight: what the bump PR asks us to install.
+    LOCKFILE_MALFORMED = "lockfile_malformed"
+    LOCKFILE_UNSUPPORTED = "lockfile_unsupported"
+    NON_REGISTRY_RESOLVED = "non_registry_resolved"
+    INSTALL_SCRIPT = "install_script"
+    MISSING_INTEGRITY = "missing_integrity"
+    # package.json: what "the tests" mean must not move under us.
+    PACKAGE_JSON_MALFORMED = "package_json_malformed"
+    SCRIPTS_CHANGED = "scripts_changed"
+    PACKAGE_MANAGER_CHANGED = "package_manager_changed"
+    ENGINES_CHANGED = "engines_changed"
+    # Registry config: a changed .npmrc can redirect installs or inject options.
+    NPMRC_CHANGED = "npmrc_changed"
+    # Risk rules.
+    PATCH_TOO_LARGE = "patch_too_large"
+    DIFF_TRUNCATED = "diff_truncated"
+    LONG_LINE = "long_line"
+    PATCH_BYTES_TOO_LARGE = "patch_bytes_too_large"
+    SENSITIVE_PACKAGE_MAJOR = "sensitive_package_major"
+    UNTOUCHED_IMPORTER = "untouched_importer"
+    IMPORTER_SCAN_INCOMPLETE = "importer_scan_incomplete"
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One reason a human must look. `path` is the file or lockfile key it is about ("" if none)."""
+
+    code: Reason
+    path: str
+    detail: str

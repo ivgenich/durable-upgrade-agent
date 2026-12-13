@@ -1,0 +1,97 @@
+"""GitHub writes and waits: the proposal, the human decision, the exactly-once publish, CI and review."""
+
+import base64
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from dbos import DBOS
+
+from ddra.approval import decision, proposal
+from ddra.approval.diff import cap, unified_diff
+from ddra.core import failpoints
+from ddra.github import observe
+from ddra.github.commits import CommitRequest
+from ddra.github.retry import TRANSIENT, transient_retry
+from ddra.publish.publisher import PublishResult, publish
+from ddra.storage.db import connect
+from ddra.workflows import runtime
+from ddra.workflows.checkout_steps import read_or_empty
+
+
+@DBOS.step()
+@transient_retry
+def post_proposal_step(
+    repo: str, pr: int, run_id: str, patch_sha256: str, head_dir: str, patch_b64: dict[str, str], summary: str
+) -> int:
+    """The diff is against the PR head tree (what the patch applies to), not the base branch."""
+    rt = runtime.current()
+    before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
+    diff = cap(unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()}))
+    body = proposal.render(run_id, patch_sha256, diff, summary=summary)
+    with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
+        args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
+        comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)
+    failpoints.failpoint("pr.after_proposal_post")  # posted, but the step's output is not recorded yet
+    return comment_id
+
+
+@DBOS.step()
+@transient_retry
+def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: str) -> dict[str, Any]:
+    d = decision.find_decision(
+        runtime.current().github(repo),
+        repo,
+        pr,
+        proposal_comment_id=comment_id,
+        patch_sha256=patch_sha256,
+        expected_head=head,
+    )
+    return {"kind": d.kind, "by": d.by, "reason": d.reason}
+
+
+@DBOS.step()
+def publish_step(
+    run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str
+) -> dict[str, Any]:
+    """Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
+    workflow sleeps and calls this again. Safe, because every call reconciles against the ledger and the branch."""
+    req = CommitRequest(
+        repo=repo,
+        branch=branch,
+        expected_head=head,
+        headline=headline,
+        op_key=f"{run_id}:commit:1",
+        additions={p: base64.b64decode(d) for p, d in patch_b64.items()},
+    )
+    try:
+        result = _publish(run_id, req)
+    except (*TRANSIENT, psycopg.OperationalError) as exc:
+        return {"status": "UNKNOWN", "sha": None, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
+
+
+@transient_retry
+def _publish(run_id: str, req: CommitRequest) -> PublishResult:
+    rt = runtime.current()
+    with connect(rt.database_url) as conn:
+        return publish(conn, rt.github(req.repo), run_id, req)
+
+
+@DBOS.step()
+@transient_retry
+def ci_step(repo: str, sha: str) -> dict[str, Any]:
+    return dict(observe.ci_status(runtime.current().github(repo), repo, sha))
+
+
+@DBOS.step()
+@transient_retry
+def review_step(repo: str, pr: int, sha: str) -> str:
+    return observe.review_state(runtime.current().github(repo), repo, pr, sha)
+
+
+@DBOS.step()
+@transient_retry
+def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
+    pull = runtime.current().github(repo).get(f"/repos/{repo}/pulls/{pr}")
+    return {"head": pull["head"]["sha"], "state": pull.get("state", "open")}
