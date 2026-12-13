@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ddra.agent import loop
+from ddra.agent.loop import LoopResult
 from ddra.bench import agents
 from ddra.bench.cases import Case, list_cases
 from ddra.bench.real.case import RealCase
@@ -58,6 +60,17 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     p.add_argument("--max-usd-per-case", type=float, default=1.0)
     p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
+    p.add_argument(
+        "--loop", default="native", choices=["native", "langgraph"], help="langgraph needs: uv sync --group langgraph"
+    )
+
+
+def _round_fn(name: str) -> Callable[..., LoopResult]:
+    if name == "langgraph":
+        from ddra.agent.langgraph_loop import run_round_langgraph  # optional dependency group
+
+        return run_round_langgraph
+    return loop.run_round
 
 
 def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
@@ -80,6 +93,7 @@ def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
         effort=args.effort,
         prices=prices,
         max_usd=args.max_usd_per_case,
+        run_round=_round_fn(args.loop),
     )
     return (lambda case, tree, check, fail: real(case, tree, check, fail)), "anthropic", prices.version
 

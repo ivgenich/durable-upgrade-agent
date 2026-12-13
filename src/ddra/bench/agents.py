@@ -58,6 +58,7 @@ def real(
     effort: str,
     prices: PriceTable,
     max_usd: float,
+    run_round: Callable[..., loop.LoopResult] = loop.run_round,
 ) -> AgentReport:
     provider = AnthropicProvider(client, model=model, effort=effort)
     totals = {"in": 0, "out": 0, "cr": 0, "cw": 0}
@@ -72,7 +73,7 @@ def real(
         return turn
 
     budget = Budget(max_usd=max_usd, max_llm_calls=25, max_tool_calls=60, worst_case_call_usd=0.4)
-    result = loop.run_round(
+    result = run_round(
         first_message=task_message(
             package=case.package,
             old=case.old_version,

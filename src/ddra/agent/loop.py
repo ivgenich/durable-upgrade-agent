@@ -12,8 +12,8 @@ from typing import Any, Literal
 
 from ddra.agent import tool_executor
 from ddra.agent.budget import Budget, BudgetExceededError
-from ddra.agent.prompt import wrap
 from ddra.agent.provider import Turn
+from ddra.agent.tool_batch import run_tool_batch
 from ddra.sandbox.canonical_tree import CanonicalTree
 
 Outcome = Literal["done", "refusal", "budget", "max_tokens", "error"]
@@ -69,18 +69,11 @@ def run_round(
                 continue
             case "other":
                 return LoopResult("error", f"unexpected stop reason in turn {turn_no}", turn_no, log, refused)
-        results: list[dict[str, Any]] = []
-        for call in turn.tool_calls:
-            try:
-                budget.reserve_tool_call()
-            except BudgetExceededError as exc:
-                return LoopResult("budget", str(exc), turn_no, log, refused)
-            if (path := tool_executor.refused_edit(call.name, call.input)) is not None:
-                refused.append(path)
-            res = tool_executor.execute(call.name, call.input, tree, run_check)
-            log.append({"turn": turn_no, "tool": call.name, "input": call.input, "is_error": res.is_error})
-            content = wrap("tool", tag_nonce, res.content)
-            results.append(
-                {"type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": res.is_error}
-            )
-        messages.append({"role": "user", "content": results})
+        batch = run_tool_batch(
+            turn_no, turn.tool_calls, tree=tree, run_check=run_check, budget=budget, tag_nonce=tag_nonce
+        )
+        log += batch.log
+        refused += batch.refused
+        if batch.budget_error is not None:
+            return LoopResult("budget", batch.budget_error, turn_no, log, refused)
+        messages.append({"role": "user", "content": batch.results})

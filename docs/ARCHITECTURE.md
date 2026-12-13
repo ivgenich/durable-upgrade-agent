@@ -157,6 +157,25 @@ nothing and both post. The author check stops another bot from planting a fake p
 hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal,
 and the PR head has not moved.
 
+## The LangGraph loop (comparison only)
+
+`src/ddra/agent/langgraph_loop.py` runs the repair round as a LangGraph `StateGraph` (milestone 14). It has the
+signature and `LoopResult` of `loop.run_round`, so a caller can swap one for the other. The service and the workflows
+still call `loop.run_round`; the graph is installed only with `uv sync --group langgraph`.
+
+    START -> reserve_call -> call_model -> run_tools -> reserve_call -> ...   (any node may end at END)
+
+- `reserve_call` reserves the next model call on the same `Budget` (dollar cap, call limit, `stop()`).
+- `call_model` calls the injected `call_model` callback, so in a workflow the model turn is still the DBOS step.
+- `run_tools` reserves each tool call, records refused edits through `tool_executor.refused_edit`, runs
+  `tool_executor.execute` on the canonical tree, and wraps each result with the round's nonce.
+
+The tree, callbacks and budget reach the nodes as LangGraph run context, not state, so nothing is serialized. There is
+no checkpointer: durability comes from DBOS replaying recorded steps, exactly as for the native loop. Both loops
+run a turn's tool calls through one function, `tool_batch.run_tool_batch` (budget, refused edits, execution, nonce
+wrapping); the parity tests (`tests/unit/test_langgraph_loop.py`, `tests/e2e/test_langgraph_bench_parity.py`) check
+the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
+
 ## The sandbox
 
 - **Canonical tree.** Files are loaded once from a host checkout into memory and never run. Agent edits are kept

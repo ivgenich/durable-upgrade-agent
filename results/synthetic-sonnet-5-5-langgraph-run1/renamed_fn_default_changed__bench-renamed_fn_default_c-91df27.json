@@ -1,0 +1,41 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-renamed_fn_default_c-91df27",
+  "case_id": "renamed_fn_default_changed",
+  "suite": "synthetic",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T21:17:07.238722Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 7,
+  "input_tokens": 12,
+  "output_tokens": 650,
+  "cache_read_tokens": 10524,
+  "cache_write_tokens": 3921,
+  "usd": 0.017379,
+  "edited_files": [
+    "src/config.js"
+  ],
+  "code_version": "git:784d401-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": {
+    "src/config.js": "J3VzZSBzdHJpY3QnOwpjb25zdCB5YW1sID0gcmVxdWlyZSgnLi4vdmVuZG9yL21pbml5YW1sJyk7CgpmdW5jdGlvbiBwYXJzZUNvbmZpZyh0ZXh0KSB7CiAgcmV0dXJuIHlhbWwubG9hZCh0ZXh0LCB7IHNjaGVtYTogJ2NvcmUnIH0pOwp9Cgptb2R1bGUuZXhwb3J0cyA9IHsgcGFyc2VDb25maWcgfTsK"
+  },
+  "refused_edits": []
+}
