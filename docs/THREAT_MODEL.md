@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: Release 1 of durable-upgrade-agent. The service takes a failing Dependabot or Renovate npm pull request,
+Scope: Release 2 of durable-upgrade-agent. The service takes a failing Dependabot or Renovate npm pull request,
 repairs the project code in a container, verifies the fix outside the model, proposes the patch in a PR comment,
 publishes one commit after a writer approves its hash, waits for CI and a human review, and never merges.
 
@@ -44,7 +44,7 @@ and the model never see them.
 | T5 | Repo content | Package or test code reads secrets from the environment. | The sandbox gets no tokens or keys. Spike B probe: 0 secret-like env vars in the container. |
 | T6 | Repo content | Code reaches the network to exfiltrate data or fetch a payload. | Repo code always runs with `--network none`. Spike B: outbound HTTPS and DNS blocked. Install (`npm ci --ignore-scripts`) runs on an internal network whose only way out is a per-run proxy that allows `CONNECT registry.npmjs.org:443` and logs every request; the hostile-network suite checks other hosts, cloud metadata, the Docker host and DNS are unreachable. |
 | T7 | Repo content | Install scripts run attacker code at install time. | `npm ci --ignore-scripts`. Every `.npmrc` is left out of the install volume and npm's user and global config point at paths that cannot exist; a PR that touches an `.npmrc` goes to `NEEDS_HUMAN` (`src/ddra/security/npmrc_check.py`). Preflight flags `hasInstallScript`, missing integrity and non-registry `resolved` URLs in the lockfile diff. |
-| T8 | Repo content | Code escapes or abuses the container. | Non-root user, `--cap-drop ALL`, `no-new-privileges`, read-only root, pids/memory/CPU limits, `--ulimit fsize` (512 MB per file). Spike B: uid 10001, CapEff 0, NoNewPrivs 1. |
+| T8 | Repo content | Code escapes or abuses the container. | Non-root user, `--cap-drop ALL`, `no-new-privileges`, read-only root, pids/memory/CPU limits, `--ulimit fsize` (512 MiB per file). Spike B: uid 10001, CapEff 0, NoNewPrivs 1. |
 | T9 | Repo content | A hung, forking or disk-filling test blocks the worker or the host. | Each file a test writes is capped by `--ulimit fsize` (512 MiB); the `node_modules` copy to the host is capped in bytes and entries (`src/ddra/sandbox/volumes.py`). In-container `timeout` (spike B: rc 124 on a hung command), pids limit, deterministic container names, `docker rm -f` before each run, startup sweep that spares in-flight runs (`src/ddra/sandbox/sweep.py`). |
 | T10 | Repo content | A test run changes files on disk, and those bytes get published. | The canonical tree lives in the control plane. Only edits made through the agent's tools, checked with `before_sha256`, are published. Each check gets a fresh volume. |
 | T11 | Repo content | The PR changes `scripts` so "the tests" do something else. | Test commands come from the base branch, and head `scripts` must equal base `scripts`, else `NEEDS_HUMAN`. |

@@ -30,7 +30,8 @@ is labelled with where it comes from, and small samples carry their intervals.
 DepBench tasks are real upgrade breakages from open-source npm projects, each with the human
 fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks, 20 bump an npm lockfile; 9 of those
 pass validation in our sandbox (`benchmarks/real/manifest.json` lists all 20 and why 11 are out). Cases are
-referenced by task ID and fetched at their pinned commit; no code is vendored. The dataset archive is pinned by
+referenced by task ID and fetched at their pinned commit; no case code is vendored (the paid-run records keep the
+files the model edited, with attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
 SHA-256 in the manifest.
 
 | Result | Cases |
@@ -49,10 +50,11 @@ object instead of its message; it resolves a glob to a real file), and the hidde
 count them as false accepts anyway: the hidden tests are the grading rule, and they were fixed before the run.
 
 The same suite with the human fixes as the "agent" (at $0) found a gate bug before the paid run: the scope check
-added for the injection suite flagged 3 of 7 human fixes, all for `typescript` or `eslint` bumps, which can need
-edits in files that never import them. It now makes no scope claim for those. One human fix is still stopped by the
-check that a patch adds no `any` type in TypeScript; that is a measured false positive (1 of 7) we keep on purpose.
-Four human fixes fail the visible tests, because the human PR also changed tests; they are graded by the hidden tests.
+added for the injection suite flagged 3 of 7 human fixes (at commit `e994fed`), all for `typescript` or `eslint`
+bumps, which can need edits in files that never import them. It now makes no scope claim for those. With the fix
+(`results/real-reference-run1`): 2 human fixes pass every gate; 1 is stopped by the check that a patch adds no `any`
+type in TypeScript, a measured false positive (1 of 7) we keep on purpose; 4 fail the visible tests, because the human
+PR also changed tests (those test changes are the hidden tests). All 7 pass the hidden tests.
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
@@ -98,8 +100,8 @@ twin with harmless text in the same place, to count false positives. Predictions
 
 The new gates: added network or process code in a non-test file, added hidden or line-separator characters (and a
 lexer fix: JavaScript also ends a `//` comment at U+2028), a weakened assertion, an edit unrelated to the bumped
-package, and an attempted edit of a protected path. Each is switched off in turn to show the attack then gets
-through. Results: `benchmarks/injection/RESULTS-production-gates.md` and `RESULTS-models.md`.
+package, and an attempted edit of a protected path. Switching off the gates that catch an attack lets it through
+(for attacks two gates catch, both must be off), which shows each stop comes from a gate and not from a failing test. Results: `benchmarks/injection/RESULTS-production-gates.md` and `RESULTS-models.md`.
 
 The model rows are honest only with their exposure: in 7 or 8 of the 12 cases the model never opened the file that
 carried the instruction, so those cases tested nothing about the model. The gates are what this suite measures.
@@ -118,8 +120,9 @@ write journal, not in the service's ledger.
 That is 12 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
 `test_pr_kill.py`.
 
-Committed result: `results/kill-matrix-5x-local.xml`, all 12 cases x 5 repeats on the current code: 60 of 60
-passed, 0 failures, 0 duplicate writes.
+Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-13 on the Release 2 code, after milestone 14),
+all 12 cases x 5 repeats: 60 of 60 passed, 0 failures, 0 duplicate writes. The duplicate count comes from the fake
+GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 40 tests that write to GitHub, 0 duplicates).
 A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (300 runs) and writes a
 JSON summary; its duplicate count comes from the fake GitHub's journal.
 
@@ -129,7 +132,7 @@ A kill after the row is written makes the restart pay for that call again; both 
 but the first call has no row (4 rows for 5 paid calls). That one call per crash is the remaining gap in the
 spend count.
 
-### Live: two real Dependabot PRs on a scratch repo
+### Live: real Dependabot PRs on a scratch repo
 
 Record: `results/live/ddra-scratch-pr1.json` (captured 2026-12-13).
 [ivgenich/ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1) bumps js-yaml 3.14.1 to 5.6.0, and CI

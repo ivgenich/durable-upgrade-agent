@@ -81,7 +81,7 @@ With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING.
 whole service, not per repo. It is read once per run through a step (`policy_step`), so a config change during a
 crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. `states.py` also allows VERIFYING -> REPAIRING and AWAITING_CI -> REPAIRING, but
-no code takes them: each run has one repair round. Multi-round repair is planned (Release 2).
+no code takes them: each run has one repair round. Multi-round repair is not built (future work).
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
@@ -190,10 +190,11 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
   writes is capped at 512 MiB by `--ulimit fsize`. The volume is mounted at `/sandbox` and the repo at `/sandbox/repo`,
   because some tests write to `../`.
 - **Container.** User 10001, `--cap-drop ALL`, `no-new-privileges`, read-only root, a 768 MB `/tmp`, 512 pids,
-  3 GB memory, 2 CPUs, no file over 512 MB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
+  3 GB memory, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
   `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`.
-- **Network.** Repo code always runs with `--network none`. The install runs on Docker's default bridge network
-  (a stated Release 1 limit; see [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that copy files use
+- **Network.** Repo code always runs with `--network none`. The install runs on a per-run internal macvlan network
+  whose only way out is a per-run proxy that tunnels `CONNECT registry.npmjs.org:443` and logs each request
+  (`src/ddra/sandbox/egress_proxy.py`; limits in [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that copy files use
   `--network none`.
 - **Names and cleanup.** Names are deterministic (`ddra-<slug>-<hash>`), and the same name is removed before each
   run. Every resource carries the labels `ddra=1` and `ddra.run=<run id>`. Each run's ending removes its volumes.
@@ -209,7 +210,7 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 4. A waiting run sleeps on `wake` (synchronous `DBOS.recv`) with a timeout of at most 15 minutes, then re-reads
    GitHub. A lost webhook only delays it. Wake messages already queued are drained after one wake, so a burst of
    CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
-   planned (Release 2).
+   future work.
 5. Every 12 passes (about once a minute) `resume_active` looks at each non-terminal run: if its workflow never
    started, it starts it; if the workflow is dead (`ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`), it marks
    the run `FAILED` with `workflow_<status>` (or `NEEDS_HUMAN` if the ledger shows a push) and removes its

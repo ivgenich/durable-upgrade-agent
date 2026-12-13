@@ -89,7 +89,7 @@ after seeing run 1's miss. It is tuned to a case we had already seen, so it is n
 did not even fire, because the model happened to fix both files. Run 1's records are scored as they were recorded;
 re-scoring does not apply the new check to them.
 
-**Controls in the paid runs.** Neither control was accepted in either run. `nothing_to_fix` made no model call
+**Controls in the paid runs.** Neither control was accepted in any of the three runs. `nothing_to_fix` made no model call
 (tests already passed). In run 2 the model edited `src/label.js` on `needs_package_json`, but the visible tests
 still failed, so the gates refused it.
 
@@ -124,14 +124,16 @@ That is 12 test cases. **Duplicates are counted from the fake GitHub's own write
 duplicate.
 
 - **Local, 5 repeats: 60 of 60 passed (12 cases x 5), 0 failures, 0 duplicate writes.** Source:
-  `results/kill-matrix-5x-local.xml` (JUnit XML), run on the code after the review fixes.
+  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-13 on the Release 2 code) and
+  `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
   not recorded): the restart pays turn 1 again, 5 paid calls, 5 rows. `round.before_usage_recorded` (paid, no row
   yet): the restart pays turn 1 again, 5 paid calls, 4 rows. That last call is the one spend the service cannot
   count, at most one call per crash.
-- **Nightly, 10 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
-  (`DDRA_KILL_REPEATS=10`). Each push also runs them once in `.github/workflows/ci.yml`.
+- **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
+  (`DDRA_KILL_REPEATS=25`, 300 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
+  GitHub's own write log). Each push also runs them once in `.github/workflows/ci.yml`.
 
 ## The live scratch-repo run
 
@@ -160,7 +162,20 @@ Second run, on the code after the deep-review fixes:
 - Kill 2: SIGKILL while waiting for the review. Restart: the wait resumed; usage still 4 calls, still 1 bot commit.
 - CI passed; after the owner's approving review the run ended at `APPROVED_AWAITING_HUMAN_MERGE`. Not merged.
 
-This is one run on one repo. It shows the protocol works once against real GitHub; it is not a rate.
+**Third PR, webhook service only.** `results/live/ddra-scratch-pr5-webhooks.json`. Dependabot's commander 2.20.3 to
+15.1.0 bump. `ddra-serve` received GitHub's webhooks through a relay and nothing was started by hand. The first run
+ended `FAILED` (the service was running from a working tree under edit, and the error was not logged; both fixed).
+The owner closed and reopened the PR; the `reopened` webhook started run `:g1`.
+- Repair: `new Command()` and `program.opts()`, 3 model calls, $0.015.
+- Approval arrived as an `issue_comment` webhook; one commit pushed.
+- SIGKILL of the service while waiting for CI; on restart the run resumed. Still 1 bot commit.
+- CI passed; the approving review arrived as a webhook; `APPROVED_AWAITING_HUMAN_MERGE`. Not merged.
+
+Edge cases on the same repo, `results/live/edge-cases.json`: reject, a new push while waiting (supersede and
+successor), the process dying during the successor, and a closed PR.
+
+These are three PRs on one repo, with 4 kills and 0 duplicate commits. They show the protocol works against real
+GitHub; they are not a rate.
 
 ## Commands
 
@@ -169,7 +184,7 @@ from `compose.yaml` (`docker compose up -d`).
 
 | Number | Command | Needs |
 |---|---|---|
-| Paid run 1 / run 2 scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`) | Nothing: re-scores committed records |
+| Paid run scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`, `real-sonnet-5-5-run1`, `synthetic-sonnet-5-5-langgraph-run1`) | Nothing: re-scores committed records |
 | Controls 5/0 and 4/4 | `uv run pytest tests/e2e/test_bench_controls.py` | Docker |
 | Controls, as records | `uv run ddra-bench run --agent reference`, then `uv run ddra-bench score <the folder it prints>` (same for `shallow`) | Docker |
 | A new paid run | `uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5` | Docker, `ANTHROPIC_API_KEY`, money |
@@ -182,13 +197,13 @@ from `compose.yaml` (`docker compose up -d`).
 `DDRA_WORK_DIR` moves `.cache`). It never writes to `results/runs` by default: that folder holds the committed spike
 records that CI checks against `results/expected-scores.json`.
 
-A new paid run will not match run 1 or run 2 exactly: the model's answers differ from run to run.
+A new paid run will not match a committed run exactly: the model's answers differ from run to run.
 
 ## Limits
 
 - **Tiny sample.** 5 graded repair cases per run. The false-accept intervals are wide (up to 0.62 and 0.43).
 - **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
-- **Real cases: 9, from 5 projects, one run.** Two of the 7 graded cases come from one project. The interval
+- **Real cases: 9, from 8 projects, one run.** Two of the 7 graded cases come from one project. The interval
   (0.08 to 0.64) is wide. Hidden tests come from the human fixing commit and can test a redesign the bump did not
   require; both false accepts are of that kind. Cases needing install scripts, network during tests, or edits to
   non-JS files are out of scope and listed in the manifest.

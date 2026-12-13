@@ -13,16 +13,18 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-REP = re.compile(r"-?rep(\d+)\]$")
-PARAM = re.compile(r"\[(.*?)(?:-rep\d+)?\]$")
+REP = re.compile(r"(?:^|-)rep(\d+)(?:-|$)")  # pytest may put the repeat id first or last in the brackets
+
+
+def _params(name: str) -> str:
+    return name.split("[", 1)[1].removesuffix("]") if "[" in name else ""
 
 
 def _case(name: str) -> str:
-    """test_x[pr.waiting_ci-rep3] -> test_x[pr.waiting_ci]; test_y[rep0] -> test_y."""
+    """test_x[pr.waiting_ci-rep3], test_x[rep3-pr.waiting_ci] -> test_x[pr.waiting_ci]; test_y[rep0] -> test_y."""
     base = name.split("[", 1)[0]
-    found = PARAM.search(name)
-    param = found.group(1) if found else ""
-    return f"{base}[{param}]" if param and not param.startswith("rep") else base
+    param = "-".join(p for p in _params(name).split("-") if not re.fullmatch(r"rep\d+", p))
+    return f"{base}[{param}]" if param else base
 
 
 def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
@@ -34,7 +36,7 @@ def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
     for tc in root.iter("testcase"):
         name = tc.get("name", "")
         cases.add(f"{tc.get('classname', '')}::{_case(name)}")
-        if rep := REP.search(name):
+        if rep := REP.search(_params(name)):
             repeats.add(int(rep.group(1)))
         kinds = {child.tag for child in tc}
         outcome = "failed" if kinds & {"failure", "error"} else "skipped" if "skipped" in kinds else "passed"

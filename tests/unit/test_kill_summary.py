@@ -34,3 +34,16 @@ def test_a_duplicate_write_fails_the_summary(tmp_path: Path) -> None:
     log.write_text(json.dumps({"test": "t", "commits": 2, "comments": 1, "duplicate_writes": 1}) + "\n")
     s = summarise(junit, log)
     assert (s["failed"], s["duplicate_writes"], s["ok"]) == (0, 1, False)
+
+
+def test_the_repeat_id_may_come_first(tmp_path: Path) -> None:
+    # pytest's own order on the publish tests: [rep0-publish.after_intent]
+    junit = tmp_path / "k.xml"
+    rows = "".join(
+        f'<testcase classname="tests.faults.test_publish_kill" name="test_kill[rep{r}-publish.{p}]"/>'
+        for r in range(3)
+        for p in ("before_write", "after_intent")
+    )
+    junit.write_text(f'<testsuites><testsuite name="pytest">{rows}</testsuite></testsuites>')
+    s = summarise(junit, None)
+    assert (s["cases"], s["repeats"], s["tests"]) == (2, 3, 6)

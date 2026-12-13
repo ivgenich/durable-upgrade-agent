@@ -6,7 +6,6 @@ images (~1 GB each on first use). Skipped unless DDRA_REAL_CASES=1:
     DDRA_REAL_CASES=1 DDRA_REQUIRE_DOCKER=1 uv run pytest tests/e2e/test_real_validate.py -m real -v
 """
 
-import inspect
 import os
 from pathlib import Path
 
@@ -39,13 +38,12 @@ def test_case_validates_as_recorded(entry: Entry, tmp_path: Path) -> None:
 TRIGGER = [e for e in ENTRIES if e.set == "trigger"][:1]
 
 
-@pytest.mark.skipif("test_cmd" not in inspect.signature(run_case).parameters, reason="run.py change not applied yet")
 @pytest.mark.parametrize("entry", TRIGGER, ids=[e.task_id for e in TRIGGER])
 def test_reference_agent_through_the_pipeline(entry: Entry, tmp_path: Path) -> None:
     """The bench runner itself (install, visible check, agent, gates, hidden grading) on a real case, $0."""
     require_docker()
     case = load_entry(entry)
-    record = run_case(  # type: ignore[call-arg, unused-ignore]
+    record = run_case(
         case,
         lambda c, t, _r, _f: agents.scripted(c, t, "reference"),
         provider="mock",

@@ -5,7 +5,7 @@
   "node_id": "C_kwDOWR6r0NoAKDAxZmIzOGI4NmQ5NWVlZDNhMTcwMThiMGYwZTU3ZDc1ZDA5YTAxZGU",
   "commit": {
    "author": {
-    "name": "Ivgeni Chertok",
+    "name": "ivgenich",
     "email": "5586115+ivgenich@users.noreply.github.com",
     "date": "2026-12-13T15:51:00Z"
    },
@@ -25,7 +25,7 @@
     "verified": true,
     "reason": "valid",
     "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJrHr7lCRC1aQ7uu5UhlAAAA+4QADZpjd8VvoM9Ie16zefY8Usz\nPddkbY9NrPSwh1Dh9EgSSP9Qx9t2cBrT+WHSq+STZr5p3vnAGL/BGkFxucFsPqL5\nuecvKKA8EDk6b+wuUJ9vN1mvd+gHKCYzs9LyFsV3RvOZ8zcNthZuS8A2sQ6C/7Pg\ndQgrfpaExgGY+zV4mCoRCTuoPzSt3R0KKmzd2hZ05+MvcQ2QKS7cGO2AISrlmo/q\nrFWJj3t3z1pPYy0AUXs5QolHXn3avNnQZN+lxnK1Qk+r6KxdMn3odBm5tdQhVJRl\nu+15j6q+uoHUeW30TFSZUlGlGXr54y1vgWOJdWMKOzXLDZZu1AKPQ9ueoVp3SPNL\nmgCV42cZznOSQIhUozGLgUG5CWG7pwJVbtiZbE5eN0JcMWXNZlJ7/xt7OkJcxWQi\noxV8PKuITf9OH874uIoAzIYgvl1qqbQ31i5facSb2VarmIziW4nsVRu0eCkgLGJ6\n+vgcJwGZ7Ey05HicLlJ7HNWNOsPsz94L4dCaV0lPSHM7s//ZzXbhlRc8PZrYY0nh\nar+hGsPDVhjELC3mQ5pI93Il+DtRGCnhscdBbxp9jYNTYYRj0RP8qt+fAO/zWBrl\nlIeA8PDJurDWtOCmY4MUDH9qNm4TvDS9pwLlGYPAEOfFbYakb1xjn0q6Zt/ImOsc\n959T6Gux6S3q4NB05tUv\n=baLh\n-----END PGP SIGNATURE-----\n",
-    "payload": "tree 394c1da94b27532aaecdb00758485d2e69bdc7bb\nparent 574f102c363590e6ffc089ac256480bc5f38e245\nauthor Ivgeni Chertok <5586115+ivgenich@users.noreply.github.com> 1797177060 +0200\ncommitter GitHub <noreply@github.com> 1797177060 +0200\n\nspike: first commit\n\nDdra-Op: spike-fbccf6",
+    "payload": "tree 394c1da94b27532aaecdb00758485d2e69bdc7bb\nparent 574f102c363590e6ffc089ac256480bc5f38e245\nauthor ivgenich <5586115+ivgenich@users.noreply.github.com> 1797177060 +0200\ncommitter GitHub <noreply@github.com> 1797177060 +0200\n\nspike: first commit\n\nDdra-Op: spike-fbccf6",
     "verified_at": "2026-12-13T15:51:01Z"
    }
   },
