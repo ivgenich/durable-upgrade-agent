@@ -243,6 +243,16 @@ class Overloaded:
         return self.inner.complete(system=system, tools=tools, messages=messages)
 
 
+def test_each_answered_call_settles_its_daily_reservation(env: Env) -> None:
+    """M6: the model step replaces its reservation with the usage row; a leftover would count the call twice."""
+    env.configure(MockProvider([_priced(t, 0.01) for t in SCRIPT]), budget_usd_per_run=5.0, budget_usd_per_day=10.0)
+    assert _run(env.spec(), "round-settles")["outcome"] == "done"
+    assert len(env.usage()) == 4
+    left = env.conn.execute("SELECT count(*) FROM spend_reservations").fetchone()
+    assert left is not None
+    assert left[0] == 0
+
+
 def test_transient_provider_errors_are_retried_inside_the_step(env: Env) -> None:
     env.configure(Overloaded(MockProvider(list(SCRIPT))))
     assert _run(env.spec())["outcome"] == "done"
