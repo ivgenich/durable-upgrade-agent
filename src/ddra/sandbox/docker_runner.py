@@ -53,6 +53,7 @@ class RunSpec:
     # against this cap and the container's memory limit, never against the Docker disk.
     work_tmpfs_bytes: int | None = None
     stdin: bytes | None = None  # sent to the command (`docker run -i`)
+    output_limit: int = OUTPUT_LIMIT  # characters of combined output kept (the tail)
 
 
 class SandboxInfraError(RuntimeError):
@@ -162,7 +163,7 @@ def run(spec: RunSpec) -> Completed:
     (checks._script maps a command's 125 to 1)."""
     remove_containers(spec.name)
     argv = run_argv(spec)
-    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S, stdin=spec.stdin)
+    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S, stdin=spec.stdin, limit=spec.output_limit)
     if result.timed_out:
         remove_containers(spec.name)
         return result

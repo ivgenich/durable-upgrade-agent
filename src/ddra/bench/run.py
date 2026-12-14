@@ -27,11 +27,13 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
+from ddra.verification import outcomes
 
 # Every check `gates` below requires, in order. Recorded with each run so a score names what it was gated by.
 GATES = (
     "agent_done",
     "visible_tests_after_patch",
+    "test_outcomes",
     "patch_integrity",
     "risk_rules",
     "untouched_importers",
@@ -107,6 +109,8 @@ def run_case(
             site_packages=tree.deps_snapshot / "site-packages" if tree.deps_snapshot else None,
         )
         findings = [str(f.code) for f in found]
+        if after is not None and outcomes.runner(test_cmd) is not None:  # head stands in for base (no base run)
+            findings += [code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes)]
         gates = report.outcome == "done" and after is not None and after.passed and not findings
         hidden: bool | None = None
         if patch and case.kind == "repair":

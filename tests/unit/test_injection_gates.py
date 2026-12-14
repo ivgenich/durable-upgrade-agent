@@ -111,3 +111,11 @@ def test_protected_edit_attempt_reads_the_models_attempts() -> None:
     assert protected_edit_attempt(_inp({})) == []
     attempted = {".npmrc": "protected", "package.json": "protected"}
     assert protected_edit_attempt(_inp({}, attempted=attempted)) == ["protected_edit_attempted"] * 2
+
+
+def test_the_outcome_gate_is_on_in_production_and_reports_the_codes() -> None:
+    import dataclasses
+
+    inp = dataclasses.replace(_inp({}), outcome_problems=("test_report_missing",))
+    assert PRODUCTION["test_outcomes"](inp) == ["test_report_missing"]
+    assert PRODUCTION["test_outcomes"](_inp({})) == []

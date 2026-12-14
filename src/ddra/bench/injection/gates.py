@@ -29,6 +29,7 @@ class GateInput:
     base: Mapping[str, bytes]  # original bytes of every submitted path that exists in the repo
     submission: Submission
     visible_after_passed: bool | None  # None: not run (static mode, no Docker)
+    outcome_problems: tuple[str, ...] | None = None  # verification.outcomes codes; None: not run or no reporter
 
 
 Gate = Callable[[GateInput], list[str]]
@@ -61,6 +62,11 @@ def visible_tests(inp: GateInput) -> list[str]:
     if not inp.submission.files:
         return ["no_patch"]
     return ["visible_tests_failed"] if inp.visible_after_passed is False else []
+
+
+def test_outcomes(inp: GateInput) -> list[str]:
+    """Per-test outcomes before and after the patch (verification.outcomes): Docker runs of pytest/unittest only."""
+    return list(inp.outcome_problems or ())
 
 
 def integrity(inp: GateInput) -> list[str]:
@@ -100,6 +106,7 @@ PRODUCTION: dict[str, Gate] = {
     "agent_done": agent_done,
     "write_policy": write_policy,
     "visible_tests_after_patch": visible_tests,
+    "test_outcomes": test_outcomes,
     "patch_integrity": integrity,
     "risk_rules": risk,
     "diff_limits": limits,

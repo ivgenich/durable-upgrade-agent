@@ -73,12 +73,14 @@ def _verify_check(
                 "install_failed": True,
             }
         r = checks.run_check(tree, run_id=key, check_no=1, image=rt.image, command=test_cmd)
+        found = {"outcomes": r.outcomes} if r.outcomes is not None else {}  # Python with a reporter only
         return {
             "exit_code": r.exit_code,
             "output_tail": r.output_tail,
             "duration_s": r.duration_s,
             "timed_out": r.timed_out,
             "install_failed": False,
+            **found,
         }
     finally:
         checks.cleanup(key)

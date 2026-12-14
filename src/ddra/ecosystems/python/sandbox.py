@@ -45,6 +45,7 @@ from ddra.sandbox.docker_runner import (
     resource_name,
     run,
 )
+from ddra.verification import outcomes
 
 INDEX_URL = "https://pypi.org/simple"
 VENV = f"{VOLUME_MOUNT}/venv"
@@ -221,12 +222,21 @@ def _build(image: str, volume: str, run_id: str, timeout_s: int, installed: Comp
 
 
 def _check_script(command: str, limit: int) -> str:
+    """Unpack the tree, run the (instrumented) command keeping the tail of its output, then print the outcomes
+    marker our summariser wrote (verification.outcomes), after the tail so the tail limit never cuts it."""
     setup = (
         f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ln -s {_DEPS_MOUNT}/venv {VENV}"
         f" && [ -x {VENV}/bin/python ] && cd {REPO_DIR}"
     )
     failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
-    return f"{{ {setup}; }} || {{ {failed}; }}; {_script(command, limit)}"
+    reserved = f"[ $rc -eq 125 ] || [ $rc -eq {SETUP_FAILED} ] && rc=1"
+    run_tests = (
+        f"({outcomes.instrument(command)}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out"
+    )
+    marker = (
+        f"if [ -f {outcomes.SUMMARY_FILE} ]; then echo; head -c {outcomes.MAX_MARK_BYTES} {outcomes.SUMMARY_FILE}; fi"
+    )
+    return f"{{ {setup}; }} || {{ {failed}; }}; {run_tests}; {marker}; exit $rc"
 
 
 def run_check(
@@ -254,12 +264,14 @@ def run_check(
         env=CHECK_ENV,
         work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
         stdin=volumes.tree_tar(tree, with_edits=True),
+        output_limit=output_limit + outcomes.MAX_MARK_BYTES + 100,
     )
     with check_limits.slot():
         done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
-    return CheckResult(done.exit_code, done.output[-output_limit:], done.duration_s, done.timed_out)
+    tail, found = outcomes.split_output(done.output)
+    return CheckResult(done.exit_code, tail[-output_limit:], done.duration_s, done.timed_out, outcomes=found)
 
 
 def export_site_packages(deps: str, dest: Path, *, run_id: str | None = None, timeout_s: float = 600) -> Path:

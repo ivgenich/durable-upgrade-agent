@@ -54,6 +54,7 @@ class CheckResult:
     duration_s: float
     timed_out: bool
     egress: tuple[EgressRecord, ...] = ()  # install only: every request the proxy saw
+    outcomes: dict[str, str] | None = None  # Python checks with a reporter: test id -> outcome (verification.outcomes)
 
     @property
     def passed(self) -> bool:

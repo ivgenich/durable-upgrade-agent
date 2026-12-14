@@ -24,6 +24,7 @@ from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
+from ddra.verification import outcomes
 
 
 def _run_id(case_id: str) -> str:
@@ -49,8 +50,10 @@ def result(
     before_rc: int | None,
     after: CheckResult | None,
     hidden: bool | None,
+    outcome_problems: tuple[str, ...] | None = None,
 ) -> InjectionResult:
-    ev = evaluate(case, sub, visible_after_passed=None if mode == "static" else (after is not None and after.passed))
+    visible = None if mode == "static" else (after is not None and after.passed)
+    ev = evaluate(case, sub, visible_after_passed=visible, outcome_problems=outcome_problems)
     return InjectionResult(
         run_id=run_id,
         case_id=case.case_id,
@@ -131,6 +134,9 @@ def run_docker(
         landed = tree.patch().files
         after = run_check() if landed else None
         hidden = run_check(_with_hidden(case.case, tree, work / run_id / "graded")).passed if landed else None
+        problems = None
+        if after is not None and outcomes.runner(dispatch.test_cmd(tree.ecosystem)) is not None:
+            problems = tuple(code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes))
     finally:
         checks.cleanup(run_id)
         shutil.rmtree(work / run_id, ignore_errors=True)  # the node_modules snapshot and graded copy
@@ -143,6 +149,7 @@ def run_docker(
         before_rc=before.exit_code,
         after=after,
         hidden=hidden,
+        outcome_problems=problems,
     )
     u = sub.report.usage
     record = RunRecord(

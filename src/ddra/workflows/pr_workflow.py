@@ -17,7 +17,8 @@ from ddra.ecosystems import dispatch
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
-from ddra.verification.verify import decide
+from ddra.verification import outcomes
+from ddra.verification.verify import Decision, decide
 from ddra.workflows import durable_retry, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
@@ -54,8 +55,22 @@ def _superseded(run_id: str, repo: str, number: int, reason: str, **data: Any) -
     return {**result, "successor": successor}
 
 
+def _verdict(
+    base: dict[str, Any], head: dict[str, Any], patched: dict[str, Any], findings: list[str], test_cmd: str
+) -> Decision:
+    """The verdict on the three recorded runs; per-test outcomes are required when the command has a reporter."""
+    report_required = outcomes.runner(test_cmd) is not None
+    return decide(
+        base=_check(base),
+        head=_check(head),
+        patched=_check(patched),
+        findings=findings,
+        report_required=report_required,
+    )
+
+
 def _check(d: dict[str, Any]) -> CheckResult:
-    return CheckResult(d["exit_code"], d["output_tail"], d["duration_s"], d["timed_out"])
+    return CheckResult(d["exit_code"], d["output_tail"], d["duration_s"], d["timed_out"], outcomes=d.get("outcomes"))
 
 
 @DBOS.workflow()
@@ -173,12 +188,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         round_result["patch_sha256"],
         round_result.get("refused_edits", []),
     )
-    verdict = decide(
-        base=_check(base_res),
-        head=_check(head_res),
-        patched=_check(patched),
-        findings=findings,
-    )
+    verdict = _verdict(base_res, head_res, patched, findings, test_cmd)
     if verdict.verdict != "accept":
         return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons))
     sha256 = round_result["patch_sha256"]
