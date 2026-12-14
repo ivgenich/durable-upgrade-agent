@@ -12,6 +12,7 @@ from ddra.approval.diff import cap, unified_diff
 from ddra.core import failpoints
 from ddra.github import observe
 from ddra.github.commits import CommitRequest
+from ddra.github.errors import RateLimitedError
 from ddra.github.retry import TRANSIENT, transient_retry
 from ddra.publish.publisher import PublishResult, publish
 from ddra.storage.db import connect
@@ -61,7 +62,10 @@ def publish_step(
     run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str
 ) -> dict[str, Any]:
     """Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
-    workflow sleeps and calls this again. Safe, because every call reconciles against the ledger and the branch."""
+    workflow sleeps durably and calls this again. Safe, because every call reconciles against the ledger and the
+    branch first. No in-step retry: the backoff is the workflow's, so it survives a restart. A rate limit adds
+    `retry_after_s`, which the workflow waits at least."""
+    rt = runtime.current()
     req = CommitRequest(
         repo=repo,
         branch=branch,
@@ -69,9 +73,13 @@ def publish_step(
         headline=headline,
         op_key=f"{run_id}:commit:1",
         additions={p: base64.b64decode(d) for p, d in patch_b64.items()},
+        author=rt.bot_login,
     )
     try:
         result = _publish(run_id, req)
+    except RateLimitedError as exc:
+        annotate(status="UNKNOWN")
+        return {"status": "UNKNOWN", "sha": None, "reason": "rate_limited", "retry_after_s": exc.retry_after_s}
     except (*TRANSIENT, psycopg.OperationalError) as exc:
         annotate(status="UNKNOWN")
         return {"status": "UNKNOWN", "sha": None, "reason": f"{type(exc).__name__}: {exc}"[:300]}
@@ -79,7 +87,6 @@ def publish_step(
     return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
 
 
-@transient_retry
 def _publish(run_id: str, req: CommitRequest) -> PublishResult:
     rt = runtime.current()
     with connect(rt.database_url) as conn:

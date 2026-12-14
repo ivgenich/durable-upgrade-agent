@@ -22,6 +22,7 @@ class CommitRequest:
     op_key: str
     additions: dict[str, bytes]
     deletions: tuple[str, ...] = ()
+    author: str | None = None  # the App's bot login; reconcile accepts only commits it made (None: tests only)
 
     @property
     def trailer(self) -> str:
@@ -69,19 +70,35 @@ def branch_head(gh: GitHubClient, repo: str, branch: str) -> str:
     return str(ref["object"]["sha"])
 
 
-def _is_ours(commit: dict[str, Any], parent: str, op_key: str) -> bool:
-    """Our commit is the one whose parent is the head we wrote against and whose message carries our trailer."""
+GITHUB_COMMITTER = "web-flow"  # createCommitOnBranch commits are committed and signed by GitHub
+
+
+def _made_by(commit: dict[str, Any], author: str) -> bool:
+    """Authored by our App and committed + signed by GitHub, as createCommitOnBranch does. A writer can copy our
+    trailer, and can even get our bot as the author login (by its noreply e-mail), but not GitHub's signature."""
+    login = (commit.get("author") or {}).get("login")
+    committer = (commit.get("committer") or {}).get("login")
+    verified = ((commit.get("commit") or {}).get("verification") or {}).get("verified") is True
+    return login == author and committer == GITHUB_COMMITTER and verified
+
+
+def _is_ours(commit: dict[str, Any], parent: str, op_key: str, author: str | None) -> bool:
+    """Our commit: its parent is the head we wrote against, its message carries our trailer, and (when the App's
+    login is known) the App made it."""
     parents = {p["sha"] for p in commit["parents"]}
-    return parent in parents and f"{OP_TRAILER}: {op_key}" in commit["commit"]["message"].splitlines()
+    trailer = f"{OP_TRAILER}: {op_key}" in commit["commit"]["message"].splitlines()
+    return parent in parents and trailer and (author is None or _made_by(commit, author))
 
 
-def find_commit_by_op_key(gh: GitHubClient, repo: str, branch: str, parent: str, op_key: str) -> str | None:
+def find_commit_by_op_key(
+    gh: GitHubClient, repo: str, branch: str, parent: str, op_key: str, author: str | None = None
+) -> str | None:
     for commit in gh.get(f"/repos/{repo}/commits", sha=branch, per_page=30):
-        if _is_ours(commit, parent, op_key):
+        if _is_ours(commit, parent, op_key, author):
             return str(commit["sha"])
     return None
 
 
-def commit_is_ours(gh: GitHubClient, repo: str, sha: str, parent: str, op_key: str) -> bool:
+def commit_is_ours(gh: GitHubClient, repo: str, sha: str, parent: str, op_key: str, author: str | None = None) -> bool:
     """The one commit `sha` read directly: covers a list page that is stale or does not reach our commit."""
-    return _is_ours(gh.get(f"/repos/{repo}/commits/{sha}"), parent, op_key)
+    return _is_ours(gh.get(f"/repos/{repo}/commits/{sha}"), parent, op_key, author)

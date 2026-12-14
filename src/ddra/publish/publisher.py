@@ -5,9 +5,13 @@ Order, every time (including after a restart):
   2. reconcile: our trailer on a commit whose parent is the expected head -> CONFIRMED
   3. branch head != expected head      -> if the head commit itself is ours (read directly, the list page may
      not show it) -> CONFIRMED; otherwise someone else moved it -> REJECTED (never write on a moved branch)
-  4. attempts exhausted                -> NEEDS_HUMAN
-  5. write with expectedHeadOid; unclear answer -> UNKNOWN and go back to 2. Never re-read the head and resend:
-     GitHub creates a duplicate commit for identical content on a new head (spike D.1).
+  4. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
+  5. write with expectedHeadOid; an unclear answer or STALE_DATA -> UNKNOWN, returned to the caller. The caller
+     (pr_workflow._publish) sleeps durably with backoff and calls again, which starts at 1: it never writes again
+     without reading the branch first. Never re-read the head and resend blind: GitHub creates a duplicate commit
+     for identical content on a new head (spike D.1).
+
+Reasons are fixed codes (they become part of a run's reason code); GitHub's own message goes to the ledger only.
 
 Every ledger change commits on its own before the next GitHub call (the connection runs in autocommit here), so a
 kill at any point leaves the true attempt count and status behind.
@@ -24,7 +28,7 @@ from ddra.github.errors import RateLimitedError, UnclearResponseError
 from ddra.publish import ledger
 from ddra.publish.ledger import Conn, Status
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 5  # writes, spaced by the caller's backoff (30 s, 60 s, 120 s, 300 s): several minutes in all
 
 
 @dataclass(frozen=True)
@@ -61,38 +65,39 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> P
     )
     failpoint("publish.after_intent")
     if entry.status in (Status.CONFIRMED, Status.REJECTED, Status.NEEDS_HUMAN):
-        return PublishResult(entry.status, entry.result_sha, "already decided")
-    while True:
-        found = find_commit_by_op_key(gh, req.repo, req.branch, req.expected_head, req.op_key)
-        if found is not None:
-            ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=found)
-            return PublishResult(Status.CONFIRMED, found, "reconciled")
-        head = branch_head(gh, req.repo, req.branch)
-        if head != req.expected_head and commit_is_ours(gh, req.repo, head, req.expected_head, req.op_key):
-            ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=head)
-            return PublishResult(Status.CONFIRMED, head, "reconciled")
-        if head != req.expected_head:
-            ledger.set_status(conn, req.op_key, Status.REJECTED, error=f"branch moved to {head}")
-            return PublishResult(Status.REJECTED, None, "branch moved")
-        if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
-            ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error="attempts exhausted")
-            return PublishResult(Status.NEEDS_HUMAN, None, "attempts exhausted")
-        failpoint("publish.before_write")
-        try:
-            outcome = create_commit(gh, req)
-        except RateLimitedError:
-            ledger.refund_attempt(conn, req.op_key)  # refused before anything happened: not an attempt
-            raise
-        except UnclearResponseError as exc:
-            ledger.set_status(conn, req.op_key, Status.UNKNOWN, error=str(exc))
-            continue
-        failpoint("publish.after_write_before_ledger")
-        match outcome.kind:
-            case "created":
-                ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=outcome.oid)
-                return PublishResult(Status.CONFIRMED, outcome.oid, "created")
-            case "stale":
-                continue  # maybe our own earlier write landed: reconcile decides
-            case _:
-                ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=outcome.message)
-                return PublishResult(Status.NEEDS_HUMAN, None, outcome.message)
+        return PublishResult(entry.status, entry.result_sha, "already_decided")
+    found = find_commit_by_op_key(gh, req.repo, req.branch, req.expected_head, req.op_key, req.author)
+    if found is not None:
+        ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=found)
+        return PublishResult(Status.CONFIRMED, found, "reconciled")
+    head = branch_head(gh, req.repo, req.branch)
+    if head != req.expected_head and commit_is_ours(gh, req.repo, head, req.expected_head, req.op_key, req.author):
+        ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=head)
+        return PublishResult(Status.CONFIRMED, head, "reconciled")
+    if head != req.expected_head:
+        ledger.set_status(conn, req.op_key, Status.REJECTED, error=f"branch moved to {head}")
+        return PublishResult(Status.REJECTED, None, "branch_moved")
+    if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
+        ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error="attempts exhausted")
+        return PublishResult(Status.NEEDS_HUMAN, None, "attempts_exhausted")
+    failpoint("publish.before_write")
+    try:
+        outcome = create_commit(gh, req)
+    except RateLimitedError:
+        ledger.refund_attempt(conn, req.op_key)  # refused before anything happened: not an attempt
+        raise
+    except UnclearResponseError as exc:
+        ledger.set_status(conn, req.op_key, Status.UNKNOWN, error=str(exc))
+        return PublishResult(Status.UNKNOWN, None, "write_unclear")  # the caller backs off, then reconciles
+    failpoint("publish.after_write_before_ledger")
+    match outcome.kind:
+        case "created":
+            ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=outcome.oid)
+            return PublishResult(Status.CONFIRMED, outcome.oid, "created")
+        case "stale":
+            # Maybe our own earlier write landed and the ref read lags: back off, then reconcile decides.
+            ledger.set_status(conn, req.op_key, Status.UNKNOWN, error=outcome.message)
+            return PublishResult(Status.UNKNOWN, None, "stale_head")
+        case _:
+            ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=outcome.message)
+            return PublishResult(Status.NEEDS_HUMAN, None, "write_refused")

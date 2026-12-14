@@ -110,3 +110,17 @@ def test_ensure_checkout_retries_a_transient_error(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(checkout_steps, "_checkout", flaky)
     monkeypatch.setattr("ddra.github.retry.time.sleep", lambda _s: None)
     assert checkout_steps.ensure_checkout("o/r", "sha", "/work/head") == "/work/head"
+
+
+def test_publish_backs_off_durably_and_honours_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [
+        {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"},
+        {"status": "UNKNOWN", "sha": None, "reason": "rate_limited", "retry_after_s": 600.0},
+        {"status": "CONFIRMED", "sha": "c1", "reason": "created"},
+    ]
+    slept: list[float] = []
+    monkeypatch.setattr(s, "publish_step", lambda *a: answers.pop(0))
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda secs: slept.append(secs))
+    assert wf._publish("run", "o/r", "b", "h", {}, "Fix")["status"] == "CONFIRMED"
+    assert slept == [wf.PUBLISH_BACKOFF_S[0], 600.0]  # a backoff between writes; Retry-After when it is longer

@@ -64,6 +64,7 @@ def test_crash_mid_publish_keeps_the_attempt_and_unknown_status(conn: Conn, fake
 
     gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(crash_on_reconcile), base_url=API))
     worker = psycopg.connect(_url(conn))  # like publish_step: its own connection, not autocommit
+    assert publish(worker, gh, "run-1", _req(fake)).status is Status.UNKNOWN  # handed back for a durable backoff
     with pytest.raises(KilledError):
         publish(worker, gh, "run-1", _req(fake))
     worker.rollback()  # the process died: whatever was not committed is gone

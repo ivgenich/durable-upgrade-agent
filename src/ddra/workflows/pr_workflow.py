@@ -215,7 +215,7 @@ def _publish(run_id: str, repo: str, branch: str, head: str, patch: dict[str, st
         started = now if started is None else started
         if now - started >= PUBLISH_UNKNOWN_DEADLINE_S:
             return pub
-        DBOS.sleep(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)])
+        DBOS.sleep(max(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)], pub.get("retry_after_s") or 0.0))
         tries += 1
         pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     return pub

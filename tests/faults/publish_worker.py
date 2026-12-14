@@ -24,6 +24,7 @@ def main() -> None:
         headline=spec["headline"],
         op_key=spec["op_key"],
         additions={k: v.encode() for k, v in spec["additions"].items()},
+        author="ddra-app[bot]",  # the fake commits as this login
     )
     with connect(database_url) as conn, httpx.Client(timeout=2.0) as http:
         result = publish(conn, GitHubClient(http, api_url=fake_url), spec["run_id"], req)
