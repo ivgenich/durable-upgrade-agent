@@ -7,16 +7,23 @@ has no reason to touch them.
 """
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ddra.security.reasons import Finding, Reason
 
 PACKAGE_JSON = "package.json"
+# Test-runner configuration embedded in package.json, and fields that change how modules resolve: each can change
+# what "the tests pass" means as much as `scripts` can.
+_TEST_CONFIG = ("jest", "mocha", "ava", "c8", "nyc", "tap", "vitest", "babel", "overrides", "resolutions", "type",
+                "exports", "imports", "main", "workspaces")  # fmt: skip
 _WATCHED: tuple[tuple[str, Reason], ...] = (
     ("scripts", Reason.SCRIPTS_CHANGED),
     ("packageManager", Reason.PACKAGE_MANAGER_CHANGED),
     ("engines", Reason.ENGINES_CHANGED),
+    *((field, Reason.SCRIPTS_CHANGED) for field in _TEST_CONFIG),
 )
+MAX_WORKSPACE_MANIFESTS = 200
 
 
 def check(base_pkg: bytes, head_pkg: bytes) -> list[Finding]:
@@ -30,6 +37,19 @@ def check(base_pkg: bytes, head_pkg: bytes) -> list[Finding]:
         old, new = base.get(field), head.get(field)
         if old != new:
             findings.append(Finding(code, PACKAGE_JSON, f"{field} changed: {_diff(old, new)}"))
+    return findings
+
+
+def check_workspaces(base_dir: Path, head_dir: Path) -> list[Finding]:
+    """The same check for every nested package.json (workspace packages), outside node_modules."""
+    findings: list[Finding] = []
+    nested = sorted(p for p in head_dir.rglob(PACKAGE_JSON) if "node_modules" not in p.relative_to(head_dir).parts)
+    for head_file in [p for p in nested if p.parent != head_dir][:MAX_WORKSPACE_MANIFESTS]:
+        rel = head_file.relative_to(head_dir).as_posix()
+        base_file = base_dir / rel
+        base = base_file.read_bytes() if base_file.is_file() else b"{}"
+        for f in check(base, head_file.read_bytes()):
+            findings.append(Finding(f.code, rel, f.detail))
     return findings
 
 

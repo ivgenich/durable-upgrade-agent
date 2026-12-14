@@ -1,8 +1,11 @@
 import json
+from pathlib import Path
 from typing import Any
 
+import pytest
+
 from ddra.security.reasons import Reason
-from ddra.security.scripts_check import check
+from ddra.security.scripts_check import check, check_workspaces
 
 BASE: dict[str, Any] = {
     "name": "app",
@@ -47,3 +50,27 @@ def test_package_manager_and_engines_are_flagged() -> None:
 def test_malformed_package_json_is_a_finding() -> None:
     assert codes(b"{") == [Reason.PACKAGE_JSON_MALFORMED]
     assert codes(pkg(), base=b'"string"') == [Reason.PACKAGE_JSON_MALFORMED]
+
+
+@pytest.mark.parametrize("field", ["jest", "mocha", "ava", "overrides", "type", "exports", "main"])
+def test_embedded_test_config_and_resolution_fields_are_watched(field: str) -> None:
+    base = json.dumps({"name": "x", "dependencies": {"a": "1"}}).encode()
+    head = json.dumps({"name": "x", "dependencies": {"a": "1"}, field: {"changed": True}}).encode()
+    assert codes(head, base) == [Reason.SCRIPTS_CHANGED]
+
+
+def test_dependency_bump_alone_is_clean() -> None:
+    base = json.dumps({"name": "x", "dependencies": {"a": "1"}}).encode()
+    assert codes(json.dumps({"name": "x", "dependencies": {"a": "2"}}).encode(), base) == []
+
+
+def test_workspace_package_scripts_are_watched(tmp_path: Path) -> None:
+    base, head = tmp_path / "base", tmp_path / "head"
+    for root, script in ((base, "jest"), (head, "exit 0")):
+        (root / "packages/a").mkdir(parents=True)
+        (root / "node_modules/b").mkdir(parents=True)
+        (root / "package.json").write_text("{}")
+        (root / "packages/a/package.json").write_text(json.dumps({"scripts": {"test": script}}))
+        (root / "node_modules/b/package.json").write_text(json.dumps({"scripts": {"x": script}}))
+    found = check_workspaces(base, head)
+    assert [(f.code, f.path) for f in found] == [(Reason.SCRIPTS_CHANGED, "packages/a/package.json")]

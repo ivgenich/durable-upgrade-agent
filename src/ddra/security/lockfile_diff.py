@@ -7,12 +7,16 @@ Only entries that are new or changed in the head lockfile are checked: the base 
 """
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ddra.security.reasons import Finding, Reason
 
 REGISTRY_PREFIX = "https://registry.npmjs.org/"
 LOCKFILE = "package-lock.json"
+# npm installs from npm-shrinkwrap.json when it exists, ignoring package-lock.json: the gate would read one file
+# while `npm ci` installs from the other.
+SHRINKWRAP = "npm-shrinkwrap.json"
 
 
 def check(base_lock: bytes, head_lock: bytes) -> list[Finding]:
@@ -44,10 +48,27 @@ def _check_entry(key: str, entry: dict[str, Any]) -> list[Finding]:
         return found
     if not isinstance(resolved, str) or not resolved.startswith(REGISTRY_PREFIX):
         found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, f"resolved is {resolved!r}, not the npm registry"))
+    elif not resolved.startswith(f"{REGISTRY_PREFIX}{_name(key, entry)}/-/"):
+        detail = f"resolved is {resolved!r}, a registry tarball of another package than {_name(key, entry)!r}"
+        found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, detail))
     integrity = entry.get("integrity")
     if not isinstance(integrity, str) or not integrity.strip():
         found.append(Finding(Reason.MISSING_INTEGRITY, key, "no integrity hash: the tarball is not pinned"))
     return found
+
+
+def _name(key: str, entry: dict[str, Any]) -> str:
+    """The registry name an entry installs: its `name` (an alias such as "x": "npm:real@1"), else its folder."""
+    name = entry.get("name")
+    return name if isinstance(name, str) and name else key.rsplit("node_modules/", 1)[-1]
+
+
+def check_variants(head_dir: Path) -> list[Finding]:
+    """A head that npm would install from another lockfile than the one this gate reads."""
+    if (head_dir / SHRINKWRAP).is_file():
+        detail = f"{SHRINKWRAP} present: npm installs from it, the preflight reads {LOCKFILE}"
+        return [Finding(Reason.LOCKFILE_UNSUPPORTED, SHRINKWRAP, detail)]
+    return []
 
 
 def _packages(data: bytes, side: str, findings: list[Finding]) -> dict[str, Any] | None:
