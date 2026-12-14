@@ -19,6 +19,7 @@ from ddra.agent.prompt import SYSTEM, task_message
 from ddra.agent.provider import Turn, Usage
 from ddra.agent.tool_schemas import TOOLS
 from ddra.bench.cases import Case
+from ddra.core.images import TEST_CMD
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.path_policy import PolicyError
@@ -78,7 +79,7 @@ def real(
             package=case.package,
             old=case.old_version,
             new=case.new_version,
-            test_cmd=getattr(case, "test_cmd", "npm test"),
+            test_cmd=getattr(case, "test_cmd", TEST_CMD),
             failure=failure,
         ),
         tree=tree,

@@ -51,7 +51,6 @@ jobs:
           DDRA_REQUIRE_DOCKER: "1"  # a missing Docker daemon fails the sandbox, e2e and kill tests instead of skipping
         run: uv run pytest -q
 
-      # Re-scores the committed run records. No model, Docker or network.
       # The optional LangGraph loop: install its group and run the parity tests the docs cite (they skip without it).
       - name: LangGraph parity
         env:
@@ -61,6 +60,7 @@ jobs:
           uv sync --locked --group langgraph
           uv run pytest -q tests/unit/test_langgraph_loop.py tests/e2e/test_langgraph_bench_parity.py
 
+      # Re-scores the committed run records. No model, Docker or network.
       - name: Score committed runs
         run: |
           uv run ddra-bench score results/runs --check results/expected-scores.json
