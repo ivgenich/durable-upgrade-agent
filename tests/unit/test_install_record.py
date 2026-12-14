@@ -54,3 +54,10 @@ def test_the_link_check_refuses_links_out_of_the_volume() -> None:
     assert "readlink -m" in install_record.LINK_CHECK
     assert "/sandbox/*) ;;" in install_record.LINK_CHECK
     assert f"exit {install_record.EXIT_LINK}" in install_record.LINK_CHECK
+
+
+def test_yarn_may_record_a_pattern_against_another_locked_url() -> None:
+    """decap-cms 5178: a workspace install records react-redux@^4.0.0 with the 7.2.3 tarball; both are locked."""
+    other = "https://registry.yarnpkg.com/is-number/-/is-number-6.0.0.tgz"
+    lock = LOCK + f'\nis-number@^6.0.0:\n  version "6.0.0"\n  resolved "{other}"\n  integrity {INTEGRITY}\n'.encode()
+    assert verify_yarn(lock, integrity({"is-number@^7.0.0": other, "is-number@^6.0.0": URL})) is None
