@@ -111,3 +111,8 @@ def test_npm_search_still_skips_the_snapshot(tmp_path: Path) -> None:
     (tmp_path / "snap" / "node_modules" / "x" / "i.js").write_text("needle\n")
     t.deps_snapshot = tmp_path / "snap"
     assert code_search.search(t, "needle") == "no matches"
+
+
+@pytest.mark.parametrize("path", ["src/app/evil.pth", "sitecustomize.py", "lib/usercustomize.py"])
+def test_interpreter_start_up_files_are_refused_as_protected(path: str) -> None:
+    assert "protected" in (write_refusal(path) or "")
