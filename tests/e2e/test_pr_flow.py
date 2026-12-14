@@ -119,6 +119,12 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert "fmt.format(" in commit.files["src/greet.js"]
     assert len(fake.journal.writes_of("commit")) == 1
     assert len(fake.journal.writes_of("comment")) == 1  # one proposal comment, nothing else posted
+    # The proposal now states the ending and no longer asks for approval (edited once, not a new comment).
+    assert len(fake.journal.writes_of("comment_edit")) == 1
+    closed = fake.repo(REPO).comments[7][0].body
+    assert "ddra:outcome" in closed
+    assert "APPROVED_AWAITING_HUMAN_MERGE" in closed
+    assert "/ddra approve " not in closed
     leftover = subprocess.run(
         ["docker", "volume", "ls", "-q", "--filter", "label=ddra=1"], capture_output=True, text=True
     )

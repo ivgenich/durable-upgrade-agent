@@ -78,6 +78,39 @@ def create_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx
     return json_response(201, shape.comment(repo, number, c))
 
 
+def _find_comment(repo: Repo, comment_id: int) -> tuple[int, IssueComment] | None:
+    for number, comments in repo.comments.items():
+        for c in comments:
+            if c.id == comment_id:
+                return number, c
+    return None
+
+
+def get_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    repo = _repo(ctx, p)
+    found = _find_comment(repo, int(p["id"])) if repo else None
+    if repo is None or found is None:
+        return not_found()
+    return json_response(200, shape.comment(repo, *found))
+
+
+def edit_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    """PATCH: only the comment's author may edit it, like GitHub (an App edits its own comments)."""
+    repo = _repo(ctx, p)
+    found = _find_comment(repo, int(p["id"])) if repo else None
+    if repo is None or found is None:
+        return not_found()
+    payload: Any = read_json(request)
+    if not isinstance(payload, dict) or not isinstance(payload.get("body"), str):
+        return error(422, 'Invalid request.\n\n"body" wasn\'t supplied.')
+    number, c = found
+    if c.user != ctx.author:
+        return error(403, "Resource not accessible by integration")
+    c.body = payload["body"]
+    ctx.journal.record_write("comment_edit", repo.full_name, parse_op_key(c.body), str(c.id))
+    return json_response(200, shape.comment(repo, number, c))
+
+
 def list_reviews(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
     repo = _repo(ctx, p)
     number = int(p["number"])
@@ -112,6 +145,8 @@ ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("GET", "rest.get_pull", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)"), get_pull),
     ("GET", "rest.list_comments", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), list_comments),
     ("POST", "rest.create_comment", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), create_comment),
+    ("GET", "rest.get_comment", re.compile(rf"{_REPO}/issues/comments/(?P<id>\d+)"), get_comment),
+    ("PATCH", "rest.edit_comment", re.compile(rf"{_REPO}/issues/comments/(?P<id>\d+)"), edit_comment),
     ("GET", "rest.list_reviews", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)/reviews"), list_reviews),
     *routes_observe.ROUTES,
     *routes_archive.ROUTES,

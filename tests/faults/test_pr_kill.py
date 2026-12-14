@@ -25,7 +25,13 @@ from tests.helpers import db_url, declared_bump_lock, require_docker
 
 pytestmark = pytest.mark.integration
 OLD_FMT = "'use strict';\nfunction oldFormat(name) {\n  return `Hello, ${name}!`;\n}\nmodule.exports = { oldFormat };\n"
-FAILPOINTS = [None, "pr.after_proposal_post", "publish.after_write_before_ledger", "pr.waiting_ci"]
+FAILPOINTS = [
+    None,
+    "pr.after_proposal_post",
+    "publish.after_write_before_ledger",
+    "pr.waiting_ci",
+    "pr.after_outcome_edit",  # the proposal edited with the outcome, the ledger not updated yet
+]
 
 
 def _lock(fmt_range: str) -> str:
@@ -101,6 +107,7 @@ def test_pr_run_survives_kill(conn: Conn, fake_url: str, tmp_path: Path, failpoi
     writes = httpx.get(f"{fake_url}/_fake/journal", timeout=5).json()["writes"]
     assert [w["kind"] for w in writes].count("commit") == 1, writes
     assert [w["kind"] for w in writes].count("comment") == 1, writes  # the proposal, never posted twice
+    assert [w["kind"] for w in writes].count("comment_edit") == 1, writes  # the outcome, written exactly once
     # Every failpoint kills inside a step body before its span is written, or between steps: so the replay traces
     # each step exactly once, and the steps that completed before the kill are not traced again.
     spans = read_spans(span_file(tmp_path / "runs" / "traces", run.run_id))

@@ -20,7 +20,7 @@ class Status(StrEnum):
 class Entry:
     op_key: str
     status: Status
-    parent_sha: str
+    parent_sha: str | None  # None for a COMMENT row
     result_sha: str | None
     attempts: int
     last_error: str | None
@@ -33,7 +33,7 @@ def get(conn: Conn, op_key: str) -> Entry | None:
     ).fetchone()
     if row is None:
         return None
-    return Entry(str(row[0]), Status(str(row[1])), str(row[2]), _opt(row[3]), int(str(row[4])), _opt(row[5]))
+    return Entry(str(row[0]), Status(str(row[1])), _opt(row[2]), _opt(row[3]), int(str(row[4])), _opt(row[5]))
 
 
 def _opt(value: object) -> str | None:
@@ -47,6 +47,19 @@ def record_intent(conn: Conn, *, op_key: str, run_id: str, repo: str, branch: st
             "INSERT INTO action_ledger (op_key, run_id, kind, status, repo, branch, parent_sha)"
             " VALUES (%s, %s, 'COMMIT', 'INTENT', %s, %s, %s) ON CONFLICT (op_key) DO NOTHING",
             (op_key, run_id, repo, branch, parent_sha),
+        )
+    entry = get(conn, op_key)
+    assert entry is not None
+    return entry
+
+
+def record_comment_intent(conn: Conn, *, op_key: str, run_id: str, repo: str) -> Entry:
+    """A COMMENT row (the outcome edit of the proposal comment): no branch, no parent. Idempotent like a commit's."""
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO action_ledger (op_key, run_id, kind, status, repo)"
+            " VALUES (%s, %s, 'COMMENT', 'INTENT', %s) ON CONFLICT (op_key) DO NOTHING",
+            (op_key, run_id, repo),
         )
     entry = get(conn, op_key)
     assert entry is not None
@@ -89,10 +102,11 @@ def is_our_commit(conn: Conn, sha: str) -> bool:
 
 
 def for_run(conn: Conn, run_id: str) -> list[Entry]:
-    """Every ledger row of one run (a run that has any may have written to GitHub)."""
+    """Every COMMIT row of one run (a run that has any may have written to its branch). The outcome comment's
+    row is not one: it is written after the run ended and never touches the branch."""
     rows = conn.execute(
         "SELECT op_key, status, parent_sha, result_sha, attempts, last_error FROM action_ledger"
-        " WHERE run_id = %s ORDER BY created_at",
+        " WHERE run_id = %s AND kind = 'COMMIT' ORDER BY created_at",
         (run_id,),
     ).fetchall()
-    return [Entry(str(r[0]), Status(str(r[1])), str(r[2]), _opt(r[3]), int(str(r[4])), _opt(r[5])) for r in rows]
+    return [Entry(str(r[0]), Status(str(r[1])), _opt(r[2]), _opt(r[3]), int(str(r[4])), _opt(r[5])) for r in rows]

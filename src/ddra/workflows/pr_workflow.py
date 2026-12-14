@@ -61,9 +61,11 @@ def _check(d: dict[str, Any]) -> CheckResult:
 @DBOS.workflow()
 def pr_run(run_id: str) -> dict[str, Any]:
     """Any unexpected error ends the run, so one bug can never block its PR forever: FAILED before anything was
-    written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write)."""
+    written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write). Whatever the ending, a
+    posted proposal comment is then edited to state it (outcome_steps.py)."""
+    posted: dict[str, Any] = {}  # filled when the proposal comment is posted (also on replay, from the record)
     try:
-        return _pr_run(run_id)
+        result = _pr_run(run_id, posted)
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
             raise
@@ -75,10 +77,31 @@ def pr_run(run_id: str) -> dict[str, Any]:
         s.cleanup_step(run_id, str(_work_dir(run_id)))
         # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
         # recorded by an older fail_step that returned None for "already ended") is re-read here, never assumed.
-        return ended or ended_state(run_id) or {"state": "UNKNOWN", "reason": reason}
+        result = ended or ended_state(run_id) or {"state": "UNKNOWN", "reason": reason}
+    _report_outcome(run_id, posted, result)
+    return result
 
 
-def _pr_run(run_id: str) -> dict[str, Any]:
+def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any]) -> None:
+    """Close the proposal on GitHub with the run's ending. Never changes the ending itself."""
+    if "comment_id" not in posted or result.get("state") in (None, "UNKNOWN"):
+        return
+    try:
+        s.outcome_comment_step(
+            run_id,
+            posted["repo"],
+            posted["comment_id"],
+            result["state"],
+            result.get("reason", ""),
+            result.get("commit"),
+        )
+    except Exception as exc:
+        if type(exc).__module__.startswith("dbos"):
+            raise
+        log.warning("run %s: could not write the outcome comment (%s)", run_id, type(exc).__name__)
+
+
+def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
     pr = durable_retry.github(lambda: s.load_pr_step(run_id))
@@ -154,6 +177,7 @@ def _pr_run(run_id: str) -> dict[str, Any]:
         comment_id = durable_retry.github(
             lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary)
         )
+        posted.update(repo=repo, comment_id=comment_id)
         decided = wait_for(
             lambda: _decided(repo, number, comment_id, sha256, pr["head"]),
             poll_s=rt.wait_poll_s,

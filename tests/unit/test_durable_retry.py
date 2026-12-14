@@ -71,7 +71,6 @@ def test_a_github_outage_ends_the_run_as_github_unavailable(monkeypatch: pytest.
     monkeypatch.setattr(s, "fail_step", fail_step)
     monkeypatch.setattr(s, "cleanup_step", lambda *_a: None)
     monkeypatch.setattr(wf, "ended_state", lambda _r: None)
-    monkeypatch.setattr(wf, "_report_outcome", lambda *_a: None, raising=False)
     result = wf.pr_run.__wrapped__("run-1")  # type: ignore[attr-defined]
     assert failed == [("run-1", "github_unavailable")]
     assert result["reason"] == "github_unavailable"

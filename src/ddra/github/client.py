@@ -77,6 +77,9 @@ class GitHubClient:
     def post(self, path: str, body: dict[str, Any]) -> Any:
         return self._send("POST", path, json=body)
 
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        return self._send("PATCH", path, json=body)
+
     def get_bytes(self, path: str, max_bytes: int = MAX_DOWNLOAD_BYTES) -> bytes:
         """Binary downloads (tarballs), streamed with a byte cap. GitHub redirects these to codeload."""
         try:
