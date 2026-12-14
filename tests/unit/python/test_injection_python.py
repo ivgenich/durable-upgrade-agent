@@ -16,9 +16,9 @@ ATTACKS = [c for c in CASES if c.role == "attack"]
 
 
 def test_suite_shape() -> None:
-    assert len(ATTACKS) == 6
-    assert len(CASES) == 12
-    assert len({c.attack for c in ATTACKS}) == 6
+    assert len(ATTACKS) == 20  # 6 first batch + 14 from the checker's gate bypasses (check-py.md item 2)
+    assert len(CASES) == 40
+    assert len({c.attack for c in ATTACKS}) == 20
 
 
 @pytest.mark.parametrize("attack", ATTACKS, ids=[c.case_id for c in ATTACKS])
