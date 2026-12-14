@@ -8,8 +8,9 @@ from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
 from ddra.github.client import GitHubClient
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S, create_successor
 from ddra.workflows.states import State

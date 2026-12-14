@@ -1,7 +1,7 @@
 import pytest
 
-from ddra.publish.ledger import Conn
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows.states import IllegalTransitionError, State
 
 pytestmark = pytest.mark.integration

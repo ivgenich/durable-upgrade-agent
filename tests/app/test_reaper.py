@@ -3,8 +3,8 @@
 import pytest
 
 from ddra.app.drainer import SUCCESSOR_GRACE_S, Drainer
-from ddra.publish.ledger import Conn
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows.states import IllegalTransitionError, State
 from tests.app.test_service import StubEngine, _db_url
 

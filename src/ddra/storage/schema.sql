@@ -30,10 +30,11 @@ CREATE TABLE IF NOT EXISTS repair_runs (
     state             text NOT NULL,
     terminal          boolean NOT NULL DEFAULT false,
     reason_code       text,
-    patch_sha256      text,
     created_at        timestamptz NOT NULL DEFAULT now(),
     updated_at        timestamptz NOT NULL DEFAULT now()
 );
+-- Dropped: never written or read (the patch hash lives in the round's record and the proposal marker).
+ALTER TABLE repair_runs DROP COLUMN IF EXISTS patch_sha256;
 -- One active run per pull request.
 CREATE UNIQUE INDEX IF NOT EXISTS repair_runs_one_active_per_pr ON repair_runs (repo, pr_number) WHERE NOT terminal;
 

@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import pytest
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from tests.helpers import require_docker
 
 pytestmark = pytest.mark.integration

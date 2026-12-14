@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from ddra.github import event_router
-from ddra.publish.ledger import Conn
 from ddra.storage import inbox, inbox_processor
+from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import drain
 from ddra.storage.inbox_sweep import DEAD_AUDIT, sweep
 from tests.integration.test_inbox_processor import _pr

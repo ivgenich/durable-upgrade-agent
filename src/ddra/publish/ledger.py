@@ -3,9 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-import psycopg
-
-Conn = psycopg.Connection[tuple[object, ...]]
+from ddra.storage.db import Conn as Conn  # re-exported: older imports (and fixer-owned modules) still use it
 
 
 class Status(StrEnum):

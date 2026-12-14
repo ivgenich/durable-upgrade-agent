@@ -9,8 +9,8 @@ from fastapi.concurrency import run_in_threadpool
 
 from ddra.core.config import Settings
 from ddra.github.signature import valid_signature
-from ddra.publish.ledger import Conn
 from ddra.storage import inbox
+from ddra.storage.db import Conn
 
 router = APIRouter()
 MAX_BODY = 5 * 1024 * 1024

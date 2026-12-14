@@ -20,9 +20,9 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.app import drainer as drainer_module
 from ddra.app.drainer import Drainer
-from ddra.publish.ledger import Conn
 from ddra.sandbox import checks
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows import dbos_setup
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.workflow_health import DBOSWorkflows

@@ -20,11 +20,11 @@ from dbos import DBOS, SetWorkflowID
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
 from ddra.github.client import GitHubClient
-from ddra.publish.ledger import Conn
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows import dbos_setup, runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run

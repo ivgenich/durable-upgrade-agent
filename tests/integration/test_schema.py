@@ -62,3 +62,12 @@ def test_ledger_rejects_unknown_status(conn: Conn) -> None:
             "INSERT INTO action_ledger (op_key, run_id, kind, status, repo)"
             " VALUES ('k', 'run-1', 'COMMIT', 'DONE', 'o/r')"
         )
+
+
+def test_the_unused_patch_hash_column_is_dropped_even_from_an_old_layout(conn: Conn) -> None:
+    conn.execute("ALTER TABLE repair_runs ADD COLUMN IF NOT EXISTS patch_sha256 text")  # the layout before
+    apply_schema(conn)
+    cols = conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'repair_runs'"
+    ).fetchall()
+    assert ("patch_sha256",) not in cols

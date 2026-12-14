@@ -9,7 +9,7 @@ retention period are deleted: the inbox is an intake buffer, the audit trail is 
 import json
 from dataclasses import dataclass
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import LEASE_S, MAX_ATTEMPTS
 
 DEAD_AUDIT = "inbox_dead"

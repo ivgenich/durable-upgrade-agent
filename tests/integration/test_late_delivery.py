@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from ddra.publish.ledger import Conn
 from ddra.storage import inbox, runs
+from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import drain
 from ddra.workflows.states import State
 

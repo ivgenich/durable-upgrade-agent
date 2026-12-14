@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 
 
 def store(conn: Conn, *, delivery_id: str, event: str, payload: dict[str, Any]) -> bool:

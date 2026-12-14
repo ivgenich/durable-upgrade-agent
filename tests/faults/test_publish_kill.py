@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration

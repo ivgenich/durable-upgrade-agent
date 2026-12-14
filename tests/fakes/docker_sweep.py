@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import cast
 
-from ddra.publish.ledger import Conn
 from ddra.sandbox.docker_runner import LABEL, RUN_LABEL_KEY, Completed
+from ddra.storage.db import Conn
 
 
 @dataclass

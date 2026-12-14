@@ -9,8 +9,9 @@ from ddra.approval import outcome
 from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows import outcome_steps, runtime
 from tests.fakes import FakeGitHub
 from tests.helpers import db_url

@@ -5,7 +5,7 @@ import threading
 import psycopg
 import pytest
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from ddra.workflows import dbos_setup
 from ddra.workflows.dbos_setup import dead_executors, executor_alive, executor_id, slot_held, start_slot_watch
 

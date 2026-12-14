@@ -21,7 +21,6 @@ class CommitRequest:
     headline: str
     op_key: str
     additions: dict[str, bytes]
-    deletions: tuple[str, ...] = ()
     author: str | None = None  # the App's bot login; reconcile accepts only commits it made (None: tests only)
 
     @property
@@ -31,7 +30,7 @@ class CommitRequest:
 
 @dataclass(frozen=True)
 class CommitOutcome:
-    kind: Literal["created", "stale", "not_found", "error"]
+    kind: Literal["created", "stale", "error"]
     oid: str | None = None
     message: str = ""
 
@@ -47,7 +46,6 @@ def create_commit(gh: GitHubClient, req: CommitRequest) -> CommitOutcome:
                     "additions": [
                         {"path": p, "contents": base64.b64encode(c).decode()} for p, c in req.additions.items()
                     ],
-                    "deletions": [{"path": p} for p in req.deletions],
                 },
                 "expectedHeadOid": req.expected_head,
             }
@@ -59,8 +57,6 @@ def create_commit(gh: GitHubClient, req: CommitRequest) -> CommitOutcome:
         message = str(errors[0].get("message", ""))
         if kind == "STALE_DATA":
             return CommitOutcome("stale", message=message)
-        if kind == "NOT_FOUND":
-            return CommitOutcome("not_found", message=message)
         return CommitOutcome("error", message=f"{kind}: {message}")
     return CommitOutcome("created", oid=result["data"]["createCommitOnBranch"]["commit"]["oid"])
 

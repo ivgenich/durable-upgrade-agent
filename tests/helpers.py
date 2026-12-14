@@ -15,7 +15,7 @@ import pytest
 
 import ddra.pricing
 from ddra.pricing import DEFAULT_PRICE_FILE
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 
 PRICE_FILE = Path(ddra.pricing.__file__).parent / DEFAULT_PRICE_FILE  # the one price file, as packaged
 

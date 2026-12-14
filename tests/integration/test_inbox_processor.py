@@ -3,8 +3,8 @@ from typing import Any
 import pytest
 
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn
 from ddra.storage import inbox
+from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import drain
 
 pytestmark = pytest.mark.integration

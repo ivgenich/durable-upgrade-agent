@@ -9,7 +9,7 @@ import pytest
 
 from ddra.approval.proposal import post_once, render
 from ddra.github.client import GitHubClient
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from tests.fakes import FakeGitHub
 from tests.fakes.wire import API
 

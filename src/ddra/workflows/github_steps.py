@@ -8,7 +8,7 @@ import psycopg
 from dbos import DBOS
 
 from ddra.approval import decision, proposal
-from ddra.approval.diff import cap, unified_diff
+from ddra.approval.diff import unified_diff
 from ddra.core import failpoints
 from ddra.github import observe
 from ddra.github.commits import CommitRequest
@@ -30,7 +30,7 @@ def post_proposal_step(
     """The diff is against the PR head tree (what the patch applies to), not the base branch."""
     rt = runtime.current()
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
-    diff = cap(unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()}))
+    diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
     body = proposal.render(run_id, patch_sha256, diff, summary=summary)
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)

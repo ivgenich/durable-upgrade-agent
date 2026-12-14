@@ -3,8 +3,7 @@
 import pytest
 
 from ddra.agent.provider import Turn, Usage
-from ddra.publish.ledger import Conn
-from ddra.storage.db import apply_schema
+from ddra.storage.db import Conn, apply_schema
 from ddra.workflows.usage import record_usage, run_spent_usd
 
 pytestmark = pytest.mark.integration

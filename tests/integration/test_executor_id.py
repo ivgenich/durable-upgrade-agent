@@ -2,7 +2,7 @@
 
 import pytest
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 from ddra.workflows import dbos_setup
 from ddra.workflows.dbos_setup import dbos_config, executor_id
 

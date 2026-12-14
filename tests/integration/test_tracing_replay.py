@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from ddra.core.tracing import read_spans, span_file
-from ddra.publish.ledger import Conn
 from ddra.storage import evidence
+from ddra.storage.db import Conn
 from tests.faults.conftest import fake_url as fake_url
 from tests.faults.humans import Maintainer
 from tests.integration import upgrade_worker as w

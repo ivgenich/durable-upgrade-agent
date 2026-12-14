@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
+from ddra.storage.db import Conn
 from ddra.workflows.states import TERMINAL, State, check_transition
 
 SUCCESSOR_AUDIT = "successor"  # written once the superseded run's successor question is settled

@@ -28,10 +28,10 @@ _FORWARD: dict[State, frozenset[State]] = {
     State.RECEIVED: frozenset({State.PREFLIGHT}),
     State.PREFLIGHT: frozenset({State.REPAIRING}),
     State.REPAIRING: frozenset({State.VERIFYING}),
-    State.VERIFYING: frozenset({State.AWAITING_APPROVAL, State.PUBLISHING, State.REPAIRING}),
+    State.VERIFYING: frozenset({State.AWAITING_APPROVAL, State.PUBLISHING}),
     State.AWAITING_APPROVAL: frozenset({State.PUBLISHING}),
     State.PUBLISHING: frozenset({State.AWAITING_CI}),
-    State.AWAITING_CI: frozenset({State.AWAITING_REVIEW, State.REPAIRING}),
+    State.AWAITING_CI: frozenset({State.AWAITING_REVIEW}),
     State.AWAITING_REVIEW: frozenset({State.APPROVED_AWAITING_HUMAN_MERGE}),
 }
 _EXITS = frozenset({State.NEEDS_HUMAN, State.FAILED, State.SUPERSEDED, State.CANCELLED})

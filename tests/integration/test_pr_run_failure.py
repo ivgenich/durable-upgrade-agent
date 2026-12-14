@@ -8,8 +8,8 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
-from ddra.publish.ledger import Conn
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run

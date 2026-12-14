@@ -17,8 +17,8 @@ import httpx
 import pytest
 
 from ddra.core.tracing import read_spans, span_file
-from ddra.publish.ledger import Conn
 from ddra.storage import runs
+from ddra.storage.db import Conn
 from tests.faults.humans import REPO, Maintainer
 from tests.faults.test_round_kill import FIXTURE, _volumes
 from tests.helpers import db_url, declared_bump_lock, require_docker

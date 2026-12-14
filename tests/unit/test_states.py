@@ -39,3 +39,10 @@ def test_cannot_publish_without_verification() -> None:
 
 def test_there_is_no_merged_state() -> None:
     assert not any(s.value == "MERGED" for s in State)
+
+
+def test_there_is_no_second_repair_round_yet() -> None:
+    """Multi-round repair is future work: nothing moves back to REPAIRING."""
+    for current in (State.VERIFYING, State.AWAITING_CI):
+        with pytest.raises(IllegalTransitionError):
+            check_transition(current, State.REPAIRING)

@@ -9,10 +9,9 @@ from dbos import DBOS
 
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn
 from ddra.sandbox import checks
 from ddra.storage import runs
-from ddra.storage.db import connect
+from ddra.storage.db import Conn, connect
 from ddra.workflows import runtime
 from ddra.workflows.states import State
 from ddra.workflows.step_trace import annotate, traced

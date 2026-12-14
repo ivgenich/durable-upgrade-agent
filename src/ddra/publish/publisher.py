@@ -26,7 +26,8 @@ from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest, branch_head, commit_is_ours, create_commit, find_commit_by_op_key
 from ddra.github.errors import RateLimitedError, UnclearResponseError
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
+from ddra.storage.db import Conn
 
 MAX_ATTEMPTS = 5  # writes, spaced by the caller's backoff (30 s, 60 s, 120 s, 300 s): several minutes in all
 

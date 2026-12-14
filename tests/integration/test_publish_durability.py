@@ -11,8 +11,9 @@ from ddra.agent.pricing import PriceTable
 from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
 from ddra.publish.publisher import publish
+from ddra.storage.db import Conn
 from ddra.workflows import github_steps, runtime
 from tests.fakes import FakeGitHub
 from tests.fakes.wire import API

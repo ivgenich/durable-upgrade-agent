@@ -7,8 +7,9 @@ from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest, create_commit
 from ddra.github.errors import RateLimitedError
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
 from ddra.publish.publisher import MAX_ATTEMPTS, publish
+from ddra.storage.db import Conn
 from tests.fakes import FakeGitHub
 from tests.fakes.wire import API
 

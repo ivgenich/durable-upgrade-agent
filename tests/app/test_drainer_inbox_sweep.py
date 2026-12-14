@@ -3,8 +3,8 @@
 import pytest
 
 from ddra.app.drainer import Drainer
-from ddra.publish.ledger import Conn
 from ddra.storage import inbox
+from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import MAX_ATTEMPTS
 from tests.app.test_service import StubEngine, _db_url
 

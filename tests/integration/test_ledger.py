@@ -1,7 +1,8 @@
 import pytest
 
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn, Status
+from ddra.publish.ledger import Status
+from ddra.storage.db import Conn
 
 pytestmark = pytest.mark.integration
 

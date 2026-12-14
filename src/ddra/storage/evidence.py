@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 
 AUDIT_KIND = "evidence"
 
