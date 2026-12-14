@@ -1,22 +1,37 @@
-"""Committed records under results/ hold no third-party content (CI runs this with the unit tests).
+"""Committed files under results/ hold no third-party content (CI runs this with the unit tests).
 
-A real case's files are upstream code: its records name them by hash (bench.fingerprint) and never embed them. Two
-rules catch a regression: the known content field (`patch_b64`) is empty in every real-suite record, and no string
-anywhere in a committed JSON file is long enough to be a file body (our own synthetic patches and the model diffs
-are far below the limit; the smallest upstream file the reference runs used to embed was 562 bytes, but most were
-5 to 46 KB, and a small one still fails the first rule).
+A real case's files are upstream code: its records name them by hash (bench.fingerprint) and never embed them.
+These rules catch a regression:
+
+- the known content field (`patch_b64`) is empty in every real-suite record, and a real record with edits has its
+  `third_party` fingerprint;
+- size: no single string, no record's strings taken together (content split over many fields or list items), and
+  no non-JSON file is big enough to hold a file body; our own `patch_b64` files stay small, one by one and in sum;
+- content: where the case checkouts are on disk (`.cache/real/<task>/src`, after `ddra-bench cases fetch`), the
+  lines of a record (or of a report naming the case) that are lines of that case's upstream files, diff markers
+  stripped, stay under a small total. Today's largest is a model diff with under 900 such characters. Without the
+  checkouts (CI) this rule is skipped and the size rules stand alone.
 """
 
 import base64
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import cache
 from pathlib import Path
 
 import pytest
 
-RESULTS = Path(__file__).parents[2] / "results"
+ROOT = Path(__file__).parents[2]
+RESULTS = ROOT / "results"
+CHECKOUTS = ROOT / ".cache" / "real"
 MAX_STRING = 8 * 1024  # longest string in any committed JSON; today's longest (a model diff) is about 2 KB
+MAX_RECORD_TEXT = 16 * 1024  # all strings of one JSON file together; today's largest is about 4 KB
+MAX_OTHER_FILE = 16 * 1024  # a REPORT.md, NOTICE.md or JUnit XML; today's largest is about 9 KB
 MAX_EMBEDDED_FILE = 4 * 1024  # a `patch_b64` file body in our own (synthetic, injection) records
+MAX_EMBEDDED_TOTAL = 8 * 1024  # all `patch_b64` bodies of one record; today's largest is under 400 bytes
+MAX_UPSTREAM_CHARS = 2 * 1024  # characters in lines that are lines of the case's upstream files
+MIN_LINE = 16  # shorter lines (`});`, `}`) say nothing about where a text came from
+MAX_UPSTREAM_FILE = 512 * 1024
 
 
 def _strings(value: object, where: str) -> Iterator[tuple[str, str]]:
@@ -30,28 +45,96 @@ def _strings(value: object, where: str) -> Iterator[tuple[str, str]]:
         yield where, value
 
 
-def problems(doc: object) -> list[str]:
-    found = [f"{where}: {len(s)} chars" for where, s in _strings(doc, "$") if len(s) > MAX_STRING]
+@cache
+def upstream_lines(case_id: str) -> frozenset[str] | None:
+    """The stripped lines (MIN_LINE or longer) of every file in the case's base checkout; None if not on disk."""
+    src = CHECKOUTS / case_id / "src"
+    if not src.is_dir():
+        return None
+    found: set[str] = set()
+    for path in src.rglob("*"):
+        parts = path.relative_to(src).parts
+        if "node_modules" in parts or ".git" in parts or not path.is_file():
+            continue
+        if path.stat().st_size <= MAX_UPSTREAM_FILE:
+            found.update(line.strip() for line in path.read_bytes().decode("utf-8", "replace").splitlines())
+    return frozenset(line for line in found if len(line) >= MIN_LINE)
+
+
+LinesOf = Callable[[str], frozenset[str] | None]
+
+
+def upstream_chars(text: str, upstream: frozenset[str]) -> int:
+    total = 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        line = line[1:].strip() if line[:1] in ("+", "-") else line  # a diff's removed, added or context line
+        if len(line) >= MIN_LINE and line in upstream:
+            total += len(line)
+    return total
+
+
+def _upstream_problems(text: str, case_ids: list[str], lines_of: LinesOf = upstream_lines) -> list[str]:
+    found = []
+    for case_id in case_ids:
+        upstream = lines_of(case_id)
+        if upstream is not None and (n := upstream_chars(text, upstream)) > MAX_UPSTREAM_CHARS:
+            found.append(f"{n} characters of {case_id}'s upstream lines")
+    return found
+
+
+def problems(doc: object, lines_of: LinesOf = upstream_lines) -> list[str]:
+    strings = list(_strings(doc, "$"))
+    found = [f"{where}: {len(s)} chars" for where, s in strings if len(s) > MAX_STRING]
+    if (total := sum(len(s) for _, s in strings)) > MAX_RECORD_TEXT:
+        found.append(f"{total} chars of text in one record")
     if not isinstance(doc, dict):
         return found
     files = doc.get("patch_b64") or {}
     if doc.get("suite") == "real" and files:
         found.append(f"patch_b64 holds {len(files)} upstream file(s) in a real-suite record")
-    for path, body in files.items() if isinstance(files, dict) else ():
-        if len(base64.b64decode(body)) > MAX_EMBEDDED_FILE:
-            found.append(f"patch_b64[{path}] embeds a file over {MAX_EMBEDDED_FILE} bytes")
+    bodies = {path: base64.b64decode(body) for path, body in files.items()} if isinstance(files, dict) else {}
+    found += [f"patch_b64[{p}] embeds a file over {MAX_EMBEDDED_FILE} bytes" for p, b in bodies.items()
+              if len(b) > MAX_EMBEDDED_FILE]  # fmt: skip
+    if sum(map(len, bodies.values())) > MAX_EMBEDDED_TOTAL:
+        found.append(f"patch_b64 embeds over {MAX_EMBEDDED_TOTAL} bytes in all")
     transcribed = doc.get("source") == "spike-transcription"  # copied by hand from the spike: never had a patch
     if doc.get("suite") == "real" and doc.get("edited_files") and not doc.get("third_party") and not transcribed:
         found.append("a real-suite record with edits but no third_party fingerprint")
+    if isinstance(case_id := doc.get("case_id"), str):
+        text = (
+            "\n".join(s for _, s in strings) + "\n" + "\n".join(b.decode("utf-8", "replace") for b in bodies.values())
+        )
+        found += _upstream_problems(text, [case_id], lines_of)
     return found
 
 
-JSON_FILES = sorted(RESULTS.rglob("*.json"))
+def other_file_problems(text: str, case_ids: list[str], lines_of: LinesOf = upstream_lines) -> list[str]:
+    found = [f"{len(text)} chars"] if len(text) > MAX_OTHER_FILE else []
+    return found + _upstream_problems(text, [c for c in case_ids if c in text], lines_of)
+
+
+def _case_ids() -> list[str]:
+    return sorted(p.name for p in CHECKOUTS.iterdir() if p.is_dir()) if CHECKOUTS.is_dir() else []
+
+
+FILES = sorted(p for p in RESULTS.rglob("*") if p.is_file())
+JSON_FILES = [p for p in FILES if p.suffix == ".json"]
+OTHER_FILES = [p for p in FILES if p.suffix != ".json"]
 
 
 @pytest.mark.parametrize("path", JSON_FILES, ids=[p.relative_to(RESULTS).as_posix() for p in JSON_FILES])
 def test_committed_results_hold_no_third_party_content(path: Path) -> None:
     assert problems(json.loads(path.read_text(encoding="utf-8"))) == []
+
+
+@pytest.mark.parametrize("path", OTHER_FILES, ids=[p.relative_to(RESULTS).as_posix() for p in OTHER_FILES])
+def test_committed_reports_hold_no_third_party_content(path: Path) -> None:
+    assert other_file_problems(path.read_bytes().decode("utf-8", "replace"), _case_ids()) == []
+
+
+UPSTREAM = "\n".join(f"const value{i} = require('./module-{i}').build({i});" for i in range(200))
+FAKE_LINES = {"acme__lib__1": frozenset(line for line in UPSTREAM.splitlines())}
 
 
 def test_the_guard_catches_embedded_upstream_files() -> None:
@@ -64,3 +147,28 @@ def test_the_guard_catches_embedded_upstream_files() -> None:
     assert problems({"suite": "real", "edited_files": ["a.js"], "patch_b64": None})  # no fingerprint either
     ok = {"suite": "real", "edited_files": ["a.js"], "third_party": {"files": []}, "patch_diff": "@@ -1 +1 @@\n"}
     assert problems(ok) == []
+
+
+def test_the_guard_catches_content_split_into_small_pieces() -> None:
+    """A 45 KB file in 8 KB list items, or in 4 KB `patch_b64` parts, is still too much text for one record."""
+    split = [("z" * (MAX_STRING - 1)) for _ in range(6)]
+    assert problems({"suite": "real", "third_party": {"files": []}, "notes": split})
+    parts = {f"a{i}.js": base64.b64encode(b"x" * (MAX_EMBEDDED_FILE - 1)).decode() for i in range(3)}
+    assert problems({"suite": "synthetic", "patch_b64": parts})
+
+
+def test_the_guard_catches_a_diff_that_deletes_an_upstream_file() -> None:
+    """A model diff under every size limit, made of the upstream file's own lines."""
+    diff = "--- a/lib.js\n+++ /dev/null\n@@ -1,200 +0,0 @@\n" + "".join(
+        f"-{line}\n" for line in UPSTREAM.splitlines()[:60]
+    )
+    record = {"suite": "real", "case_id": "acme__lib__1", "edited_files": ["lib.js"], "third_party": {"files": []},
+              "patch_diff": diff}  # fmt: skip
+    assert len(diff) < MAX_STRING
+    deleted = sum(len(line) for line in UPSTREAM.splitlines()[:60])
+    assert problems(record, FAKE_LINES.get) == [f"{deleted} characters of acme__lib__1's upstream lines"]
+    small = {**record, "patch_diff": "".join(f" {line}\n" for line in UPSTREAM.splitlines()[:20])}
+    assert problems(small, FAKE_LINES.get) == []  # a few context lines are fine
+    assert problems(record, lambda _case: None) == []  # no checkout on disk: the rule is skipped
+    assert other_file_problems(f"acme__lib__1\n{diff}", ["acme__lib__1"], FAKE_LINES.get)
+    assert other_file_problems(diff, ["acme__lib__1"], FAKE_LINES.get) == []  # a report that names no case
