@@ -32,6 +32,7 @@ def default_out() -> Path:
 # One loader per suite (folder under --benchmarks); a new suite adds one entry here.
 SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
     "synthetic": list_cases,
+    "synthetic/python": list_cases,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
 }
 

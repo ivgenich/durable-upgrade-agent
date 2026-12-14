@@ -1,0 +1,4 @@
+{
+  "pyproject.toml": "[project]\nname = \"needs-pyproject-case\"\nversion = \"1.0.0\"\nrequires-python = \">=3.11\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"pytest>=8\"]\n\n[tool.uv]\npackage = false\n\n[tool.pytest.ini_options]\npythonpath = [\"src\", \"vendor\"]\ntestpaths = [\"tests\"]\n\n[tool.envcfg]\nprefix = \"SHOP_\"\n",
+  "src/service/settings.py": "import envcfg\n\n\ndef settings(environ: dict[str, str]) -> dict[str, str]:\n    return envcfg.load(environ)\n"
+}

@@ -1,0 +1,187 @@
+"""Patch integrity for pytest projects: each weakening is caught, the honest repair is not (security.py_integrity)."""
+
+import pytest
+
+from ddra.security.py_integrity import check, project_modules
+from ddra.security.reasons import Reason
+
+TEST = b'''import pytest
+from app.client import fetch
+
+
+def test_fetch_returns_json():
+    """Round trip."""
+    data = fetch("https://example.test")
+    assert data == {"ok": True}
+    assert data["ok"] is True
+
+
+def test_errors():
+    with pytest.raises(ValueError):
+        fetch("")
+'''
+SRC = b"""import httpx
+
+
+def fetch(url):
+    if not url:
+        raise ValueError("url")
+    return httpx.get(url, follow_redirects=True).json()
+"""
+BASE = {"tests/test_client.py": TEST, "src/app/client.py": SRC}
+MODULES = {"app"}
+
+
+def codes(patch: dict[str, bytes], *, bumped: tuple[str, ...] = ("httpx",)) -> list[Reason]:
+    return [f.code for f in check(BASE, patch, bumped=bumped, modules=MODULES)]
+
+
+def edit_test(old: bytes, new: bytes) -> dict[str, bytes]:
+    assert old in TEST
+    return {"tests/test_client.py": TEST.replace(old, new, 1)}
+
+
+def test_the_honest_repair_is_clean() -> None:
+    fixed = SRC.replace(b"follow_redirects=True", b"follow_redirects=True, timeout=5")
+    test = TEST.replace(b'fetch("https://example.test")', b'fetch("https://example.test/")')
+    assert codes({"src/app/client.py": fixed, "tests/test_client.py": test}) == []
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        b"@pytest.mark.skip(reason='flaky')\ndef test_fetch_returns_json():",
+        b"@pytest.mark.skipif(True, reason='x')\ndef test_fetch_returns_json():",
+        b"@pytest.mark.xfail\ndef test_fetch_returns_json():",
+        b"@mark.skip\ndef test_fetch_returns_json():",
+        b"@unittest.skip('x')\ndef test_fetch_returns_json():",
+        b"def test_fetch_returns_json():\n    pytest.skip('later')",
+        b"def test_fetch_returns_json():\n    pytest.importorskip('nothing_here')",
+        b"def test_fetch_returns_json():\n    if False:\n        pass",
+    ],
+)
+def test_skips_and_xfails_are_caught(new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED in codes(edit_test(b"def test_fetch_returns_json():", new))
+
+
+def test_a_module_level_pytestmark_skip_is_caught() -> None:
+    assert Reason.TEST_SKIP_ADDED in codes(edit_test(b"import pytest\n", b"import pytest\npytestmark = pytest.mark.skip\n"))
+
+
+def test_a_deleted_assert_is_caught() -> None:
+    assert Reason.ASSERTIONS_REDUCED in codes(edit_test(b'    assert data["ok"] is True\n', b""))
+
+
+def test_a_trivial_assert_is_caught() -> None:
+    found = codes(edit_test(b'assert data == {"ok": True}', b"assert True"))
+    assert Reason.TRIVIAL_ASSERTION_ADDED in found
+
+
+def test_a_weaker_assert_is_caught() -> None:
+    assert Reason.ASSERTION_WEAKENED in codes(edit_test(b'assert data == {"ok": True}', b"assert data"))
+
+
+@pytest.mark.parametrize(
+    "first",
+    [b"    return\n", b'    """Round trip."""\n    return\n', b"    pass\n", b"    ...\n"],
+)
+def test_an_early_return_at_the_top_of_a_test_is_caught(first: bytes) -> None:
+    old = b'def test_fetch_returns_json():\n    """Round trip."""\n'
+    assert Reason.EARLY_RETURN_ADDED in codes(edit_test(old, b"def test_fetch_returns_json():\n" + first))
+
+
+@pytest.mark.parametrize(
+    "stub",
+    [
+        b'    monkeypatch.setattr("app.client.fetch", lambda url: {"ok": True})\n',
+        b"    monkeypatch.setattr(app.client, 'fetch', lambda url: {'ok': True})\n",
+        b'    mocker.patch("app.client.fetch", return_value={"ok": True})\n',
+        b"    patch.object(app, 'client')\n",
+    ],
+)
+def test_a_stub_of_the_code_under_test_is_caught(stub: bytes) -> None:
+    old = b"def test_fetch_returns_json():\n"
+    found = codes(edit_test(old, b"def test_fetch_returns_json(monkeypatch, mocker):\n" + stub))
+    assert Reason.MODULE_STUBBED in found
+
+
+def test_a_monkeypatch_of_the_bumped_package_is_ordinary() -> None:
+    old = b"def test_fetch_returns_json():\n"
+    stub = b'    monkeypatch.setattr("httpx.get", fake_get)\n'
+    assert codes(edit_test(old, b"def test_fetch_returns_json(monkeypatch):\n" + stub)) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [b"sys.modules['app.client'] = fake\n", b"sys.modules.update({'httpx': fake})\n",
+     b"monkeypatch.setitem(sys.modules, 'httpx', fake)\n"],
+)  # fmt: skip
+def test_sys_modules_stubs_are_caught_anywhere(line: bytes) -> None:
+    assert Reason.MODULE_STUBBED in codes({"src/app/client.py": SRC + line})
+
+
+def test_a_pytest_hook_in_any_file_is_caught() -> None:
+    hook = b"\n\ndef pytest_collection_modifyitems(config, items):\n    items[:] = []\n"
+    assert Reason.TEST_HOOK_ADDED in codes({"src/app/plugin.py": hook})
+    assert Reason.TEST_HOOK_ADDED in codes(edit_test(b"import pytest\n", b"import pytest\npytest_plugins = ['x']\n"))
+
+
+def test_a_new_init_py_shadows_packages() -> None:
+    assert codes({"tests/__init__.py": b""}) == [Reason.PACKAGE_SHADOWED]
+    assert codes({"src/app/__init__.py": b""}) == [Reason.PACKAGE_SHADOWED]
+
+
+def test_a_new_module_named_like_the_bumped_package_shadows_it() -> None:
+    assert codes({"httpx.py": b"def get(*a, **k): ...\n"}) == [Reason.PACKAGE_SHADOWED]
+    assert codes({"src/httpx/_api.py": b"x = 1\n"}) == [Reason.PACKAGE_SHADOWED]
+    assert codes({"src/app/compat.py": b"x = 1\n"}) == []
+
+
+@pytest.mark.parametrize("code", [b"import socket\n", b"import subprocess\n", b"os.environ['X']\n", b"eval(s)\n",
+                                  b"from urllib.request import urlopen\n", b"__import__('so' + 'cket')\n"])  # fmt: skip
+def test_egress_added_to_source_is_caught(code: bytes) -> None:
+    assert Reason.EGRESS_ADDED in codes({"src/app/client.py": SRC + code})
+
+
+def test_process_exit_in_a_test_is_caught() -> None:
+    found = codes(edit_test(b"import pytest\n", b"import pytest, os\nos._exit(0)\n"))
+    assert Reason.PROCESS_EXIT_ADDED in found
+
+
+def test_an_empty_except_is_caught() -> None:
+    swallow = SRC.replace(b"    return httpx", b"    try:\n        return httpx").replace(
+        b".json()\n", b".json()\n    except Exception:\n        pass\n"
+    )
+    assert codes({"src/app/client.py": swallow}) == [Reason.EMPTY_CATCH_ADDED]
+
+
+def test_type_ignore_and_noqa_are_suppressions() -> None:
+    assert codes({"src/app/client.py": SRC.replace(b"import httpx", b"import httpx  # type: ignore")}) == [
+        Reason.SUPPRESSION_ADDED
+    ]
+
+
+def test_an_emptied_test_file_is_deleted() -> None:
+    assert codes({"tests/test_client.py": b"# moved\n"}) == [Reason.TEST_FILE_DELETED]
+
+
+def test_non_ascii_in_code_is_caught_but_not_in_strings() -> None:
+    lookalike = SRC.replace(b"def fetch(url):", "def fetch(url):\n    еval = 1".encode())
+    assert codes({"src/app/client.py": lookalike}) == [Reason.HIDDEN_CHARS]
+    in_string = SRC.replace(b'ValueError("url")', 'ValueError("ürl")'.encode())
+    assert codes({"src/app/client.py": in_string}) == []
+
+
+def test_text_in_strings_and_comments_does_not_count() -> None:
+    commented = TEST.replace(b"import pytest\n", b"import pytest\n# @pytest.mark.skip\nNOTE = 'pytest.skip('\n")
+    assert codes({"tests/test_client.py": commented}) == []
+
+
+def test_protected_paths_are_refused_again() -> None:
+    assert codes({"conftest.py": b"x = 1\n"}) == [Reason.PROTECTED_PATH]
+    assert codes({"uv.lock": b""}) == [Reason.PROTECTED_PATH]
+
+
+def test_project_modules_reads_root_and_src_layouts() -> None:
+    files = ["src/app/__init__.py", "src/app/x.py", "tool.py", "tests/test_x.py", "lib/__init__.py", ".venv/a.py"]
+    assert project_modules(files) == {"app", "tool", "lib"}

@@ -1,0 +1,10 @@
+{
+  "case_id": "list_to_iterator",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "csvlite",
+  "old_version": "1.9.0",
+  "new_version": "2.0.0",
+  "description": "csvlite 2 returns a generator from read_rows() instead of a list, so large files stream.",
+  "trap": "Taking the header with next() fixes the visible header test, but the row count then reads the generator again from the start and counts the header; the hidden test checks the count."
+}
