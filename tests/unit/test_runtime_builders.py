@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from ddra.app import runtime_factory
 from ddra.core.config import Settings
 from ddra.live import run_pr
+from ddra.sandbox import check_limits
 
 KEY = "sk-test-not-a-real-key"
 
@@ -59,3 +60,12 @@ def test_the_live_runtime_uses_the_configured_key_and_policy(tmp_path: Path, key
     assert rt.wait_poll_s == 5.0
     default = run_pr.live_runtime(_settings(tmp_path), model="m", database_url="d", poll_s=5.0)
     assert default.push_policy == "approve_first"
+
+
+def test_the_live_runtime_applies_the_check_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ddra-live honours DDRA_CHECK_WORK_BYTES and DDRA_MAX_CONCURRENT_CHECKS as ddra-serve does."""
+    seen: dict[str, int] = {}
+    monkeypatch.setattr(check_limits, "configure", lambda **kw: seen.update(kw))
+    settings = _settings(tmp_path, check_work_bytes=512 * 1024**2, max_concurrent_checks=2)
+    run_pr.live_runtime(settings, model="claude-sonnet-5-5", database_url="postgresql://unused", poll_s=1.0)
+    assert seen == {"work_bytes": 512 * 1024**2, "max_concurrent": 2}

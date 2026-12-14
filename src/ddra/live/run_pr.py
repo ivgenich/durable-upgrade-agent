@@ -16,6 +16,7 @@ from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
+from ddra.sandbox import check_limits
 from ddra.storage import runs
 from ddra.storage.db import apply_schema, connect
 from ddra.workflows import runtime
@@ -28,6 +29,8 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
     """The Runtime ddra-live runs with: the settings' key, push policy, limits and work dir, plus polling."""
     api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
     github, bot = app_from(settings)
+    # Same check limits as ddra-serve (create_app): the work tmpfs size and how many checks run at once.
+    check_limits.configure(work_bytes=settings.check_work_bytes, max_concurrent=settings.max_concurrent_checks)
     return runtime.Runtime(
         provider=AnthropicProvider(make_client(api_key=api_key), model=model, effort=settings.effort),
         prices=load_prices(),
