@@ -55,6 +55,7 @@ Stack: Python 3.14, uv, DBOS 3.7, Postgres 19, Anthropic SDK, `claude-sonnet-5-5
 
 | Topic | Our decision | Why |
 |---|---|---|
+| Which PRs start a run | Unchanged: every Dependabot or Renovate PR in the repo itself, whatever its branch (`dependabot/pip/...`, `dependabot/uv/...`). The preflight reads the bump from the changed lock (uv.lock or root requirements files). A PR that changes no lock we read ends `no_bump_in_lockfile`. | Branch names are a hint; the lock diff is what the run will install. One rule for all ecosystems keeps the router a pure function of the author. |
 | Which ecosystem | Decided once, from the base tree's root, in `src/ddra/ecosystems/dispatch.py`. `uv.lock` means uv; pinned requirements and no other lock mean pip; `package-lock.json` alone means npm. | One place to read and test. Every other module asks the dispatch point instead of guessing. |
 | poetry, pipenv, pdm | Refused: `lockfile_unsupported`. | We would need a third and fourth lock parser and installer. uv and pip cover the projects we could test. |
 | npm and Python at the root | Refused: `mixed_ecosystem`. | The PR may bump either side, and one run installs and tests one ecosystem. A human picks. |
