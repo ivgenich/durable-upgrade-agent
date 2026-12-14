@@ -153,8 +153,10 @@ def test_the_guard_catches_content_split_into_small_pieces() -> None:
     """A 45 KB file in 8 KB list items, or in 4 KB `patch_b64` parts, is still too much text for one record."""
     split = [("z" * (MAX_STRING - 1)) for _ in range(6)]
     assert problems({"suite": "real", "third_party": {"files": []}, "notes": split})
-    parts = {f"a{i}.js": base64.b64encode(b"x" * (MAX_EMBEDDED_FILE - 1)).decode() for i in range(3)}
-    assert problems({"suite": "synthetic", "patch_b64": parts})
+    parts = {f"a{i}.js": base64.b64encode(b"x" * 3000).decode() for i in range(3)}  # 9 KB under 16 KB of text
+    assert problems({"suite": "synthetic", "patch_b64": parts}) == [
+        f"patch_b64 embeds over {MAX_EMBEDDED_TOTAL} bytes in all"
+    ]
 
 
 def test_the_guard_catches_a_diff_that_deletes_an_upstream_file() -> None:

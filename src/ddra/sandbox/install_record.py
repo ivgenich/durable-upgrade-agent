@@ -35,7 +35,7 @@ EXIT_RECORD = 98
 YARN_RECORD = "node_modules/.yarn-integrity"
 NPM_RECORD = "node_modules/.package-lock.json"
 MAX_RECORD_BYTES = 64 * 1024 * 1024
-MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_MANIFEST_BYTES = 32 * 1024 * 1024  # @mui/icons-material's package.json is over 1 MiB
 MAX_MANIFESTS_BYTES = 512 * 1024 * 1024
 # A package the installer placed: a folder outside every node_modules, then one or more node_modules/<name>
 # (<name> may be @scope/name; no name starts with a dot). A package.json deeper inside a package (a test fixture
@@ -120,8 +120,12 @@ def _check_installed(
         doc = docs[path]
         version = doc.get("version") if doc else None
         name = key.rsplit("node_modules/", 1)[1]
-        if not isinstance(version, str) or not locked(key, name, version):
-            return f"installed {key} is {name}@{str(version)[:80]}, which the lockfile does not pin"
+        if not isinstance(version, str):
+            return (
+                f"installed {key} has no readable package.json version (not JSON, or over {MAX_MANIFEST_BYTES} bytes)"
+            )
+        if not locked(key, name, version):
+            return f"installed {key} is {name}@{version[:80]}, which the lockfile does not pin"
     return None
 
 
