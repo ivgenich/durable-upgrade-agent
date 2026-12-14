@@ -64,13 +64,18 @@ def _script(command: str, limit: int) -> str:
     return f"({command}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out; exit $rc"
 
 
+# Every node_modules folder of the install, each to the same place in the work area: the root one, and the ones a
+# workspace install puts in package folders (yarn and npm put a version there when the root holds another one).
+# `find` does not follow links, does not descend into a node_modules it found, and fails if a copy fails.
+_COPY_MODULES = (
+    f"cd {_DEPS_MOUNT}/repo && find . -name node_modules -type d -prune -exec sh -c"
+    f' \'for d; do mkdir -p "$0/${{d%/*}}" && cp -a "$d" "$0/$d" || exit 1; done\' {REPO_DIR} {{}} +'
+)
+
+
 def _check_script(command: str, limit: int) -> str:
     """Unpack the tree from stdin into the tmpfs work area, copy node_modules in, then run the command."""
-    modules = f"{_DEPS_MOUNT}/repo/node_modules"
-    setup = (
-        f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR}"
-        f" && if [ -d {modules} ]; then cp -a {modules} {REPO_DIR}/; fi && cd {REPO_DIR}"
-    )
+    setup = f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ( {_COPY_MODULES} ) && cd {REPO_DIR}"
     failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
     return f"{{ {setup}; }} || {{ {failed}; }}; {_script(command, limit)}"
 
