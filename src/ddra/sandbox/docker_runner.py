@@ -15,7 +15,8 @@ LABEL = "ddra=1"
 RUN_LABEL_KEY = "ddra.run"  # which run (or sandbox key) a container/volume belongs to; read by sandbox.sweep
 VOLUME_MOUNT = "/sandbox"  # one level above the repo: real tests write to ../
 REPO_DIR = "/sandbox/repo"
-HELPER_IMAGE = "alpine:3.23"
+# Pinned by digest, like core.images.
+HELPER_IMAGE = "alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
 HOST_GRACE_S = 30  # the host waits this long beyond the in-container timeout before killing the container
 OUTPUT_LIMIT = 6000
 MAX_FILE_BYTES = 512 * 1024 * 1024  # RLIMIT_FSIZE: no single file the sandbox writes may grow past this
