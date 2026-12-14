@@ -1,8 +1,8 @@
 """Preflight: does the bump PR add, change or remove any .npmrc?
 
 A .npmrc can point installs at another registry, attach credentials, or set options such as `script-shell` or
-`node-options`. We drop every .npmrc from the install volume and point npm's user and global config at /dev/null,
-but a PR that touches one is still asking for something no dependency bump needs, so a human looks.
+`node-options`. We drop every .npmrc from the install volume and point npm's user and global config at paths that
+cannot exist (sandbox/checks.py; npm 11 refuses /dev/null), but a PR that touches one is still asking for something no dependency bump needs, so a human looks.
 """
 
 import os

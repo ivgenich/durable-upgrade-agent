@@ -73,15 +73,34 @@ Terms used below:
                                      (end: a human merges, or not)
 
  From any non-terminal state:
-   NEEDS_HUMAN  (reason code)        FAILED  (internal_error:<type>, or workflow_<status> from the reaper)
+   NEEDS_HUMAN  (reason code)        FAILED  (internal_error:<type>, model_unavailable, github_unavailable,
+                                              or workflow_<status> from the reaper)
    SUPERSEDED   (head moved; a new run starts for the new head)     CANCELLED  (PR closed)
 ```
 
 With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING. The policy is one setting for the
 whole service, not per repo. It is read once per run through a step (`policy_step`), so a config change during a
 crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
-SUPERSEDED and CANCELLED; `states.py` rejects any other move. `states.py` also allows VERIFYING -> REPAIRING and AWAITING_CI -> REPAIRING, but
-no code takes them: each run has one repair round. Multi-round repair is not built (future work).
+SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
+REPAIRING. Multi-round repair is not built (future work).
+
+**The outcome on GitHub.** When a run that posted a proposal ends, any ending, the proposal comment is edited to
+state the end state, its reason code and our commit sha (if any), and that `/ddra approve` and `/ddra reject` are
+no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The edit is a GitHub write, so it goes through
+the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row means done; otherwise the step reads
+the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
+does not edit twice (kill case `pr.after_outcome_edit`). Only our own fixed text goes in: no model text. A run that
+ended before posting a proposal writes nothing to the PR; a run ended by the reaper (its workflow dead) does not
+edit the comment either.
+
+**Before the push.** The PR is read again: closed means CANCELLED; GitHub auto-merge armed on it means
+`NEEDS_HUMAN auto_merge_enabled`. Auto-merge would merge our commit as soon as CI turned green, with no human
+review of the PR; the service hands over rather than switching auto-merge off, which would need another write and
+override the maintainer's choice.
+
+**CI must settle.** A first all-green CI read is confirmed by a second read after a durable pause
+(`Runtime.ci_settle_s`, 120 s), so a check that registers late (a workflow chained by `workflow_run`, an external
+status) shows as pending instead of letting the run move on.
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
@@ -96,9 +115,10 @@ the work-folder rebuilds in replay rule 3:
 | `load_pr_step`, `pr_head_step`, `ci_step`, `review_step`, `decision_step` | GitHub answers change over time. Replay must see the answer the run acted on. |
 | `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
 | `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
+| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count) and the spend of all runs in the last 24 h. |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
-| `post_proposal_step`, `publish_step` | GitHub writes. They also have their own exactly-once protection (below). |
+| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. They also have their own exactly-once protection (below). |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
 | `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
 
@@ -117,29 +137,48 @@ the work-folder rebuilds in replay rule 3:
    row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. The one gap: a call
    paid but killed before its row is written is not counted (`tests/faults/test_round_kill.py`,
    `round.before_usage_recorded`).
-5. An unexpected error ends the run as `FAILED` with reason `internal_error:<type>`, unless the ledger shows a
+5. An outage is waited out, not turned into an ending: a model or GitHub-read step that still fails transiently
+   after its short in-step retries (6 tries over about a minute for the model; 2, 6, 18, 54 s for GitHub) is called
+   again after a recorded `DBOS.sleep` (30 s, 60 s, 2, 4 and then 5-minute waits, 27.5 minutes in all;
+   `workflows/durable_retry.py`). A restart in the middle resumes the schedule. A failed model call is not paid and
+   writes no usage row, so a retry charges nothing twice. If the outage outlasts the schedule the run ends `FAILED`
+   with `model_unavailable` or `github_unavailable`.
+6. An unexpected error ends the run as `FAILED` with reason `internal_error:<type>`, unless the ledger shows a
    commit was pushed or attempted: then `NEEDS_HUMAN` (`internal_error_after_push` with the commit sha, or
    `internal_error_during_publish`), because `FAILED` would free the PR for a second write. DBOS's own errors
    (cancellation, replay divergence) are re-raised and left to the reaper.
 
-**Budget** (`agent/budget.py`, `workflows/round_steps.py`). Limits come from settings (`DDRA_BUDGET_USD_PER_RUN`,
-`DDRA_MAX_LLM_CALLS`, `DDRA_MAX_TOOL_CALLS`; defaults $2, 25, 60) through the Runtime, and `begin_round_step` records
-them, so a restart with other settings does not change a run in progress. Before each model call, the worst-case
-cost of one call must still fit under the cap. After each call the round charges the run's total from
-`SUM(usd)` of its usage rows, so earlier rounds and calls paid twice across a crash count. A model with no entry in
-the price file is charged the worst case and stops the round.
+**Budget** (`agent/budget.py`, `workflows/reserve_steps.py`, `workflows/round_steps.py`). Limits come from settings
+(`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS`, `DDRA_MAX_TOOL_CALLS`; defaults $2, 25, 60) through the Runtime, and
+`begin_round_step` records them, so a restart with other settings does not change a run in progress. Before each
+model call, `reserve_call_step` derives that call's worst case: the request's input tokens as the API's free
+`count_tokens` endpoint counts them, plus 5% and 1,000 tokens (the API calls its count an estimate), all at the
+dearest input rate (a cache write, 1.25x input), plus the full `max_tokens` (16,000, thinking included) at the output
+rate, from the price file for the requested model. The call is made only if spent + that worst case fits under the
+cap. After each call the round charges the run's total from `SUM(usd)` of its usage rows, so earlier rounds and
+calls paid twice across a crash count. What this bounds: each call's cost as priced by the requested model's row.
+Not bounded: a reply that the API's server-side fallback answers with a different, dearer model is priced at that
+model's rates, and the one-call gap of replay rule 4. A model with no entry in the price file reserves and is
+charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also sums all runs'
+usage rows of the last 24 hours, and a call that could pass that cap is not made (the round ends `budget`). The
+benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent/budget.py`, `FIXED_CALL_USD`).
 
 **Ledger write protocol** (`publish/publisher.py`). Each status change commits before the next GitHub call.
 1. Insert the intent row (`op_key = {run_id}:commit:1`, parent = the expected head). A second insert is a no-op.
 2. If the row is already `CONFIRMED`, `REJECTED` or `NEEDS_HUMAN`, return it.
-3. Reconcile: look for a commit whose parent is the expected head and whose message has the trailer
-   `Ddra-Op: <op_key>`. Found means `CONFIRMED`. The commit SHA is not known in advance, so only the trailer works.
+3. Reconcile: look for a commit whose parent is the expected head, whose message has the trailer
+   `Ddra-Op: <op_key>`, whose author is our App's bot login, and which GitHub committed and signed (`web-flow`,
+   verified), as `createCommitOnBranch` does. Found means `CONFIRMED`. The commit SHA is not known in advance, so
+   the trailer finds it; the author and signature stop a writer who copies the trailer from being taken for us.
 4. Read the branch head. If it moved and the head commit itself is ours, `CONFIRMED`. If it moved and is not
    ours, `REJECTED`, and the run is superseded. We never write on a moved branch.
-5. Count the attempt. More than 3 attempts means `NEEDS_HUMAN`.
+5. Count the attempt. More than 5 attempts means `NEEDS_HUMAN` (`publish_attempts_exhausted`).
 6. Call `createCommitOnBranch` with `expectedHeadOid`. Read `errors[].type`, never only the HTTP status: GitHub
-   returns errors with HTTP 200. `STALE_DATA` or an unclear answer (`UNKNOWN`) goes back to step 3.
-   We never re-read the head and resend, because GitHub makes a duplicate commit for the same content on a new head.
+   returns errors with HTTP 200. `STALE_DATA` or an unclear answer is recorded `UNKNOWN` and handed back to the
+   workflow, which sleeps durably (30 s, 60 s, 2, 5, then 15 minutes; at least a rate limit's `Retry-After`) and
+   starts again at step 1, for up to 24 hours. `UNKNOWN` is never an ending before that. We never re-read the head
+   and resend without reconciling, because GitHub makes a duplicate commit for the same content on a new head.
+   Reasons are fixed codes; GitHub's own message goes to the ledger row only.
 
 **What the proposal shows** (`approval/proposal.py`). The marker line, the hash, how to approve, then the real
 diff in a code fence longer than any backtick run inside it. The model's own summary comes last, in its own fence,
@@ -179,7 +218,9 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 ## The sandbox
 
 - **Canonical tree.** Files are loaded once from a host checkout into memory and never run. Agent edits are kept
-  apart and checked with `before_sha256`. Symlinks and submodules are rejected. Only the agent's own bytes are
+  apart and checked with `before_sha256`. The checkout drops symlinks, devices and submodule entries silently
+  (`github/checkout.py`): they are not in the tree at all, so a repo that needs a symlink fails its base tests and
+  ends `base_already_red`. Only the agent's own bytes are
   published, whatever a test run did to files on disk.
 - **Volumes.** One deps volume per run gets the base tree without edits and without any `.npmrc`;
   `npm ci --ignore-scripts --no-audit --no-fund` runs there, with npm's user and global config pointed at two paths
@@ -211,10 +252,14 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
    GitHub. A lost webhook only delays it. Wake messages already queued are drained after one wake, so a burst of
    CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
    future work.
-5. Every 12 passes (about once a minute) `resume_active` looks at each non-terminal run: if its workflow never
-   started, it starts it; if the workflow is dead (`ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`), it marks
-   the run `FAILED` with `workflow_<status>` (or `NEEDS_HUMAN` if the ledger shows a push) and removes its
-   volumes. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
+5. Every 12 passes (about once a minute, counted even when a drain fails) `resume_active` first recovers the
+   `PENDING` workflows of executor slots no live process holds (`workflow_health.recover_dead_executors`), then
+   looks at each non-terminal run: if its workflow never started, it starts it; if the workflow is dead (`ERROR`,
+   `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`), it marks the run `FAILED` with `workflow_<status>` (or
+   `NEEDS_HUMAN` if the ledger shows a push) and removes its volumes; if it was started by a retired application
+   version and no live process of that version holds its executor slot, it cancels it and ends the run with
+   `workflow_version_retired` (below); if it recorded no step for 8 days, `NEEDS_HUMAN workflow_stalled`. An error on
+   one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** apply the schema, sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
    never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
@@ -233,17 +278,26 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-3"` ("round rebuilds its source, run-wide
-budget, recorded nonce and limits"). DBOS uses this to decide which saved workflows a process may resume. Bump it when a deploy changes
-workflow code, so DBOS never replays an old run's saved steps against new code that calls steps in a different
-order. The cost of a bump: DBOS resumes only workflows saved under the running version, so runs started under the old
-version are not resumed by the new process. The reaper does not end them either: their DBOS status stays
-`PENDING`, which it does not treat as dead. Let in-flight runs finish before a bump, or end them by hand. The repo
-has no upgrade test yet.
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-4"` (durable outage retries, the per-call
+reservation step, the outcome comment, the CI settle read). DBOS uses this to decide which saved workflows a process
+may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
+run's saved steps against code that calls steps in a different order.
+
+**What a bump does to runs in flight.** DBOS resumes only workflows saved under the running version, so the new
+process does not resume runs started under the old one. The reaper ends them: at start-up and then every minute,
+`resume_active` finds each non-terminal run whose workflow is `PENDING` under another version and whose old executor
+slot no live process holds, cancels the workflow and ends the run `FAILED workflow_version_retired` (or
+`NEEDS_HUMAN` if the ledger shows a push or an attempted push). This includes runs parked for days waiting for an
+approval, CI or a review: **a version bump fails every in-flight run.** A run that ended `FAILED` frees its PR, but
+its head already has a run, so the same head is not picked up again by a webhook; a new head (a rebase, a push), a
+close and reopen, or `ddra-live <repo> <pr>` starts a fresh run. To avoid losing work, deploy a bump when no run is
+waiting, or accept that those PRs need one of those nudges. `tests/integration/test_upgrade_version.py` covers this
+path; a rolling restart where the old process is still alive leaves its runs to it.
 
 **Executor ids.** Each process claims a slot through a Postgres session advisory lock on
 `ddra-executor:<name>:<n>`, the lowest free `n`, held for the life of the process. Its DBOS executor id is
 `<name>-<n>`. A second live process gets another id, so it does not recover the first one's workflows. When a
 process dies, Postgres drops its lock; the restarted process waits up to 5 s for slot 0, gets the same id back, and
 DBOS recovers that executor's workflows. Nothing else stops a second instance; the service is meant to run as one.
-A dead second instance's workflows stay `PENDING` until a process takes its slot again.
+A dead second instance's `PENDING` workflows are recovered by the live process on its next `resume_active` pass
+(`workflow_health.recover_dead_executors`), so they do not wait for a process to take that slot again.

@@ -199,45 +199,88 @@ accepted repair.
 
 ## Quickstart
 
-Needs Python 3.14, [uv](https://docs.astral.sh/uv/) and Docker.
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/) and Docker. From a fresh clone:
 
 ```sh
-cp .env.example .env            # fill in values; never commit .env
-docker compose up -d            # Postgres 19 on 127.0.0.1:55432
 uv sync
-uv run pytest -q                # set DDRA_TEST_DATABASE_URL for the integration tests
+docker compose up -d            # Postgres 19 on 127.0.0.1:55432 (user postgres, password ddra)
+cp .env.example .env            # optional: blank values mean "use the default"; never commit .env
+uv run pytest -q                # unit tests; Postgres and Docker tests skip without the next line
+DDRA_TEST_DATABASE_URL=postgresql://postgres:ddra@127.0.0.1:55432/postgres uv run pytest -q
 uv run ddra-bench score results/runs --check results/expected-scores.json
 uv run ddra-bench run --agent reference   # the 7 synthetic cases at $0 (Docker)
 uv run ddra-bench run --agent shallow     # the negative control: must show false accepts
-# paid: ANTHROPIC_API_KEY set, explicit cap
+# paid: ANTHROPIC_API_KEY exported, explicit cap
 uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5
 ```
 
-`ddra-bench run` writes its records to `.cache/bench-runs/<UTC timestamp>/` (or `--out <folder>`; `DDRA_WORK_DIR`
-moves `.cache`). Score them with `uv run ddra-bench score <that folder>`.
+The test suite reads no settings and needs no `.env`. `DDRA_REQUIRE_DOCKER=1` makes a missing Docker daemon fail the
+sandbox, e2e and kill tests instead of skipping them (CI sets it). `ddra-bench run` writes its records to
+`.cache/bench-runs/<UTC timestamp>/` (or `--out <folder>`; `DDRA_WORK_DIR` moves `.cache`). Score them with
+`uv run ddra-bench score <that folder>`. The benchmark CLIs read `ANTHROPIC_API_KEY` from the environment only.
 
 ## Running it
 
+**Settings.** `ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): environment
+variables first, then `.env` in the working directory, then `~/.config/ddra/ddra.env`. Every setting, with its
+default, is listed in `.env.example`; a blank value means the default. `ANTHROPIC_API_KEY` may sit in `.env`: it is
+read as a secret and passed to the SDK, never logged. `ddra-serve` refuses to start, with one error naming each
+missing setting, until it has the App id, slug, key path, webhook secret and API key.
+
+**1. Create the GitHub App** (once; two clicks in the browser):
+
 ```sh
-# once: create a private GitHub App (two clicks), then install it on that one repo only
-uv run ddra-setup-app owner/repo
-
-# one real PR, polling GitHub (the demo above): App id/slug in ~/.config/ddra/app.json, key in app.pem;
-# database from DDRA_DATABASE_URL (or --database-url)
-uv run ddra-live ivgenich/ddra-scratch 1
-
-# the webhook service: DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG, DDRA_GITHUB_PRIVATE_KEY_PATH,
-# DDRA_WEBHOOK_SECRET and DDRA_DATABASE_URL set; GitHub sends events to POST /webhooks/github
-uv run ddra-serve --port 8000
+uv run ddra-setup-app owner/repo --webhook-url https://<your host>/webhooks/github
 ```
 
-Both resume unfinished runs after a restart. Per-run limits come from `DDRA_BUDGET_USD_PER_RUN`,
-`DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60; `src/ddra/core/config.py`).
-`DDRA_PUSH_POLICY` (`approve_first` or `auto`) applies to every repo the service handles.
+With `--webhook-url` (or `DDRA_WEBHOOK_URL`) the App gets a webhook subscribed to the events the service routes:
+`check_run`, `check_suite`, `issue_comment`, `pull_request`, `pull_request_review`, `workflow_run`. Its permissions
+are only those the service uses (contents and pull requests write, issues write for the comment, checks, statuses,
+actions and metadata read). GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
+`DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
+(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
+`--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only
+(the command prints the link).
 
-An unexpected error ends a run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if
-nothing reached the branch, `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha
-when known), because `FAILED` would free the PR for a second write.
+**2a. One PR, polling** (the live demo above; no public URL needed):
+
+```sh
+uv run ddra-live ivgenich/ddra-scratch 1
+```
+
+**2b. The webhook service:**
+
+```sh
+uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a reverse proxy or a relay)
+```
+
+Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
+`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo), the per-run limits
+`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
+`DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours) and `DDRA_WORK_DIR`. `ddra-live` falls back
+to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
+
+**What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
+writer approves, and, when the run ends, the same comment edited to state the outcome (end state, reason code, our
+commit) and that approvals are no longer read. A run that ends before posting a proposal writes nothing to the PR;
+its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
+does not push: it ends `NEEDS_HUMAN auto_merge_enabled`.
+
+**Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
+run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
+`NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
+`FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
+new head, a close and reopen, or `ddra-live` starts one.
+
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-4`) changes when a workflow's
+steps change. After such a deploy the new process ends every run still in flight under the old version, including
+runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
+Deploy a version change when no run is waiting, or nudge those PRs afterwards.
+
+**The database is trusted.** DBOS stores workflow state with Python pickle: whoever can write to the database can
+run code in the service. Keep Postgres reachable by the service only, and change the default password outside a
+laptop ([DECISIONS.md](docs/DECISIONS.md), "DBOS state is trusted").
 
 ## How a pull request flows
 
@@ -252,6 +295,7 @@ webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or s
   -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first
   -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE   (it never merges)
 anything unclear -> NEEDS_HUMAN with a reason code
+at the end -> the proposal comment is edited to state the outcome (once, through the ledger)
 ```
 
 Each call whose answer can change, or that writes (GitHub, Docker, the model, the clock, the database), is a DBOS
