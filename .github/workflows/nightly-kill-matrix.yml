@@ -2,7 +2,9 @@ name: nightly kill matrix
 
 # Every kill case (12 tests over 8 distinct kill points, plus clean runs and a hung response) x 25 repetitions, each
 # on a fresh database and fake GitHub. $0: the model is scripted. kill-matrix-summary.json (cases, repeats, passed,
-# failed, duplicate GitHub writes counted by the fake) is the number the README quotes.
+# failed, duplicate GitHub writes counted by the fake) is the number the README quotes. Its `recovery` section has
+# the recovery times (median, P95, n per kill point and overall) from kill-matrix-writes.times.jsonl, which the
+# kill tests write next to the writes log (tests/faults/recovery.py). Times on a shared runner against the fake.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -44,12 +46,14 @@ jobs:
           DDRA_KILL_WRITES_LOG: kill-matrix-writes.jsonl
           DDRA_REQUIRE_DOCKER: "1"
         run: uv run pytest tests/faults -q --junitxml=kill-matrix.xml
-      - name: Summary (fails on any failed test or duplicate GitHub write)
+      - name: Summary with recovery times (fails on any failed test or duplicate GitHub write)
         if: always()
         run: |
-          uv run python -m tests.faults.summary kill-matrix.xml kill-matrix-writes.jsonl > kill-matrix-summary.json \
-            || status=$?
+          uv run python -m tests.faults.summary kill-matrix.xml kill-matrix-writes.jsonl \
+            kill-matrix-writes.times.jsonl > kill-matrix-summary.json || status=$?
           cat kill-matrix-summary.json
+          python3 -c 'import json,sys; r=json.load(open("kill-matrix-summary.json"))["recovery"]; sys.exit(r is None)' \
+            || { echo "no recovery times were recorded"; status=1; }
           python3 -c 'import json,sys; s=json.load(open("kill-matrix-summary.json")); sys.exit(s["duplicate_writes"] != 0)'
           exit "${status:-0}"
       - uses: actions/upload-artifact@v5
@@ -60,3 +64,4 @@ jobs:
             kill-matrix.xml
             kill-matrix-summary.json
             kill-matrix-writes.jsonl
+            kill-matrix-writes.times.jsonl

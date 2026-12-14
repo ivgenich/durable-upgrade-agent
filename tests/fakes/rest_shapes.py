@@ -73,6 +73,8 @@ def pull(repo: Repo, pr: PullRequest) -> dict[str, Any]:
         "head": {"ref": pr.head_ref, "sha": pr.head_sha, "repo": repo_obj},
         "base": {"ref": pr.base_ref, "sha": repo.branches.get(pr.base_ref), "repo": repo_obj},
         "auto_merge": {"merge_method": "squash", "enabled_by": user("maintainer")} if pr.auto_merge else None,
+        "mergeable": not pr.merge_conflict,
+        "mergeable_state": "dirty" if pr.merge_conflict else "clean",
     }
 
 

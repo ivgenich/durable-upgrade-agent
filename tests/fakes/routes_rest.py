@@ -51,7 +51,11 @@ def get_pull(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Respo
     pr = repo.pulls.get(int(p["number"])) if repo else None
     if repo is None or pr is None:
         return not_found()
-    return json_response(200, shape.pull(repo, pr))
+    body = shape.pull(repo, pr)
+    if pr.mergeable_stale:  # the first read after the head moved: GitHub is still computing
+        body.update(mergeable=None, mergeable_state="unknown")
+        pr.mergeable_stale = False
+    return json_response(200, body)
 
 
 def list_comments(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:

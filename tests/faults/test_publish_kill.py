@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from ddra.storage.db import Conn
+from tests.faults.recovery import Recorder, Restart
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
@@ -52,17 +53,21 @@ def _our_commits(fake_url: str) -> int:
 
 
 @pytest.mark.parametrize("failpoint", FAILPOINTS)
-def test_kill_then_restart_writes_exactly_once(conn: Conn, fake_url: str, failpoint: str) -> None:
+def test_kill_then_restart_writes_exactly_once(
+    conn: Conn, fake_url: str, failpoint: str, recovery_times: Recorder
+) -> None:
     spec = _prepare(conn, fake_url)
     killed = _worker(conn, fake_url, spec, failpoint)
     assert killed.returncode == -signal.SIGKILL
+    restart = Restart.now()
     restarted = _worker(conn, fake_url, spec, None)
+    recovery_times(db_url(conn), f"publisher:{failpoint}", restart, run_id="run-1", workflow_id=None)
     assert restarted.returncode == 0, restarted.stderr
     assert json.loads(restarted.stdout)["status"] == "CONFIRMED"
     assert _our_commits(fake_url) == 1
 
 
-def test_kill_while_the_commit_response_hangs(conn: Conn, fake_url: str) -> None:
+def test_kill_while_the_commit_response_hangs(conn: Conn, fake_url: str, recovery_times: Recorder) -> None:
     spec = _prepare(conn, fake_url)
     rule = {"kind": "drop_response_after_apply", "route": "graphql.*", "times": 1, "hang_seconds": 30}
     httpx.post(f"{fake_url}/_fake/faults", json=rule).raise_for_status()
@@ -87,7 +92,9 @@ def test_kill_while_the_commit_response_hangs(conn: Conn, fake_url: str) -> None
             proc.kill()
         proc.communicate(timeout=10)
     assert proc.returncode == -signal.SIGKILL
+    restart = Restart.now()
     restarted = _worker(conn, fake_url, spec, None)
+    recovery_times(db_url(conn), "publisher:publish.response_hang", restart, run_id="run-1", workflow_id=None)
     assert restarted.returncode == 0, restarted.stderr
     assert json.loads(restarted.stdout)["status"] == "CONFIRMED"
     assert _our_commits(fake_url) == 1

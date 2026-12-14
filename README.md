@@ -137,12 +137,30 @@ write journal, not in the service's ledger.
 That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
 `test_pr_kill.py`.
 
-Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on the code after the pre-release review
-fixes, `ddra-5`), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The duplicate count
-comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests that write to
-GitHub, 0 duplicates).
+Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-6`, with the merge-conflict, run
+marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The
+duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
+that write to GitHub, 0 duplicates).
+
+Recovery time after the kill, from the same run: seconds from the start of the restarted process, pooled over the
+kill points of each kind, 5 repeats each (`recovery.groups` and `recovery.overall` in the summary; per kill point
+in EVALUATION; every row in `results/kill-matrix-5x-local.times.jsonl`). **These are times against the fake GitHub
+on one laptop: real GitHub adds network time to every call.** Recovery latency ends when the interrupted workflow's
+first new step is recorded by DBOS; end-to-end ends when the interrupted action is settled (what that means per
+kill point: [EVALUATION](docs/EVALUATION.md#recovery-time)).
+
+| Kill point | Recovery latency, median / P95 | End-to-end, median / P95 |
+|---|---|---|
+| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.17 / 0.19 |
+| Repair round, 3 kill points, n = 15 | 2.27 / 2.74 | 2.28 / 2.74 |
+| Whole PR run, 4 kill points, n = 20 | 2.92 / 3.91 | 2.93 / 3.90 |
+| All 11 kill points | 2.77 / 3.91 (n = 35) | 2.28 / 3.58 (n = 55) |
+
+Almost all of the 2 to 3 s is the restarted process starting up; the publisher restarts, which do not start DBOS,
+settle in under 0.2 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
+action within 0.04 s of its first new step (`recovery.settle_after_first_step_s`: largest 0.040 s).
 A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (325 runs) and writes a
-JSON summary; its duplicate count comes from the fake GitHub's journal.
+JSON summary; its duplicate count comes from the fake GitHub's journal, and it has the same recovery times.
 
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
 A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
@@ -288,7 +306,9 @@ code, our commit; approvals no longer read), with the proposal kept below it. A 
 its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
-our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause.
+our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
+reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conflict`. Every outcome also gives one
+fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
@@ -297,7 +317,7 @@ run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` i
 `FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-5`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-6`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
 Deploy a version change when no run is waiting, or nudge those PRs afterwards.

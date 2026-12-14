@@ -34,6 +34,10 @@ class PullRequest:
     state: str = "open"  # open | closed
     id: int = 0  # GitHub's global PR id; 0 means "derive from the number" (rest_shapes.pull)
     created_at: str = ""  # set by FakeGitHub.seed_pr
+    merge_conflict: bool = False  # the head conflicts with the base: REST shows mergeable false, state "dirty"
+    # GitHub computes `mergeable` lazily: after the head moves, the next PR read shows null ("unknown"), then the value.
+    mergeable_stale: bool = False
+    conflict_on_next_push: bool = False  # the next push to the head makes the PR conflict (e.g. the base moved too)
 
 
 @dataclass
@@ -155,7 +159,13 @@ class GitHubState:
             verified=verified,
         )
         repo.commits[commit.oid] = commit
-        if repo.ci_on_push:
+        prs = [pr for pr in repo.pulls.values() if pr.head_ref == branch]
+        for pr in prs:
+            pr.merge_conflict = pr.merge_conflict or pr.conflict_on_next_push
+            pr.conflict_on_next_push = False
+            pr.mergeable_stale = True
+        # ci_on_push models pull_request CI, which GitHub does not run on a PR with merge conflicts.
+        if repo.ci_on_push and not any(pr.merge_conflict for pr in prs):
             repo.check_runs.setdefault(commit.oid, []).append(CheckRun(self.tick(), repo.ci_on_push, "queued", None))
         repo.move_branch(branch, commit.oid)
         return commit

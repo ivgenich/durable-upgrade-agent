@@ -244,3 +244,129 @@ def test_an_outcome_edit_that_never_lands_stops_after_the_schedule(
     monkeypatch.setattr(s, "outcome_comment_step", unclear)
     wf._report_outcome("run", {"repo": "o/r", "comment_id": 5}, {"state": "NEEDS_HUMAN", "reason": "ci_failed"})
     assert len(calls) == len(durable_retry.OUTAGE_DELAYS_S) + 1
+
+
+def test_a_conflicting_pr_is_handed_over_instead_of_pushed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live 2026-12-14 (ddra-scratch#7): GitHub ran no CI on a conflicting PR and the run ended as no_ci."""
+    pull = {"head": "h", "state": "open", "auto_merge": False, "conflict": True}
+    monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: pull)
+    assert wf._publish_blocker("o/r", 1) == (State.NEEDS_HUMAN, "merge_conflict")
+    pull["conflict"] = False
+    assert wf._publish_blocker("o/r", 1) is None
+
+
+def test_no_ci_on_a_conflicting_pr_ends_as_merge_conflict(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    pull = {"head": OURS, "state": "open", "auto_merge": False, "conflict": True}
+    monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: pull)
+    monkeypatch.setattr(s, "ci_step", lambda repo, sha: {"state": "none", "failing": []})
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "merge_conflict"}
+    pull["conflict"] = False
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "none", "failing": []}
+    pull["conflict"] = True  # CI that did run (a push-triggered workflow) is still read as usual
+    monkeypatch.setattr(s, "ci_step", lambda repo, sha: {"state": "success", "failing": []})
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "success", "failing": []}
+
+
+def test_the_pr_read_reports_a_merge_conflict(tmp_path: Path) -> None:
+    from ddra.github.client import GitHubClient
+    from ddra.workflows import github_steps
+    from tests.fakes import FakeGitHub
+
+    fake = FakeGitHub()
+    pr = fake.seed_pr("o/r", number=3)
+    gh = GitHubClient(fake.client())
+    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", github=lambda _r: gh))
+    read = github_steps.pr_head_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
+    assert read("o/r", 3)["conflict"] is False
+    pr.merge_conflict = True
+    assert read("o/r", 3)["conflict"] is True
+
+
+def test_a_mergeable_state_github_is_still_computing_is_not_a_conflict() -> None:
+    from ddra.workflows import github_steps
+
+    class Stub:
+        def __init__(self) -> None:
+            self.body: dict[str, Any] = {"head": {"sha": "h"}, "state": "open", "auto_merge": None}
+
+        def get(self, path: str) -> dict[str, Any]:
+            return self.body
+
+    stub = Stub()
+    runtime.configure(
+        runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", github=lambda _r: stub)  # type: ignore[arg-type,return-value]
+    )
+    read = github_steps.pr_head_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
+    stub.body = {**stub.body, "mergeable": None, "mergeable_state": "unknown"}
+    assert read("o/r", 3)["conflict"] is None  # unknown: the workflow reads again
+    stub.body = {**stub.body, "mergeable": True, "mergeable_state": "clean"}
+    assert read("o/r", 3)["conflict"] is False
+    stub.body = {**stub.body, "mergeable": None, "mergeable_state": "dirty"}
+    assert read("o/r", 3)["conflict"] is True
+    stub.body = {**stub.body, "mergeable": False, "mergeable_state": "unknown"}
+    assert read("o/r", 3)["conflict"] is True
+
+
+def _reads(monkeypatch: pytest.MonkeyPatch, *conflicts: bool | None) -> list[int]:
+    """pr_head_step answers these `conflict` values in turn (the last one repeats); returns the read counter."""
+    count = [0]
+
+    def read(repo: str, pr: int) -> dict[str, Any]:
+        count[0] += 1
+        value = conflicts[min(count[0], len(conflicts)) - 1]
+        return {"head": OURS, "state": "open", "auto_merge": False, "conflict": value}
+
+    monkeypatch.setattr(s, "pr_head_step", read)
+    return count
+
+
+def test_a_lazy_mergeable_is_read_again_before_the_push(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    """GitHub shows `mergeable: null` until it has computed it; the pre-push check waits for the answer."""
+    reads = _reads(monkeypatch, None, True)
+    assert wf._publish_blocker("o/r", 1) == (State.NEEDS_HUMAN, "merge_conflict")
+    assert reads[0] == 2
+    assert steps.count(("sleep", wf.MERGEABLE_RETRY_S)) == 1
+
+
+def test_a_mergeable_still_unknown_after_the_reads_does_not_block_the_push(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    reads = _reads(monkeypatch, None)
+    assert wf._publish_blocker("o/r", 1) is None
+    assert reads[0] == wf.MERGEABLE_READS
+    assert steps.count(("sleep", wf.MERGEABLE_RETRY_S)) == wf.MERGEABLE_READS - 1
+
+
+def test_no_ci_reads_the_pr_again_before_it_ends(monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]) -> None:
+    """Our push makes GitHub compute `mergeable` anew: the poll's read is null, a fresh read finds the conflict."""
+    monkeypatch.setattr(s, "ci_step", lambda repo, sha: {"state": "none", "failing": []})
+    _reads(monkeypatch, None, None, True)
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "merge_conflict"}
+    _reads(monkeypatch, False, True)  # known "no conflict" on the poll's read, but stale by now: read fresh anyway
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "merge_conflict"}
+    _reads(monkeypatch, None)
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "none", "failing": [], "mergeable": "unknown"}
+
+
+def test_the_fake_shows_mergeable_lazily_and_runs_no_ci_on_a_conflicting_pr() -> None:
+    from ddra.github.client import GitHubClient
+    from tests.fakes import FakeGitHub
+
+    fake = FakeGitHub()
+    pr = fake.seed_pr("o/r", number=3)
+    gh = GitHubClient(fake.client())
+    assert gh.get("/repos/o/r/pulls/3")["mergeable"] is True
+    fake.push_external(pr.head_ref, {"a.txt": "1"}, repo="o/r")
+    first, second = gh.get("/repos/o/r/pulls/3"), gh.get("/repos/o/r/pulls/3")
+    assert (first["mergeable"], first["mergeable_state"]) == (None, "unknown")  # computing after the head moved
+    assert (second["mergeable"], second["mergeable_state"]) == (True, "clean")
+    assert fake.repo("o/r").check_runs.get(pr.head_sha)  # CI queued on a clean PR
+    pr.conflict_on_next_push = True
+    fake.push_external(pr.head_ref, {"a.txt": "2"}, repo="o/r")
+    gh.get("/repos/o/r/pulls/3")
+    assert gh.get("/repos/o/r/pulls/3")["mergeable_state"] == "dirty"
+    assert not fake.repo("o/r").check_runs.get(pr.head_sha)  # GitHub runs no PR CI on a conflicting PR

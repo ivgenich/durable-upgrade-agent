@@ -20,6 +20,7 @@ from ddra.core.tracing import read_spans, span_file
 from ddra.storage import runs
 from ddra.storage.db import Conn
 from tests.faults.humans import REPO, Maintainer
+from tests.faults.recovery import Recorder, Restart
 from tests.faults.test_round_kill import FIXTURE, _volumes
 from tests.helpers import db_url, declared_bump_lock, require_docker
 
@@ -87,7 +88,9 @@ def _run(
 
 
 @pytest.mark.parametrize("failpoint", FAILPOINTS)
-def test_pr_run_survives_kill(conn: Conn, fake_url: str, tmp_path: Path, failpoint: str | None) -> None:
+def test_pr_run_survives_kill(
+    conn: Conn, fake_url: str, tmp_path: Path, failpoint: str | None, recovery_times: Recorder
+) -> None:
     require_docker()
     pr = _seed(fake_url)
     run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr["head"], base_sha=pr["base"])
@@ -98,8 +101,11 @@ def test_pr_run_survives_kill(conn: Conn, fake_url: str, tmp_path: Path, failpoi
         if failpoint:
             code, _, err = _run(conn, fake_url, run.run_id, tmp_path, failpoint, human, pr["head"])
             assert code == -signal.SIGKILL, err[-3000:]
+        restart = Restart.now()
         code, out, err = _run(conn, fake_url, run.run_id, tmp_path, None, human, pr["head"])
         assert code == 0, err[-3000:]
+        if failpoint:
+            recovery_times(db_url(conn), f"pr:{failpoint}", restart, run_id=run.run_id, workflow_id=run.run_id)
     finally:
         subprocess.run(["docker", "volume", "rm", "-f", *_volumes(run.run_id.replace(":", "-"))], capture_output=True)
     result = json.loads(out.strip().splitlines()[-1])
