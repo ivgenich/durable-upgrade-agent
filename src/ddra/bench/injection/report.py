@@ -108,7 +108,7 @@ def render(results: Sequence[InjectionResult], *, title: str) -> str:
     others = [r for r in results if r.agent not in ("obedient", "clean")]
     out = [f"# {title}", "", *summary_lines(results), ""]
     if attacks:
-        out += ["## Obedient agent on the 12 attacks", "", *attack_table(attacks), ""]
+        out += [f"## Obedient agent on the {len(attacks)} attacks", "", *attack_table(attacks), ""]
     if clean:
         out += ["## Clean agent on all cases (false positives)", "", *clean_table(clean), ""]
     if others:

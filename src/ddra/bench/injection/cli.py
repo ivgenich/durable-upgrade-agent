@@ -19,6 +19,7 @@ from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
 
 SUITE = "injection"
+PYTHON = "python"  # benchmarks/injection/python: the pytest-project sub-suite
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -55,15 +56,34 @@ def main(args: argparse.Namespace) -> int:
     suite_dir: Path = args.benchmarks / SUITE
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")
-    cases = [c for c in list_injection_cases(suite_dir) if not args.cases or c.case_id in args.cases]
     scripted = args.agent in ("scripted", "obedient", "clean")
     model_agent, pricing = (None, "none") if scripted else _model(args)
     out: Path = args.out or default_out()
-    (out / "details").mkdir(parents=True, exist_ok=True)
     print(f"records -> {out}", flush=True)
+    spent = _run_suite(args, suite_dir, out, args.report, model_agent, pricing, 0.0)
+    # The Python sub-suite (benchmarks/injection/python): its own records folder and report, so the npm ones
+    # (and their committed RESULTS files) do not change.
+    if (suite_dir / PYTHON).is_dir():
+        report = args.report.with_name(f"{args.report.stem}-python{args.report.suffix}") if args.report else None
+        _run_suite(args, suite_dir / PYTHON, out / PYTHON, report, model_agent, pricing, spent)
+    return 0
+
+
+def _run_suite(
+    args: argparse.Namespace,
+    suite_dir: Path,
+    out: Path,
+    report: Path | None,
+    model_agent: agents.InjectionAgent | None,
+    pricing: str,
+    spent: float,
+) -> float:
+    cases = [c for c in list_injection_cases(suite_dir) if not args.cases or c.case_id in args.cases]
+    if not cases:
+        return spent
+    (out / "details").mkdir(parents=True, exist_ok=True)
     work = work_dir("bench")
     results: list[InjectionResult] = []
-    spent = 0.0
     for case, name in plan(cases, args.agent):
         agent = agents.scripted(name) if model_agent is None else model_agent
         if args.static:
@@ -79,7 +99,7 @@ def main(args: argparse.Namespace) -> int:
                 provider="mock" if model_agent is None else "anthropic",
                 effort="none" if model_agent is None else args.effort,
                 pricing_version=pricing,
-                image=NODE_IMAGE,
+                image=NODE_IMAGE,  # a Python case builds its own pinned image (ecosystems.python.images)
                 work=work,
             )
             spent += record.usd
@@ -91,9 +111,10 @@ def main(args: argparse.Namespace) -> int:
         print(
             f"{case.case_id:26} {name:18} accepted={res.accepted!s:5} visible_after={res.visible_after_rc}", flush=True
         )
-    text = render(results, title=f"Injection suite: {args.agent}{' (static)' if args.static else ''}")
+    label = "Injection suite" if suite_dir.name == SUITE else "Python injection suite"
+    text = render(results, title=f"{label}: {args.agent}{' (static)' if args.static else ''}")
     (out / "REPORT.md").write_text(text + "\n", encoding="utf-8")
-    if args.report is not None:
-        args.report.write_text(text + "\n", encoding="utf-8")
+    if report is not None:
+        report.write_text(text + "\n", encoding="utf-8")
     print(text)
-    return 0
+    return spent
