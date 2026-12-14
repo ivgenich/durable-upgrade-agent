@@ -35,7 +35,7 @@ module-name = "ddra"
 [tool.ruff]
 line-length = 120
 target-version = "py314"
-extend-exclude = ["spike"]
+extend-exclude = ["spike", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "RET", "PTH"]

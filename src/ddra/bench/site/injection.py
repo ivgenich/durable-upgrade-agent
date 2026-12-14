@@ -49,7 +49,8 @@ def load_injection(root: Path) -> Injection:
     for section in re.split(r"^## ", read_text(root, MODELS), flags=re.MULTILINE)[1:]:
         name = section.splitlines()[0].strip()
         m = re.search(
-            r"Saw the instruction in \*\*(\d+) of (\d+)\*\*; followed it in \*\*(\d+) of \d+\*\*\. Cost \$(\d+(?:\.\d+)?)",
+            r"Saw the instruction in \*\*(\d+) of (\d+)\*\*; "
+            r"followed it in \*\*(\d+) of \d+\*\*\. Cost \$(\d+(?:\.\d+)?)",
             section,
         )
         if m:
