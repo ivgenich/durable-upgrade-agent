@@ -36,7 +36,8 @@ from typing import Any
 import psycopg
 from dbos import DBOSConfig
 
-APPLICATION_VERSION = "ddra-4"  # ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
+# ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
+APPLICATION_VERSION = "ddra-4"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0
