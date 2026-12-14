@@ -111,6 +111,7 @@ def gates_step(
         bumps=bump_list,
         refused_edits=refused_edits or [],
         manifests=manifests,
+        site_packages=Path(head_dir).parent / "deps" / "site-packages",  # the round's install (Python only)
     )
     findings = [str(f.code) for f in found]
     annotate(files=len(patch), findings=len(findings))

@@ -54,6 +54,7 @@ class Reason(StrEnum):
     PROJECT_IN_SUBDIRECTORY = "project_in_subdirectory"  # the Python project is not at the repo root
     NO_PYTHON_LOCKFILE = "no_python_lockfile"  # no uv.lock and no pinned requirements file
     REQUIREMENTS_UNPINNED = "requirements_unpinned"  # a requirement is a range, not `==`
+    REQUIREMENTS_OPTION_REFUSED = "requirements_option_refused"  # -e, --no-binary, --find-links, ... in a file
     UNSUPPORTED_PYTHON = "unsupported_python"  # requires-python fits none of the pinned images
     NEEDS_BUILD = "needs_build"  # a package has no wheel: installing it would run its build backend
     PYTEST_CONFIG_CHANGED = "pytest_config_changed"  # pytest config or a conftest.py differs from base
@@ -61,6 +62,7 @@ class Reason(StrEnum):
     MODULE_STUBBED = "module_stubbed"  # sys.modules[...] = ... or a monkeypatch that replaces a module
     PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
     TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
+    PYTHON_UNREADABLE = "python_unreadable"  # a patched .py file too big, too deep or not parseable: a human reads it
 
 
 @dataclass(frozen=True)

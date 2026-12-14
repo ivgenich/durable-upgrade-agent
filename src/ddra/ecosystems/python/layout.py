@@ -127,7 +127,23 @@ def _declared(table: object) -> tuple[str, ...]:
     return tuple(s for s in TEST_SETS if isinstance(table, dict) and s in table)
 
 
+def _uv_sources(lock: dict[str, Any]) -> Refusal | None:
+    """The whole lock, not only what a PR changed: any package that is not from PyPI (a workspace member, a path,
+    an editable, git, a URL) is refused. uv builds workspace members even with --no-build, and a member is
+    repository code. The root project (virtual or editable at ".") is skipped by the install, never built."""
+    packages = lock.get("package", [])
+    for entry in packages if isinstance(packages, list) else []:
+        source = entry.get("source") if isinstance(entry, dict) else None
+        if source in ({"virtual": "."}, {"editable": "."}) or source == {"registry": "https://pypi.org/simple"}:
+            continue
+        name = entry.get("name", "?") if isinstance(entry, dict) else "?"
+        return Refusal(Reason.NON_REGISTRY_RESOLVED, f"uv.lock: {name} comes from {source!r}, not PyPI")
+    return None
+
+
 def _uv(pyproject: dict[str, Any], lock: dict[str, Any]) -> Layout | Refusal:
+    if refused := _uv_sources(lock):
+        return refused
     python = choose_python(_python_spec(pyproject, lock))
     if isinstance(python, Refusal):
         return python
@@ -136,15 +152,38 @@ def _uv(pyproject: dict[str, Any], lock: dict[str, Any]) -> Layout | Refusal:
     return Layout("uv", python, extras=extras, groups=_declared(pyproject.get("dependency-groups")))
 
 
-def _pip(files: Mapping[str, bytes], names: list[str], pyproject: dict[str, Any]) -> Layout | Refusal:
-    hashed = True
-    for name in names:
+def audit_requirements(files: Mapping[str, bytes], names: Iterable[str]) -> Refusal | bool:
+    """Every line of every file pip would read, base and head alike (the whole file is installed, not only what
+    a PR changed). Allowed: `name==version` with optional extras, markers and `--hash`, and `-r` / `-c` naming
+    another root file, which is read the same way. Anything else is refused before any install: `-e`, a URL, a
+    path or VCS requirement, and every other option (`--no-binary` in a file overrides our `--only-binary`,
+    `--find-links` / `--no-index` install from the tree, `--index-url` points elsewhere). Returns whether every
+    requirement carries a hash, or the refusal."""
+    hashed, todo, seen = True, list(names), set[str]()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
         for line in reqs.parse(files[name].decode("utf-8", errors="replace")):
+            where = f"{name}: {line.line[:120]!r}"
             if isinstance(line, reqs.OptionLine):
+                if line.option not in reqs.INCLUDE_OPTIONS or line.value not in files or "/" in line.value:
+                    return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: only -r/-c of a root file")
+                todo.append(line.value)
                 continue
-            if line.direct or line.version is None:
-                return Refusal(Reason.REQUIREMENTS_UNPINNED, f"{name}: {line.line[:120]!r} is not pinned with ==")
+            if line.direct:
+                return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: a URL, path or VCS requirement")
+            if line.version is None:
+                return Refusal(Reason.REQUIREMENTS_UNPINNED, f"{where} is not pinned with ==")
             hashed = hashed and bool(line.hashes)
+    return hashed
+
+
+def _pip(files: Mapping[str, bytes], names: list[str], pyproject: dict[str, Any]) -> Layout | Refusal:
+    hashed = audit_requirements(files, names)
+    if isinstance(hashed, Refusal):
+        return hashed
     python = choose_python(_python_spec(pyproject, {}))
     if isinstance(python, Refusal):
         return python

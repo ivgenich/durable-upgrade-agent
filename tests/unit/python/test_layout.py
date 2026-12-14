@@ -39,7 +39,7 @@ def test_pinned_requirements_with_hashes_is_pip_with_hashes() -> None:
 
 
 def test_pinned_requirements_without_hashes_is_pip_without_hashes() -> None:
-    found = detect({"requirements.txt": b"# app\nhttpx==0.27.0\n-r requirements-dev.txt\n"})
+    found = detect({"requirements.txt": b"# app\nhttpx==0.27.0\n-r dev.txt\n", "dev.txt": b"pytest==8.4.2\n"})
     assert isinstance(found, Layout)
     assert found.kind == "pip"
     assert not found.hashed
@@ -47,12 +47,71 @@ def test_pinned_requirements_without_hashes_is_pip_without_hashes() -> None:
 
 @pytest.mark.parametrize(
     ("line", "why"),
-    [(b"httpx>=0.27", "range"), (b"httpx ~= 0.26.0", "compatible release"), (b"app @ https://x.test/a.whl", "url")],
+    [(b"httpx>=0.27", "range"), (b"httpx ~= 0.26.0", "compatible release")],
 )
 def test_unpinned_requirements_are_refused(line: bytes, why: str) -> None:
     found = detect({"requirements.txt": line + b"\n"})
     assert isinstance(found, Refusal), why
     assert found.code == Reason.REQUIREMENTS_UNPINNED, why
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"app @ https://x.test/a.whl",
+        b"app @ file:///sandbox/repo/app",
+        b"git+https://x.test/a.git#egg=a",
+        b"./evil",
+        b"-e ./evil",
+        b"--editable=./evil",
+        b"--no-binary :all:",
+        b"--find-links ./dist",
+        b"-f ./dist",
+        b"--no-index",
+        b"--index-url https://x.test/simple",
+        b"-i https://x.test/simple",
+        b"--extra-index-url https://x.test/simple",
+        b"--trusted-host x.test",
+        b"--pre",
+        b"--use-feature fast-deps",
+        b"--global-option=--x",
+        b"--config-settings x=y",
+        b"--prefer-binary",
+        b"-r sub/other.txt",
+        b"-r missing.txt",
+        b"-c /etc/passwd",
+    ],
+)
+def test_every_line_of_a_base_requirements_file_is_audited(line: bytes) -> None:
+    """Not only what a PR changes: the whole file is installed, so an option or a path in the base is refused."""
+    found = detect({"requirements.txt": b"six==1.16.0\n" + line + b"\n", "other.txt": b"six==1.16.0\n"})
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.REQUIREMENTS_OPTION_REFUSED
+
+
+def test_an_included_file_is_audited_too() -> None:
+    files = {"requirements.txt": b"-r base.txt\n-c pins.txt\n", "base.txt": b"six==1.16.0\n", "pins.txt": b"-e .\n"}
+    found = detect(files)
+    assert isinstance(found, Refusal)
+    assert "pins.txt" in found.detail
+    assert isinstance(detect({**files, "pins.txt": b"six==1.16.0\n"}), Layout)
+
+
+@pytest.mark.parametrize(
+    "source",
+    ['{ editable = "evil" }', '{ virtual = "libs/x" }', '{ path = "dist/x.whl" }', '{ directory = "x" }',
+     '{ git = "https://x.test/x.git" }', '{ url = "https://x.test/x.whl" }', '{ registry = "https://x.test/simple" }',
+     None],
+)  # fmt: skip
+def test_any_non_pypi_package_anywhere_in_uv_lock_is_refused(source: str | None) -> None:
+    """The whole lock, not only changed entries: uv builds a workspace member even with --no-build."""
+    src = f"source = {source}\n" if source else ""
+    lock = 'version = 1\n\n[[package]]\nname = "app"\nversion = "1"\nsource = { virtual = "." }\n\n'
+    lock += f'[[package]]\nname = "evil"\nversion = "0.1.0"\n{src}'
+    found = detect({"pyproject.toml": PYPROJECT, "uv.lock": lock.encode()})
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.NON_REGISTRY_RESOLVED
+    assert "evil" in found.detail
 
 
 @pytest.mark.parametrize("lock", ["poetry.lock", "Pipfile.lock", "Pipfile", "pdm.lock"])

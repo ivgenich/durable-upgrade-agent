@@ -70,26 +70,34 @@ CHECK_ENV: tuple[tuple[str, str], ...] = (
 )
 # Left out of the install volume at any depth (defence in depth: uv and pip are also told to read no config file).
 INSTALL_SKIP = frozenset({"uv.toml", "pip.conf", "pip.ini", ".python-version", ".npmrc"})
+# The install's working directory: not the repo, so nothing there is on sys.path (with `-I` as well).
+INSTALL_WORKDIR = "/tmp"  # noqa: S108 - the container's own private tmpfs
 MAX_SNAPSHOT_BYTES = 2 * 1024**3
 MAX_SNAPSHOT_ENTRIES = 300_000
 
 
 def install_command(layout: Layout, proxy_url: str) -> str:
-    """The install command for this layout. Every argument is ours or a name the layout check accepted."""
+    """The install command for this layout. Every argument is ours or a name the layout check accepted. It runs
+    with its working directory outside the repo (INSTALL_WORKDIR) and every Python in isolated mode (`-I`: no
+    cwd, PYTHONPATH or user site on sys.path), so no repository module (a root `venv.py` or `logging.py`) is
+    imported by venv or pip; files are named by absolute path. uv skips every workspace member and the root
+    (`--no-install-workspace`). `--no-sources` is not passed: uv 0.13.13 refuses it with `--frozen`, and under
+    `--frozen` the lock alone decides the sources anyway (every non-PyPI source in it is refused by the layout)."""
     if layout.kind == "uv":
         sets = [f"--extra {e}" for e in layout.extras] + [f"--group {g}" for g in layout.groups]
         uv = (
-            "uv sync --frozen --no-install-project --no-build --no-python-downloads --python /usr/local/bin/python3 "
+            f"uv sync --project {REPO_DIR} --frozen --no-install-project --no-install-workspace "
+            "--no-build --no-python-downloads --python /usr/local/bin/python3 "
             f"--default-index {INDEX_URL} {' '.join(sets)}"
         ).strip()
         return f"{uv} && rm -rf {VOLUME_MOUNT}/.uv-cache"
-    files = " ".join(f"-r {_quoted(f)}" for f in layout.requirement_files)
+    files = " ".join(f"-r {REPO_DIR}/{_quoted(f)}" for f in layout.requirement_files)
     hashes = "--require-hashes --no-deps " if layout.hashed else ""
     pip = (
-        f"{VENV}/bin/python -m pip --isolated install --no-input --disable-pip-version-check --no-cache-dir "
+        f"{VENV}/bin/python -I -m pip --isolated install --no-input --disable-pip-version-check --no-cache-dir "
         f"--index-url {INDEX_URL} --proxy {proxy_url} --only-binary=:all: {hashes}{files}"
     )
-    return f"python3 -m venv {VENV} && {pip}"
+    return f"python3 -I -m venv {VENV} && {pip}"
 
 
 def _quoted(name: str) -> str:
@@ -138,6 +146,7 @@ def install(tree: CanonicalTree, *, run_id: str, snapshot_dir: Path, timeout_s: 
             network=egress.network,
             run_id=run_id,
             env=INSTALL_ENV + egress.env,
+            workdir=INSTALL_WORKDIR,
         )
         done = run(spec)
         log = egress.records()

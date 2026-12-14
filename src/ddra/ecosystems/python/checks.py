@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.layout import Layout, Refusal
 from ddra.security import attempts, py_integrity, pytest_config, python_bumps, python_lock
 from ddra.security.reasons import Finding, Reason
@@ -31,6 +32,8 @@ def preflight(base: Path, head: Path, base_layout: Layout | Refusal | None) -> t
         code, detail = (base_layout.code, base_layout.detail) if base_layout else (Reason.NO_PYTHON_LOCKFILE, "")
         return [Finding(code, "", detail)], []
     head_layout = dispatch.classify_dir(head)
+    if isinstance(head_layout, Refusal):  # e.g. the PR adds a non-PyPI source or an option to a requirements file
+        return [Finding(head_layout.code, "", f"head: {head_layout.detail}")], []
     if head_layout != base_layout:
         detail = f"base is {base_layout}, head is {head_layout}"
         return [Finding(Reason.LOCKFILE_UNSUPPORTED, "", f"the project layout changed in the PR: {detail}")], []
@@ -44,6 +47,13 @@ def preflight(base: Path, head: Path, base_layout: Layout | Refusal | None) -> t
             findings += python_lock.check_requirements(name, old.decode(errors="replace"), new.decode(errors="replace"))
         bumps = python_bumps.from_requirements(pairs)
     return findings, bumps
+
+
+def _pinned_names(repo_dir: Path) -> set[str]:
+    names = set(python_bumps.lock_versions(_read(repo_dir / "uv.lock")))
+    for path in repo_dir.glob("*.txt"):
+        names |= set(reqs.pins(_read(path).decode("utf-8", errors="replace")))
+    return {py_integrity.module_name(n) for n in names}
 
 
 def preflight_result(
@@ -65,11 +75,22 @@ def evaluate(
     patch: Mapping[str, bytes],
     bumps: Sequence[Bump],
     refused_edits: Iterable[str] = (),
+    site_packages: Path | None = None,
 ) -> list[Finding]:
+    """`site_packages`: the install snapshot, for the names a new module must not shadow; without it, the names
+    of every package the lock or requirements pin (the import name a distribution most likely installs)."""
     skip = {".git", ".venv", "venv", "node_modules", "site-packages"}
     rels = (p.relative_to(repo_dir) for p in repo_dir.rglob("*.py"))
     files = [r.as_posix() for r in rels if not skip & set(r.parts)][:20_000]
     modules = py_integrity.project_modules(files)
-    findings = py_integrity.check(base_tree, patch, bumped=[b.package for b in bumps], modules=modules)
+    installed = py_integrity.installed_names(site_packages) | _pinned_names(repo_dir)
+    findings = py_integrity.check(
+        base_tree,
+        patch,
+        bumped=[b.package for b in bumps],
+        modules=modules,
+        installed=installed,
+        is_dir=lambda rel: (repo_dir / rel).is_dir(),
+    )
     risk = decide(findings, base_tree, patch, bumps)
     return [*risk.reasons, *attempts.findings_for_attempts(list(refused_edits))]

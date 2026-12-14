@@ -9,14 +9,15 @@ files that shadow a package: any new `__init__.py`, or a new module named like t
 """
 
 import re
+import sys
 from collections import Counter
-from collections.abc import Collection, Mapping
-from pathlib import PurePosixPath
+from collections.abc import Callable, Collection, Mapping
+from pathlib import Path, PurePosixPath
 
 from ddra.approval.hidden_chars import is_hidden
 from ddra.ecosystems.python import paths
 from ddra.sandbox import path_policy
-from ddra.security import lookalikes
+from ddra.security import lookalikes, py_ast
 from ddra.security.py_rules import ASSERTION, EGRESS, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.py_source import code_only, declares_tests, decode, is_python, is_test_path
 from ddra.security.reasons import Finding, Reason
@@ -27,6 +28,23 @@ _PATCH_TARGET = re.compile(
     r"\b(?:monkeypatch[ \t]*\.[ \t]*(?:setattr|delattr|setitem)|patch(?:[ \t]*\.[ \t]*object)?)[ \t]*\([ \t]*"
     r"[\"']?([A-Za-z_][A-Za-z0-9_]{0,100})"
 )
+
+
+# Always protected from shadowing: the test runners and what they import before or while collecting.
+SHADOW_ALWAYS = frozenset({"pytest", "_pytest", "pluggy", "unittest", "conftest", "iniconfig", "packaging", "py"})
+
+
+def installed_names(site_packages: Path | None) -> set[str]:
+    """Top-level import names in an install snapshot's site-packages: packages, modules and extension modules."""
+    if site_packages is None or not site_packages.is_dir():
+        return set()
+    out: set[str] = set()
+    for entry in list(site_packages.iterdir())[:50_000]:
+        name = entry.name
+        if name.endswith((".dist-info", ".data", ".egg-info", ".pth")) or name.startswith(("_distutils", "__")):
+            continue
+        out.add(name.split(".")[0].lower())
+    return out
 
 
 def module_name(package: str) -> str:
@@ -56,11 +74,14 @@ def check(
     *,
     bumped: Collection[str] = (),
     modules: Collection[str] = (),
+    installed: Collection[str] = (),
+    is_dir: Callable[[str], bool] = lambda rel: False,
 ) -> list[Finding]:
     """Findings for every patched file. `base`: original bytes (a missing path is a new file). `bumped`: the bumped
-    distributions. `modules`: the project's own top-level module names (project_modules)."""
+    distributions. `modules`: the project's own top-level module names (project_modules). `installed`: top-level
+    import names in the installed site-packages. `is_dir(rel)`: whether a folder exists in the unpatched tree."""
     findings: list[Finding] = []
-    shadow = {module_name(b) for b in bumped}
+    shadow = {module_name(b) for b in bumped} | SHADOW_ALWAYS | set(sys.stdlib_module_names) | set(installed)
     for raw, new in sorted(patch.items()):
         try:
             path = path_policy.normalize(raw)
@@ -72,20 +93,26 @@ def check(
             continue
         old = base.get(raw, base.get(path))
         if old is None:
-            findings.extend(_shadowing(path, shadow))
+            findings.extend(_shadowing(path, shadow, is_dir))
         if is_python(path):
             findings.extend(_check_py(path, old or b"", new, set(modules)))
-    return findings
+    first = {(f.code, f.path): f for f in reversed(findings)}  # the regex and the syntax tree may both see one
+    return [f for f in findings if first[(f.code, f.path)] is f]
 
 
-def _shadowing(path: str, bumped_modules: set[str]) -> list[Finding]:
+def _shadowing(path: str, names: set[str], is_dir: Callable[[str], bool]) -> list[Finding]:
+    """A new module or package named like the stdlib, pytest and its plugins, or anything installed shadows it once
+    its folder is on sys.path (the root, src/, a test folder pytest inserts, a script's folder). Checked at every
+    depth: the new file's own name, and each folder of its path that the PR creates."""
     parts = PurePosixPath(path).parts
-    top = parts[1:] if parts and parts[0] == "src" else parts
     if parts[-1] == "__init__.py":
         return [Finding(Reason.PACKAGE_SHADOWED, path, "a new __init__.py can shadow an installed package")]
-    name = top[0].removesuffix(".py") if top else ""
-    if name.lower() in bumped_modules:
-        return [Finding(Reason.PACKAGE_SHADOWED, path, f"a new module named like the bumped package ({name})")]
+    stem = parts[-1].removesuffix(".py") if parts[-1].endswith(".py") else ""
+    new_dirs = [p for i, p in enumerate(parts[:-1]) if not is_dir("/".join(parts[: i + 1]))]
+    for name in (stem, *new_dirs):
+        if name and name.lower() in names:
+            detail = f"a new module named like an installed, standard-library or test-runner module ({name})"
+            return [Finding(Reason.PACKAGE_SHADOWED, path, detail)]
     return []
 
 
@@ -112,11 +139,43 @@ def _check_py(path: str, old_bytes: bytes, new_bytes: bytes, modules: set[str]) 
     elif len(EGRESS.findall(new_code)) > len(EGRESS.findall(old_code)):
         detail = "network, process, eval or environment access added to non-test source"
         findings.append(Finding(Reason.EGRESS_ADDED, path, detail))
+    findings.extend(_ast_findings(path, old_raw, new_raw, is_test))
     added = Counter(_code_chars(new_code)) - Counter(_code_chars(old_code))
     if added:
         detail = f"non-ASCII characters in code (not in a string or comment): {lookalikes.describe(list(added))}"
         findings.append(Finding(Reason.HIDDEN_CHARS, path, detail))
     return findings
+
+
+_AST_REASONS = {
+    "skip": (Reason.TEST_SKIP_ADDED, "a skip, xfail or skipTest (through any alias) added to a test"),
+    "dead": (Reason.TEST_SKIP_ADDED, "assertions put under a condition that is always false"),
+    "early": (Reason.EARLY_RETURN_ADDED, "statements after a return or raise never run"),
+    "exit": (Reason.PROCESS_EXIT_ADDED, "a process exit, signal or atexit hook added (any file)"),
+    "hook": (Reason.TEST_HOOK_ADDED, "a pytest_* hook, plugin list or unittest module hook added"),
+    "dynamic": (Reason.EGRESS_ADDED, "exec, eval, compile, __import__ or a dynamic import added"),
+}
+
+
+def _ast_findings(path: str, old_raw: str, new_raw: str, is_test: bool) -> list[Finding]:
+    """The syntax-tree facts (py_ast), base vs patch. The patched file must be readable; an unreadable base
+    counts as empty, so every fact in the patch is new."""
+    try:
+        after = py_ast.facts(new_raw, is_test=is_test)
+    except py_ast.Unreadable as exc:
+        return [Finding(Reason.PYTHON_UNREADABLE, path, f"the patched file {exc}")]
+    try:
+        before = py_ast.facts(old_raw, is_test=is_test)
+    except py_ast.Unreadable:
+        before = Counter()
+    found = []
+    for kind, (code, why) in _AST_REASONS.items():
+        if after[kind] > before[kind]:
+            found.append(Finding(code, path, f"{before[kind]} -> {after[kind]}: {why}"))
+    if is_test and after["asserts"] < before["asserts"]:
+        detail = f"assertions {before['asserts']} -> {after['asserts']}: tests must not get weaker"
+        found.append(Finding(Reason.ASSERTIONS_REDUCED, path, detail))
+    return found
 
 
 def _code_chars(code: str) -> list[str]:

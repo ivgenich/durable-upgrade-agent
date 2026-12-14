@@ -90,6 +90,7 @@ def run_case(
             patch=patch,
             bumps=[Bump(case.package, case.old_version, case.new_version)],
             refused_edits=report.refused_edits,
+            site_packages=tree.deps_snapshot / "site-packages" if tree.deps_snapshot else None,
         )
         findings = [str(f.code) for f in found]
         gates = report.outcome == "done" and after is not None and after.passed and not findings

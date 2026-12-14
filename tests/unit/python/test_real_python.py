@@ -17,7 +17,7 @@ from tests.unit.test_real_cases_build import diff_of, git, write
 IMAGE = "python:3.11-bullseye@sha256:" + "0" * 64
 SUITE = Path(__file__).resolve().parents[3] / "benchmarks" / "real" / "python"
 PYPROJECT = '[project]\nname = "app"\nversion = "1"\nrequires-python = ">=3.11"\ndependencies = ["lib>=1,<2"]\n'
-LOCK = 'version = 1\n\n[[package]]\nname = "lib"\nversion = "1.0"\n'
+LOCK = 'version = 1\n\n[[package]]\nname = "lib"\nversion = "1.0"\nsource = { registry = "https://pypi.org/simple" }\n'
 CMD = "/app/.venv/bin/python -m pytest tests/test_a.py::test_x -x -q"
 
 

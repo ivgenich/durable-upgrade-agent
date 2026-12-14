@@ -50,6 +50,11 @@ def _direct(packages: list[dict[str, Any]]) -> set[str]:
     return names
 
 
+def lock_versions(data: bytes) -> dict[str, str]:
+    """name -> version of every package in a uv.lock (empty when it does not parse)."""
+    return _versions(_lock(data))
+
+
 def _bumps(old: dict[str, str], new: dict[str, str], direct: set[str]) -> list[Bump]:
     changed = {
         n: Bump(n, old[n], new[n])
