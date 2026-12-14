@@ -13,6 +13,9 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PushPolicy = Literal["approve_first", "auto"]
+Ingest = Literal["webhook", "poll"]
+SecretSource = Literal["env", "keychain"]
+SandboxRuntime = Literal["runc", "runsc"]
 # Written by `ddra-setup-app` (App id, slug, key path, webhook secret); `.env` and the environment override it.
 CONFIG_DIR = Path.home() / ".config" / "ddra"
 SETUP_ENV_FILE = CONFIG_DIR / "ddra.env"
@@ -52,7 +55,46 @@ class Settings(BaseSettings):
     check_work_bytes: int = Field(default=2 * 1024**3, ge=256 * 1024**2)
     max_concurrent_checks: int = Field(default=1, gt=0)
 
-    @field_validator("github_private_key_path", "github_app_slug", "webhook_secret", "anthropic_api_key", mode="before")
+    # --- Running on one Mac (docs/OPERATIONS.md) ---
+    # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists DDRA_REPOS itself every
+    # DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
+    ingest: Ingest = "webhook"
+    repos: str = ""  # comma list of owner/name, read in poll mode
+    poll_s: float = Field(default=180.0, ge=10)
+    # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
+    # ran against this database (app/poller.py). A PR that already has a run is still followed.
+    poll_start_max_age_h: float = Field(default=72.0, gt=0)
+    # How long a sandbox call waits for Docker Desktop after `open -a Docker` (sandbox/docker_host.py).
+    docker_start_s: float = Field(default=120.0, gt=0)
+    # runc: Docker's default. runsc: gVisor for the check containers; Docker must have it registered.
+    sandbox_runtime: SandboxRuntime = "runc"
+    # env: secrets from the environment and env files. keychain: from the macOS Keychain (core/keychain.py).
+    secrets: SecretSource = "env"
+    # The App private key itself (PEM). Only filled from the Keychain; DDRA_GITHUB_PRIVATE_KEY_PATH is the file form.
+    github_private_key: SecretStr | None = None
+
+    @property
+    def repo_list(self) -> tuple[str, ...]:
+        """DDRA_REPOS as a tuple, blanks and repeats dropped, order kept."""
+        names = (r.strip() for r in self.repos.split(","))
+        return tuple(dict.fromkeys(r for r in names if r))
+
+    @field_validator("repos")
+    @classmethod
+    def _repos_are_owner_name(cls, value: str) -> str:
+        for name in (r.strip() for r in value.split(",")):
+            if name and (name.count("/") != 1 or name.startswith("/") or name.endswith("/")):
+                raise ValueError(f"DDRA_REPOS entries must be owner/name, not {name!r}")
+        return value
+
+    @field_validator(
+        "github_private_key_path",
+        "github_app_slug",
+        "webhook_secret",
+        "anthropic_api_key",
+        "github_private_key",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         """A blank value passed in code (not only from env) is unset too: '' must never become Path('.')."""
@@ -61,19 +103,20 @@ class Settings(BaseSettings):
 
 def missing_for_service(settings: Settings) -> list[str]:
     """What the webhook service cannot run without, as setting names. Empty: ready."""
-    missing = [
-        name
-        for name, value in (
-            ("DDRA_GITHUB_APP_ID", settings.github_app_id),
-            ("DDRA_GITHUB_PRIVATE_KEY_PATH", settings.github_private_key_path),
-            ("DDRA_GITHUB_APP_SLUG", settings.github_app_slug),
-            ("DDRA_WEBHOOK_SECRET", settings.webhook_secret),
-            ("ANTHROPIC_API_KEY", settings.anthropic_api_key),
-        )
-        if value is None
+    key_set = settings.github_private_key_path or settings.github_private_key
+    needed: list[tuple[str, object]] = [
+        ("DDRA_GITHUB_APP_ID", settings.github_app_id),
+        ("DDRA_GITHUB_PRIVATE_KEY_PATH", key_set),
+        ("DDRA_GITHUB_APP_SLUG", settings.github_app_slug),
+        ("ANTHROPIC_API_KEY", settings.anthropic_api_key),
     ]
+    if settings.ingest == "webhook":  # poll mode has no endpoint, so nothing to sign
+        needed.insert(3, ("DDRA_WEBHOOK_SECRET", settings.webhook_secret))
+    else:
+        needed.append(("DDRA_REPOS", settings.repo_list or None))
+    missing = [name for name, value in needed if value is None]
     key = settings.github_private_key_path
-    if key is not None and not key.is_file():
+    if settings.github_private_key is None and key is not None and not key.is_file():
         missing.append(f"DDRA_GITHUB_PRIVATE_KEY_PATH (no file at {key})")
     return missing
 

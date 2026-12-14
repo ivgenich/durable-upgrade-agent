@@ -239,6 +239,10 @@ sandbox, e2e and kill tests instead of skipping them (CI sets it). `ddra-bench r
 
 ## Running it
 
+**On your own Mac** (no public URL, no hosting cost): polling instead of webhooks, launchd agents, Keychain
+secrets, nightly backups and alerts. See [docs/OPERATIONS.md](docs/OPERATIONS.md) to set it up and
+[docs/RUNBOOK.md](docs/RUNBOOK.md) for when something breaks.
+
 **Settings.** `ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): environment
 variables first, then `.env` in the working directory, then `~/.config/ddra/ddra.env`. Every setting, with its
 default, is listed in `.env.example`; a blank value means the default. `ANTHROPIC_API_KEY` may sit in `.env`: it is

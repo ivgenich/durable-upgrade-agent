@@ -1,0 +1,61 @@
+"""Alert conditions, checked every 5 minutes by the `com.ddra.alert` agent, each sent as a notification at once:
+
+- a stuck run (not finished, no step for 2 hours);
+- spend over 80% of DDRA_BUDGET_USD_PER_DAY in the last 24 hours (no cap set: no spend alert);
+- the service down: no heartbeat for over 30 minutes, or none ever.
+
+The same alert is not repeated within REPEAT_S; the sent log is a small JSON file next to the backups.
+"""
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ddra.mac.report import DOWN_AFTER_S, Summary
+
+SPEND_SHARE = 0.8
+REPEAT_S = 6 * 3600.0
+FORGET_S = 7 * 24 * 3600.0
+
+
+@dataclass(frozen=True)
+class Alert:
+    key: str  # what makes two alerts "the same one"
+    text: str
+
+
+def check(s: Summary, *, now: datetime | None = None) -> list[Alert]:
+    day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+    out = [
+        Alert(f"stuck:{r.run_id}", f"Run stuck in {r.state} for {r.idle_s / 3600:.1f} h: {r.run_id}") for r in s.stuck
+    ]
+    cap = s.daily_cap_usd
+    if cap and s.spend_usd >= SPEND_SHARE * cap:
+        share = s.spend_usd / cap
+        out.append(Alert(f"spend:{day}", f"Spend ${s.spend_usd:.2f} is {share:.0%} of the ${cap:.2f} daily cap"))
+    if s.beat is None:
+        out.append(Alert("down:never", "No heartbeat: ddra-serve has never run against this database"))
+    elif s.beat.age_s > DOWN_AFTER_S:
+        out.append(
+            Alert(
+                f"down:{s.beat.started_at.isoformat()}",
+                f"ddra-serve is down: no heartbeat for {s.beat.age_s / 60:.0f} min",
+            )
+        )
+    return out
+
+
+def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
+    """The alerts not sent within REPEAT_S, and record them as sent now. Entries older than FORGET_S are dropped."""
+    try:
+        sent: dict[str, float] = json.loads(log.read_text())
+    except FileNotFoundError, ValueError:
+        sent = {}
+    sent = {k: t for k, t in sent.items() if now - t < FORGET_S}
+    fresh = [a for a in alerts if now - sent.get(a.key, -REPEAT_S - 1) > REPEAT_S]
+    for a in fresh:
+        sent[a.key] = now
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps(sent, indent=1, sort_keys=True))
+    return fresh

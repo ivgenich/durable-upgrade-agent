@@ -1,0 +1,142 @@
+"""The last 24 hours for one person: runs by end state, spend, errors, stuck runs, and whether the service is alive.
+
+A run is stuck when it is not finished and nothing recorded a step for STUCK_AFTER_S (2 h). A live run records a
+step at least every wait poll (15 min at most) and during a repair round every model call and check, so 2 h of
+silence means nothing is running it. Steps are read from DBOS's own tables (schema `dbos`, the run's workflow and
+its child rounds); the run row's own updated_at counts too.
+"""
+
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from ddra.storage import heartbeat
+from ddra.storage.db import Conn
+
+DAY_S = 24 * 3600
+STUCK_AFTER_S = 2 * 3600
+DOWN_AFTER_S = 30 * 60
+
+
+@dataclass(frozen=True)
+class StuckRun:
+    run_id: str
+    state: str
+    idle_s: float
+
+
+@dataclass
+class Summary:
+    ended: dict[str, int] = field(default_factory=dict)  # end state -> runs that ended in the window
+    active: dict[str, int] = field(default_factory=dict)  # state -> runs not finished
+    spend_usd: float = 0.0
+    daily_cap_usd: float | None = None
+    errors: dict[str, int] = field(default_factory=dict)  # "FAILED <reason>" / "inbox dead" -> count
+    stuck: list[StuckRun] = field(default_factory=list)
+    beat: heartbeat.Beat | None = None
+
+    @property
+    def alive(self) -> bool:
+        return self.beat is not None and self.beat.age_s <= DOWN_AFTER_S
+
+
+def _to_float(value: object) -> float:
+    return float(value) if isinstance(value, (Decimal, int, float)) else 0.0
+
+
+def _has_dbos(conn: Conn) -> bool:
+    row = conn.execute("SELECT to_regclass('dbos.operation_outputs') IS NOT NULL").fetchone()
+    return bool(row and row[0])
+
+
+def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRun]:
+    if _has_dbos(conn):
+        last_step = (
+            "(SELECT max(coalesce(o.completed_at_epoch_ms, o.started_at_epoch_ms)) FROM dbos.operation_outputs o"
+            # A child's id is `<run id>-<n>`. A prefix test, not LIKE: run ids hold `_` (repo names), a LIKE wildcard.
+            " WHERE o.workflow_uuid = r.run_id OR starts_with(o.workflow_uuid, r.run_id || '-'))"
+        )
+        status = "(SELECT w.updated_at FROM dbos.workflow_status w WHERE w.workflow_uuid = r.run_id)"
+        last = f"greatest(r.updated_at, to_timestamp({last_step} / 1000.0), to_timestamp({status} / 1000.0))"
+    else:
+        last = "r.updated_at"
+    rows = conn.execute(
+        f"SELECT run_id, state, idle FROM (SELECT r.run_id, r.state, EXTRACT(EPOCH FROM now() - {last}) AS idle"  # noqa: S608 - fixed SQL
+        " FROM repair_runs r WHERE NOT r.terminal) t WHERE idle > %s ORDER BY idle DESC",
+        (stuck_after_s,),
+    ).fetchall()
+    return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
+
+
+def gather(
+    conn: Conn, *, daily_cap_usd: float | None = None, window_s: float = DAY_S, stuck_after_s: float = STUCK_AFTER_S
+) -> Summary:
+    out = Summary(daily_cap_usd=daily_cap_usd)
+    since = "now() - make_interval(secs => %s)"
+    for state, n in conn.execute(
+        f"SELECT state, count(*) FROM repair_runs WHERE terminal AND updated_at > {since} GROUP BY state",  # noqa: S608
+        (window_s,),
+    ).fetchall():
+        out.ended[str(state)] = int(str(n))
+    for state, n in conn.execute("SELECT state, count(*) FROM repair_runs WHERE NOT terminal GROUP BY state"):
+        out.active[str(state)] = int(str(n))
+    row = conn.execute(f"SELECT coalesce(sum(usd), 0) FROM usage_records WHERE created_at > {since}", (window_s,))  # noqa: S608
+    out.spend_usd = _to_float((row.fetchone() or (0,))[0])
+    errors: Counter[str] = Counter()
+    for state, reason in conn.execute(
+        f"SELECT state, coalesce(reason_code, '') FROM repair_runs WHERE terminal AND updated_at > {since}"  # noqa: S608
+        " AND (state = 'FAILED' OR reason_code LIKE 'internal_error%%' OR reason_code LIKE 'workflow_%%')",
+        (window_s,),
+    ).fetchall():
+        errors[f"{state} {reason}".strip()] += 1
+    dead = conn.execute(f"SELECT count(*) FROM webhook_inbox WHERE dead_at > {since}", (window_s,)).fetchone()  # noqa: S608
+    if dead and int(str(dead[0])):
+        errors["inbox delivery dead"] = int(str(dead[0]))
+    out.errors = dict(errors)
+    out.stuck = stuck_runs(conn, stuck_after_s)
+    out.beat = heartbeat.last(conn)
+    conn.commit()
+    return out
+
+
+def _counts(d: dict[str, int]) -> str:
+    return ", ".join(f"{k} {v}" for k, v in sorted(d.items())) or "none"
+
+
+def service_line(s: Summary) -> str:
+    if s.beat is None:
+        return "service: no heartbeat yet (it has never run against this database)"
+    minutes = s.beat.age_s / 60
+    word = "alive" if s.alive else "DOWN"
+    return (
+        f"service: {word}, last heartbeat {minutes:.0f} min ago ({s.beat.version}, {s.beat.ingest}, pid {s.beat.pid})"
+    )
+
+
+def spend_line(s: Summary) -> str:
+    cap = f" of the ${s.daily_cap_usd:.2f} daily cap" if s.daily_cap_usd else " (no daily cap set)"
+    return f"spend: ${s.spend_usd:.2f}{cap}"
+
+
+def as_text(s: Summary) -> str:
+    lines = [
+        "ddra, last 24 hours",
+        service_line(s),
+        f"runs ended: {_counts(s.ended)}",
+        f"runs in flight: {_counts(s.active)}",
+        spend_line(s),
+        f"errors: {_counts(s.errors)}",
+        f"stuck runs (no step for 2 h): {len(s.stuck) or 'none'}",
+    ]
+    lines += [f"  {r.run_id} {r.state}, idle {r.idle_s / 3600:.1f} h" for r in s.stuck]
+    return "\n".join(lines)
+
+
+def one_line(s: Summary) -> str:
+    """For a notification: short enough to read at a glance."""
+    ended = sum(s.ended.values())
+    alive = "alive" if s.alive else "DOWN"
+    return (
+        f"{alive}; {ended} runs ended, {sum(s.active.values())} in flight; ${s.spend_usd:.2f} spent; "
+        f"{sum(s.errors.values())} errors; {len(s.stuck)} stuck"
+    )

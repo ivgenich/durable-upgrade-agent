@@ -6,10 +6,10 @@ from typing import Any
 import httpx
 
 from tests.fakes import rest_shapes as shape
-from tests.fakes import routes_archive, routes_observe
+from tests.fakes import routes_archive, routes_observe, routes_poll
 from tests.fakes.github_state import IssueComment, Repo
 from tests.fakes.journal import parse_op_key
-from tests.fakes.wire import Ctx, Handler, error, json_response, not_found, page_of, read_json
+from tests.fakes.wire import Ctx, Handler, error, json_response, next_page, not_found, page_of, read_json
 
 _REPO = r"/repos/(?P<owner>[^/]+)/(?P<repo>[^/]+)"
 
@@ -61,7 +61,8 @@ def list_comments(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.
         return not_found()
     since = request.url.params.get("since", "")
     found = [c for c in repo.comments.get(number, []) if c.created_at >= since]
-    return json_response(200, [shape.comment(repo, number, c) for c in page_of(request, found)])
+    body = [shape.comment(repo, number, c) for c in page_of(request, found)]
+    return json_response(200, body, next_page(request, len(found)))
 
 
 def create_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
@@ -116,7 +117,8 @@ def list_reviews(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.R
     number = int(p["number"])
     if repo is None or number not in repo.pulls:
         return not_found()
-    return json_response(200, [shape.review(r) for r in page_of(request, repo.reviews.get(number, []))])
+    reviews = repo.reviews.get(number, [])
+    return json_response(200, [shape.review(r) for r in page_of(request, reviews)], next_page(request, len(reviews)))
 
 
 def create_ref(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
@@ -149,6 +151,7 @@ ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("PATCH", "rest.edit_comment", re.compile(rf"{_REPO}/issues/comments/(?P<id>\d+)"), edit_comment),
     ("GET", "rest.list_reviews", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)/reviews"), list_reviews),
     *routes_observe.ROUTES,
+    *routes_poll.ROUTES,
     *routes_archive.ROUTES,
 ]
 

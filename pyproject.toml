@@ -23,6 +23,7 @@ ddra-bench = "ddra.bench.cli:main"
 ddra-live = "ddra.live.run_pr:main"
 ddra-setup-app = "ddra.live.setup_app:main"
 ddra-serve = "ddra.app.serve:main"
+ddra-mac = "ddra.mac.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

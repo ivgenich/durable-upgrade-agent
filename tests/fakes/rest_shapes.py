@@ -59,9 +59,14 @@ def ref(repo: Repo, branch: str, sha: str) -> dict[str, Any]:
 
 def pull(repo: Repo, pr: PullRequest) -> dict[str, Any]:
     repo_obj = {"full_name": repo.full_name, "name": repo.name, "owner": user(repo.owner)}
+    head = repo.commits.get(pr.head_sha)
     return {
+        "id": pr.id or 900_000 + pr.number,
         "number": pr.number,
-        "state": "open",
+        "state": pr.state,
+        "updated_at": head.date if head else None,
+        "created_at": pr.created_at
+        or (head.date if head else None),  # the fake's PRs change only when their head moves
         "title": pr.title,
         "html_url": f"{WEB}/{repo.full_name}/pull/{pr.number}",
         "user": user(pr.author),
