@@ -2,7 +2,7 @@ from itertools import pairwise
 
 import pytest
 
-from ddra.workflows.states import TERMINAL, IllegalTransitionError, State, check_transition
+from ddra.core.states import TERMINAL, IllegalTransitionError, State, check_transition
 
 
 def test_happy_path_is_allowed() -> None:

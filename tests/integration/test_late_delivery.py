@@ -4,10 +4,10 @@ from typing import Any
 
 import pytest
 
+from ddra.core.states import State
 from ddra.storage import inbox, runs
 from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import drain
-from ddra.workflows.states import State
 
 pytestmark = pytest.mark.integration
 

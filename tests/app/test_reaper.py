@@ -3,9 +3,10 @@
 import pytest
 
 from ddra.app.drainer import SUCCESSOR_GRACE_S, Drainer
+from ddra.core.states import IllegalTransitionError, State
 from ddra.storage import runs
 from ddra.storage.db import Conn
-from ddra.workflows.states import IllegalTransitionError, State
+from ddra.workflows import run_endings
 from tests.app.test_service import StubEngine, _db_url
 
 pytestmark = pytest.mark.integration
@@ -35,14 +36,14 @@ def _state(conn: Conn, run_id: str) -> State:
 def test_one_bad_row_does_not_stop_the_pass(conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = _run(conn, 11, "a1"), _run(conn, 12, "b1")
     engine = StubEngine(statuses={first.run_id: "ERROR", second.run_id: "CANCELLED"})
-    real = runs.end_after_error
+    real = run_endings.end_after_error
 
     def racy(c: Conn, run_id: str, reason: str, detail: str) -> tuple[State, str] | None:
         if run_id == first.run_id:
             raise IllegalTransitionError("ended between the read and the write")
         return real(c, run_id, reason, detail)
 
-    monkeypatch.setattr(runs, "end_after_error", racy)
+    monkeypatch.setattr(run_endings, "end_after_error", racy)
     cleaned: list[str] = []
     Drainer(_db_url(conn), engine, cleanup=cleaned.append).resume_active()
     assert _state(conn, first.run_id) is State.RECEIVED

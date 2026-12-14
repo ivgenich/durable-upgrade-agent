@@ -7,12 +7,12 @@ import pytest
 from dbos import DBOS
 
 from ddra.agent.mock_provider import MockProvider
+from ddra.core.states import State
 from ddra.github.errors import UnclearResponseError
 from ddra.pricing import load_prices
 from ddra.workflows import checkout_steps, durable_retry, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows import pr_workflow as wf
-from ddra.workflows.states import State
 
 PRE, OURS = "h1-pre-push", "c2-ours"
 

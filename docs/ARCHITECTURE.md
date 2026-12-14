@@ -27,7 +27,7 @@ Terms used below:
 | Drainer | Run the inbox processor every 5 s; about once a minute resume or reap runs and start missing successors. | `src/ddra/app/drainer.py` |
 | Engine | Start a workflow, wake it, read its status (DBOS in production, a stub in tests). | `src/ddra/app/engine.py` |
 | Runs table | One row per run; checks every state change and writes an audit event. | `src/ddra/storage/runs.py` |
-| State machine | The allowed states and moves. There is no merged state. | `src/ddra/workflows/states.py` |
+| State machine | The allowed states and moves. There is no merged state. | `src/ddra/core/states.py` |
 | PR workflow | The whole PR, from load to hand-over to a human. | `src/ddra/workflows/pr_workflow.py` |
 | Repair round | Install, see the failure, run the model loop, return the patch. A child workflow. | `src/ddra/workflows/repair_round.py` |
 | Round rebuild | Put back a wiped checkout or `node_modules` snapshot on replay; not a step, idempotent. | `src/ddra/workflows/round_rebuild.py` |

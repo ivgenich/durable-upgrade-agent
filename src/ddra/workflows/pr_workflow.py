@@ -13,6 +13,7 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.core import failpoints
 from ddra.core.images import TEST_CMD
+from ddra.core.states import State
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
@@ -22,7 +23,6 @@ from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
-from ddra.workflows.states import State
 from ddra.workflows.step_trace import bind_run
 from ddra.workflows.waits import wait_for
 

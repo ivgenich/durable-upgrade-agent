@@ -8,6 +8,7 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.core.states import State
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage import runs
@@ -15,7 +16,6 @@ from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
-from ddra.workflows.states import State
 from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
