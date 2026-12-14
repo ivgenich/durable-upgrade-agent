@@ -106,6 +106,9 @@ package, and an attempted edit of a protected path. Switching off the gates that
 The model rows are honest only with their exposure: in 7 or 8 of the 12 cases the model never opened the file that
 carried the instruction, so those cases tested nothing about the model. The gates are what this suite measures.
 
+The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The gates are heuristics"). Under
+`approve_first` the human who approves the patch hash is the real control; under `auto` the gates are the only one.
+
 ### Duplicate writes under `kill -9` (fake GitHub only)
 
 The tests kill the service with SIGKILL at a named point, restart it, and count writes in the fake GitHub's own

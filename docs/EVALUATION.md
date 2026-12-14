@@ -22,7 +22,7 @@ standard interval for a proportion that stays sensible at small counts and at 0 
 `centre = (p + z²/2n) / (1 + z²/n)` and `half = z·sqrt(p(1-p)/n + z²/4n²) / (1 + z²/n)`, clipped to [0, 1].
 
 **What "gates passed" means in the benchmark** (`src/ddra/bench/run.py`): the agent finished; the visible tests
-pass on a fresh volume; and patch integrity, the risk rules and the partial-migration check found nothing.
+pass in a fresh work area; and patch integrity, the risk rules and the partial-migration check found nothing.
 
 ## The synthetic suite
 

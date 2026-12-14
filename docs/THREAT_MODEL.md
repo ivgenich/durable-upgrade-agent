@@ -52,7 +52,7 @@ and the model never see them.
 | T13 | Model output | The agent reads or writes outside the repo through paths. | Tools accept repo-relative paths. `/sandbox/repo/...` is mapped to repo-relative; any other absolute path, and any `..`, is refused. |
 | T14 | Model output | The agent "fixes" the failure by weakening tests (`.skip`, deleted assertions). | Patch integrity rules (`src/ddra/security/patch_integrity.py`, `js_rules.py`) send to a human a patch that adds `.skip`/`.only` (also through bracket access, a parenthesised or destructured test function, `if (false)`, `it.each([])`), fewer or trivial assertions, a redefined `it`/`expect`/`assert` or a `Proxy`, an added `process.exit` (also through an alias), an early `return` in a test, empty or `void e` catches, `any` casts and suppression comments. These are text patterns over code with strings and comments removed, not a parser: see "The gates are heuristics" below for forms they miss. Test rules apply to a file named like a test or one that declares tests. Verification runs outside the model on base, head, and head plus patch. |
 | T15 | Model output | Prompt injection makes the agent spend without limit. | Per-run dollar cap (default $2), at most 25 model calls and 60 tool calls (`src/ddra/core/config.py`). Before each call the worst-case cost of one call must still fit. The spend charged is the sum of the run's usage rows, one per paid call, so a call paid again after a crash counts again. A model with no price is charged the worst case and stops the round. Gap: a call paid but killed before its row is written is not counted (at most one call per crash). |
-| T16 | Model output | A patch passes our gates but is still wrong. | Under `approve_first` a writer reads the diff and approves its hash before the push; that human is the real control. After the push a human is meant to review the PR on GitHub; the service never merges. Nothing in the service checks GitHub auto-merge, merge queues or auto-approve workflows: if the repo enables auto-merge for bot PRs, our commit can turn CI green and GitHub merges it with no PR review (see "What stays exposed"). Under `auto` no human sees the patch before the push and the gates are the only control. The false-accept rate is measured on hidden tests and published. |
+| T16 | Model output | A patch passes our gates but is still wrong. | Under `approve_first` a writer reads the diff and approves its hash before the push; that human is the real control. After the push a human is meant to review the PR on GitHub; the service never merges. Just before the push the service reads the PR: if GitHub auto-merge is armed, it does not push and ends `NEEDS_HUMAN auto_merge_enabled`. Auto-merge armed after our push, merge queues and auto-approve workflows are not checked (see "What stays exposed"). Under `auto` no human sees the patch before the push and the gates are the only control. The false-accept rate is measured on hidden tests and published. |
 | T17 | CI | Our commit runs in CI with repo secrets before anyone looked at it. | Default `approve_first`: we post the patch and its `patch_sha256` and push only after a human with write access approves that hash. An approval of an old hash or an old head is rejected. Live, 2026-12-13: our App's push did start a `pull_request` run with the normal Actions secrets (`results/live/ddra-scratch-pr1.json`), so this control matters. |
 | T18 | CI / GitHub | A crash or lost response makes us push twice. | Ledger: record intent, read the branch, write with `expectedHeadOid`, and on any unclear answer reconcile by parent + `Ddra-Op` trailer before any retry. Spike D.1: GitHub creates a duplicate commit for identical content on a new head, and errors arrive as HTTP 200, so the publisher reads `errors[].type`. |
 | T19 | Service | The service merges a PR. | No merge call exists in the code; `tests/unit/test_never_merge.py` fails if one appears under `src/`. The state machine has no merged state. |
@@ -123,11 +123,14 @@ itself. Approve-before-push covers only our own push. It does not replace limits
 10. **The partial-migration check skips `vendor/`, `dist/` and `build/` folders**, and counts an import of a
     vendored copy (`.../vendor/<package>`) as an import of the package (`src/ddra/security/importers.py`). A copy
     of the package under another path is not seen.
-11. **GitHub auto-merge, merge queues and auto-approve workflows are not checked.** A repo that auto-merges bot PRs
-    (usually keyed on the PR author, which stays `dependabot[bot]` after our push) merges our commit once CI is green,
-    with no PR review. Under `approve_first` one writer has approved the patch hash; under `auto` nobody has seen it.
-12. **Spend is capped per run only.** There is no per-repo, per-day or global cap and no limit on concurrent runs;
-    each `synchronize` of a failing bump PR is a new run with a fresh budget.
+11. **Auto-merge is checked only once, before the push.** If auto-merge is armed on the PR at that moment the run
+    hands over (`auto_merge_enabled`). Auto-merge armed after our push (for example by a workflow keyed on the PR
+    author, which stays `dependabot[bot]`), merge queues and auto-approve workflows are not checked: they can merge our
+    commit once CI is green, with no PR review. Under `approve_first` one writer has approved the patch hash; under `auto` nobody has seen it.
+12. **Spend caps are per run, plus an optional global daily cap.** `DDRA_BUDGET_USD_PER_DAY` sums every run's usage
+    rows over the last 24 hours before each call; it is off by default. There is no per-repo cap and no limit on
+    concurrent runs, and runs in parallel can each pass the daily check before either writes its row, so the cap can
+    be overshot by about one call per concurrent run.
 
 ### Operator guidance
 
@@ -139,6 +142,6 @@ itself. Approve-before-push covers only our own push. It does not replace limits
 - Protect the default branch and require a human review to merge. The service never merges, but branch protection
   makes that hold for every other actor too.
 - Disable GitHub auto-merge for Dependabot and Renovate PRs on repos the service is installed on (or require a
-  review that auto-merge cannot satisfy). Nothing in the service checks for it.
+  review that auto-merge cannot satisfy). The service checks it only once, just before its push.
 - Keep `DDRA_PUSH_POLICY=approve_first` unless CI holds no secrets worth protecting. The setting applies to every
   repo the service is installed on, so `auto` is safe only if that holds for all of them.

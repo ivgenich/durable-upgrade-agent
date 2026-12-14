@@ -226,13 +226,15 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
   `npm ci --ignore-scripts --no-audit --no-fund` runs there, with npm's user and global config pointed at two paths
   that cannot exist on the read-only root, so only npm's defaults (the public registry) apply. `node_modules` is then copied out to a host
   folder that the agent's `read_file` and `search_code` can read; the copy is capped at 2 GB and 300,000 entries.
-  Each test run (`run_check`) gets a **fresh disk volume**: canonical tree plus edits plus a copy of `node_modules`,
-  removed afterwards. (A tmpfs volume was tried: it empties when the helper that filled it exits.) Each file a test
-  writes is capped at 512 MiB by `--ulimit fsize`. The volume is mounted at `/sandbox` and the repo at `/sandbox/repo`,
-  because some tests write to `../`.
+  Each test run (`run_check`) runs in one container with no disk volume of its own: the canonical tree plus edits
+  arrives as a tar on stdin and is unpacked, with `node_modules` copied from the run's read-only deps volume, into a
+  **4 GiB tmpfs** at `/sandbox` (the repo at `/sandbox/repo`, because some tests write to `../`). The tmpfs counts
+  against the container's memory limit, so nothing a test writes reaches the Docker disk. Each file is also capped at
+  512 MiB by `--ulimit fsize`. Docker's own failure (exit 125) or a work area that cannot be prepared raises
+  `SandboxInfraError`, never a test failure.
 - **Container.** User 10001, `--cap-drop ALL`, `no-new-privileges`, read-only root, a 768 MB `/tmp`, 512 pids,
-  3 GB memory, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
-  `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`.
+  3 GB memory for install; 3 GiB plus the 4 GiB work tmpfs for a check, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
+  `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`, pinned by digest (`src/ddra/core/images.py`).
 - **Network.** Repo code always runs with `--network none`. The install runs on a per-run internal macvlan network
   whose only way out is a per-run proxy that tunnels `CONNECT registry.npmjs.org:443` and logs each request
   (`src/ddra/sandbox/egress_proxy.py`; limits in [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that copy files use
@@ -271,7 +273,7 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 |---|---|
 | One Python process (`ddra-serve`, FastAPI + uvicorn) | Webhook endpoint, drainer, DBOS workflows and steps, agent loop, canonical tree, publisher. Holds the GitHub App key path and tokens. |
 | Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (`src/ddra/storage/schema.sql`). `evidence` keeps what verification saw (base/head/patched check results, the patch hashes, the gate findings), each row also named in the run's audit events. |
-| Docker on the same host | Install and test containers, plus `alpine:3.23` helpers for volumes. Started through the `docker` CLI, never a shell. |
+| Docker on the same host | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |
 | `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. |
