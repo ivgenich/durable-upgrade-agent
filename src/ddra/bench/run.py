@@ -19,7 +19,7 @@ from ddra.bench.provenance import code_version
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
-from ddra.sandbox import checks
+from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
@@ -60,10 +60,13 @@ def run_case(
     started = datetime.now(UTC)
     tree = CanonicalTree.from_dir(case.repo_dir)
     counter = {"n": 0}
+    work_bytes = check_limits.REAL_SUITE_WORK_BYTES if suite == "real" else None  # promptfoo: ~2.5 GB node_modules
 
     def run_check(t: CanonicalTree = tree) -> CheckResult:
         counter["n"] += 1
-        return checks.run_check(t, run_id=run_id, check_no=counter["n"], image=image, command=test_cmd)
+        return checks.run_check(
+            t, run_id=run_id, check_no=counter["n"], image=image, command=test_cmd, work_bytes=work_bytes
+        )
 
     try:
         installed = checks.install(tree, run_id=run_id, image=image, snapshot_dir=work / run_id)

@@ -50,8 +50,10 @@ The service never merges a pull request. GitHub has no "write but not merge" per
 - The run state machine has no merged state. The last success state is `APPROVED_AWAITING_HUMAN_MERGE`.
 
 Operators should still protect the default branch and require a human review, so the rule holds for every actor.
-Just before its push the service refuses a PR with GitHub auto-merge armed (`auto_merge_enabled`). It does not watch
-for auto-merge armed later, merge queues or auto-approve workflows: on a repo that auto-merges bot PRs, our commit
-can be merged by GitHub once CI is green, with no PR review. Disable auto-merge for Dependabot
+The service hands a PR with GitHub auto-merge armed to a human (`auto_merge_enabled`): it reads the state just
+before its push, on every CI and review poll, and when an `auto_merge_enabled` webhook arrives. That is detection,
+not prevention. Handing over does not disarm auto-merge, so GitHub still merges our commit when CI goes green, with
+no PR review; without the webhook the next poll can be up to 15 minutes away under `ddra-serve`. Merge queues and
+auto-approve workflows are not checked. Disable auto-merge for Dependabot
 and Renovate PRs there, or require a review that auto-merge cannot satisfy.
 A code path that merges, or a way to trigger one, is a security bug. Please report it.

@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # Spend of all runs together over the last 24 hours, from usage_records. None: no such cap.
     budget_usd_per_day: float | None = Field(default=None, gt=0)
     work_dir: Path = Path(".cache")  # snapshots and run folders; never inside site-packages
+    # Each check's work area is a tmpfs (memory): size it for the largest node_modules (sandbox.check_limits).
+    check_work_bytes: int = Field(default=2 * 1024**3, ge=256 * 1024**2)
+    max_concurrent_checks: int = Field(default=1, gt=0)
 
     @field_validator("github_private_key_path", "github_app_slug", "webhook_secret", "anthropic_api_key", mode="before")
     @classmethod

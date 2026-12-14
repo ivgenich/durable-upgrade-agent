@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from ddra.security.lockfile_diff import check, check_variants
 from ddra.security.reasons import Reason
 
@@ -71,9 +73,37 @@ def test_resolved_must_be_the_tarball_of_the_package_it_installs() -> None:
     assert codes(lock({}), lock({"node_modules/lodash": swapped})) == [Reason.NON_REGISTRY_RESOLVED]
     scoped = {"resolved": R + "@types/node/-/node-20.0.0.tgz", "integrity": "sha512-x"}
     nested = {"resolved": R + "ms/-/ms-2.1.3.tgz", "integrity": "sha512-x"}
-    alias = {"name": "string-width", "resolved": R + "string-width/-/string-width-4.2.3.tgz", "integrity": "sha512-x"}
-    head = {"node_modules/@types/node": scoped, "node_modules/a/node_modules/ms": nested, "node_modules/sw-cjs": alias}
+    head = {"node_modules/@types/node": scoped, "node_modules/a/node_modules/ms": nested}
     assert codes(lock({}), lock(head)) == []
+
+
+def alias(version: str, name: str = "string-width") -> dict[str, str]:
+    return {"name": name, "resolved": f"{R}{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz", "integrity": "sha512-x"}
+
+
+def test_a_new_alias_goes_to_a_human_and_a_bumped_one_does_not() -> None:
+    # L3: `"name": "@evil/payload"` in a lock entry used to let that package's tarball in under another's name.
+    assert codes(lock({}), lock({"node_modules/lodash": alias("9.9.9", "@evil/payload")})) == [
+        Reason.NON_REGISTRY_RESOLVED
+    ]
+    base = lock({"node_modules/sw-cjs": alias("4.2.2")})
+    assert codes(base, lock({"node_modules/sw-cjs": alias("4.2.3")})) == []
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        "lodash/-/%2e%2e/%2e%2e/@evil/payload/-/payload-9.9.9.tgz",
+        "lodash/-/%2E%2E/%2E%2E/@evil/payload/-/payload-9.9.9.tgz",
+        "lodash/-/../../@evil/payload/-/payload-9.9.9.tgz",
+        "lodash/../@evil/payload/-/payload-9.9.9.tgz",
+        "lodash/-/lodash-4.17.21.tgz?x=/../../evil",
+        "lodash/-/lodash-4.17.21.tgz#../evil",
+    ],
+)
+def test_a_resolved_url_that_walks_out_of_its_package_is_flagged(resolved: str) -> None:
+    entry = {"resolved": R + resolved, "integrity": "sha512-x"}
+    assert codes(lock({}), lock({"node_modules/lodash": entry})) == [Reason.NON_REGISTRY_RESOLVED]
 
 
 def test_a_shrinkwrap_in_the_head_is_flagged(tmp_path: Path) -> None:

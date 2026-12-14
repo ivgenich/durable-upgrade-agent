@@ -14,7 +14,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import egress_proxy, volumes
+from ddra.sandbox import check_limits, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -41,7 +41,6 @@ INSTALL_ENV = (
 )
 INSTALL_TIMEOUT_S = 600
 CHECK_TIMEOUT_S = 300
-WORK_TMPFS_BYTES = 4 * 1024**3  # repo + node_modules + whatever the tests write, in total
 SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
 _DEPS_MOUNT = "/deps"
 
@@ -127,7 +126,7 @@ def run_check(
     command: str,
     timeout_s: int = CHECK_TIMEOUT_S,
     output_limit: int = OUTPUT_LIMIT,
-    work_bytes: int = WORK_TMPFS_BYTES,
+    work_bytes: int | None = None,  # None: check_limits.work_bytes() (DDRA_CHECK_WORK_BYTES)
 ) -> CheckResult:
     """Run `command` on tree + agent edits with no network, in a work area that disappears with the container."""
     if tree.deps_snapshot is None:
@@ -141,10 +140,11 @@ def run_check(
         network="none",
         workdir=VOLUME_MOUNT,
         run_id=run_id,
-        work_tmpfs_bytes=work_bytes,
+        work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
         stdin=volumes.tree_tar(tree, with_edits=True),
     )
-    done = run(spec)
+    with check_limits.slot():  # process-wide: each check holds its work area in memory
+        done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
     return _result(done, output_limit)

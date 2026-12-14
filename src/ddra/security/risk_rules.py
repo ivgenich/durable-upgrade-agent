@@ -11,6 +11,7 @@ A 0-100 score invites tuning without evidence; hard rules are testable (docs/DEC
         `patch_bytes_too_large`, `hidden_chars_added`; see security.diff_limits): nobody can approve bytes they
         were not shown.
 Everything else is `ok`. `ok` never means "merge": a human still reviews the PR.
+The findings come from security.gates.evaluate, the one composition of the gates; this module only decides.
 """
 
 import difflib
@@ -19,7 +20,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ddra.security import diff_limits, lockfile_diff, patch_integrity, scripts_check
+from ddra.security import diff_limits
 from ddra.security.reasons import Finding, Reason
 
 MAX_FILES = 10
@@ -57,29 +58,6 @@ class Bump:
 class Decision:
     verdict: Verdict
     reasons: tuple[Finding, ...]
-
-
-@dataclass(frozen=True)
-class GateInput:
-    """Everything the gates read. Lock and package.json bytes are the bump PR's base and head versions."""
-
-    base_tree: Mapping[str, bytes]
-    patch: Mapping[str, bytes]
-    base_lock: bytes
-    head_lock: bytes
-    base_pkg: bytes
-    head_pkg: bytes
-    bumps: Sequence[Bump]
-
-
-def assess(inp: GateInput) -> Decision:
-    """Run the three checks, then apply the four rules."""
-    findings = [
-        *patch_integrity.check(dict(inp.base_tree), dict(inp.patch)),
-        *lockfile_diff.check(inp.base_lock, inp.head_lock),
-        *scripts_check.check(inp.base_pkg, inp.head_pkg),
-    ]
-    return decide(findings, inp.base_tree, inp.patch, inp.bumps)
 
 
 def decide(

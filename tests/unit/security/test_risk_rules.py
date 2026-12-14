@@ -1,14 +1,14 @@
 import json
+from pathlib import Path
 
 import pytest
 
+from ddra.security import gates
 from ddra.security.reasons import Finding, Reason
 from ddra.security.risk_rules import (
     MAX_CHANGED_LINES,
     Bump,
-    GateInput,
     Verdict,
-    assess,
     changed_lines,
     decide,
     is_major,
@@ -69,19 +69,15 @@ def test_is_major(old: str, new: str, major: bool) -> None:
     assert is_major(old, new) is major
 
 
-def test_assess_runs_all_three_checks() -> None:
-    inp = GateInput(
+def test_the_gate_composition_runs_all_three_checks_then_the_rules(tmp_path: Path) -> None:
+    findings = gates.evaluate(
+        repo_dir=tmp_path,
         base_tree={"test/a.js": b"it('x', f)\n"},
         patch={"test/a.js": b"it.only('x', f)\n"},
-        base_lock=LOCK,
-        head_lock=b"nope",
-        base_pkg=PKG,
-        head_pkg=json.dumps({"scripts": {"test": "true"}}).encode(),
         bumps=[Bump("express", "4.21.0", "5.0.0")],
+        manifests=gates.Manifests(LOCK, b"nope", PKG, json.dumps({"scripts": {"test": "true"}}).encode()),
     )
-    decision = assess(inp)
-    assert decision.verdict is Verdict.NEEDS_HUMAN
-    assert [f.code for f in decision.reasons] == [
+    assert [f.code for f in findings] == [
         Reason.TEST_SKIP_ADDED,
         Reason.LOCKFILE_MALFORMED,
         Reason.SCRIPTS_CHANGED,

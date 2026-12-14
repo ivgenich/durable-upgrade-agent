@@ -51,6 +51,11 @@ def test_close_wakes_the_waiting_run() -> None:
     assert route("pull_request", _pr("closed")).action == "wake_run"
 
 
+def test_auto_merge_armed_wakes_the_run_at_once() -> None:
+    decision = route("pull_request", _pr("auto_merge_enabled"))
+    assert (decision.action, decision.pr_number) == ("wake_run", 7)
+
+
 @pytest.mark.parametrize("event", ["check_suite", "check_run", "workflow_run", "pull_request_review"])
 def test_signals_wake(event: str) -> None:
     assert route(event, {"repository": {"full_name": "o/r"}}).action == "wake_run"

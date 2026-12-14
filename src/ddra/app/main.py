@@ -17,6 +17,7 @@ from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.runtime_factory import build_runtime
 from ddra.core.config import Settings, require_service
+from ddra.sandbox import check_limits
 from ddra.sandbox.sweep import sweep
 from ddra.storage.db import Conn, apply_schema, connect
 from ddra.workflows.runtime import Runtime
@@ -39,6 +40,7 @@ def create_app(
     sweeper: Callable[[Conn], object] = sweep,
 ) -> FastAPI:
     cfg = settings or Settings()
+    check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
     eng = engine or DBOSEngine(cfg, runtime_factory)

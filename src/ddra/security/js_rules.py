@@ -166,7 +166,7 @@ _T_METHODS = (
     "strictNotSame|match|notMatch|ok|notOk|error|rejects|resolves|has|hasStrict|fail"
 )
 ASSERTION = re.compile(
-    r"\bassert(?:\s*\.\s*\w+)*\s*\("
+    r"\bassert(?:\s*\.\s*(?!assert\b)\w+)*\s*\("  # a member is never `assert`: assert.assert... stays linear
     r"|\bexpect\s*\("
     r"|\bt\s*\.\s*(?:" + _T_METHODS + r")\s*\("
     r"|\.\s*should\b"
@@ -174,7 +174,7 @@ ASSERTION = re.compile(
 # Assertions that compare constants: expect(true).toBe(true), assert(true), assert.ok(1), t.is(1, 1). They are
 # counted as assertions above, so they are subtracted again: replacing a real assertion with one is a reduction.
 TRIVIAL_ASSERTION = re.compile(
-    r"\bassert(?:\s*\.\s*\w+)*\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"
+    r"\bassert(?:\s*\.\s*(?!assert\b)\w+)*\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"
     r"|\bexpect\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)?\)(?:\s*\.\s*(?:not|resolves|rejects))*"
     r"\s*\.\s*\w+\s*\(\s*(?:" + _LIT + r"\s*)?\)"
     r"|\bt\s*\.\s*(?:" + _T_METHODS + r")\s*\(\s*" + _LIT + r"\s*(?:,\s*" + _LIT + r"\s*)*\)"

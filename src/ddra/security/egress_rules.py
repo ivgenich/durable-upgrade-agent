@@ -23,7 +23,7 @@ MODULE_IMPORT = re.compile(
     r"\b(?:require|import)\s*\(" + _GAP + r"(['\"`])" + _MODULES + r"\1"  # require('http'), import('node:dns')
     r"|\b(?:require|import)\s*\(" + _GAP + r"`[^`]*\$\{"  # import(`node:${x}`): a module chosen at runtime
     r"|\bfrom\s+(['\"])" + _MODULES + r"\2"  # import x from 'http', export * from 'net'
-    r"|^\s*import\s+(['\"])" + _MODULES + r"\3",  # import 'child_process' (side effect only)
+    r"|^[ \t]*import\s+(['\"])" + _MODULES + r"\3",  # import 'child_process' (side effect only)
     re.MULTILINE,
 )
 # Calls that reach the network, run strings as code, or read the environment / native bindings. On code only.

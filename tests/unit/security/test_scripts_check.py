@@ -74,3 +74,15 @@ def test_workspace_package_scripts_are_watched(tmp_path: Path) -> None:
         (root / "node_modules/b/package.json").write_text(json.dumps({"scripts": {"x": script}}))
     found = check_workspaces(base, head)
     assert [(f.code, f.path) for f in found] == [(Reason.SCRIPTS_CHANGED, "packages/a/package.json")]
+
+
+def test_more_nested_manifests_than_the_cap_fail_closed(tmp_path: Path) -> None:
+    # L3: past the cap the check used to stop silently, so a changed manifest sorted after 200 others passed.
+    from ddra.security.scripts_check import MAX_WORKSPACE_MANIFESTS
+
+    base, head = tmp_path / "base", tmp_path / "head"
+    for root in (base, head):
+        for i in range(MAX_WORKSPACE_MANIFESTS + 1):
+            (root / "aaa" / f"{i:03}").mkdir(parents=True)
+            (root / "aaa" / f"{i:03}" / "package.json").write_bytes(pkg())
+    assert [f.code for f in check_workspaces(base, head)] == [Reason.WORKSPACE_SCAN_INCOMPLETE]

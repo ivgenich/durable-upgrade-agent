@@ -192,3 +192,30 @@ def test_harness_and_hidden_files_are_refused(path: str) -> None:
 @pytest.mark.parametrize("path", ["src/db-setup.js", "src/config/jest.ts", "test/a.test.js", "src/presets.js"])
 def test_look_alike_source_files_stay_writable(path: str) -> None:
     assert write_refusal(path) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/test.js",
+        "__mocks__/lodash.js",
+        "src/__mocks__/fs.ts",
+        "cypress/support/e2e.js",
+        "test/setup/index.js",
+        "test/_setup.js",
+        "test/bootstrap.js",
+        "test/support/index.js",
+        "src/db.setup.ts",
+        "test/globals.teardown.mjs",
+    ],
+)
+def test_harness_by_place_is_refused(path: str) -> None:
+    # L4: files a runner loads around tests, named by where they live rather than what they are called.
+    assert write_refusal(path) is not None
+
+
+@pytest.mark.parametrize(
+    "path", ["lib/scripts/run.js", "test/helpers.js", "src/support.js", "test/support-matrix.test.js"]
+)
+def test_ordinary_files_near_harness_places_stay_writable(path: str) -> None:
+    assert write_refusal(path) is None

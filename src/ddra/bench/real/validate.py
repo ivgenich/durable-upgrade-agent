@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
-from ddra.sandbox import checks
+from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.docker_runner import docker, slugify
@@ -91,7 +91,10 @@ def _install(case: RealCase, tree: CanonicalTree, run_id: str, scratch: Path, ou
 
 
 def _check(tree: CanonicalTree, case: RealCase, run_id: str, no: int) -> Step:
-    return Step.of(checks.run_check(tree, run_id=run_id, check_no=no, image=case.image, command=case.test_cmd))
+    work = check_limits.REAL_SUITE_WORK_BYTES  # real repos: promptfoo's node_modules alone is ~2.5 GB
+    return Step.of(
+        checks.run_check(tree, run_id=run_id, check_no=no, image=case.image, command=case.test_cmd, work_bytes=work)
+    )
 
 
 def install_command(maxsockets: int | None) -> str:

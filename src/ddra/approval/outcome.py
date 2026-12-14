@@ -1,4 +1,5 @@
-"""The run's outcome, written over the proposal comment when the run ends: the proposal stops asking for approval.
+"""The run's outcome, put on top of the proposal comment when the run ends. The original proposal (diff and hash)
+stays below it unchanged, and the comment stops asking for approval.
 
 Only our own fixed text goes in: the end state, its reason code (filtered to code characters), and our commit sha.
 No model text, no repo content, no secrets.

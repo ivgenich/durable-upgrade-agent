@@ -29,8 +29,7 @@ from typing import Any
 import psycopg
 
 from ddra.github.event_router import Action, route
-from ddra.publish import ledger
-from ddra.storage import reopen_guard, runs
+from ddra.storage import own_commits, reopen_guard, runs
 from ddra.storage.db import Conn
 
 log = logging.getLogger(__name__)
@@ -124,7 +123,7 @@ def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
 
 def _route(conn: Conn, event: str, payload: dict[str, Any]) -> tuple[str, list[str]]:
     head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
-    decision = route(event, payload, is_our_commit=bool(head) and ledger.is_our_commit(conn, str(head)))
+    decision = route(event, payload, is_our_commit=bool(head) and own_commits.is_our_commit(conn, str(head)))
     run_ids: list[str] = []
     action: str = decision.action
     if decision.action == "start_run" and decision.pr_number is not None and decision.head_sha:

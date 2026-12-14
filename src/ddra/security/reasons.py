@@ -34,6 +34,7 @@ class Reason(StrEnum):
     SCRIPTS_CHANGED = "scripts_changed"
     PACKAGE_MANAGER_CHANGED = "package_manager_changed"
     ENGINES_CHANGED = "engines_changed"
+    WORKSPACE_SCAN_INCOMPLETE = "workspace_scan_incomplete"  # too many nested package.json files to check all
     # Registry config: a changed .npmrc can redirect installs or inject options.
     NPMRC_CHANGED = "npmrc_changed"
     # Risk rules.

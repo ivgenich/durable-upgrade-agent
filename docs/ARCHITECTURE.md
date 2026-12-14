@@ -228,12 +228,15 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
   folder that the agent's `read_file` and `search_code` can read; the copy is capped at 2 GB and 300,000 entries.
   Each test run (`run_check`) runs in one container with no disk volume of its own: the canonical tree plus edits
   arrives as a tar on stdin and is unpacked, with `node_modules` copied from the run's read-only deps volume, into a
-  **4 GiB tmpfs** at `/sandbox` (the repo at `/sandbox/repo`, because some tests write to `../`). The tmpfs counts
-  against the container's memory limit, so nothing a test writes reaches the Docker disk. Each file is also capped at
+  **tmpfs** at `/sandbox` (the repo at `/sandbox/repo`, because some tests write to `../`), 2 GiB by default
+  (`DDRA_CHECK_WORK_BYTES`; the real benchmark uses 4 GiB, promptfoo's `node_modules` alone is about 2.5 GB). The
+  tmpfs counts against the container's memory limit, so nothing a test writes reaches the Docker disk; it fills
+  memory instead, so checks run one at a time per process unless `DDRA_MAX_CONCURRENT_CHECKS` says otherwise
+  (`src/ddra/sandbox/check_limits.py`). Each file is also capped at
   512 MiB by `--ulimit fsize`. Docker's own failure (exit 125) or a work area that cannot be prepared raises
   `SandboxInfraError`, never a test failure.
 - **Container.** User 10001, `--cap-drop ALL`, `no-new-privileges`, read-only root, a 768 MB `/tmp`, 512 pids,
-  3 GB memory for install; 3 GiB plus the 4 GiB work tmpfs for a check, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
+  3 GB memory for install; 3 GiB plus the work tmpfs for a check, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
   `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`, pinned by digest (`src/ddra/core/images.py`).
 - **Network.** Repo code always runs with `--network none`. The install runs on a per-run internal macvlan network
   whose only way out is a per-run proxy that tunnels `CONNECT registry.npmjs.org:443` and logs each request

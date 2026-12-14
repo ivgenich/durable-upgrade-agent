@@ -44,7 +44,11 @@ def check_workspaces(base_dir: Path, head_dir: Path) -> list[Finding]:
     """The same check for every nested package.json (workspace packages), outside node_modules."""
     findings: list[Finding] = []
     nested = sorted(p for p in head_dir.rglob(PACKAGE_JSON) if "node_modules" not in p.relative_to(head_dir).parts)
-    for head_file in [p for p in nested if p.parent != head_dir][:MAX_WORKSPACE_MANIFESTS]:
+    nested = [p for p in nested if p.parent != head_dir]
+    if len(nested) > MAX_WORKSPACE_MANIFESTS:  # fail closed: an unchecked manifest is not a clean one
+        detail = f"{len(nested)} nested {PACKAGE_JSON} files; only {MAX_WORKSPACE_MANIFESTS} are checked"
+        findings.append(Finding(Reason.WORKSPACE_SCAN_INCOMPLETE, PACKAGE_JSON, detail))
+    for head_file in nested[:MAX_WORKSPACE_MANIFESTS]:
         rel = head_file.relative_to(head_dir).as_posix()
         base_file = base_dir / rel
         base = base_file.read_bytes() if base_file.is_file() else b"{}"

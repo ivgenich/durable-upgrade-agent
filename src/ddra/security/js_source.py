@@ -45,8 +45,12 @@ def has_test_path(path: str) -> bool:
     return any(p in TEST_DIRS for p in parts[:-1]) or bool(parts and _TEST_SUFFIX.search(parts[-1]))
 
 
-# A call of a test-runner function, not a method of the same name (`re.test(s)` is not a test).
-_TEST_CALL = re.compile(r"(?<![.\w$])(?:describe|context|suite|it|test|specify)\s*(?:\.\s*\w+\s*)*\(")
+# A call of a test-runner function, not a method of the same name (`re.test(s)` is not a test). After a chain's dot
+# at most two blanks are allowed, and a name preceded by a dot and up to two blanks cannot start a match, so every
+# chain member is a non-start: `it . it . it ...` is scanned once (linear), not once from each `it`.
+_TEST_CALL = re.compile(
+    r"(?<![.\w$])(?<!\.[ \t])(?<!\.[ \t]{2})(?:describe|context|suite|it|test|specify)(?:\s*\.[ \t]{0,2}\w+)*\s*\("
+)
 
 
 def has_test_calls(code: str) -> bool:
@@ -73,6 +77,7 @@ MAX_REGEX_CHARS = 1_000  # a longer `/.../` is read as division: scanning every 
 def _lex(src: str, i: int, out: list[str], depth: int) -> int:
     """Lex from `i`, appending code to `out`. At depth > 0 (inside `${`), stop after the `}` that closes it."""
     n, braces = len(src), 0
+    division_until = 0  # after a failed regex scan, a `/` up to where it stopped is division: no rescans (linear)
     while i < n:
         c = src[i]
         two = src[i : i + 2]
@@ -90,9 +95,15 @@ def _lex(src: str, i: int, out: list[str], depth: int) -> int:
             end = _string_end(src, i, c)
             out.append(c + c + "\n" * src.count("\n", i, end))
             i = end
-        elif c == "/" and _regex_may_start(out) and (regex_end := _regex_end(src, i)) is not None:
-            out.append("/r/")  # a regex literal: its quotes and slashes must not start a string or a comment
-            i = regex_end
+        elif c == "/" and i >= division_until and _regex_may_start(out):
+            regex_end, stopped = _regex_end(src, i)
+            if regex_end is None:
+                division_until = stopped
+                out.append(c)
+                i += 1
+            else:
+                out.append("/r/")  # a regex literal: its quotes and slashes must not start a string or a comment
+                i = regex_end
         else:
             if depth and c == "}" and braces == 0:
                 return i + 1
@@ -151,14 +162,14 @@ def _tail(out: list[str]) -> str:
     return "".join(out[max(0, k - _LOOKBACK + 1) : k + 1]).rstrip(_BLANKS)[-_LOOKBACK:] if k >= 0 else ""
 
 
-def _regex_end(src: str, start: int) -> int | None:
-    """Index just past a regex literal starting at `start` (and its flags), or None if the line ends first or it
-    runs past MAX_REGEX_CHARS."""
+def _regex_end(src: str, start: int) -> tuple[int | None, int]:
+    """(index just past a regex literal starting at `start` and its flags, or None if the line ends first or it runs
+    past MAX_REGEX_CHARS; index where the scan stopped)."""
     i, in_class, limit = start + 1, False, min(len(src), start + MAX_REGEX_CHARS)
     while i < limit:
         ch = src[i]
         if ch in LINE_TERMINATORS:
-            return None
+            return None, i
         if ch == "\\":
             i += 2
             continue
@@ -170,9 +181,9 @@ def _regex_end(src: str, start: int) -> int | None:
             i += 1
             while i < len(src) and (src[i].isalnum() or src[i] in "_$"):
                 i += 1
-            return i
+            return i, i
         i += 1
-    return None
+    return None, i
 
 
 def _string_end(src: str, start: int, quote: str) -> int:

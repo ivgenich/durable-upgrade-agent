@@ -7,6 +7,7 @@ Only entries that are new or changed in the head lockfile are checked: the base 
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ LOCKFILE = "package-lock.json"
 # npm installs from npm-shrinkwrap.json when it exists, ignoring package-lock.json: the gate would read one file
 # while `npm ci` installs from the other.
 SHRINKWRAP = "npm-shrinkwrap.json"
+_TARBALL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.tgz")  # the file part of a registry tarball URL
 
 
 def check(base_lock: bytes, head_lock: bytes) -> list[Finding]:
@@ -32,11 +34,11 @@ def check(base_lock: bytes, head_lock: bytes) -> list[Finding]:
         if not isinstance(entry, dict):
             findings.append(Finding(Reason.LOCKFILE_MALFORMED, key, "package entry is not an object"))
             continue
-        findings.extend(_check_entry(key, entry))
+        findings.extend(_check_entry(key, entry, _entry_name(base_pkgs.get(key))))
     return findings
 
 
-def _check_entry(key: str, entry: dict[str, Any]) -> list[Finding]:
+def _check_entry(key: str, entry: dict[str, Any], base_name: str | None) -> list[Finding]:
     found: list[Finding] = []
     if entry.get("hasInstallScript") is True:
         found.append(Finding(Reason.INSTALL_SCRIPT, key, "package declares install scripts"))
@@ -46,10 +48,20 @@ def _check_entry(key: str, entry: dict[str, Any]) -> list[Finding]:
     if entry.get("link") is True:
         found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, f"new or changed link to local path {resolved!r}"))
         return found
+    folder = key.rsplit("node_modules/", 1)[-1]
+    name = entry.get("name")
+    installs = name if isinstance(name, str) and name else folder
+    if installs != folder and installs != base_name:
+        # A new alias ("x": "npm:real@1") installs one package under another's name. Legitimate, but rare in a
+        # bump and exactly how a lock entry smuggles another tarball in, so it goes to a human. A bump of an alias
+        # the base already had (same name) is checked like any entry.
+        found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, f"new alias: installs {installs!r} as {folder!r}"))
     if not isinstance(resolved, str) or not resolved.startswith(REGISTRY_PREFIX):
         found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, f"resolved is {resolved!r}, not the npm registry"))
-    elif not resolved.startswith(f"{REGISTRY_PREFIX}{_name(key, entry)}/-/"):
-        detail = f"resolved is {resolved!r}, a registry tarball of another package than {_name(key, entry)!r}"
+    elif ".." in resolved or not _TARBALL.fullmatch(resolved.removeprefix(f"{REGISTRY_PREFIX}{installs}/-/")):
+        # npm's own form only: <registry>/<name>/-/<file>.tgz. No `..`, no percent escapes (%2e%2e is `..` to a
+        # URL parser), no query or fragment, and the tarball of the package the entry installs.
+        detail = f"resolved is {resolved!r}, not the registry tarball of {installs!r}"
         found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, detail))
     integrity = entry.get("integrity")
     if not isinstance(integrity, str) or not integrity.strip():
@@ -57,10 +69,10 @@ def _check_entry(key: str, entry: dict[str, Any]) -> list[Finding]:
     return found
 
 
-def _name(key: str, entry: dict[str, Any]) -> str:
-    """The registry name an entry installs: its `name` (an alias such as "x": "npm:real@1"), else its folder."""
-    name = entry.get("name")
-    return name if isinstance(name, str) and name else key.rsplit("node_modules/", 1)[-1]
+def _entry_name(entry: object) -> str | None:
+    """The `name` of a base lock entry, if it has one (an alias the base already trusts)."""
+    name = entry.get("name") if isinstance(entry, dict) else None
+    return name if isinstance(name, str) else None
 
 
 def check_variants(head_dir: Path) -> list[Finding]:

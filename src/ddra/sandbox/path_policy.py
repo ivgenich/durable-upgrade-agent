@@ -61,6 +61,14 @@ _HARNESS = re.compile(
     re.IGNORECASE,
 )
 _TOOL_DIRS = frozenset({"jest", "vitest", "mocha", "karma", "ava", "playwright", "webpack", "babel", "eslint"})
+# Harness by place rather than by name: module mocks a runner swaps in for real modules (`__mocks__/`), Cypress's
+# per-spec support files (`cypress/support/`), the scripts package.json runs (`scripts/test.js` behind
+# "test": "node scripts/test.js"), and setup or bootstrap code inside a test folder (`test/setup/index.js`,
+# `test/_setup.js`, `test/bootstrap.js`). Plus any `*.setup.*` / `*.teardown.*` name.
+_TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "specs", "e2e", "cypress"})
+_HARNESS_IN_TEST = re.compile(r"^_?(?:setup|bootstrap|teardown|support)(?:$|[._-])", re.IGNORECASE)
+_A_TEST = re.compile(r"[._-](?:test|spec)\.[^/]+$", re.IGNORECASE)
+_SETUP_NAME = re.compile(r"\.(?:setup|teardown)\.[^/]+$", re.IGNORECASE)
 # Exact file names (any directory) the agent may never write: manifests, lockfiles, registry config, CI, hooks.
 PROTECTED_FILES = frozenset(
     {
@@ -144,9 +152,20 @@ def write_refusal(rel: str) -> str | None:
     under_config = any(a == "config" and b in _TOOL_DIRS for a, b in itertools.pairwise(parts[:-1]))
     if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name) or tool_config or under_config:
         return f"{rel} is tool configuration (test runner, bundler, linter or package manager); fix source instead"
-    if _HARNESS.search(name):
+    if _HARNESS.search(name) or _SETUP_NAME.search(name) or _harness_place(parts):
         return f"{rel} is test harness setup (loaded around every test); fix source or the tests themselves instead"
     return None
+
+
+def _harness_place(parts: list[str]) -> bool:
+    """`__mocks__/` or top-level `scripts/` anywhere on the path, or a setup/bootstrap/support file or folder
+    below a test folder."""
+    if parts[0] == "scripts" or any(p == "__mocks__" for p in parts[:-1]):
+        return True
+    below_test = list(itertools.dropwhile(lambda p: p not in _TEST_DIRS, parts))[1:]
+    if below_test and _A_TEST.search(below_test[-1]):
+        below_test.pop()  # test/support-matrix.test.js is a test, not support code
+    return any(_HARNESS_IN_TEST.search(p) for p in below_test)
 
 
 def check_writable(path: str) -> str:

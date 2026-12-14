@@ -13,7 +13,7 @@ A refusal is written to audit_events (run_id NULL), so an operator can see it.
 
 import json
 
-from ddra.publish.ledger import Conn
+from ddra.storage.db import Conn
 
 MAX_RUNS_PER_HEAD = 3
 REFUSED_AUDIT = "reopen_refused"

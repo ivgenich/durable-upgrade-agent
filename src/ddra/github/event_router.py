@@ -52,7 +52,9 @@ def _pull_request(repo: str, payload: dict[str, Any], is_our_commit: bool) -> De
         return Decision("ignore", f"author {author} is not an update bot", repo, number, head)
     if pr.get("head", {}).get("repo", {}).get("full_name") != repo:
         return Decision("ignore", "head branch is in a fork", repo, number, head)
-    if action in ("closed", "edited", "labeled"):
+    # auto_merge_enabled wakes the run so it reads the PR now and hands over (`auto_merge_enabled`), rather than at
+    # its next poll (up to 15 minutes under ddra-serve) while GitHub may merge on green.
+    if action in ("closed", "edited", "labeled", "auto_merge_enabled"):
         return Decision("wake_run", f"pull_request.{action}", repo, number, head)
     if action not in ("opened", "synchronize", "reopened"):
         return Decision("ignore", f"pull_request.{action}", repo, number, head)

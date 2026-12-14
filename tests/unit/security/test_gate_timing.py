@@ -1,0 +1,19 @@
+"""R1/R2 and the regex audit: every gate stays fast on adversarial input. The gates run on the service's event
+threads, so one super-linear pattern (H1, R1) stalls every run. A regression shows up as this test timing out."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+WORKER = Path(__file__).with_name("gate_timing_worker.py")
+PER_INPUT_S = 2.0  # worst single input, all gates together (measured: about 0.2 s)
+TOTAL_S = 120  # the whole worker (measured: about 20 s); an exponential pattern never finishes
+
+
+def test_every_gate_is_fast_on_worst_case_inputs(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    done = subprocess.run(
+        [sys.executable, str(WORKER), str(tmp_path)], capture_output=True, text=True, timeout=TOTAL_S, check=True
+    )
+    took, _, which = done.stdout.strip().partition(" ")
+    assert float(took) < PER_INPUT_S, which

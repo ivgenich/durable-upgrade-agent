@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ddra.storage import own_commits
 from ddra.storage.db import Conn as Conn  # re-exported: older imports (and fixer-owned modules) still use it
 
 
@@ -95,8 +96,8 @@ def set_status(
 
 
 def is_our_commit(conn: Conn, sha: str) -> bool:
-    """The event router ignores pushes of commits we made ourselves."""
-    return conn.execute("SELECT 1 FROM action_ledger WHERE result_sha = %s", (sha,)).fetchone() is not None
+    """The event router ignores pushes of commits we made ourselves (the query lives in storage.own_commits)."""
+    return own_commits.is_our_commit(conn, sha)
 
 
 def for_run(conn: Conn, run_id: str) -> list[Entry]:

@@ -17,7 +17,7 @@ from ddra.security import scope
 from ddra.security.js_source import is_js, is_test_file
 from ddra.security.reasons import Finding, Reason
 
-_SPECIFIER = re.compile(r"""(?:require\(\s*|import\(\s*|\bfrom\s+|^\s*import\s+)(['"])([^'"\n]+)\1""", re.MULTILINE)
+_SPECIFIER = re.compile(r"""(?:require\(\s*|import\(\s*|\bfrom\s+|^[ \t]*import\s+)(['"])([^'"\n]+)\1""", re.MULTILINE)
 _SKIP_DIRS = frozenset({"node_modules", ".git", "vendor", "dist", "build", "coverage"})
 MAX_FILES = 5000
 

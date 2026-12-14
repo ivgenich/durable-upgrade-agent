@@ -38,7 +38,9 @@ TOOLS: list[dict[str, Any]] = [
             "Replace old_string with new_string in a file; old_string must occur exactly once. "
             "Only JS/TS source and test files (.js .cjs .mjs .ts .cts .mts .jsx .tsx) can be edited; config files "
             "(package.json, lockfiles, JSON/YAML, tsconfig, jest/vitest/webpack/eslint configs, .*rc files, CI, git, "
-            "hidden files and directories, test setup/teardown/preset files) cannot."
+            "hidden files and directories) cannot, nor can test harness files the policy recognises by name or "
+            "place (setup/teardown/preset files, __mocks__/, cypress/support/, scripts/, setup or bootstrap code "
+            "in a test folder). A refused edit says why."
         ),
         "input_schema": _schema(
             {"path": _STR, "old_string": _STR, "new_string": _STR}, ["path", "old_string", "new_string"]
