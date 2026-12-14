@@ -189,17 +189,6 @@
    "note": "yarn v1 workspace; large repo: install ~115 s; needs the workspace's own node_modules in the check"
   },
   {
-   "task_id": "decaporg__decap-cms__6305",
-   "package": "simple-git",
-   "old_version": "2.0.0",
-   "new_version": "3.0.0",
-   "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
-   "package_manager": "yarn",
-   "license": "MIT",
-   "set": "silent_break",
-   "note": "yarn v1 workspace; large repo: install ~98 s; manifest.patch lacks its final newline"
-  },
-  {
    "task_id": "matrix-org__matrix-js-sdk__4052",
    "package": "jwt-decode",
    "old_version": "3.1.2",
@@ -336,6 +325,10 @@
   {
    "task_id": "paularmstrong__onerepo__595",
    "reason": "Yarn Berry lockfile (`__metadata:` in yarn.lock): only yarn v1 is supported"
+  },
+  {
+   "task_id": "decaporg__decap-cms__6305",
+   "reason": "install refused: the bump's yarn.lock lists simple-git's dependency debug \"^4.3.3\" but has no debug@^4.3.3 entry, so yarn --frozen-lockfile fetches debug 4.4.3 live; the post-install check refuses a tarball yarn.lock does not pin"
   }
  ]
 }

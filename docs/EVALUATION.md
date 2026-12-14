@@ -1,7 +1,7 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 9 real DepBench cases (the paid run; 20 are validated now, 9 npm and 11 yarn v1) and 7
+false-accept numbers come from 9 real DepBench cases (the paid run; 19 are validated now, 9 npm and 10 yarn v1) and 7
 small synthetic cases, so they are too few to be a tight rate; each comes with its interval. The duplicate-write
 numbers come from a fake GitHub that counts every write itself, plus 4 live kills on a real scratch repo. The
 injection numbers measure the gates.
@@ -58,19 +58,19 @@ are not supported.
 
 | | npm | yarn v1 | Total |
 |---|---|---|---|
-| Validated cases | 9 | 11 | **20** |
+| Validated cases | 9 | 10 | **19** |
 | ... visible tests fail on the bump (trigger) | 7 | 7 | 14 |
-| ... visible tests stay green (silent break) | 2 | 4 | 6 |
-| Rejected, with a reason | 11 | 18 | 29 |
+| ... visible tests stay green (silent break) | 2 | 3 | 5 |
+| Rejected, with a reason | 11 | 19 | 30 |
 
-The 2 Berry tasks are rejected too, so the manifest has 31 rejections. Each case records its package manager.
+The 2 Berry tasks are rejected too, so the manifest has 32 rejections. Each case records its package manager.
 
 A case is validated when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests
 and the human fix passes them. The install is the service's own: `npm ci`, or yarn v1 when the case has a
 `yarn.lock` (`src/ddra/sandbox/installers.py`). Each case runs in the node image from its DepBench Dockerfile,
 pinned by digest. Those images ship yarn 1.22.15 to 1.22.22.
 
-Why the 18 yarn v1 tasks are out:
+Why the 19 yarn v1 tasks are out:
 
 - 10: the human fix edits files the agent may not write (docs, `.changeset`, tool config, test setup, snapshots,
   vendored `node_modules`, `.vue`).
@@ -78,6 +78,8 @@ Why the 18 yarn v1 tasks are out:
 - 2: the tests need the network or an install script (an `npm install` inside the test command; the `flow` binary
   that an install script downloads).
 - 1: the bump patch does not apply at the pinned commit (a DepBench defect).
+- 1: the bump's `yarn.lock` lacks a range a locked package needs, so yarn fetches a version yarn.lock does not
+  pin; the post-install check refuses it (decap-cms 6305, validated before that check existed).
 
 The manifest gives the exact reason for each.
 
@@ -89,7 +91,7 @@ one (decap-cms 5178 needed it).
 Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
 --agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1 (`results/real-sonnet-5-5-run1/`, scored in
 `results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. The $0 reference run on all
-20 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
+19 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
 visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
 re-scores both runs with no model.
 

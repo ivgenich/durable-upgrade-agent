@@ -29,7 +29,7 @@ is labelled with where it comes from, and small samples carry their intervals.
 
 DepBench tasks are real upgrade breakages from open-source npm projects, each with the human
 fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks, 20 bump an npm lockfile and 29 a
-yarn v1 lockfile. 20 of those 49 pass validation in our sandbox: 9 npm and 11 yarn v1
+yarn v1 lockfile. 19 of those 49 pass validation in our sandbox: 9 npm and 10 yarn v1
 (`benchmarks/real/manifest.json` lists them, and why each other one is out). This paid run came before yarn support,
 so it has the 9 npm cases only. Cases are
 referenced by task ID and fetched at their pinned commit; no case code is vendored (run records name upstream files by
@@ -58,11 +58,11 @@ bumps, which can need edits in files that never import them. It now makes no sco
 type in TypeScript, a measured false positive (1 of 7) we keep on purpose; 4 fail the visible tests, because the human
 PR also changed tests (those test changes are the hidden tests). All 7 pass the hidden tests.
 
-The $0 human-fix run on all 20 cases, npm and yarn v1 (`results/real-reference-run2`): 14 cases fail the visible
+The $0 human-fix run on all 19 cases, npm and yarn v1 (`results/real-reference-run2`): 14 cases fail the visible
 tests on the bump, and all 14 human fixes pass the hidden tests. Only the same 2 npm fixes pass every gate. 6 of the
 7 yarn v1 fixes fail the visible tests, for the reason above (the human PR also changed tests). The 7th
 (`reearth/resium` #625) is stopped by the scope check: the cesium bump edits files that do not import cesium. The
-other 6 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
+other 5 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
