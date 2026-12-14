@@ -1,8 +1,8 @@
 """Sort the files a human fix changes into hidden tests and source, and say why a fix is out of scope.
 
-Hidden tests: any file under a test folder, or named like a test (`a.test.ts`, `a_spec.js`). Source: everything
-else, which must be a file our agent may write (the sandbox write allowlist), outside generated folders. Manifests,
-lockfiles, CI and config are never allowed, and a fix may not delete or rename a file.
+Hidden tests: any file under a test folder, or named like a test (`a.test.ts`, `a_spec.js`, a root `test.js`).
+Source: everything else, which must be a file our agent may write (the sandbox write allowlist), outside generated
+folders. Manifests, lockfiles, CI and config are never allowed, and a fix may not delete or rename a file.
 """
 
 import re
@@ -16,7 +16,7 @@ TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "specs", "__snapsho
 GENERATED_DIRS = frozenset({"dist", "dst", "build", "out", "coverage", "node_modules"})
 # Hidden test data the write allowlist refuses only for its type (fixtures and snapshots), not as a harness file.
 _DATA_SUFFIXES = frozenset({".snap", ".json", ".txt", ".md", ".yaml", ".yml", ".html", ".xml", ".csv", ".css"})
-_TEST_NAME = re.compile(r"[._-](?:test|spec)s?\.[A-Za-z0-9]+$", re.IGNORECASE)
+_TEST_NAME = re.compile(r"(?:^|[._-])(?:test|spec)s?\.[A-Za-z0-9]+$", re.IGNORECASE)  # also a bare test.js
 
 
 @dataclass(frozen=True, slots=True)

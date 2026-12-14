@@ -67,7 +67,7 @@ def bump_problems(changed: list[Changed], entry: Entry) -> list[str]:
 
 def _inputs(entry: Entry) -> dict[str, str]:
     keys = ("repo_url", "parent_sha", "bump_sha", "fix_sha", "project_dir", "package_manager")
-    return {k: str(getattr(entry, k)) for k in keys} | {"layout": "mined-1"}
+    return {k: str(getattr(entry, k)) for k in keys} | {"layout": "mined-2"}
 
 
 def _copy(src: Path, rel_paths: tuple[str, ...], project: Path, dest: Path) -> None:
