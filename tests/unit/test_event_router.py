@@ -70,3 +70,8 @@ def test_signature() -> None:
     assert not valid_signature("s3cret", body + b" ", good)
     assert not valid_signature("s3cret", body, None)
     assert not valid_signature("s3cret", body, "sha1=" + good[7:])
+
+
+@pytest.mark.parametrize("tail", [chr(0xE9) * 64, "a" * 63 + chr(0x2603), chr(0xDC80), ""])
+def test_non_ascii_signature_is_simply_invalid(tail: str) -> None:
+    assert valid_signature("s3cret", b"{}", "sha256=" + tail) is False
