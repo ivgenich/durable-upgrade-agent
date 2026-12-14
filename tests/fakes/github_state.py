@@ -62,6 +62,8 @@ class Repo:
     roles: dict[str, str] = field(default_factory=dict)  # login -> role_name; absent means "none"
     check_runs: dict[str, list[CheckRun]] = field(default_factory=dict)  # commit sha -> runs
     statuses: dict[str, list[CommitStatus]] = field(default_factory=dict)  # commit sha -> statuses
+    # Like a GitHub Actions workflow on push: a check run of this name is queued for every new commit. None: no CI.
+    ci_on_push: str | None = "ci"
 
     @property
     def full_name(self) -> str:
@@ -146,5 +148,7 @@ class GitHubState:
             verified=verified,
         )
         repo.commits[commit.oid] = commit
+        if repo.ci_on_push:
+            repo.check_runs.setdefault(commit.oid, []).append(CheckRun(self.tick(), repo.ci_on_push, "queued", None))
         repo.move_branch(branch, commit.oid)
         return commit

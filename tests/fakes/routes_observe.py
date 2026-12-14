@@ -9,7 +9,7 @@ import re
 
 import httpx
 
-from tests.fakes.ci_state import ROLE_TO_PERMISSION
+from tests.fakes.ci_state import ROLE_TO_PERMISSION, CheckRun
 from tests.fakes.github_state import Repo
 from tests.fakes.wire import Ctx, Handler, error, json_response, not_found, page_of, user
 
@@ -33,7 +33,11 @@ def list_check_runs(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> http
     repo = _repo(ctx, p)
     if repo is None:
         return not_found()
-    runs = repo.check_runs.get(p["sha"], [])
+    latest: dict[str, CheckRun] = {}  # GitHub's default filter=latest: the newest run per name
+    for run in repo.check_runs.get(p["sha"], []):
+        if run.name not in latest or run.id > latest[run.name].id:
+            latest[run.name] = run
+    runs = list(latest.values())
     items = [
         {"id": r.id, "name": r.name, "head_sha": p["sha"], "status": r.status, "conclusion": r.conclusion}
         for r in page_of(request, runs)
