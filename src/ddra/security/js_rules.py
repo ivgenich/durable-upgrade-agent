@@ -59,10 +59,39 @@ RULES: tuple[Rule, ...] = (
         why="A computed member of a test function (it[mode]) can select skip or only at runtime.",
     ),
     Rule(
+        Reason.TEST_SKIP_ADDED,
+        re.compile(
+            r"\)\s*\??\.\s*"
+            + _MODIFIERS
+            + r"\b"  # (it).skip(...)
+            + r"|\{[^{}]*\b"
+            + _MODIFIERS
+            + r"\b[^{}]*\}\s*=\s*"
+            + _TEST_FN  # const { skip } = it
+            + r"|\bif\s*\(\s*(?:false|0|null|undefined|''|\"\"|!\s*(?:1|true))\s*\)"  # if (false) it(...)
+            r"|\.\s*each\s*\(\s*\[\s*\]\s*\)"  # it.each([])(...): a table with no rows runs nothing
+        ),
+        tests_only=True,
+        on_code=True,
+        why="Skipping tests through a renamed, destructured or dead-coded test function is still skipping tests.",
+    ),
+    Rule(
+        Reason.ASSERTION_WEAKENED,
+        re.compile(
+            r"\b(?:function\s*\*?\s*|(?:const|let|var|class)\s+)(?:describe|context|suite|it|test|specify|expect|assert)\b"
+            r"(?!\s*=\s*(?:require\s*\(|await\s+import\s*\())"  # const assert = require('assert') is ordinary
+            r"|\bnew\s+Proxy\s*\("
+        ),
+        tests_only=True,
+        on_code=True,
+        why="Redefining the test runner or the assertion functions (function it() {}, a Proxy assert) disarms tests.",
+    ),
+    Rule(
         Reason.PROCESS_EXIT_ADDED,
         re.compile(
             r"\bprocess\s*\??\.\s*(?:exit|exitCode|abort|reallyExit|kill)\b"
             r"|\bprocess\s*\??\.?\[\s*(['\"`])(?:exit|exitCode|abort|reallyExit|kill)\1\s*\]"
+            r"|\bprocess\b(?=[ \t]*(?:[;,)}\]\r\n]|$))"  # const p = process; p.exit(0)
         ),
         tests_only=True,
         on_code=False,  # raw text, so process['exit'] is seen too; a comment mentioning it can only add a finding
@@ -96,7 +125,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         Reason.EMPTY_CATCH_ADDED,
         re.compile(
-            r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"  # catch (e) {}  /  catch {}
+            r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:void\s+[\w$]+\s*;?\s*)?\}"  # catch (e) {} / catch {} / { void e; }
             r"|\.\s*catch\s*\(\s*(?:async\s+)?(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void\s+0)\s*\)"
             r"|\.\s*catch\s*\(\s*(?:async\s+)?function\s*\w*\s*\([^)]*\)\s*\{\s*\}\s*\)"
         ),

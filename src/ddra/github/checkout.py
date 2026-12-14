@@ -25,7 +25,7 @@ from pathlib import Path
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_FILES = 50_000
 MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
-MARKER = ".ddra-checkout"
+MARKER_SUFFIX = ".ddra-checkout"  # <target>.ddra-checkout next to the folder: never part of the repository tree
 
 FetchTarball = Callable[[str, str], bytes]  # (repo, sha) -> gzip tar bytes
 
@@ -45,13 +45,18 @@ def extract(archive: bytes, target: Path, *, marker: str | None = None) -> int:
             members = _members(tar)
             for member in members:
                 tar.extract(member, staging, filter="data")
-        if marker is not None:
-            (staging / MARKER).write_text(marker)
+        marker_file(target).unlink(missing_ok=True)  # the old marker must not vouch for the new tree
         _swap_in(staging, target)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    if marker is not None:
+        marker_file(target).write_text(marker)  # written last: a crash before this only means a re-checkout
     return len(members)
+
+
+def marker_file(target: Path) -> Path:
+    return target.with_name(target.name + MARKER_SUFFIX)
 
 
 def _swap_in(staging: Path, target: Path) -> None:
@@ -106,8 +111,8 @@ def dest_lock(target: Path) -> Iterator[None]:
 
 
 def is_complete(target: Path, sha: str) -> bool:
-    marker = target / MARKER
-    return marker.is_file() and marker.read_text() == sha
+    marker = marker_file(target)
+    return target.is_dir() and marker.is_file() and marker.read_text() == sha
 
 
 def _drop_stale_staging(target: Path) -> None:

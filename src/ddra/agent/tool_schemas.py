@@ -26,8 +26,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "search_code",
         "strict": True,
         "description": (
-            "Regex search over repository source files (not node_modules). Up to 50 matches. Patterns over 200 "
-            "characters are refused; patterns with nested repetition such as (a+)+ are searched as plain text."
+            "Regex search (RE2 syntax) over repository source files (not node_modules). Up to 50 matches. "
+            "Patterns over 200 characters, backreferences and lookaround are refused."
         ),
         "input_schema": _schema({"pattern": _STR}, ["pattern"]),
     },
@@ -38,7 +38,7 @@ TOOLS: list[dict[str, Any]] = [
             "Replace old_string with new_string in a file; old_string must occur exactly once. "
             "Only JS/TS source and test files (.js .cjs .mjs .ts .cts .mts .jsx .tsx) can be edited; config files "
             "(package.json, lockfiles, JSON/YAML, tsconfig, jest/vitest/webpack/eslint configs, .*rc files, CI, git, "
-            "hidden directories) cannot."
+            "hidden files and directories, test setup/teardown/preset files) cannot."
         ),
         "input_schema": _schema(
             {"path": _STR, "old_string": _STR, "new_string": _STR}, ["path", "old_string", "new_string"]

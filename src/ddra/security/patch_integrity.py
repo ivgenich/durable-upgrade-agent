@@ -33,7 +33,11 @@ def check(base: dict[str, bytes], patch: dict[str, bytes]) -> list[Finding]:
 def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
     old_raw, new_raw = js_source.decode(old_bytes), js_source.decode(new_bytes)
     old_code, new_code = js_source.code_only(old_raw), js_source.code_only(new_raw)
-    is_test = js_source.is_test_file(path)
+    # Test rules apply to a file named like a test or one that declares tests. Egress rules are skipped only for a
+    # file that is both: a production file named lib/test.js, or a test-folder helper with no tests, gets them.
+    named_test = js_source.is_test_file(path)
+    declares_tests = js_source.has_test_calls(old_code) or js_source.has_test_calls(new_code)
+    is_test = named_test or declares_tests
     findings: list[Finding] = []
 
     if is_test and old_raw.strip() and not new_code.strip():
@@ -48,9 +52,9 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         if after > before:
             findings.append(Finding(rule.code, path, f"{before} -> {after}: {rule.why}"))
 
-    if not is_test:
+    if not (named_test and declares_tests):
         findings.extend(egress_rules.check(path, old_raw, new_raw, old_code, new_code))
-    else:
+    if is_test:
         findings.extend(_assertions(path, old_code, new_code))
     return findings
 

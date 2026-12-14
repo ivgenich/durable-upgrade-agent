@@ -8,18 +8,15 @@ import difflib
 import re
 from collections.abc import Mapping
 
+from ddra.approval import hidden_chars
+
 MAX_CHARS = 60_000
 MAX_NOTE_CHARS = 2_000  # the truncation note, including the list of files not shown in full
 
 Content = str | bytes
 _HEADER = re.compile(r"^diff --git a/(.*) b/\1$", re.MULTILINE)
-# Control, line/paragraph separator, zero-width and bidi characters: the proposal shows each as a 6-char escape.
-HIDDEN_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
-
-
-def visible(text: str) -> str:
-    """CRLF as LF, every other invisible character as a visible `\\uXXXX` escape."""
-    return HIDDEN_CHARS.sub(lambda m: f"\\u{ord(m.group()):04x}", text.replace("\r\n", "\n"))
+# Hidden characters (approval.hidden_chars decides which) are shown as escapes in the proposal.
+visible = hidden_chars.visible
 
 
 def _lines(content: Content | None) -> list[str]:

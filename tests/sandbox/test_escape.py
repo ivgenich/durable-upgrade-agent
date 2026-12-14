@@ -98,3 +98,18 @@ def test_root_fs_read_only_unprivileged_no_caps(sandbox: tuple[CanonicalTree, st
     assert "ROOT_WRITABLE" not in out
     assert "TMP_WRITABLE" in out
     assert "PARENT_WRITABLE" in out
+
+
+def test_total_writes_are_capped_without_touching_the_docker_disk(sandbox: tuple[CanonicalTree, str, str]) -> None:
+    tree, run_id, image = sandbox
+    cap = 64 * 1024 * 1024
+    # Four 32 MiB files: each is far below the per-file fsize limit, together they pass the work-area cap.
+    script = "for i in 1 2 3 4; do head -c 33554432 /dev/zero > ../fill$i || exit 9; done; echo WROTE_ALL"
+    result = checks.run_check(tree, run_id=run_id, check_no=7, image=image, command=script, work_bytes=cap)
+    assert result.exit_code == 9, result.output_tail
+    assert "No space left on device" in result.output_tail
+    assert "WROTE_ALL" not in result.output_tail
+    # Within the cap the same check passes, and it still sees the tree and node_modules setup.
+    ok = checks.run_check(tree, run_id=run_id, check_no=8, image=image, command="cat index.js", work_bytes=cap)
+    assert ok.passed, ok.output_tail
+    assert "module.exports" in ok.output_tail

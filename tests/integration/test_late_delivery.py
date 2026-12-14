@@ -78,4 +78,37 @@ def test_a_newer_head_after_an_ended_run_still_starts(conn: Conn) -> None:
 def test_reopened_gives_a_handled_head_a_new_generation(conn: Conn) -> None:
     _deliver(conn, "d1", _pr("opened", "h1"))
     _end(conn, "ddra:v1:o/r:3:h1", State.CANCELLED)  # the PR was closed
-    assert _deliver(conn, "d2", _pr("reopened", "h1")) == ([runs.run_id_for("o/r", 3, "h1", 1)], [])
+    reopened = _pr("reopened", "h1", updated_at="2999-01-01T00:00:00Z")
+    assert _deliver(conn, "d2", reopened) == ([runs.run_id_for("o/r", 3, "h1", 1)], [])
+
+
+def test_a_replayed_reopen_with_a_fresh_delivery_id_starts_nothing(conn: Conn) -> None:
+    _deliver(conn, "d1", _pr("opened", "h1"))
+    _end(conn, "ddra:v1:o/r:3:h1", State.CANCELLED)
+    reopened = _pr("reopened", "h1", updated_at="2999-01-01T00:00:00Z")
+    assert _deliver(conn, "d2", reopened) == ([runs.run_id_for("o/r", 3, "h1", 1)], [])
+    _end(conn, runs.run_id_for("o/r", 3, "h1", 1), State.NEEDS_HUMAN)  # e.g. a writer rejected it
+    # The same signed body again, under new delivery ids: its updated_at is older than the run it started.
+    old = _pr("reopened", "h1", updated_at="2001-01-01T00:00:00Z")
+    for n in range(3):
+        assert _deliver(conn, f"replay-{n}", old) == ([], [])
+    assert _deliver(conn, "no-time", _pr("reopened", "h1")) == ([], [])
+    assert _count(conn) == 2
+    assert _refusals(conn) == 4
+
+
+def test_genuine_reopens_are_capped_per_head(conn: Conn) -> None:
+    _deliver(conn, "d1", _pr("opened", "h1"))
+    for gen in (1, 2, 3):
+        _end(conn, runs.run_id_for("o/r", 3, "h1", gen - 1), State.CANCELLED)
+        later = _pr("reopened", "h1", updated_at=f"29{gen:02d}-01-01T00:00:00Z")
+        expected = [runs.run_id_for("o/r", 3, "h1", gen)] if gen < 3 else []
+        assert _deliver(conn, f"r{gen}", later) == (expected, [])
+    assert _count(conn) == 3
+    assert _refusals(conn) == 1
+
+
+def _refusals(conn: Conn) -> int:
+    row = conn.execute("SELECT count(*) FROM audit_events WHERE kind = 'reopen_refused'").fetchone()
+    conn.commit()
+    return int(str(row[0])) if row else 0

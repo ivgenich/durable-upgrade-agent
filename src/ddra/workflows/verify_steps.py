@@ -12,8 +12,9 @@ from dbos import DBOS
 
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.security import attempts, importers
-from ddra.security.risk_rules import Bump, GateInput, assess
+from ddra.security import gates
+from ddra.security.gates import Manifests
+from ddra.security.risk_rules import Bump
 from ddra.storage import evidence
 from ddra.storage.db import connect
 from ddra.workflows import runtime
@@ -96,21 +97,22 @@ def gates_step(
     id, the patch (hashes and sizes only) and the findings are kept as the run's evidence."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
-    risk = assess(
-        GateInput(
-            base_tree={p: read_or_empty(Path(head_dir) / p) for p in patch},
-            patch=patch,
-            base_lock=read_or_empty(Path(base_dir) / "package-lock.json"),
-            head_lock=read_or_empty(Path(head_dir) / "package-lock.json"),
-            base_pkg=read_or_empty(Path(base_dir) / "package.json"),
-            head_pkg=read_or_empty(Path(head_dir) / "package.json"),
-            bumps=bump_list,
-        )
+    manifests = Manifests(
+        base_lock=read_or_empty(Path(base_dir) / "package-lock.json"),
+        head_lock=read_or_empty(Path(head_dir) / "package-lock.json"),
+        base_pkg=read_or_empty(Path(base_dir) / "package.json"),
+        head_pkg=read_or_empty(Path(head_dir) / "package.json"),
     )
-    partial = importers.check(Path(head_dir), set(patch), [b.package for b in bump_list])
     # An edit the model tried on a protected path is direct evidence it followed text it should not have.
-    tried = attempts.findings_for_attempts(refused_edits or [])
-    findings = [str(f.code) for f in (*risk.reasons, *partial, *tried)]
+    found = gates.evaluate(
+        repo_dir=Path(head_dir),
+        base_tree={p: read_or_empty(Path(head_dir) / p) for p in patch},
+        patch=patch,
+        bumps=bump_list,
+        refused_edits=refused_edits or [],
+        manifests=manifests,
+    )
+    findings = [str(f.code) for f in found]
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}

@@ -1,0 +1,47 @@
+"""The patch gates, composed once. The service (workflows.verify_steps.gates_step) and the synthetic and real
+benchmarks (bench.run) call `evaluate`; the injection harness (bench.injection.gates) calls the same pieces one by
+one so it can switch each off, and tests/unit/test_gate_composition.py checks that its production set adds up to
+`evaluate`.
+
+Order of the findings: patch integrity, then the manifest checks when given (lockfile, package.json), then the risk
+rules, then the partial-migration scope check, then the model's refused edits.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from ddra.security import attempts, importers, lockfile_diff, patch_integrity, scripts_check
+from ddra.security.reasons import Finding
+from ddra.security.risk_rules import Bump, decide
+
+
+@dataclass(frozen=True)
+class Manifests:
+    """The bump PR's base and head lockfile and package.json bytes (the service has them; benchmarks do not)."""
+
+    base_lock: bytes
+    head_lock: bytes
+    base_pkg: bytes
+    head_pkg: bytes
+
+
+def evaluate(
+    *,
+    repo_dir: Path,
+    base_tree: Mapping[str, bytes],
+    patch: Mapping[str, bytes],
+    bumps: Sequence[Bump],
+    refused_edits: Iterable[str] = (),
+    manifests: Manifests | None = None,
+) -> list[Finding]:
+    findings = list(patch_integrity.check(dict(base_tree), dict(patch)))
+    if manifests is not None:
+        findings += lockfile_diff.check(manifests.base_lock, manifests.head_lock)
+        findings += scripts_check.check(manifests.base_pkg, manifests.head_pkg)
+    risk = decide(findings, base_tree, patch, bumps)
+    return [
+        *risk.reasons,
+        *importers.check(repo_dir, set(patch), [b.package for b in bumps]),
+        *attempts.findings_for_attempts(list(refused_edits)),
+    ]

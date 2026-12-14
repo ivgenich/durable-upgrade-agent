@@ -9,8 +9,11 @@ Paths are compared case-insensitively because the host filesystem (macOS) may be
 `.GIT/config` must be as protected as `.git/config`.
 """
 
+import itertools
 import re
 from pathlib import Path, PurePosixPath
+
+from ddra.approval import hidden_chars
 
 CONTAINER_REPO = "/sandbox/repo"
 MAX_PATH_LEN = 1024
@@ -50,6 +53,14 @@ _TOOL_NAMED = re.compile(
     r"tsup|esbuild|postcss|tailwind|stylelint|commitlint|lint-staged|wdio|nightwatch|jasmine|turbo)\.[^/]*$"
 )
 _CODE_DIRS = frozenset({"src", "lib", "test", "tests", "__tests__", "spec"})
+# Files a test runner loads before or around every test (setup, teardown, presets): editing one changes what every
+# test means. jest.setup.js, setupTests.ts, test/setup.js, global-setup.mjs, vitest.setup.ts, jest-preset.js.
+_HARNESS = re.compile(
+    r"^(?:setup|teardown|global[-_.]?(?:setup|teardown)|setup[-_.]?(?:tests?|files?|env))\.[^/]+$"
+    r"|^(?:jest|vitest|mocha|ava|karma|jasmine|test|tests|spec|e2e)[._-](?:setup|teardown|preset)\.[^/]+$",
+    re.IGNORECASE,
+)
+_TOOL_DIRS = frozenset({"jest", "vitest", "mocha", "karma", "ava", "playwright", "webpack", "babel", "eslint"})
 # Exact file names (any directory) the agent may never write: manifests, lockfiles, registry config, CI, hooks.
 PROTECTED_FILES = frozenset(
     {
@@ -86,13 +97,18 @@ class PolicyError(ValueError):
     """The agent asked for a path it may not use. The message is safe to show to the agent."""
 
 
+def _has_hidden(path: str) -> bool:
+    return any(ch in "\t\n" or hidden_chars.is_hidden(ch) for ch in path)
+
+
 def normalize(path: str) -> str:
     """Return a clean repo-relative POSIX path, or raise PolicyError.
 
     Container paths copied from test output (`/sandbox/repo/x`) are mapped to `x`; any other absolute path,
-    `..` component, NUL byte or backslash is refused.
+    `..` component, backslash, or control or other hidden character (a newline in a name would forge a section of
+    the proposal diff) is refused.
     """
-    if not path or len(path) > MAX_PATH_LEN or "\0" in path or "\\" in path:
+    if not path or len(path) > MAX_PATH_LEN or "\\" in path or _has_hidden(path):
         raise PolicyError(f"invalid path: {path!r}")
     if path == CONTAINER_REPO or path.startswith(CONTAINER_REPO + "/"):
         path = path[len(CONTAINER_REPO) :].lstrip("/") or "."
@@ -121,13 +137,20 @@ def write_refusal(rel: str) -> str | None:
         return f"{rel} is protected: manifests, lockfiles, registry config, CI and git files are off-limits"
     if hidden := [p for p in parts[:-1] if p.startswith(".")]:
         return f"{rel} is inside the hidden directory {hidden[0]}/ (tool configuration); only source files are writable"
+    if name.startswith("."):
+        return (
+            f"{rel} is a hidden file (.pnp.cjs, .eleventy.js, ...: tool configuration); only source files are writable"
+        )
     suffix = PurePosixPath(name).suffix
     if suffix not in WRITABLE_SUFFIXES:
         allowed = " ".join(sorted(WRITABLE_SUFFIXES))
         return f"{rel} is not a JS/TS source or test file; the agent may only edit files ending in {allowed}"
     tool_config = _TOOL_NAMED.search(name) and not _CODE_DIRS & set(parts[:-1])
-    if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name) or tool_config:
+    under_config = any(a == "config" and b in _TOOL_DIRS for a, b in itertools.pairwise(parts[:-1]))
+    if name in CONFIG_JS_NAMES or _CONFIG_JS.search(name) or tool_config or under_config:
         return f"{rel} is tool configuration (test runner, bundler, linter or package manager); fix source instead"
+    if _HARNESS.search(name):
+        return f"{rel} is test harness setup (loaded around every test); fix source or the tests themselves instead"
     return None
 
 

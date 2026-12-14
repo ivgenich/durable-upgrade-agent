@@ -2,6 +2,7 @@
 
 import io
 import itertools
+import subprocess
 import tarfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.sandbox import checks, egress_proxy, volumes
+from ddra.sandbox import checks, docker_runner, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.docker_runner import MAX_FILE_BYTES, Completed, Mount, RunSpec, run_argv
 
@@ -70,11 +71,45 @@ def test_run_argv_refuses_bad_env() -> None:
         run_argv(spec)
 
 
-def test_check_volumes_are_plain_labelled_volumes() -> None:
-    argv = volumes.create_argv("ddra-v", run_id="r")
-    assert argv[:2] == ["volume", "create"]
-    assert argv[-1] == "ddra-v"
-    assert "type=tmpfs" not in argv  # a tmpfs volume is emptied when the filling helper exits
+def test_checks_write_only_to_a_capped_tmpfs_counted_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[RunSpec] = []
+
+    def fake_run(spec: RunSpec) -> Completed:
+        seen.append(spec)
+        return Completed(0, "ok", 0.1, False)
+
+    monkeypatch.setattr(checks, "run", fake_run)
+    monkeypatch.setattr(volumes, "fill", lambda *a, **k: pytest.fail("a check must not fill a disk volume"))
+    tree = _tree({"package.json": b"{}", "src/a.js": b"1"})
+    tree.deps_snapshot = Path("/nowhere")
+    checks.run_check(tree, run_id="r", check_no=1, image="node:24", command="npm test", work_bytes=64 << 20)
+    (spec,) = seen
+    assert [(m.target, m.read_only) for m in spec.mounts] == [("/deps", True)]  # the only volume, read-only
+    assert spec.stdin == volumes.tree_tar(tree, with_edits=True)
+    pairs = list(itertools.pairwise(run_argv(spec)))
+    assert ("--tmpfs", f"/sandbox:rw,exec,nosuid,nodev,size={64 << 20},uid=10001,gid=10001,mode=0755") in pairs
+    assert ("--memory", str(3 * 1024**3 + (64 << 20))) in pairs
+    assert "-i" in run_argv(spec)
+
+
+def test_docker_failure_is_an_infra_error_not_a_test_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docker_runner, "docker", lambda *a, **k: Completed(125, "pull access denied", 0.2, False))
+    with pytest.raises(docker_runner.SandboxInfraError, match="125"):
+        docker_runner.run(RunSpec("ddra-x", "node:24", (), "true", 10))
+
+
+def test_check_setup_failure_is_an_infra_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(checks, "run", lambda spec: Completed(checks.SETUP_FAILED, "No space left", 0.2, False))
+    tree = _tree({"package.json": b"{}"})
+    tree.deps_snapshot = Path("/nowhere")
+    with pytest.raises(docker_runner.SandboxInfraError, match="work area"):
+        checks.run_check(tree, run_id="r", check_no=1, image="node:24", command="npm test")
+
+
+@pytest.mark.parametrize(("rc", "reported"), [(0, 0), (1, 1), (125, 1), (checks.SETUP_FAILED, 1), (7, 7)])
+def test_a_command_cannot_fake_an_infra_failure(rc: int, reported: int) -> None:
+    proc = subprocess.run(["sh", "-c", checks._script(f"exit {rc}", 100)], capture_output=True, check=False)
+    assert proc.returncode == reported
 
 
 def _tar_stream(files: dict[str, bytes]) -> io.BufferedReader:

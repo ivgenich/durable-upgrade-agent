@@ -9,6 +9,7 @@ dependencies = [
     "anthropic>=2.20.0",
     "dbos>=3.7.0",
     "fastapi>=0.168.0",
+    "google-re2>=1.1.20261208",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
@@ -50,6 +51,11 @@ files = ["src", "tests"]
 [[tool.mypy.overrides]]
 # The optional `langgraph` group: CI type-checks without it, and ddra.agent.lg then sees langgraph as Any.
 module = ["langgraph", "langgraph.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# google-re2 ships no type information.
+module = ["re2"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

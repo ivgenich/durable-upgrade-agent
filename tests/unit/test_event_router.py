@@ -51,9 +51,21 @@ def test_close_wakes_the_waiting_run() -> None:
     assert route("pull_request", _pr("closed")).action == "wake_run"
 
 
-@pytest.mark.parametrize("event", ["check_suite", "pull_request_review", "issue_comment"])
+@pytest.mark.parametrize("event", ["check_suite", "check_run", "workflow_run", "pull_request_review"])
 def test_signals_wake(event: str) -> None:
     assert route(event, {"repository": {"full_name": "o/r"}}).action == "wake_run"
+
+
+def test_a_comment_or_review_names_its_pr_and_a_plain_issue_comment_is_ignored() -> None:
+    repo = {"full_name": "o/r"}
+    on_pr = {"repository": repo, "issue": {"number": 1, "pull_request": {"url": "u"}}}
+    assert (route("issue_comment", on_pr).action, route("issue_comment", on_pr).pr_number) == ("wake_run", 1)
+    review = {"repository": repo, "pull_request": {"number": 2}}
+    assert (route("pull_request_review", review).action, route("pull_request_review", review).pr_number) == (
+        "wake_run",
+        2,
+    )
+    assert route("issue_comment", {"repository": repo, "issue": {"number": 3}}).action == "ignore"
 
 
 def test_unknown_event_is_ignored() -> None:
@@ -70,3 +82,8 @@ def test_signature() -> None:
     assert not valid_signature("s3cret", body + b" ", good)
     assert not valid_signature("s3cret", body, None)
     assert not valid_signature("s3cret", body, "sha1=" + good[7:])
+
+
+@pytest.mark.parametrize("tail", [chr(0xE9) * 64, "a" * 63 + chr(0x2603), chr(0xDC80), ""])
+def test_non_ascii_signature_is_simply_invalid(tail: str) -> None:
+    assert valid_signature("s3cret", b"{}", "sha256=" + tail) is False

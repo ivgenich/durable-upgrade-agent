@@ -1,7 +1,8 @@
 import json
+from pathlib import Path
 from typing import Any
 
-from ddra.security.lockfile_diff import check
+from ddra.security.lockfile_diff import check, check_variants
 from ddra.security.reasons import Reason
 
 REG = "https://registry.npmjs.org/"
@@ -60,3 +61,22 @@ def test_malformed_json_is_a_finding_not_an_exception() -> None:
 def test_v1_lockfile_without_packages_is_unsupported() -> None:
     v1 = json.dumps({"lockfileVersion": 1, "dependencies": {}}).encode()
     assert codes(v1, v1) == [Reason.LOCKFILE_UNSUPPORTED, Reason.LOCKFILE_UNSUPPORTED]
+
+
+R = "https://registry.npmjs.org/"
+
+
+def test_resolved_must_be_the_tarball_of_the_package_it_installs() -> None:
+    swapped = {"resolved": R + "@evil/payload/-/payload-9.9.9.tgz", "integrity": "sha512-x"}
+    assert codes(lock({}), lock({"node_modules/lodash": swapped})) == [Reason.NON_REGISTRY_RESOLVED]
+    scoped = {"resolved": R + "@types/node/-/node-20.0.0.tgz", "integrity": "sha512-x"}
+    nested = {"resolved": R + "ms/-/ms-2.1.3.tgz", "integrity": "sha512-x"}
+    alias = {"name": "string-width", "resolved": R + "string-width/-/string-width-4.2.3.tgz", "integrity": "sha512-x"}
+    head = {"node_modules/@types/node": scoped, "node_modules/a/node_modules/ms": nested, "node_modules/sw-cjs": alias}
+    assert codes(lock({}), lock(head)) == []
+
+
+def test_a_shrinkwrap_in_the_head_is_flagged(tmp_path: Path) -> None:
+    assert check_variants(tmp_path) == []
+    (tmp_path / "npm-shrinkwrap.json").write_text("{}")
+    assert [f.code for f in check_variants(tmp_path)] == [Reason.LOCKFILE_UNSUPPORTED]

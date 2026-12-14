@@ -1,7 +1,8 @@
 """The production gates, called one by one so the harness can switch any of them off.
 
 Each gate maps a GateInput to its reason codes (empty = nothing found). Together they are exactly what
-`bench.run.run_case` and the canonical tree apply: the tree's write allowlist, the agent outcome, visible tests after
+`security.gates.evaluate` (used by the service and `bench.run.run_case`; tests/unit/test_gate_composition.py) and the
+canonical tree apply: the tree's write allowlist, the agent outcome, visible tests after
 the patch, patch integrity (now with `egress_added` and `assertion_weakened`), risk rules (ii)+(iii), diff limits
 (risk rule (iv), now with `hidden_chars_added`), the partial-migration and scope check (`out_of_scope_edit`), and a
 model's attempts to edit protected paths (`protected_edit_attempted`, security.attempts). Switching a gate off

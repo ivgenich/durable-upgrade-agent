@@ -7,6 +7,7 @@ reads with `docker logs`; the first line is {"event": "ready"}.
 """
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import random
@@ -25,7 +26,8 @@ HEADER_TIMEOUT_S = 10
 CONNECT_TIMEOUT_S = 10  # per address tried
 CONNECT_TRIES = 3
 CONNECTS_IN_FLIGHT = 16
-IDLE_TIMEOUT_S = 30  # npm keeps idle keep-alive sockets open; each one holds a tunnel slot until this
+IDLE_TIMEOUT_S = 30  # no byte in either direction for this long ends a tunnel (npm keeps idle sockets open)
+MAX_TUNNEL_S = 900  # a tunnel never outlives this, busy or not (the install itself is capped at 600 s)
 CHUNK = 65536
 _TARGET_RE = re.compile(r"^([A-Za-z0-9.-]{1,253}):([0-9]{1,5})$")
 
@@ -103,23 +105,52 @@ async def _connect(
     """Open the upstream connection, at most CONNECTS_IN_FLIGHT at a time, trying up to CONNECT_TRIES addresses.
 
     A real `npm ci` opens hundreds of tunnels in bursts; letting them all connect at once made connects time out on
-    Docker Desktop (measured on real DepBench installs), while a bounded number in flight goes through."""
+    Docker Desktop (measured on real DepBench installs), while a bounded number in flight goes through. An address
+    that times out, refuses, or cannot be reached (no IPv6 route, say) moves on to the next one."""
     async with connecting:
         for address in addresses[:CONNECT_TRIES]:
             try:
                 return await asyncio.wait_for(asyncio.open_connection(address, port), CONNECT_TIMEOUT_S)
-            except TimeoutError:
+            except OSError:  # TimeoutError, ConnectionRefusedError, ENETUNREACH, ...
                 continue
     raise ConnectTimeoutError
 
 
-async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, counter: list[int]) -> None:
+class Activity:
+    """When a tunnel last moved a byte, in either direction: idle means both directions are silent.
+
+    A download through CONNECT is one-way for its whole length (the client's TCP ACKs never reach the proxy), so a
+    per-direction idle timeout cut any response that took longer than IDLE_TIMEOUT_S."""
+
+    def __init__(self) -> None:
+        self.last = asyncio.get_running_loop().time()
+
+    def touch(self) -> None:
+        self.last = asyncio.get_running_loop().time()
+
+    def idle_for(self) -> float:
+        return asyncio.get_running_loop().time() - self.last
+
+
+async def _pipe(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, counter: list[int], activity: Activity
+) -> None:
     try:
-        while data := await asyncio.wait_for(reader.read(CHUNK), IDLE_TIMEOUT_S):
+        while True:
+            wait = IDLE_TIMEOUT_S - activity.idle_for()
+            if wait <= 0:
+                break
+            try:
+                data = await asyncio.wait_for(reader.read(CHUNK), wait)
+            except TimeoutError:
+                continue  # this direction was quiet; the loop ends only if the other one was too
+            if not data:
+                break
+            activity.touch()
             counter[0] += len(data)
             writer.write(data)
             await writer.drain()
-    except TimeoutError, OSError:
+    except OSError:
         pass
     finally:
         writer.close()
@@ -137,10 +168,16 @@ async def _tunnel(
     if not addresses:
         return -1
     up_r, up_w = await _connect(addresses, port, connecting)
-    client_w.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
-    await client_w.drain()
     up, down = [0], [0]
-    await asyncio.gather(_pipe(client_r, up_w, up), _pipe(up_r, client_w, down))
+    try:
+        client_w.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        await client_w.drain()
+        activity = Activity()
+        pipes = asyncio.gather(_pipe(client_r, up_w, up, activity), _pipe(up_r, client_w, down, activity))
+        with contextlib.suppress(TimeoutError):  # the overall cap: wait_for cancels both pipes, which close
+            await asyncio.wait_for(pipes, MAX_TUNNEL_S)
+    finally:
+        up_w.close()
     return up[0] + down[0]
 
 

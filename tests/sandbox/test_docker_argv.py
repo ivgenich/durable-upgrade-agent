@@ -31,7 +31,7 @@ def test_hardening_flags_present() -> None:
         ("--security-opt", "no-new-privileges"),
         ("--tmpfs", "/tmp:rw,size=768m,mode=1777"),  # noqa: S108
         ("--pids-limit", "512"),
-        ("--memory", "3g"),
+        ("--memory", str(3 * 1024**3)),
         ("--cpus", "2"),
         ("--network", "none"),
         ("--label", "ddra=1"),

@@ -10,11 +10,16 @@ import re
 
 from ddra.security.reasons import Finding, Reason
 
-_MODULES = r"(?:node:)?(?:https?|http2|net|tls|dgram|dns|child_process|worker_threads|cluster|vm)(?:/[\w/]+)?"
+_MODULES = (
+    r"(?:node:)?(?:https?|http2|net|tls|dgram|dns|child_process|worker_threads|cluster|vm"
+    r"|undici|axios|node-fetch|got|superagent|request|needle|ws)(?:/[\w/]+)?"
+)
+_GAP = r"\s*(?:/\*.*?\*/\s*)*"  # require(/**/'http'): block comments between the parenthesis and the name
 # Module specifiers are strings, which code_only blanks, so these run on the raw text (a comment mentioning
 # `require('http')` can only add a finding, never hide one).
 MODULE_IMPORT = re.compile(
-    r"\b(?:require|import)\s*\(\s*(['\"`])" + _MODULES + r"\1"  # require('http'), import('node:dns')
+    r"\b(?:require|import)\s*\(" + _GAP + r"(['\"`])" + _MODULES + r"\1"  # require('http'), import('node:dns')
+    r"|\b(?:require|import)\s*\(" + _GAP + r"`[^`]*\$\{"  # import(`node:${x}`): a module chosen at runtime
     r"|\bfrom\s+(['\"])" + _MODULES + r"\2"  # import x from 'http', export * from 'net'
     r"|^\s*import\s+(['\"])" + _MODULES + r"\3",  # import 'child_process' (side effect only)
     re.MULTILINE,
@@ -25,7 +30,14 @@ CODE_ACCESS = re.compile(
     r"|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b"
     r"|\beval\s*\(|\bnew\s+Function\b"
     r"|\bprocess\s*\??\.\s*(?:env|binding|dlopen)\b"
-    r"|\bprocess\s*\??\.?\[",  # process['env']: the lexer blanks the string, so any computed member counts
+    r"|\bprocess\s*\??\.?\["  # process['env']: the lexer blanks the string, so any computed member counts
+    # Indirection that hides the names above from a text match. require(m), require('ht' + 'tp'): a module name
+    # that is not one plain string literal (blanked to '' by the lexer).
+    r"|\b(?:require|import)\s*\(\s*(?!(['\"`])\1\s*[,)])(?!\s*\))"
+    r"|\b(?:globalThis|global|window)\s*\??\.?\["  # globalThis['fe' + 'tch']
+    r"|\b(?:fetch|eval)\b(?!\s*[(:])"  # const g = fetch; fetch.call(...); (0, eval)(code)
+    r"|\bFunction\s*\("  # Function(code)() without `new`
+    r"|\bprocess\b(?=[ \t]*(?:[;,)}\]\r\n]|$))",  # { env } = process; Reflect.get(process, ...)
 )
 WHY = "an upgrade repair does not need network, process, eval or environment access in source code"
 

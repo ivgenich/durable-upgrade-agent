@@ -16,7 +16,8 @@ behind. After MAX_ATTEMPTS the row is no longer claimed; the sweeper marks it de
 Late or repeated pull_request deliveries never redo a head. opened/synchronize start a run only for a head that has
 never had one, and not when the PR's newest run (for another head) was created after the delivery's event time:
 GitHub can deliver a push for H1 after H2's run started (or ended, maybe rejected by a human). Only `reopened` may
-give an already-seen head a new generation of run.
+give an already-seen head a new generation of run, and only within storage.reopen_guard's bounds (newer than the
+head's last run, at most 3 runs per head), so a replayed signed `reopened` body cannot buy run after run.
 """
 
 import json
@@ -29,8 +30,8 @@ import psycopg
 
 from ddra.github.event_router import Action, route
 from ddra.publish import ledger
-from ddra.publish.ledger import Conn
-from ddra.storage import runs
+from ddra.storage import reopen_guard, runs
+from ddra.storage.db import Conn
 
 log = logging.getLogger(__name__)
 LEASE_S = 60.0  # a claim older than this belongs to a dead (or very stuck) worker: the row may be taken again
@@ -84,11 +85,15 @@ def _ci_targets(conn: Conn, event: str, repo: str, payload: dict[str, Any]) -> l
 def _start(conn: Conn, repo: str, pr_number: int, head: str, payload: dict[str, Any]) -> tuple[Action, list[str]]:
     pull = payload["pull_request"]
     reopened = payload.get("action") == "reopened"
+    event_at = pull.get("updated_at")
+    seen = reopened and runs.has_run_for_head(conn, repo, pr_number, head)
+    if seen and (why := reopen_guard.refusal(conn, repo, pr_number, head, str(event_at) if event_at else None)):
+        reopen_guard.record(conn, repo, pr_number, head, why)
+        return "ignore", []
     if not reopened:
         if runs.has_run_for_head(conn, repo, pr_number, head):  # a repeat or late copy: never a second run
             active = _active_runs(conn, repo, pr_number)
             return ("wake_run", active) if active else ("ignore", [])
-        event_at = pull.get("updated_at")
         if event_at and runs.newer_run_for_other_head(conn, repo, pr_number, head, str(event_at)):
             return "ignore", []  # the PR had already moved on when this delivery's push happened
     base = str(pull.get("base", {}).get("sha", ""))

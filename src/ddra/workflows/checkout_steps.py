@@ -71,6 +71,8 @@ def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> di
         *lockfile_diff.check(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json")),
         *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),
         *npmrc_check.check(base, head),
+        *lockfile_diff.check_variants(head),
+        *scripts_check.check_workspaces(base, head),
     ]
     if not (head / "package-lock.json").is_file():
         return {"findings": ["no_npm_lockfile"], "advisory": [], "bumps": []}

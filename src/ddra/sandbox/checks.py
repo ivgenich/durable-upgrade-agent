@@ -4,8 +4,11 @@ install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore
 npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply. The install
 container sits on the run's internal network; its only way out is the allowlisting proxy (sandbox.egress_proxy),
 which tunnels to registry.npmjs.org:443 and nothing else, and whose log comes back as `CheckResult.egress`.
-node_modules exported to a host snapshot the agent can read. run_check: fresh volume <- tree + edits + node_modules;
-`--network none`.
+node_modules exported to a host snapshot the agent can read. run_check: a fresh size-capped tmpfs work area <- tree
++ edits (a tar on stdin) + node_modules (copied from the deps volume, mounted read-only); `--network none`. Nothing
+a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
+the container's memory limit, so a test that writes without end gets ENOSPC instead of filling the disk that
+Postgres shares.
 """
 
 from dataclasses import dataclass
@@ -16,10 +19,12 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
     OUTPUT_LIMIT,
+    REPO_DIR,
     VOLUME_MOUNT,
     Completed,
     Mount,
     RunSpec,
+    SandboxInfraError,
     resource_name,
     run,
 )
@@ -36,6 +41,9 @@ INSTALL_ENV = (
 )
 INSTALL_TIMEOUT_S = 600
 CHECK_TIMEOUT_S = 300
+WORK_TMPFS_BYTES = 4 * 1024**3  # repo + node_modules + whatever the tests write, in total
+SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
+_DEPS_MOUNT = "/deps"
 
 
 @dataclass(frozen=True)
@@ -56,8 +64,21 @@ def deps_volume(run_id: str) -> str:
 
 
 def _script(command: str, limit: int) -> str:
-    """Run the command, keep only the tail of its output in /tmp (the tmpfs), keep its exit code."""
-    return f"({command}) > /tmp/ddra-out 2>&1; rc=$?; tail -c {limit} /tmp/ddra-out; exit $rc"
+    """Run the command, keep only the tail of its output in /tmp (the tmpfs), keep its exit code. Exit codes our
+    side reads as infrastructure failures (Docker's 125, SETUP_FAILED) are reported as 1 when the command uses them."""
+    reserved = f"[ $rc -eq 125 ] || [ $rc -eq {SETUP_FAILED} ] && rc=1"
+    return f"({command}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out; exit $rc"
+
+
+def _check_script(command: str, limit: int) -> str:
+    """Unpack the tree from stdin into the tmpfs work area, copy node_modules in, then run the command."""
+    modules = f"{_DEPS_MOUNT}/repo/node_modules"
+    setup = (
+        f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR}"
+        f" && if [ -d {modules} ]; then cp -a {modules} {REPO_DIR}/; fi && cd {REPO_DIR}"
+    )
+    failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
+    return f"{{ {setup}; }} || {{ {failed}; }}; {_script(command, limit)}"
 
 
 def _result(done: Completed, limit: int) -> CheckResult:
@@ -106,29 +127,29 @@ def run_check(
     command: str,
     timeout_s: int = CHECK_TIMEOUT_S,
     output_limit: int = OUTPUT_LIMIT,
+    work_bytes: int = WORK_TMPFS_BYTES,
 ) -> CheckResult:
-    """Run `command` on tree + agent edits with no network. The volume is thrown away afterwards."""
+    """Run `command` on tree + agent edits with no network, in a work area that disappears with the container."""
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
-    volume = resource_name(run_id, f"check-{check_no}")
-    name = resource_name(run_id, f"check-{check_no}-run")
-    try:
-        volumes.fill(volume, tree, with_edits=True, run_id=run_id)
-        volumes.copy_node_modules(deps_volume(run_id), volume, run_id=run_id)
-        spec = RunSpec(
-            name=name,
-            image=image,
-            mounts=(Mount(volume, VOLUME_MOUNT),),
-            script=_script(command, output_limit),
-            timeout_s=timeout_s,
-            network="none",
-            run_id=run_id,
-        )
-        return _result(run(spec), output_limit)
-    finally:
-        volumes.remove(volume)
+    spec = RunSpec(
+        name=resource_name(run_id, f"check-{check_no}-run"),
+        image=image,
+        mounts=(Mount(deps_volume(run_id), _DEPS_MOUNT, read_only=True),),
+        script=_check_script(command, output_limit),
+        timeout_s=timeout_s,
+        network="none",
+        workdir=VOLUME_MOUNT,
+        run_id=run_id,
+        work_tmpfs_bytes=work_bytes,
+        stdin=volumes.tree_tar(tree, with_edits=True),
+    )
+    done = run(spec)
+    if done.exit_code == SETUP_FAILED and not done.timed_out:
+        raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
+    return _result(done, output_limit)
 
 
 def cleanup(run_id: str) -> None:
-    """Drop the run's deps volume (check volumes are removed after each check)."""
+    """Drop the run's deps volume (checks use no volume of their own)."""
     volumes.remove(deps_volume(run_id))

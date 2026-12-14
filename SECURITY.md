@@ -17,12 +17,22 @@ In scope:
 - Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`.
 - Ways for repo content, package code or model output to escape the sandbox, reach the network from a test run,
   read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files; never
-  `.git`, `.github`, CI files, `package.json`, the lockfile, `.npmrc`, hooks, `node_modules` or tool config files;
+  `.git`, `.github`, CI files, `package.json`, the lockfile, `.npmrc`, hooks, `node_modules`, hidden files, tool config
+  or test harness setup files;
   see `src/ddra/sandbox/path_policy.py`).
 - Ways to make the proposal comment show something other than the exact bytes that would be pushed, or to get a
-  patch past the diff limits in `src/ddra/security/diff_limits.py`.
+  patch past the diff limits in `src/ddra/security/diff_limits.py` (hidden characters, look-alike letters in code,
+  long lines).
+- Ways to hang or crash the service from repo content or model output (for example through `search_code`).
 - Ways to forge or replay a webhook so that it is accepted.
 - Ways to make the service merge a pull request.
+
+The patch gates (egress rules, test-weakening rules, hidden-character and look-alike checks) are text-pattern
+heuristics with known bypasses, listed in "The gates are heuristics" in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+A new bypass is welcome as a report, but it is a hardening item, not a vulnerability, unless it also defeats the
+human approver under `approve_first` (for example by making the diff show something other than what is pushed).
+Under `DDRA_PUSH_POLICY=auto` these gates are the only control, which is why `auto` is documented as safe only where
+CI holds no secrets.
 
 Out of scope:
 
@@ -40,4 +50,7 @@ The service never merges a pull request. GitHub has no "write but not merge" per
 - The run state machine has no merged state. The last success state is `APPROVED_AWAITING_HUMAN_MERGE`.
 
 Operators should still protect the default branch and require a human review, so the rule holds for every actor.
+The service does not check GitHub auto-merge, merge queues or auto-approve workflows: on a repo that auto-merges
+bot PRs, our commit can be merged by GitHub once CI is green, with no PR review. Disable auto-merge for Dependabot
+and Renovate PRs there, or require a review that auto-merge cannot satisfy.
 A code path that merges, or a way to trigger one, is a security bug. Please report it.

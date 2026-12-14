@@ -2,7 +2,7 @@
 # URL: postgresql://postgres:ddra@127.0.0.1:55432/ddra
 services:
   postgres:
-    image: postgres:19
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_PASSWORD: ddra
       POSTGRES_DB: ddra

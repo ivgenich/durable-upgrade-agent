@@ -158,3 +158,82 @@ async def _with_fake_tunnel(monkeypatch: pytest.MonkeyPatch, *, release_after_s:
         await asyncio.sleep(release_after_s)
         gate.set()
         return [await first, await second]
+
+
+async def _download_through_proxy(monkeypatch: pytest.MonkeyPatch, *, send_s: float, chunks: int) -> tuple[int, float]:
+    """An upstream that streams `chunks` pieces over `send_s` seconds to a client that sends nothing after CONNECT."""
+
+    async def upstream(_r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        for _ in range(chunks):
+            w.write(b"x" * 1000)
+            await w.drain()
+            await asyncio.sleep(send_s / chunks)
+        w.close()
+
+    up_server = await asyncio.start_server(upstream, "127.0.0.1", 0)
+    up_port = up_server.sockets[0].getsockname()[1]
+
+    async def local(*_: object) -> list[str]:
+        return ["127.0.0.1"]
+
+    monkeypatch.setattr(proxy_program, "_global_addresses", local)
+    monkeypatch.setattr(proxy_program, "ALLOWED_PORT", up_port)
+    proxy = await asyncio.start_server(proxy_program.Proxy().handle, "127.0.0.1", 0)
+    port = proxy.sockets[0].getsockname()[1]
+    async with up_server, proxy:
+        start = asyncio.get_running_loop().time()
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(f"CONNECT registry.npmjs.org:{up_port} HTTP/1.1\r\n\r\n".encode())
+        await writer.drain()
+        await reader.readuntil(b"\r\n\r\n")
+        got = len(await asyncio.wait_for(reader.read(), 10))
+        writer.close()
+        return got, asyncio.get_running_loop().time() - start
+
+
+def test_a_long_one_way_download_is_not_cut_by_the_idle_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(proxy_program, "IDLE_TIMEOUT_S", 0.5)
+    got, _ = asyncio.run(_download_through_proxy(monkeypatch, send_s=2.0, chunks=20))
+    assert got == 20_000  # the client was silent for 2 s, four idle timeouts, but bytes kept flowing down
+
+
+def test_a_tunnel_silent_both_ways_ends_after_the_idle_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(proxy_program, "IDLE_TIMEOUT_S", 0.3)
+    # One chunk, then the upstream stays open and silent for 3 s.
+    got, elapsed = asyncio.run(_download_through_proxy(monkeypatch, send_s=3.0, chunks=1))
+    assert got == 1000
+    assert elapsed < 1.5
+
+
+def test_a_tunnel_has_an_overall_cap(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(proxy_program, "IDLE_TIMEOUT_S", 5.0)
+    monkeypatch.setattr(proxy_program, "MAX_TUNNEL_S", 0.5)
+    got, elapsed = asyncio.run(_download_through_proxy(monkeypatch, send_s=5.0, chunks=50))
+    assert 0 < got < 50_000
+    assert elapsed < 3
+
+
+@pytest.mark.parametrize("error", [ConnectionRefusedError, OSError, TimeoutError])
+def test_connect_tries_the_next_address_on_any_connect_error(monkeypatch: pytest.MonkeyPatch, error: type) -> None:
+    tried: list[str] = []
+    ok = (object(), object())
+
+    async def fake_open(address: str, port: int) -> tuple[object, object]:
+        tried.append(address)
+        if address != "203.0.113.3":
+            raise error("no")
+        return ok
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open)
+    addresses = ["203.0.113.1", "203.0.113.2", "203.0.113.3"]
+
+    async def connect() -> object:
+        return await proxy_program._connect(addresses, 443, asyncio.Semaphore(1))
+
+    got = asyncio.run(connect())
+    assert got is ok
+    assert tried == ["203.0.113.1", "203.0.113.2", "203.0.113.3"]

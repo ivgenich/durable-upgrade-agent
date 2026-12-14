@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from ddra.publish.ledger import Conn
 from ddra.sandbox.docker_runner import slugify
 from ddra.sandbox.resources import DockerFn, Resource, list_resources, real_docker
+from ddra.storage.db import Conn
 
 DEFAULT_GRACE = timedelta(hours=12)
 Owner = Literal["active", "terminal", "unknown"]
