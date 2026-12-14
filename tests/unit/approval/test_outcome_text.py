@@ -66,7 +66,8 @@ def _workflow_reasons() -> set[str]:
 
 
 def _publisher_hand_overs() -> set[str]:
-    """publish_<reason> for every PublishResult(Status.NEEDS_HUMAN, ..., "reason") in publisher.py."""
+    """publish_<reason> for every PublishResult(<status>, ..., "reason") in publisher.py that can be NEEDS_HUMAN: an
+    explicit Status.NEEDS_HUMAN, or a status read from the ledger (`entry.status`, the "already_decided" case)."""
     tree = ast.parse((SRC / "publish" / "publisher.py").read_text())
     return {
         f"publish_{reason}"
@@ -75,7 +76,10 @@ def _publisher_hand_overs() -> set[str]:
         and isinstance(node.func, ast.Name)
         and node.func.id == "PublishResult"
         and isinstance(node.args[0], ast.Attribute)
-        and node.args[0].attr == "NEEDS_HUMAN"
+        and (
+            node.args[0].attr == "NEEDS_HUMAN"
+            or (isinstance(node.args[0].value, ast.Name) and node.args[0].value.id != "Status")
+        )
         for reason in _literals(node.args[2])
     }
 
@@ -98,8 +102,10 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert {"changes_requested", "review_timeout"} <= codes  # the two branches of one conditional
     assert {"publish_attempts_exhausted", "publish_write_refused", "internal_error_after_push"} <= codes
     assert {"github_unavailable", "model_unavailable", "service_unavailable"} <= codes
-    missing = sorted(c for c in codes if c not in NEXT_STEP)
-    assert missing == []
+    assert "publish_already_decided" in codes
+    assert sorted(codes - set(NEXT_STEP)) == []  # every code has its own line
+    assert sorted(set(NEXT_STEP) - codes) == []  # and no line is for a code nothing produces
+    assert len(codes) == 29
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 

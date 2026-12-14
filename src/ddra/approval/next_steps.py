@@ -1,7 +1,11 @@
 """One plain-language next step per run reason code, for the outcome comment.
 
-Fixed text written here, never from the model or the repo. A reason with no line of its own gets FALLBACK; the
-unit test checks that every reason code the workflow can end with has its own line.
+Fixed text written here, never from the model or the repo. A unit test checks that every outcome comment has a
+line of its own: each literal reason pr_workflow.py ends a run with, each publisher hand-over, and each error ending.
+The reasons a run can end with before it posts a proposal get no outcome comment at all (no comment to edit): the
+preflight findings, `agent_<outcome>`, and the verification verdict's reasons (`check_timed_out`,
+`base_already_red`, `nothing_to_fix`, `no_patch`, `still_failing` and the gate findings). Those that would reach
+`next_step` anyway get a prefix line or FALLBACK.
 """
 
 _NEW_RUN = "push a new commit or reopen the PR to get a new run"
@@ -47,7 +51,7 @@ NEXT_STEP: dict[str, str] = {
         "ddra hit an error while pushing: check the PR's commits, and apply the proposed patch by hand if it is "
         "not there."
     ),
-    # ended before any proposal (no outcome comment then; listed so every ending has a line)
+    # literal endings before any proposal (no outcome comment then; listed so the source scan finds no gap)
     "no_bump_in_lockfile": "No version bump was found in the lockfile: this PR needs a human.",
     "tests_pass_in_sandbox": "The tests pass in ddra's sandbox: the red CI is likely infrastructure or secrets.",
     "agent_made_no_change": "The repair agent made no change: fix the PR by hand.",
