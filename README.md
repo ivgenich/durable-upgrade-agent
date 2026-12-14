@@ -123,12 +123,28 @@ write journal, not in the service's ledger.
 That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
 `test_pr_kill.py`.
 
-Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on the code after the pre-release review
-fixes, `ddra-5`), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The duplicate count
-comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests that write to
-GitHub, 0 duplicates).
+Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-5` with the merge-conflict, run
+marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The
+duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
+that write to GitHub, 0 duplicates).
+
+Recovery time after the kill, from the same run (seconds from the start of the restarted process, pooled over the
+kill points of each kind, 5 repeats each; per kill point in EVALUATION). **These are times against the fake GitHub on one laptop: real GitHub adds network time to every call.**
+Recovery latency ends when the interrupted workflow's first new step is recorded by DBOS; end-to-end ends when the
+interrupted action is settled (what that means per kill point: [EVALUATION](docs/EVALUATION.md#recovery-time)).
+
+| Kill point | Recovery latency, median / P95 | End-to-end, median / P95 |
+|---|---|---|
+| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.17 / 0.18 |
+| Repair round, 3 kill points, n = 15 | 2.12 / 2.30 | 2.12 / 2.32 |
+| Whole PR run, 4 kill points, n = 20 | 2.72 / 2.99 | 2.72 / 2.99 |
+| All 11 kill points | 2.43 / 2.99 (n = 35) | 2.12 / 2.88 (n = 55) |
+
+Almost all of the 2 to 3 s is the restarted process starting up; the publisher restarts, which do not start DBOS,
+settle in under 0.2 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
+action within 0.05 s of its first new step (largest gap 0.043 s).
 A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (325 runs) and writes a
-JSON summary; its duplicate count comes from the fake GitHub's journal.
+JSON summary; its duplicate count comes from the fake GitHub's journal, and it has the same recovery times.
 
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
 A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
