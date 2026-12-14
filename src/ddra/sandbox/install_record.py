@@ -7,7 +7,7 @@ else; this is a second check on the result, so a gap in the preflight fails the 
   resolves outside /sandbox (a `link:/etc` dependency) fails the install with EXIT_LINK.
 - verify() compares the installer's own record of what it installed with the lockfile in the base tree. yarn v1
   writes `node_modules/.yarn-integrity`, whose `lockfileEntries` maps every pattern it resolved to a URL; each
-  pattern must be a yarn.lock specifier and each URL a yarn.lock `resolved`. npm writes
+  URL must be a yarn.lock `resolved` (a tarball the lockfile pins with its integrity). npm writes
   `node_modules/.package-lock.json`; each of its packages must be in package-lock.json with the same `resolved` and
   `integrity`.
 """
@@ -68,13 +68,11 @@ def verify_yarn(lock: bytes, record: bytes | None) -> str | None:
     resolved_by = doc.get("lockfileEntries") if doc else None
     if not isinstance(resolved_by, dict):
         return f"{YARN_RECORD} has no lockfileEntries map"
-    locked = {spec for e in entries.values() for spec in e.specifiers}
     urls = {e.resolved for e in entries.values()}
     for pattern, url in sorted(resolved_by.items()):
-        if pattern not in locked:
-            return f"yarn installed {pattern!r}, which yarn.lock does not have"
-        # Not per pattern: in a workspace yarn can record a pattern against another entry's URL (decap-cms 5178
-        # records react-redux@^4.0.0 with the 7.2.3 tarball, both locked); every URL must still be a yarn.lock one.
+        # Not per pattern: yarn resolves a transitive range yarn.lock lacks (decap-cms 6305: debug@^4.3.3) against
+        # a locked version, and in a workspace records a pattern against another entry's URL (decap-cms 5178:
+        # react-redux@^4.0.0 with the 7.2.3 tarball). What it fetched must still be a tarball yarn.lock pins.
         if url not in urls:
             return f"yarn installed {pattern!r} from {str(url)[:200]!r}, which yarn.lock does not have"
     return None

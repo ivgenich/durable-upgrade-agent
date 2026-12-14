@@ -61,3 +61,8 @@ def test_yarn_may_record_a_pattern_against_another_locked_url() -> None:
     other = "https://registry.yarnpkg.com/is-number/-/is-number-6.0.0.tgz"
     lock = LOCK + f'\nis-number@^6.0.0:\n  version "6.0.0"\n  resolved "{other}"\n  integrity {INTEGRITY}\n'.encode()
     assert verify_yarn(lock, integrity({"is-number@^7.0.0": other, "is-number@^6.0.0": URL})) is None
+
+
+def test_yarn_may_resolve_an_unlocked_range_to_a_locked_tarball() -> None:
+    """decap-cms 6305: a dependency asks for debug@^4.3.3, which yarn.lock lacks; yarn uses a locked debug."""
+    assert verify_yarn(LOCK, integrity({"is-number@^7.0.0": URL, "is-number@^7.0.1": URL})) is None
