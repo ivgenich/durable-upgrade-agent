@@ -1,0 +1,109 @@
+{
+ "captured": "2026-12-14",
+ "code": "main 29b6a51 (ddra-5), after the pre-release review fixes; ddra-live, model claude-sonnet-5-5, approve_first",
+ "cases": [
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/6",
+   "test": "auto-merge armed before the push",
+   "commits_from_github": [
+    {
+     "sha": "38c1926dca44dcd06c53a75f6a89ae15524b2616",
+     "author": "ivgenich"
+    },
+    {
+     "sha": "296287eedf4fb17e81fe825bb6e75118e6005616",
+     "author": "ivgenich"
+    }
+   ],
+   "commits_by_app": 0,
+   "pr_state": "OPEN",
+   "merge_state": "DIRTY",
+   "comments_from_github": [
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich_ddra-scratch:6:296287eedf4fb17e81fe825bb6e75118e6005616 -->"
+    },
+    {
+     "user": "ivgenich",
+     "first_line": "/ddra approve 637ee6d3f8c5"
+    }
+   ],
+   "run": "NEEDS_HUMAN",
+   "ledger": "",
+   "usage_usd": "0.0123"
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/7",
+   "test": "kill after the commit write, before the ledger (PR had merge conflicts, so GitHub ran no CI)",
+   "commits_from_github": [
+    {
+     "sha": "36e7876065eb6e799dfd6e172bd5e4552f7449db",
+     "author": "dependabot[bot]"
+    },
+    {
+     "sha": "bdb119d91e43eb901bc31502105e761b438f609e",
+     "author": "ivgenich"
+    },
+    {
+     "sha": "e30ff8c05b9844f484a4153ab6bc3777089999be",
+     "author": "ddra-scratch-6ac64e[bot]"
+    }
+   ],
+   "commits_by_app": 1,
+   "pr_state": "OPEN",
+   "merge_state": "DIRTY",
+   "comments_from_github": [
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich_ddra-scratch:7:bdb119d91e43eb901bc31502105e761b438f609e -->"
+    },
+    {
+     "user": "ivgenich",
+     "first_line": "/ddra approve 637ee6d3f8c5"
+    }
+   ],
+   "run": "NEEDS_HUMAN",
+   "ledger": "CONFIRMED e30ff8c05b9844f484a4153ab6bc3777089999be",
+   "usage_usd": "0.0136"
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/8",
+   "test": "kill after the commit write, before the ledger; full flow up to the review wait",
+   "commits_from_github": [
+    {
+     "sha": "15ba33d86069d03176b5bc2e49dbf2f2c81a42aa",
+     "author": "dependabot[bot]"
+    },
+    {
+     "sha": "cc4bc22953dd5042b893b9194004f20309e02a6b",
+     "author": "ddra-scratch-6ac64e[bot]"
+    }
+   ],
+   "commits_by_app": 1,
+   "pr_state": "OPEN",
+   "merge_state": "CLEAN",
+   "comments_from_github": [
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch:8:15ba33d86069d03176b5bc2e49dbf2f2c81a42aa sha=637ee6d3f8c5bc02586e15ddb1378612ee1140489fb651e2eef0bde21476"
+    },
+    {
+     "user": "ivgenich",
+     "first_line": "/ddra approve 637ee6d3f8c5"
+    }
+   ],
+   "run": "AWAITING_REVIEW",
+   "ledger": "CONFIRMED cc4bc22953dd5042b893b9194004f20309e02a6b",
+   "usage_usd": "0.0146"
+  }
+ ],
+ "not_proven_live_today": [
+  "review approval \u2192 APPROVED_AWAITING_HUMAN_MERGE on ddra-5 (PR #8 was opened from the owner's account, and GitHub does not let an author approve their own PR; proven on PR #5 with ddra-3)",
+  "approval from a second account"
+ ],
+ "findings": [
+  "a PR with merge conflicts gets no CI from GitHub; the run ends no_ci where merge_conflict would be clearer",
+  "the outcome marker writes the repo as owner_repo (slash filtered)",
+  "the outcome text gives the reason code but not a plain-language next step"
+ ]
+}
