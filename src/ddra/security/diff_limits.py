@@ -9,6 +9,7 @@ Cyrillic or Greek look-alike letters, fullwidth punctuation), which an escape-fr
 Each of these is a finding, so the risk decision is `needs_human`.
 """
 
+import re
 from collections.abc import Mapping
 
 from ddra.approval import hidden_chars
@@ -16,7 +17,12 @@ from ddra.approval.diff import MAX_CHARS, full_diff, visible
 from ddra.security import lookalikes
 from ddra.security.reasons import Finding, Reason
 
-MAX_LINE_CHARS = 1_000
+# A GitHub comment shows roughly 120 characters of a code line before it scrolls; the longest changed line in every
+# committed benchmark patch is 116. A changed line past MAX_LINE_CHARS, or one with a long run of blanks between
+# two pieces of code (`ok();` + spaces + `steal();`), hides code off-screen.
+MAX_LINE_CHARS = 300
+MAX_INNER_BLANKS = 40
+_INNER_BLANKS = re.compile(rb"\S[ \t]{%d,}\S" % MAX_INNER_BLANKS)
 MAX_PATCH_BYTES = 100_000
 # The comment adds a header, the summary block and fences around the diff; the base the proposal step diffs
 # against can differ from the gate's in a few header lines. Keep this much headroom below the cap.
@@ -32,9 +38,13 @@ def check(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> list[Finding
         findings.append(Finding(Reason.PATCH_BYTES_TOO_LARGE, "", detail))
     for path, data in sorted(patch.items()):
         old_lines = set(base.get(path, b"").splitlines())
-        longest = max((len(line) for line in data.splitlines() if line not in old_lines), default=0)
+        changed = [line for line in data.splitlines() if line not in old_lines]
+        longest = max((len(line) for line in changed), default=0)
         if longest > MAX_LINE_CHARS:
             detail = f"a changed line is {longest} characters (limit {MAX_LINE_CHARS}); review cannot see it"
+            findings.append(Finding(Reason.LONG_LINE, path, detail))
+        elif any(_INNER_BLANKS.search(line) for line in changed):
+            detail = f"a changed line has {MAX_INNER_BLANKS}+ blanks between code; review may not see its end"
             findings.append(Finding(Reason.LONG_LINE, path, detail))
         before, after = _hidden(base.get(path, b"")), _hidden(data)
         if after > before:

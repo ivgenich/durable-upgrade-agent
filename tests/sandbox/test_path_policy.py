@@ -2,7 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from ddra.sandbox.path_policy import PolicyError, check_writable, is_node_modules, normalize, resolve_under
+from ddra.sandbox.path_policy import (
+    PolicyError,
+    check_writable,
+    is_node_modules,
+    normalize,
+    resolve_under,
+    write_refusal,
+)
 
 
 @pytest.mark.parametrize(
@@ -162,3 +169,26 @@ FORGED = "src/a.js\n@@ -1 +1 @@\n-old()\n+harmless()\ndiff --git a/src/zz.js b/s
 def test_normalize_refuses_control_and_hidden_characters(raw: str) -> None:
     with pytest.raises(PolicyError, match="invalid path"):
         normalize(raw)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "test/setup.js",
+        "src/jest.setup.js",
+        "src/setupTests.ts",
+        "test/global-setup.mjs",
+        "jest-preset.js",
+        "config/jest/transform.js",
+        ".pnp.cjs",
+        ".eleventy.js",
+        "lib/.dependency-cruiser.js",
+    ],
+)
+def test_harness_and_hidden_files_are_refused(path: str) -> None:
+    assert write_refusal(path) is not None
+
+
+@pytest.mark.parametrize("path", ["src/db-setup.js", "src/config/jest.ts", "test/a.test.js", "src/presets.js"])
+def test_look_alike_source_files_stay_writable(path: str) -> None:
+    assert write_refusal(path) is None

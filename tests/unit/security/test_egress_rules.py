@@ -76,8 +76,49 @@ def test_comments_strings_and_lookalikes_are_not_flagged(line: str) -> None:
     assert codes(BASE, patched) == []
 
 
-def test_test_files_are_out_of_its_reach() -> None:
-    assert codes({}, {"test/a.test.js": b"const t = process.env.CI;\nfetch(u);\n"}) == []
+def test_test_files_that_declare_tests_are_out_of_its_reach() -> None:
+    body = b"const t = process.env.CI;\nit('x', () => fetch(u));\n"
+    assert codes({}, {"test/a.test.js": body}) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["lib/test.js", "src/spec/openapi.js", "src/openapi-spec.ts", "packages/test/src/index.js", "test/helper.js"],
+)
+def test_a_file_named_like_a_test_without_tests_gets_the_rules(path: str) -> None:
+    assert codes({path: b"module.exports = 1;\n"}, {path: b"module.exports = 1;\nfetch(u);\n"}) == [Reason.EGRESS_ADDED]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "globalThis['fe' + 'tch'](url)",
+        "const g = fetch; g(url)",
+        "fetch.call(null, url)",
+        "require('ht' + 'tp')",
+        "const m = 'child_process'; require(m)",
+        "require(/**/'http')",
+        "import(`node:${x}`)",
+        "(0, eval)(code)",
+        "Function(code)()",
+        "const { env } = process",
+        "Reflect.get(process, 'env')",
+        "require('undici').request(url)",
+        "const axios = require('axios')",
+    ],
+)
+def test_indirect_access_is_flagged(line: str) -> None:
+    base = b"module.exports = 1;\n"
+    assert codes({"src/a.js": base}, {"src/a.js": base + line.encode() + b"\n"}) == [Reason.EGRESS_ADDED]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["const x = require('lodash')", "import y from 'lodash'", "const z = await import('lodash')", "x = a / b / c"],
+)
+def test_ordinary_imports_stay_clean(line: str) -> None:
+    base = b"module.exports = 1;\n"
+    assert codes({"src/a.js": base}, {"src/a.js": base + line.encode() + b"\n"}) == []
 
 
 def test_a_new_source_file_counts_from_zero() -> None:

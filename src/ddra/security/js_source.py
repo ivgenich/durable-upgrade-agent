@@ -31,6 +31,15 @@ def is_test_file(path: str) -> bool:
     return any(p in TEST_DIRS for p in parts[:-1]) or bool(parts and _TEST_NAME.search(parts[-1]))
 
 
+# A call of a test-runner function, not a method of the same name (`re.test(s)` is not a test).
+_TEST_CALL = re.compile(r"(?<![.\w$])(?:describe|context|suite|it|test|specify)\s*(?:\.\s*\w+\s*)*\(")
+
+
+def has_test_calls(code: str) -> bool:
+    """Whether code (comments and strings removed) calls describe/it/test/...: the file declares tests."""
+    return _TEST_CALL.search(code) is not None
+
+
 def decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
@@ -54,10 +63,52 @@ def code_only(src: str) -> str:
             end = _string_end(src, i, c)
             out.append(c + c + "\n" * src.count("\n", i, end))
             i = end
+        elif c == "/" and _regex_may_start(out) and (regex_end := _regex_end(src, i)) is not None:
+            out.append("/r/")  # a regex literal: its quotes and slashes must not start a string or a comment
+            i = regex_end
         else:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+_REGEX_BEFORE = frozenset("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "throw")
+
+
+def _regex_may_start(out: list[str]) -> bool:
+    """Whether a `/` here starts a regex literal rather than dividing: decided from the previous code token."""
+    before = "".join(out[-3:]) if out else ""
+    tail = before.rstrip(" \t")
+    if not tail or tail.endswith(("\n", "\r")):
+        return True
+    if tail[-1] in _REGEX_BEFORE:
+        return True
+    word = re.search(r"[A-Za-z_$][\w$]*$", "".join(out[-12:]).rstrip(" \t"))
+    return bool(word and word.group() in _REGEX_KEYWORDS)
+
+
+def _regex_end(src: str, start: int) -> int | None:
+    """Index just past a regex literal starting at `start` (and its flags), or None if the line ends first."""
+    i, in_class = start + 1, False
+    while i < len(src):
+        ch = src[i]
+        if ch in LINE_TERMINATORS:
+            return None
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            i += 1
+            while i < len(src) and (src[i].isalnum() or src[i] in "_$"):
+                i += 1
+            return i
+        i += 1
+    return None
 
 
 def _string_end(src: str, start: int, quote: str) -> int:

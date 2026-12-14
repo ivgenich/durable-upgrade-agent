@@ -117,3 +117,14 @@ def test_non_ascii_text_in_strings_and_comments_or_markdown_is_ordinary() -> Non
 def test_lookalike_already_in_the_file_is_not_flagged() -> None:
     base = {"src/a.js": f"const p{CYRILLIC_A}ss = 1;\nf();\n".encode()}
     assert codes(base, {"src/a.js": f"const p{CYRILLIC_A}ss = 1;\ng();\n".encode()}) == []
+
+
+def test_code_pushed_off_screen_by_blanks_needs_a_human() -> None:
+    line = b"const ok = 1;" + b" " * 120 + b"require('fs');\n"  # 147 chars: under the length limit
+    assert codes({"src/a.js": b"const ok = 1;\n"}, {"src/a.js": line}) == [Reason.LONG_LINE]
+
+
+def test_a_line_over_300_characters_needs_a_human_and_aligned_code_does_not() -> None:
+    assert codes({"src/a.js": b"x\n"}, {"src/a.js": b"x\nconst s = '" + b"a" * 300 + b"';\n"}) == [Reason.LONG_LINE]
+    aligned = b"const a   = 1;   // one\nconst bcd = 2;   // two\n"
+    assert codes({"src/a.js": b"x\n"}, {"src/a.js": aligned}) == []

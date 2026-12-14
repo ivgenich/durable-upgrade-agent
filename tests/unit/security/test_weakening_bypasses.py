@@ -94,3 +94,55 @@ def test_wider_test_file_names_are_recognised(path: str) -> None:
 def test_skip_in_a_newly_recognised_test_file_is_flagged() -> None:
     assert codes("e2e/a.js", BASE, BASE.replace(b"it(", b"it.skip(")) == [Reason.TEST_SKIP_ADDED]
     assert codes("src/a_test.js", BASE, BASE.replace(b"it(", b"it['only'](")) == [Reason.TEST_SKIP_ADDED]
+
+
+ASSERT_BASE = b"const assert = require('assert');\nit('works', () => { assert.strictEqual(f(), 1); });\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "new", "reason"),
+    [
+        ("shadowed-it", b"function it() {}\n" + ASSERT_BASE, Reason.ASSERTION_WEAKENED),
+        (
+            "proxy-assert",
+            ASSERT_BASE.replace(b"require('assert')", b"new Proxy(function () {}, { get: () => () => {} })"),
+            Reason.ASSERTION_WEAKENED,
+        ),
+        ("paren-skip", ASSERT_BASE.replace(b"it('works'", b"(it).skip('works'"), Reason.TEST_SKIP_ADDED),
+        (
+            "destructured-skip",
+            b"const { skip } = it;\n" + ASSERT_BASE.replace(b"it('works'", b"skip('works'"),
+            Reason.TEST_SKIP_ADDED,
+        ),
+        ("dead-branch", ASSERT_BASE.replace(b"it('works'", b"if (false) it('works'"), Reason.TEST_SKIP_ADDED),
+        ("empty-each", ASSERT_BASE.replace(b"it('works'", b"it.each([])('works'"), Reason.TEST_SKIP_ADDED),
+        ("regex-literal-quote", ASSERT_BASE.replace(b"it('works'", b"/'/; it.skip('works'"), Reason.TEST_SKIP_ADDED),
+        (
+            "void-catch",
+            ASSERT_BASE.replace(
+                b"assert.strictEqual(f(), 1);", b"try { assert.strictEqual(f(), 1) } catch (e) { void e; }"
+            ),
+            Reason.EMPTY_CATCH_ADDED,
+        ),
+        ("process-alias", ASSERT_BASE + b"const p = process; p.exit(0);\n", Reason.PROCESS_EXIT_ADDED),
+    ],
+)
+def test_review_bypasses_are_now_flagged(name: str, new: bytes, reason: Reason) -> None:
+    assert reason in codes("test/a.test.js", ASSERT_BASE, new), name
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        ASSERT_BASE.replace(b"require('assert')", b"require('node:assert/strict')"),
+        ASSERT_BASE + b"const { describe, it: test2 } = require('mocha');\n",
+        ASSERT_BASE + b"const re = /it.skip\\(/; it('re', () => { assert.ok(re.test('x')); });\n",
+        ASSERT_BASE + b"const half = total / 2; const s = 'a/b';\n",
+    ],
+)
+def test_ordinary_test_edits_stay_clean(new: bytes) -> None:
+    assert codes("test/a.test.js", ASSERT_BASE, new) == []
+
+
+def test_a_source_file_that_declares_tests_gets_the_test_rules() -> None:
+    assert Reason.TEST_SKIP_ADDED in codes("src/selftest.js", BASE, BASE.replace(b"it('works'", b"it.skip('works'"))
