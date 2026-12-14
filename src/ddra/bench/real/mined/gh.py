@@ -19,8 +19,8 @@ from ddra.core.paths import work_dir
 GH_TIMEOUT_S = 120
 RETRIES = 4
 # Pauses between network requests, under GitHub's secondary rate limits (search: 30 a minute, and less in bursts).
-SEARCH_GAP_S = 7.0
-OTHER_GAP_S = 1.0
+SEARCH_GAP_S = 20.0
+OTHER_GAP_S = 1.5
 _REST_PATH = re.compile(r"^(?:repos|search)/[A-Za-z0-9_.\-/]+(?:\?[A-Za-z0-9_.\-=&%+:~]*)?$")
 _MUTATION = re.compile(r"^\s*mutation\b", re.IGNORECASE | re.MULTILINE)
 
@@ -91,7 +91,8 @@ class Gh:
             if "HTTP 404" in last or "HTTP 422" in last:
                 raise NotFoundError(last)
             wait = 120 * (attempt + 1) if "rate limit" in last.lower() else 5
-            print(f"gh: {last[:160]!r}; retry in {wait}s", file=sys.stderr, flush=True)
+            what = next((a for a in argv[1:] if "/" in a), argv[1])[:60]
+            print(f"gh {what}: {last[:120]!r}; retry in {wait}s", file=sys.stderr, flush=True)
             time.sleep(wait)
         raise GhError(f"gh {' '.join(argv[:3])} failed: {last}")
 

@@ -18,7 +18,16 @@ from ddra.bench.real.mined.commit_hits import pr_ref
 from ddra.bench.real.mined.files import split_fix
 from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError
 from ddra.bench.real.mined.pr import PullRequest, parse
-from ddra.bench.real.mined.queries import BOTS, PACKAGES, PAGE_SIZE, checks_query, pulls_query, search_path
+from ddra.bench.real.mined.queries import (
+    BOTS,
+    PACKAGES,
+    PAGE_SIZE,
+    PR_SEARCH,
+    checks_query,
+    pr_search,
+    pulls_query,
+    search_path,
+)
 from ddra.bench.real.mined.record import Candidate
 from ddra.bench.real.mined.screen import Anchor, anchor, first_pass
 
@@ -128,6 +137,21 @@ def search_refs(gh: Gh, bot: str, pkg: str, max_pages: int) -> Iterator[tuple[st
             return
 
 
+def pr_search_nodes(gh: Gh, bot: str, pkg: str, max_pages: int) -> list[dict[str, Any]]:
+    """PR nodes straight from GraphQL pull-request search (50 a page)."""
+    out: list[dict[str, Any]] = []
+    after: str | None = None
+    for _ in range(max_pages):
+        found = ((gh.graphql(PR_SEARCH, {"q": pr_search(bot, pkg), "after": after}).get("data") or {}).get("search")
+                 or {})  # fmt: skip
+        out += [n for n in found.get("nodes") or [] if n]
+        info = found.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            break
+        after = info.get("endCursor")
+    return out
+
+
 def pull_nodes(gh: Gh, refs: list[tuple[str, int]]) -> list[dict[str, Any]]:
     """The GraphQL PR node for each ref (missing ones are left out)."""
     out: list[dict[str, Any]] = []
@@ -162,7 +186,8 @@ def with_checks(gh: Gh, prs: list[PullRequest]) -> list[PullRequest]:
 
 
 def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple[str, ...] = tuple(BOTS),
-         max_pages: int = 3, max_picks: int | None = None, log: Callable[[str], None] = print) -> Stats:  # fmt: skip
+         max_pages: int = 3, max_picks: int | None = None, log: Callable[[str], None] = print,
+         source: str = "commits") -> Stats:  # fmt: skip
     existing = record.load(out)
     seen = {c.key for c in existing}
     per_repo = Counter(c.repo for c in existing if c.status == "picked")
@@ -170,8 +195,12 @@ def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple
     for pkg in packages:
         for bot in bots:
             try:
-                refs = [r for r in search_refs(gh, bot, pkg, max_pages) if f"{r[0]}#{r[1]}" not in seen]
-                parsed = [pr for node in pull_nodes(gh, refs) if (pr := parse(node)) is not None]
+                if source == "prs":
+                    nodes = pr_search_nodes(gh, bot, pkg, max_pages)
+                else:
+                    refs = [r for r in search_refs(gh, bot, pkg, max_pages) if f"{r[0]}#{r[1]}" not in seen]
+                    nodes = pull_nodes(gh, refs)
+                parsed = [pr for node in nodes if (pr := parse(node)) is not None]
                 prs = with_checks(gh, [pr for pr in parsed if pr.key not in seen])
             except GhError as exc:  # not cached, so a rerun tries this query again
                 log(f"SKIP query {bot} {pkg}: {exc}"[:300])

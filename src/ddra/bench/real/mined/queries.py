@@ -16,6 +16,7 @@ from urllib.parse import quote, urlencode
 MERGED_SINCE = "2023-01-01"
 PAGE_SIZE = 100
 
+PR_BOT_QUALIFIER = {"dependabot[bot]": "app/dependabot", "renovate[bot]": "app/renovate"}
 BOTS = {
     # bot login -> (commit search author, title phrase before the package name)
     "dependabot[bot]": ("dependabot[bot]", "bump {pkg} from"),
@@ -104,3 +105,16 @@ def checks_query(commits: list[tuple[str, str]]) -> str:
             f'{{ object(oid: "{sha}") {{ ... on Commit {{ statusCheckRollup {{ state }} }} }} }}'
         )
     return "query {\n  " + "\n  ".join(parts) + "\n}\n"
+
+
+def pr_search(bot: str, pkg: str) -> str:
+    """The GraphQL pull-request search for one (bot, package): every merged bot PR, not only co-authored squashes.
+    Its own rate limit, so the miner can use it while commit search is throttled; most hits have one commit."""
+    phrase = BOTS[bot][1].format(pkg=pkg)
+    return f'is:pr is:merged author:{PR_BOT_QUALIFIER[bot]} "{phrase}" in:title merged:>={MERGED_SINCE}'
+
+
+PR_SEARCH = (
+    "query($q: String!, $after: String) {\n  search(type: ISSUE, query: $q, first: 50, after: $after) {\n"
+    "    pageInfo { hasNextPage endCursor }\n    nodes { ... on PullRequest {" + PR_FIELDS + "} }\n  }\n}\n"
+)

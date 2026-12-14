@@ -18,6 +18,12 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--packages", nargs="*", help="only these packages (default: the built-in list)")
     p.add_argument("--max-pages", type=int, default=3, help="commit-search pages (100 hits) per (bot, package) query")
     p.add_argument("--max-picks", type=int, help="stop once this many PRs are picked in total")
+    p.add_argument(
+        "--source",
+        default="commits",
+        choices=["commits", "prs"],
+        help="commits: squash commits a human co-authored (few, rich hits); prs: every merged bot PR (GraphQL)",
+    )
     p.add_argument("--offline", action="store_true", help="use only cached GitHub responses")
 
 
@@ -25,7 +31,7 @@ def main(args: argparse.Namespace) -> int:
     out: Path = args.out or record.default_path()
     gh = Gh(offline=args.offline)
     stats = mine(gh, out, packages=tuple(args.packages or PACKAGES), max_pages=args.max_pages,
-                 max_picks=args.max_picks)  # fmt: skip
+                 max_picks=args.max_picks, source=args.source)  # fmt: skip
     print(f"seen {stats.seen} new PRs, {stats.screened} reached the repo screen, {stats.picked} picked in total; "
           f"{gh.calls} GitHub requests; -> {out}")  # fmt: skip
     for reason, n in stats.reasons.most_common(15):

@@ -50,6 +50,10 @@ class FakeGh(Gh):
     def graphql(self, query: str, variables: dict[str, Any]) -> Any:
         self.asked.append("graphql")
         data: dict[str, Any] = {}
+        if "search(type: ISSUE" in query:
+            assert variables["q"].startswith("is:pr is:merged author:app/dependabot")
+            nodes = [self.pulls[k] for k in sorted(self.pulls)] + [{}]
+            return {"data": {"search": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}
         for i, (owner, name, sha) in enumerate(
             re.findall(r'repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ object\(oid: "([0-9a-f]+)"\)', query)
         ):
@@ -137,3 +141,15 @@ def test_check_states_are_read_only_for_prs_whose_shape_passed() -> None:
     assert first_pass(filled["example/green#5"]) == "bump commit checks SUCCESS, not failed"
     assert first_pass(filled["example/good#1"]) == ""
     assert filled["example/one-commit#2"].commits[0].checks == ""  # not asked
+
+
+def test_mine_from_pr_search(tmp_path: Path) -> None:
+    out = tmp_path / "candidates.jsonl"
+    gh = recorded()
+    stats = mine(gh, out, packages=("got",), bots=("dependabot[bot]",), log=lambda _: None, source="prs")
+    cands = {c.key: c for c in record.load(out)}
+    assert stats.seen == 7  # every PR node of the page, not only co-authored ones
+    assert cands["example/good#1"].status == "picked"
+    assert cands["example/green#5"].reason == "bump commit checks SUCCESS, not failed"
+    assert cands["example/one-commit#2"].reason == "1 commits"
+    assert not any(a.startswith("search/commits") for a in gh.asked)
