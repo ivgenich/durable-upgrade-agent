@@ -68,3 +68,9 @@ jobs:
             results/real-sonnet-5-5-run1 results/real-reference-run1 results/synthetic-sonnet-5-5-langgraph-run1; do
             uv run ddra-bench score "$run" --check "$run.expected.json"
           done
+
+      # The evidence page from the committed result files (no model, Docker or network). It re-checks every
+      # results/*.expected.json against its records and fails on any missing or broken result file, and fails if
+      # the README's Proof block no longer matches the files (fix: uv run ddra-bench site --readme README.md).
+      - name: Build the evidence page
+        run: uv run ddra-bench site --check-readme README.md
