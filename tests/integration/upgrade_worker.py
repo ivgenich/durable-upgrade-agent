@@ -71,6 +71,7 @@ def configure(database_url: str, fake_url: str, work_dir: Path, version: str) ->
             work_dir=work_dir,
             bot_login="ddra-app[bot]",
             wait_poll_s=1.0,
+            ci_settle_s=0.0,
         )
     )
     DBOS(config=dbos_config(database_url, name=NAME))

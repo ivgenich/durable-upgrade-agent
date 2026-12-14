@@ -29,6 +29,9 @@ class Runtime:
     push_policy: PushPolicy = "approve_first"
     bot_login: str | None = None
     wait_poll_s: float = 900.0  # a lost webhook is picked up by the next poll
+    # A green CI is read again after this long before it counts: checks that register late (a workflow chained by
+    # workflow_run, an external status) get time to show up as pending.
+    ci_settle_s: float = 120.0
     # Per-run limits (Settings.budget_usd_per_run / max_llm_calls / max_tool_calls). A round reads them through
     # a recorded step, so a restart with other settings does not change a run already in progress.
     budget_usd_per_run: float = 2.0

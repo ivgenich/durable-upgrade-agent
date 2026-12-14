@@ -190,8 +190,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         if decided["kind"] == "stale":
             return _stale(run_id, repo, number, decided["reason"])
 
-    if durable_retry.github(lambda: s.pr_head_step(repo, number))["state"] != "open":
-        return _end(run_id, State.CANCELLED, "pr_closed")
+    if (blocked := _publish_blocker(repo, number)) is not None:
+        return _end(run_id, *blocked)
     s.transition_step(run_id, State.PUBLISHING.value)
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")
     if pub["status"] == "REJECTED":
@@ -223,6 +223,18 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if review == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
     return _end(run_id, State.NEEDS_HUMAN, "changes_requested" if review else "review_timeout")
+
+
+def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
+    """Why not to push now, read fresh before the push. GitHub auto-merge on the PR would merge our commit as soon
+    as CI is green, with no human review of the PR: we hand over instead of pushing (and do not switch it off for
+    the maintainer, which would need a write and override their choice)."""
+    current = durable_retry.github(lambda: s.pr_head_step(repo, number))
+    if current["state"] != "open":
+        return State.CANCELLED, "pr_closed"
+    if current.get("auto_merge"):
+        return State.NEEDS_HUMAN, "auto_merge_enabled"
+    return None
 
 
 def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
@@ -269,6 +281,11 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
         if pull["head"] != ours:
             return {"state": "moved"}
         ci = s.ci_step(repo, ours)
+        if ci["state"] == "success":
+            # Not yet: a check that registers late would read as "all green" now. Read again after a durable
+            # pause (always taken, so the recorded step sequence does not depend on the configured length).
+            DBOS.sleep(runtime.current().ci_settle_s)
+            ci = s.ci_step(repo, ours)
     except TRANSIENT:
         return None
     return ci if ci["state"] in ("success", "failure") else None

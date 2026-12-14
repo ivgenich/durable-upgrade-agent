@@ -6,10 +6,13 @@ from typing import Any
 import pytest
 from dbos import DBOS
 
+from ddra.agent.mock_provider import MockProvider
 from ddra.github.errors import UnclearResponseError
-from ddra.workflows import checkout_steps
+from ddra.pricing import load_prices
+from ddra.workflows import checkout_steps, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows import pr_workflow as wf
+from ddra.workflows.states import State
 
 PRE, OURS = "h1-pre-push", "c2-ours"
 
@@ -24,6 +27,8 @@ def steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Any, ..
     monkeypatch.setattr(s, "successor_step", lambda *a: calls.append(("successor", *a)))
     monkeypatch.setattr(s, "ci_step", lambda repo, sha: {"state": "success"})
     monkeypatch.setattr(s, "review_step", lambda repo, pr, sha: "approved")
+    monkeypatch.setattr(DBOS, "sleep", lambda secs: calls.append(("sleep", secs)))
+    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", ci_settle_s=7.0))
     return calls
 
 
@@ -40,6 +45,19 @@ def test_ci_wait_treats_the_pre_push_head_as_not_updated_yet(
     assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "success"}
     _head(monkeypatch, "someone-else")
     assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "moved"}
+
+
+def test_green_ci_counts_only_if_it_is_still_green_after_the_settle_pause(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    """F7: a check that registers after the first all-green read keeps the run waiting."""
+    _head(monkeypatch, OURS)
+    reads = [{"state": "success", "failing": []}, {"state": "pending", "failing": []}]
+    monkeypatch.setattr(s, "ci_step", lambda repo, sha: reads.pop(0))
+    assert wf._ci_done("o/r", 1, OURS, PRE) is None
+    assert ("sleep", 7.0) in steps
+    reads[:] = [{"state": "success", "failing": []}, {"state": "success", "failing": []}]
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "success", "failing": []}
 
 
 def test_review_wait_treats_the_pre_push_head_as_not_updated_yet(
@@ -124,3 +142,31 @@ def test_publish_backs_off_durably_and_honours_retry_after(monkeypatch: pytest.M
     monkeypatch.setattr(DBOS, "sleep", lambda secs: slept.append(secs))
     assert wf._publish("run", "o/r", "b", "h", {}, "Fix")["status"] == "CONFIRMED"
     assert slept == [wf.PUBLISH_BACKOFF_S[0], 600.0]  # a backoff between writes; Retry-After when it is longer
+
+
+def test_auto_merge_on_the_pr_hands_over_instead_of_pushing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M8: with auto-merge armed, our green commit would merge with no human review of the PR."""
+    pull = {"head": "h", "state": "open", "auto_merge": True}
+    monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: pull)
+    assert wf._publish_blocker("o/r", 1) == (State.NEEDS_HUMAN, "auto_merge_enabled")
+    pull["auto_merge"] = False
+    assert wf._publish_blocker("o/r", 1) is None
+    pull["state"] = "closed"
+    assert wf._publish_blocker("o/r", 1) == (State.CANCELLED, "pr_closed")
+
+
+def test_the_pr_read_reports_auto_merge(tmp_path: Path) -> None:
+    from ddra.agent.mock_provider import MockProvider
+    from ddra.github.client import GitHubClient
+    from ddra.pricing import load_prices
+    from ddra.workflows import github_steps, runtime
+    from tests.fakes import FakeGitHub
+
+    fake = FakeGitHub()
+    pr = fake.seed_pr("o/r", number=3)
+    gh = GitHubClient(fake.client())
+    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", github=lambda _r: gh))
+    read = github_steps.pr_head_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
+    assert read("o/r", 3)["auto_merge"] is False
+    pr.auto_merge = True
+    assert read("o/r", 3)["auto_merge"] is True

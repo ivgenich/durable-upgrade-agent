@@ -32,6 +32,7 @@ def main() -> None:
             work_dir=Path(work_dir),
             bot_login="ddra-app[bot]",
             wait_poll_s=1.0,
+            ci_settle_s=0.0,
         )
     )
     DBOS(config=dbos_config(database_url, name="ddra-test"))

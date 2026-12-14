@@ -66,6 +66,7 @@ def world(conn: Conn, tmp_path: Path, script: list[Turn]) -> Iterator[tuple[Fake
             work_dir=tmp_path / "runs",
             bot_login="ddra-app[bot]",
             wait_poll_s=2.0,
+            ci_settle_s=0.0,
         )
     )
     DBOS(config=dbos_config(url, name="ddra-e2e"))

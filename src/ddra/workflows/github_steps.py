@@ -116,4 +116,5 @@ def review_step(repo: str, pr: int, sha: str) -> str:
 @transient_retry
 def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
     pull = runtime.current().github(repo).get(f"/repos/{repo}/pulls/{pr}")
-    return {"head": pull["head"]["sha"], "state": pull.get("state", "open")}
+    auto_merge = pull.get("auto_merge") is not None  # GitHub auto-merge armed on the PR (REST: null when off)
+    return {"head": pull["head"]["sha"], "state": pull.get("state", "open"), "auto_merge": auto_merge}
