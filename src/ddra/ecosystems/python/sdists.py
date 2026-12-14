@@ -12,10 +12,14 @@ backend fails to build and stays `needs_build`).
                       hashes, download the sdist from files.pythonhosted.org and check its sha256; write a copy of
                       each requirements file without those lines (uv: a --no-install-package list); then the
                       normal install, wheels only
-  build container     `--network none`: `pip wheel --no-deps --no-build-isolation --no-index` on each fetched
-                      sdist into a wheel cache, then install those wheels into the venv with no index
+  build container     `--network none`, the deps volume READ-ONLY: `pip wheel --no-deps --no-build-isolation
+                      --no-index` on each fetched sdist into an empty volume of its own (OUT_DIR)
+  install-built       `--network none`: VERIFY_SCRIPT checks every wheel against the pins (name, version, one
+                      each, nothing else), then the wheels are installed with no index
 """
 
+import inspect
+import shlex
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -25,7 +29,6 @@ from ddra.ecosystems.python.layout import Layout
 
 FILES_PREFIX = "https://files.pythonhosted.org/packages/"
 SDIST_DIR = "/sandbox/.ddra-sdists"
-WHEEL_DIR = "/sandbox/.ddra-wheels"
 REQ_DIR = "/sandbox/.ddra-req"  # requirements files without the lines of the packages built from source
 MAX_PINS = 400
 
@@ -87,13 +90,18 @@ def allowed(layout: Layout, base: dict[str, bytes], head: dict[str, bytes]) -> l
 
 
 # Runs in the install container (stdlib only, `python -I`), with the proxy in HTTPS_PROXY. argv: the requirement
-# files to filter. DDRA_SDISTS: JSON list of [name, version, [hashes], url]. Prints nothing on success.
+# files to filter. DDRA_SDISTS: JSON list of [name, version, [hashes], url]. Prints nothing on success. The
+# requirement files are read with the same `logical_lines` the audit uses (its source is embedded below), so the
+# filtered copy and the audit cannot disagree about where a line starts.
 FETCH_SCRIPT = (
     r"""
 import hashlib, json, os, re, sys, urllib.request
 pins = json.loads(os.environ.get("DDRA_SDISTS", "[]"))
 SD, RQ, PREFIX = "@SD@", "@RQ@", "@PREFIX@"
 os.makedirs(SD, exist_ok=True); os.makedirs(RQ, exist_ok=True)
+_COMMENT = re.compile(@COMMENT@)
+_COMMENT_START = _COMMENT
+@LOGICAL_LINES@
 def get(url, accept=None):
     req = urllib.request.Request(url, headers={"Accept": accept} if accept else {})
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -114,37 +122,68 @@ for name, version, hashes, url in pins:
         sys.exit("ddra: sdist hash mismatch for " + name)
     with open(os.path.join(SD, url.rsplit("/", 1)[-1]), "wb") as f:
         f.write(data)
-    built.append(name)
+    built.append([name, version])
 norm = lambda s: re.sub(r"[-_.]+", "-", s).lower()
+names = {norm(n) for n, _ in built}
 for i, path in enumerate(sys.argv[1:]):
-    lines, pending = [], ""
-    for raw in open(path, encoding="utf-8"):
-        raw = raw.rstrip("\n")
-        if raw.endswith("\\"):
-            pending += raw[:-1] + " "
+    with open(path, encoding="utf-8") as f:
+        lines = logical_lines(f.read())
+    keep = []
+    for line in lines:
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        if m and not line.startswith("-") and norm(m.group(1)) in names:
             continue
-        line, pending = pending + raw, ""
-        m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line)
-        if m and not line.lstrip().startswith("-") and norm(m.group(1)) in built:
-            continue
-        lines.append(line)
+        keep.append(line)
     with open(os.path.join(RQ, "%d.txt" % i), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write("\n".join(keep) + "\n")
+with open(os.path.join(SD, "built.json"), "w") as f:
+    json.dump(built, f)
 with open(os.path.join(SD, "built.txt"), "w") as f:
-    f.write(" ".join("--no-install-package " + b for b in built))
+    f.write(" ".join("--no-install-package " + n for n, _ in built))
 """.replace("@SD@", SDIST_DIR)
     .replace("@RQ@", REQ_DIR)
     .replace("@PREFIX@", FILES_PREFIX)
+    .replace("@COMMENT@", repr(reqs._COMMENT.pattern))
+    .replace("@LOGICAL_LINES@", inspect.getsource(reqs.logical_lines))
 )
 
+OUT_DIR = "/out"  # the build's own empty volume: the only place the build container may write
 
-def build_script(venv: str, build_venv: str) -> str:
-    """The build container's script (`--network none`): sdists -> wheels -> the venv, no index anywhere."""
+# Runs before the built wheels are installed (stdlib only, `python -I`, no network): every file in OUT_DIR must be
+# a wheel of a package the fetch built, at its pinned version, one each, and nothing else.
+VERIFY_SCRIPT = r"""
+import json, os, re, sys
+norm = lambda s: re.sub(r"[-_.]+", "-", s).lower()
+want = {(norm(n), v.lower()) for n, v in json.load(open("@SD@/built.json"))}
+seen = set()
+for f in sorted(os.listdir("@OUT@")):
+    m = re.fullmatch(r"([A-Za-z0-9_.]+)-([A-Za-z0-9_.!+]+)(-[0-9][^-]*)?-[^-]+-[^-]+-[^-]+\.whl", f)
+    key = (norm(m.group(1)), m.group(2).lower()) if m else None
+    if key is None or key not in want or key in seen:
+        sys.exit("ddra: the build produced a file that is not one of the pinned packages: " + f)
+    seen.add(key)
+if seen != want:
+    sys.exit("ddra: the build did not produce a wheel for: " + ", ".join(sorted(n for n, _ in want - seen)))
+""".replace("@SD@", SDIST_DIR).replace("@OUT@", OUT_DIR)
+
+
+def build_script(build_venv: str) -> str:
+    """The build container's script (`--network none`, the deps volume read-only): each fetched sdist -> a wheel
+    in OUT_DIR, with our pinned setuptools and no index anywhere."""
     return (
-        f"set -e; n=0; "
-        f'for f in {SDIST_DIR}/*.tar.gz {SDIST_DIR}/*.zip; do [ -f "$f" ] || continue; n=$((n+1)); '
+        "set -e; "
+        f'for f in {SDIST_DIR}/*.tar.gz {SDIST_DIR}/*.zip; do [ -f "$f" ] || continue; '
         f"{build_venv}/bin/python -I -m pip --isolated wheel --no-cache-dir --disable-pip-version-check --no-deps "
-        f'--no-build-isolation --no-index -w {WHEEL_DIR} "$f"; done; '
-        '[ "$n" -gt 0 ] || exit 0; '
-        f"uv pip install --no-config --offline --no-index --no-deps --python {venv}/bin/python {WHEEL_DIR}/*.whl"
+        f'--no-build-isolation --no-index -w {OUT_DIR} "$f"; done'
+    )
+
+
+def install_built_script(venv: str) -> str:
+    """After the build (`--network none`, the deps volume writable, OUT_DIR read-only): check the wheels against
+    the pins, then install them with no index."""
+    script = shlex.quote(VERIFY_SCRIPT)
+    return (
+        f"set -e; [ -s {SDIST_DIR}/built.json ] && [ \"$(cat {SDIST_DIR}/built.json)\" != '[]' ] || exit 0; "
+        f"python3 -I -c {script}; "
+        f"uv pip install --no-config --offline --no-index --no-deps --python {venv}/bin/python {OUT_DIR}/*.whl"
     )

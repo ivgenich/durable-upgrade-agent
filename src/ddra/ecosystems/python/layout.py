@@ -48,11 +48,20 @@ class Layout:
     constraint_files: tuple[str, ...] = ()  # pip, from .github/ddra.toml: -c for each (version pins only)
     test_argv: tuple[str, ...] = ()  # from .github/ddra.toml; empty = `python -m pytest -q`
     configured: bool = False  # read from .github/ddra.toml (base branch), not detected
+    included: tuple[str, ...] = ()  # pip: files reached through -r / -c (not named above): installed too
+    included_constraints: tuple[str, ...] = ()  # those of them pip reads as constraints (reached through -c)
+    hash_mode: bool = False  # pip: some requirement line has a --hash (pip then checks hashes for all of them)
 
     @property
     def install_inputs(self) -> tuple[str, ...]:
         """The files the install reads: a bump anywhere else is outside the tested environment."""
-        return ("uv.lock",) if self.kind == "uv" else (*self.requirement_files, *self.constraint_files)
+        if self.kind == "uv":
+            return ("uv.lock",)
+        return (*self.requirement_files, *self.constraint_files, *self.included)
+
+    @property
+    def constraint_inputs(self) -> tuple[str, ...]:
+        return (*self.constraint_files, *self.included_constraints)
 
 
 @dataclass(frozen=True)
@@ -162,24 +171,34 @@ def _uv(pyproject: dict[str, Any], lock: dict[str, Any]) -> Layout | Refusal:
     return Layout("uv", python, extras=extras, groups=_declared(pyproject.get("dependency-groups")))
 
 
+@dataclass(frozen=True)
+class Audit:
+    hashed: bool  # every requirement line has a --hash
+    hash_mode: bool  # some requirement line has one
+    included: tuple[str, ...]  # files reached through -r / -c, beyond the ones named
+    included_constraints: tuple[str, ...]
+
+
 def audit_requirements(
     read: Callable[[str], bytes | None], names: Iterable[str], constraints: Iterable[str] = ()
-) -> Refusal | bool:
+) -> Refusal | Audit:
     """Every line of every file pip would read, base and head alike (the whole file is installed, not only what
     a PR changed). Allowed: `name==version` with optional extras, markers and `--hash`, and `-r` / `-c` naming
     another file of the repository (relative to the including file, as pip reads it), which is read the same
     way. Anything else is refused before any install: `-e`, a URL, a path or VCS requirement, and every other
     option (`--no-binary` in a file overrides our `--only-binary`, `--find-links` / `--no-index` install from the
-    tree, `--index-url` points elsewhere). Constraints files (`-c`) only limit versions, so they need no hash.
-    Returns whether every requirement (not constraint) carries a hash, or the refusal."""
-    hashed = True
-    todo = [(n, False) for n in names] + [(c, True) for c in constraints]
-    seen: set[str] = set()
+    tree, `--index-url` points elsewhere). As in pip, a file reached through `-c` is read as constraints and one
+    reached through `-r` as requirements, whatever included it. Constraints need no hash."""
+    hashed, hash_mode = True, False
+    named = [*names]
+    todo = [(n, False) for n in named] + [(c, True) for c in constraints]
+    named += [c for c, is_c in todo if is_c]
+    seen: dict[str, bool] = {}
     while todo:
-        name, is_constraint = todo.pop()
+        name, is_constraint = todo.pop(0)
         if name in seen:
             continue
-        seen.add(name)
+        seen[name] = is_constraint
         data = read(name) if repo_config.safe(name) else None
         if data is None or len(seen) > 50:
             return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{name}: not a file of the repository (or too many)")
@@ -189,24 +208,35 @@ def audit_requirements(
                 if line.option not in reqs.INCLUDE_OPTIONS or line.value.startswith("/") or not line.value:
                     return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: only -r/-c of a repository file")
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(name), line.value))
-                todo.append((target, is_constraint or line.option in ("-c", "--constraint")))
+                todo.append((target, line.option in ("-c", "--constraint")))
                 continue
             if line.direct:
                 return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: a URL, path or VCS requirement")
             if line.version is None:
                 return Refusal(Reason.REQUIREMENTS_UNPINNED, f"{where} is not pinned with ==")
-            hashed = hashed and (is_constraint or bool(line.hashes))
-    return hashed
+            if not is_constraint:
+                hashed = hashed and bool(line.hashes)
+                hash_mode = hash_mode or bool(line.hashes)
+    extra = [n for n in seen if n not in named]
+    return Audit(hashed, hash_mode, tuple(extra), tuple(n for n in extra if seen[n]))
 
 
 def _pip(files: Mapping[str, bytes], names: list[str], pyproject: dict[str, Any]) -> Layout | Refusal:
-    hashed = audit_requirements(files.get, names)
-    if isinstance(hashed, Refusal):
-        return hashed
+    audit = audit_requirements(files.get, names)
+    if isinstance(audit, Refusal):
+        return audit
     python = choose_python(_python_spec(pyproject, {}))
     if isinstance(python, Refusal):
         return python
-    return Layout("pip", python, requirement_files=tuple(names), hashed=hashed)
+    return Layout(
+        "pip",
+        python,
+        requirement_files=tuple(names),
+        hashed=audit.hashed,
+        included=audit.included,
+        included_constraints=audit.included_constraints,
+        hash_mode=audit.hash_mode,
+    )
 
 
 def _nested(paths: Iterable[str]) -> str | None:
@@ -229,17 +259,20 @@ def _configured(cfg: repo_config.RepoConfig, pyproject: dict[str, Any], read: re
         if refused := _uv_sources(_toml(read(UV_LOCK))):
             return refused
         return Layout("uv", python, extras=cfg.extras, groups=cfg.groups, test_argv=cfg.test_argv, configured=True)
-    hashed = audit_requirements(read, cfg.requirements, cfg.constraints)
-    if isinstance(hashed, Refusal):
-        return hashed
+    audit = audit_requirements(read, cfg.requirements, cfg.constraints)
+    if isinstance(audit, Refusal):
+        return audit
     return Layout(
         "pip",
         python,
         requirement_files=cfg.requirements,
-        hashed=hashed,
+        hashed=audit.hashed,
         constraint_files=cfg.constraints,
         test_argv=cfg.test_argv,
         configured=True,
+        included=audit.included,
+        included_constraints=audit.included_constraints,
+        hash_mode=audit.hash_mode,
     )
 
 

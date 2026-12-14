@@ -35,7 +35,9 @@ def test_uv_lock_requires_python_is_used_without_a_pyproject_value() -> None:
 
 def test_pinned_requirements_with_hashes_is_pip_with_hashes() -> None:
     found = detect({"requirements.txt": HASHED, "requirements-dev.txt": b"pytest==8.4.2 --hash=sha256:" + b"b" * 64})
-    assert found == Layout("pip", "3.12", requirement_files=("requirements-dev.txt", "requirements.txt"), hashed=True)
+    assert found == Layout(
+        "pip", "3.12", requirement_files=("requirements-dev.txt", "requirements.txt"), hashed=True, hash_mode=True
+    )
 
 
 def test_pinned_requirements_without_hashes_is_pip_without_hashes() -> None:

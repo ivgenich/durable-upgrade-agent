@@ -1,6 +1,7 @@
 """Reading a pip requirements file as data: logical lines, pins, hashes and option lines. Never runs anything.
 
-pip joins a line ending in `\\` with the next one and drops a `#` comment that follows whitespace. What is left is
+pip joins a line ending in `\\` with the next one (never a comment line), then drops a `#` comment that starts the
+line or follows whitespace. What is left is
 either an option line (`-r other.txt`, `--index-url ...`, `-e path`) or a requirement (`name[extra]==1.0; marker
 --hash=sha256:...`). Only what the gates and the layout check need is parsed: the name, whether it is pinned with
 `==`/`===`, its version, its hashes, and whether it points anywhere but the registry (a URL, a path, `-e`).
@@ -13,7 +14,15 @@ from dataclasses import dataclass
 _NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*")
 _PIN = re.compile(r"^(===?)\s*([A-Za-z0-9][A-Za-z0-9.+!_-]*)\s*$")
 _HASH = re.compile(r"--hash[=\s]+(sha256|sha384|sha512):([0-9a-fA-F]+)")
-_COMMENT = re.compile(r"(?:^|\s)#.*$")
+_COMMENT = re.compile(r"(^|\s+)#.*$")  # pip's COMMENT_RE
+_COMMENT_START = _COMMENT  # pip uses COMMENT_RE.match (anchored at the start) to decide a line is a comment
+# PEP 440 (the public spec's regex, as packaging has it), case-insensitive: anything else after `==` is not a
+# registry version. pip reads `six==1.16.0.zip` as a local archive path, not a pin.
+_PEP440 = re.compile(
+    r"^v?(?:(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?[0-9]*)?"
+    r"(?:-[0-9]+|[-_.]?(?:post|rev|r)[-_.]?[0-9]*)?(?:[-_.]?dev[-_.]?[0-9]*)?)(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?$",
+    re.IGNORECASE,
+)
 # Options that only change how pip reads the other lines; every other option is treated as a source option.
 INCLUDE_OPTIONS = ("-r", "--requirement", "-c", "--constraint")
 # Options that fetch from somewhere other than the default index, or install a path: a human must look.
@@ -51,20 +60,34 @@ def normalize(name: str) -> str:
 
 
 def logical_lines(text: str) -> list[str]:
-    """Lines as pip reads them: continuations joined, comments and blank lines dropped."""
-    out: list[str] = []
-    pending = ""
-    for raw in text.splitlines():
-        if raw.endswith("\\"):
-            pending += raw[:-1] + " "
-            continue
-        line = _COMMENT.sub("", pending + raw).strip()
-        pending = ""
+    """Lines as pip 25.0.1 / 26.3 read them (`pip._internal.req.req_file.preprocess`): first continuations are
+    joined (a line ending in `\\` is joined with the next, except a line that is a comment: a comment never
+    continues), then comments are stripped and blank lines dropped. Ported line by line, because the order matters:
+    stripping comments first would let `# note \\` hide the next line from the audit while pip still reads it.
+    `tests/sandbox/test_requirements_parser_vs_pip.py` compares this with pip itself in both images.
+    (pip then expands `${VAR}`; a line that uses one is never a valid pin here, so it is refused.)"""
+    joined: list[str] = []
+    pending: list[str] = []
+    for line in text.splitlines():
+        if not line.endswith("\\") or _COMMENT_START.match(line):
+            if _COMMENT_START.match(line):
+                line = " " + line
+            if pending:
+                pending.append(line)
+                joined.append("".join(pending))
+                pending = []
+            else:
+                joined.append(line)
+        else:
+            pending.append(line.strip("\\"))
+    if pending:
+        joined.append("".join(pending))
+    out = []
+    for line in joined:
+        line = _COMMENT.sub("", line).strip()
         if line:
             out.append(line)
-    if pending.strip():
-        out.append(_COMMENT.sub("", pending).strip())
-    return [line for line in out if line]
+    return out
 
 
 def parse_line(line: str) -> Requirement | OptionLine:
@@ -85,6 +108,8 @@ def parse_line(line: str) -> Requirement | OptionLine:
     if rest.startswith("@"):
         return Requirement(line, normalize(m[1]), None, hashes, direct=True)
     pin = _PIN.match(rest)
+    if pin and not _PEP440.match(pin[2]):
+        return Requirement(line, normalize(m[1]), None, hashes, direct=True)  # e.g. `six==1.16.0.zip`: a path
     return Requirement(line, normalize(m[1]), pin[2] if pin else None, hashes, direct=False)
 
 

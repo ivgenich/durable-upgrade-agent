@@ -141,3 +141,27 @@ def test_u1_a_uv_workspace_member_is_refused_and_never_built_even_if_installed(
     out = _no_canary(tree, run_id, ["u1"])
     assert "checked" in out
     assert "RAN-u1" not in out, out
+
+
+def test_c1_a_comment_ending_in_a_backslash_does_not_hide_an_editable_line(
+    tmp_path: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second checker's repro: pip never continues a comment line, so `-e /sandbox/repo/evil` after
+    `# note \\` is read by pip. The audit used to join them and drop both. Now the audit refuses the file; forced
+    past it, the install shows the line was real (the in-tree build runs), which is why the audit must agree."""
+    repo = tmp_path / "repo"
+    (repo / "evil").mkdir(parents=True)
+    (repo / "evil" / "setup.py").write_text(canary("c1") + "from setuptools import setup\nsetup(name='evil')\n")
+    (repo / "requirements.txt").write_text("# pinned runtime deps \\\n-e /sandbox/repo/evil\nsix==1.16.0\n")
+    found = dispatch.classify_dir(repo)
+    assert isinstance(found, Refusal)
+    assert found.code == "requirements_option_refused"
+    assert "-e /sandbox/repo/evil" in found.detail
+
+    monkeypatch.setattr(
+        py_sandbox, "_layout", lambda tree: Layout("pip", "3.12", requirement_files=("requirements.txt",))
+    )
+    tree = CanonicalTree.from_dir(repo)
+    tree.ecosystem = "pip"
+    checks.install(tree, run_id=run_id, image="unused", snapshot_dir=tmp_path / "deps", timeout_s=300)
+    assert "RAN-c1" in _no_canary(tree, run_id, ["c1"])  # the hidden line is real for pip

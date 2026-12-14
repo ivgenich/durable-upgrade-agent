@@ -33,7 +33,9 @@ def _tree(tmp_path: Path, uv: bool) -> CanonicalTree:
     repo = tmp_path / "repo"
     shutil.copytree(CASE, repo)
     if uv:  # the same project, installed from its uv.lock instead of the configured requirements
-        (repo / ".github" / "ddra.toml").write_text('[install]\nuv_lock = true\n[test]\ncommand = ["python", "-V"]\n')
+        (repo / ".github" / "ddra.toml").write_text(
+            '[install]\nuv_lock = true\n[test]\ncommand = ["python", "-m", "unittest"]\n'
+        )
     return CanonicalTree.from_dir(repo)
 
 

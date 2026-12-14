@@ -33,6 +33,7 @@ MAX_FILES = 20
 MAX_ARGS = 32
 MAX_ARG_LEN = 300
 INTERPRETERS = frozenset({"python", "python3"})
+RUNNER_MODULES = frozenset({"pytest", "unittest"})
 _PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$")
 _SET = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _ARG = re.compile(r"^[^\x00-\x1f\x7f]*$")
@@ -143,4 +144,26 @@ def parse(data: bytes, read: Reader) -> RepoConfig:
     argv = _strings(test, "command", MAX_ARGS, _ARG) if "command" in test else ("python", "-m", "pytest", "-q")
     if not argv or argv[0] not in INTERPRETERS or any(len(a) > MAX_ARG_LEN for a in argv):
         raise ConfigError("test.command must be an argv list starting with python or python3")
+    _check_form(argv, read)
     return RepoConfig(python, uv_lock, requirements, constraints, extras, groups, argv)
+
+
+def _check_form(argv: tuple[str, ...], read: Reader) -> None:
+    """Only three forms, so that whatever runs the tests is either not repository code or a file that is pinned:
+    `python [-B] <script>.py [args]` (the script must be a file of the base tree: it is pinned and protected),
+    `python [-B] -m unittest [args]` and `python [-B] -m pytest [args]` (the runner is installed, not repo code).
+    `-c` and any other `-m` are refused: `-m ext.run_tests` names repo code the agent could rewrite."""
+    rest = list(argv[1:])
+    if rest[:1] == ["-B"]:
+        rest = rest[1:]
+    if rest[:1] == ["-m"]:
+        if len(rest) < 2 or rest[1] not in RUNNER_MODULES:
+            raise ConfigError(f"test.command: `-m` must name one of {sorted(RUNNER_MODULES)}")
+        if rest[1] == "pytest" and any(a.startswith("-p") for a in rest[2:]):
+            raise ConfigError("test.command: `-p` would load a module as a pytest plugin")  # e.g. a repo module
+        return
+    script = rest[0] if rest else ""
+    if script.startswith("-") or not script.endswith(".py") or not _PATH.fullmatch(script) or not safe(script):
+        raise ConfigError("test.command must be `python [-B] <script>.py ...`, `-m unittest ...` or `-m pytest ...`")
+    if read(script) is None:
+        raise ConfigError(f"test.command: {script} is not a file of the repository")

@@ -10,7 +10,6 @@ proposal cannot show, hidden characters), then the model's refused edits. The JS
 read JS imports only and have no Python twin yet.
 """
 
-import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -49,29 +48,53 @@ def preflight(base: Path, head: Path, base_layout: Layout | Refusal | None) -> t
     head_layout = dispatch.classify_dir(head)
     if isinstance(head_layout, Refusal):  # e.g. the PR adds a non-PyPI source or an option to a requirements file
         return [Finding(head_layout.code, "", f"head: {head_layout.detail}")], []
-    # A requirement line that loses its hash is reported below as missing_integrity, not as a layout change.
-    same = head_layout is not None and dataclasses.replace(head_layout, hashed=base_layout.hashed) == base_layout
-    if not same:
+    if lost := _hashes_lost(head, base_layout, head_layout):
+        return lost, []
+    if head_layout != base_layout:
         detail = f"base is {base_layout}, head is {head_layout}"
         return [Finding(Reason.LOCKFILE_UNSUPPORTED, "", f"the project layout changed in the PR: {detail}")], []
     findings = pytest_config.check(base, head)
     inputs = set(base_layout.install_inputs)
-    changed = pin_files.changed(base, head)
+    changed = sorted({*pin_files.changed(base, head), *(f for f in inputs if _read(base / f) != _read(head / f))})
     for rel in changed:
         if rel not in inputs:
             detail = f"{rel} changed, but the tests install only {', '.join(sorted(inputs))}"
             findings.append(Finding(Reason.BUMP_OUTSIDE_TEST_ENV, rel, detail))
         if rel != "uv.lock":  # every bumped requirements line meets the same registry and hash rules
             old, new = _read(base / rel).decode(errors="replace"), _read(head / rel).decode(errors="replace")
-            constraints = rel in base_layout.constraint_files or repo_config.is_constraints_name(Path(rel).name)
-            findings += python_lock.check_requirements(rel, old, new, constraints=constraints)
+            is_constraint = rel in base_layout.constraint_inputs or (
+                rel not in inputs and repo_config.is_constraints_name(Path(rel).name)
+            )
+            # A constraint installs nothing only under hash mode (--require-hashes --no-deps); in a project
+            # without hashes it picks a transitive version that is installed unchecked, so it needs a hash too.
+            free = is_constraint and base_layout.hash_mode
+            findings += python_lock.check_requirements(rel, old, new, constraints=free)
     if base_layout.kind == "uv":
         findings += python_lock.check_uv_lock(_read(base / "uv.lock"), _read(head / "uv.lock"))
         bumps = python_bumps.from_uv_lock(_read(base / "uv.lock"), _read(head / "uv.lock"))
     else:
-        files = (*base_layout.requirement_files, *base_layout.constraint_files)
+        files = base_layout.install_inputs
         bumps = python_bumps.from_requirements([(_read(base / n), _read(head / n)) for n in files])
+        if base_layout.hash_mode:  # --no-deps: a constraint on a package no requirement names installs nothing
+            required = _required_names(head, base_layout)
+            bumps = [b for b in bumps if b.package in required]
     return findings, bumps
+
+
+def _required_names(root: Path, layout: Layout) -> set[str]:
+    files = [f for f in layout.install_inputs if f not in layout.constraint_inputs]
+    return {r.name for f in files for r in reqs.requirements(_read(root / f).decode(errors="replace"))}
+
+
+def _hashes_lost(head: Path, base_layout: Layout, head_layout: Layout | None) -> list[Finding]:
+    """Hash mode is per project: when any base requirement line has a --hash, every requirement line of every
+    head install input (named or reached through -r) must have one, or the install would drop --require-hashes."""
+    if not base_layout.hash_mode or head_layout is None or head_layout.hashed:
+        return []
+    files = [f for f in head_layout.install_inputs if f not in head_layout.constraint_inputs]
+    lost = [f for f in files if any(not r.hashes for r in reqs.requirements(_read(head / f).decode(errors="replace")))]
+    detail = "the project installs with hashes; this file now has a requirement line without --hash"
+    return [Finding(Reason.MISSING_INTEGRITY, f, detail) for f in lost]
 
 
 def _pinned_names(repo_dir: Path) -> set[str]:

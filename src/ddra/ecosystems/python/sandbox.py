@@ -185,23 +185,39 @@ def install(
 
 
 def _build(image: str, volume: str, run_id: str, timeout_s: int, installed: Completed) -> Completed:
-    """Build the fetched sdists in a container of their own with no network, and install the wheels offline."""
-    spec = RunSpec(
-        name=resource_name(run_id, "build"),
-        image=image,
-        mounts=(Mount(volume, VOLUME_MOUNT),),
-        script=_script(sdists.build_script(VENV, images.BUILD_VENV), 2000),
-        timeout_s=timeout_s,
-        network="none",
-        run_id=run_id,
-        env=INSTALL_ENV,
-        workdir=INSTALL_WORKDIR,
-    )
-    built = run(spec)
-    if built.exit_code == 0:
+    """Build the fetched sdists in a container of their own: no network, the deps volume read-only, output to an
+    empty volume of its own. Then, in another container with no network, check the wheels against the pins and
+    install them offline. The build backend never gets write access to the venv the tests use."""
+    out = resource_name(run_id, "wheels")
+    volumes.recreate_owned(out, run_id=run_id)
+    try:
+        steps = (
+            ("build", (Mount(volume, VOLUME_MOUNT, read_only=True), Mount(out, sdists.OUT_DIR)),
+             sdists.build_script(images.BUILD_VENV)),
+            ("install-built", (Mount(volume, VOLUME_MOUNT), Mount(out, sdists.OUT_DIR, read_only=True)),
+             sdists.install_built_script(VENV)),
+        )  # fmt: skip
+        output = installed.output
+        for purpose, mounts, script in steps:
+            spec = RunSpec(
+                name=resource_name(run_id, purpose),
+                image=image,
+                mounts=mounts,
+                script=_script(script, 2000),
+                timeout_s=timeout_s,
+                network="none",
+                run_id=run_id,
+                env=INSTALL_ENV,
+                workdir=INSTALL_WORKDIR,
+            )
+            done = run(spec)
+            output += "\n" + done.output
+            if done.exit_code != 0:
+                note = f"\n{NEEDS_BUILD_MARK}: building an sdist unchanged from base failed ({purpose}; no network)"
+                return Completed(done.exit_code, output + note, done.duration_s, done.timed_out)
         return installed
-    note = f"\n{NEEDS_BUILD_MARK}: building an sdist unchanged from base failed (no network, setuptools only)"
-    return Completed(built.exit_code, installed.output + "\n" + built.output + note, built.duration_s, built.timed_out)
+    finally:
+        volumes.remove(out)
 
 
 def _check_script(command: str, limit: int) -> str:
