@@ -124,7 +124,7 @@ def main(args: argparse.Namespace) -> int:
         )
         spent += record.usd
         if args.patch_digests:
-            record = with_patch_digests(record)
+            record = with_patch_digests(record, case.origin if isinstance(case, RealCase) else None)
         (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")
         print(
             f"{case.case_id:28} {record.outcome.value:15} gates={record.gates_passed!s:5} "

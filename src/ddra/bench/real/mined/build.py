@@ -143,4 +143,5 @@ def build_mined(entry: Entry, *, root: Path | None = None) -> RealCase:
         base_sha=entry.parent_sha,
         project_dir=entry.project_dir,
         license=entry.license,
+        fix_sha=entry.fix_sha,
     )

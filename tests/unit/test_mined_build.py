@@ -75,6 +75,7 @@ def test_build_mined_lays_out_head_hidden_and_reference(tmp_path: Path) -> None:
     assert (case.hidden_dir / "test" / "a.test.js").read_text() == "t2\n"
     assert case.reference == {"src/a.js": "new\n"}
     assert (case.test_cmd, case.image, case.base_sha) == ("npm test", IMAGE, entry.parent_sha)
+    assert case.origin == {"repo": "https://github.com/o/r", "commit": entry.fix_sha, "license": "MIT"}
     assert build_mined(entry, root=tmp_path).reference == case.reference  # stamp matches: reused
 
 
@@ -157,9 +158,39 @@ def test_with_patch_digests_keeps_paths_and_drops_content() -> None:
                     visible_before_rc=1, visible_after_rc=1, llm_calls=0, tool_calls=0, input_tokens=0,
                     output_tokens=0, cache_read_tokens=0, cache_write_tokens=0, usd=0.0, edited_files=["src/a.js"],
                     patch_b64={"src/a.js": base64.b64encode(b"new\n").decode()})  # fmt: skip
-    out = with_patch_digests(rec)
+    origin = {"repo": "https://github.com/o/r", "commit": "f" * 40, "license": "MIT"}
+    out = with_patch_digests(rec, origin)
     assert out.patch_b64 is None
+    assert out.patch_origin == origin
     assert out.patch_sha256 == {"src/a.js": hashlib.sha256(b"new\n").hexdigest()}
-    assert out.model_dump(exclude={"patch_b64", "patch_sha256"}) == rec.model_dump(
-        exclude={"patch_b64", "patch_sha256"}
+    assert out.model_dump(exclude={"patch_b64", "patch_sha256", "patch_origin"}) == rec.model_dump(
+        exclude={"patch_b64", "patch_sha256", "patch_origin"}
     )
+
+
+@pytest.mark.parametrize(
+    ("codes", "problems", "reruns"),
+    [
+        ([1, 1, 0, 1, 1, 0], [], [{"visible": 1, "head": 1, "fixed": 0}]),  # stable: valid
+        ([1, 1, 0, 1, 1, 1], ["flaky: fixed passed on run 1, not on run 2"], [{"visible": 1, "head": 1, "fixed": 1}]),
+        ([1, 0, 0], ["head + hidden tests pass: the bump breaks nothing the tests see"], []),  # invalid: no rerun
+    ],
+)
+def test_validate_repeats_checks_and_flags_flaky_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codes: list[int], problems: list[str],
+    reruns: list[dict[str, int]],
+) -> None:  # fmt: skip
+    from ddra.bench.real import validate as v
+    from ddra.sandbox import checks
+    from ddra.sandbox.checks import CheckResult
+
+    case = build_mined(make_repo(tmp_path, "m", FIX), root=tmp_path)
+    queue = list(codes)
+    monkeypatch.setattr(v, "pull", lambda image: 0.0)
+    monkeypatch.setattr(checks, "install", lambda *a, **k: CheckResult(0, "", 1.0, False))
+    monkeypatch.setattr(checks, "cleanup", lambda run_id: None)
+    monkeypatch.setattr(checks, "run_check", lambda *a, **k: CheckResult(queue.pop(0), "", 1.0, False))
+    out = v.validate(case, work=tmp_path / "w", repeats=2)
+    assert out.problems == problems
+    assert out.reruns == reruns
+    assert queue == []

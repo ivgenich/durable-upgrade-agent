@@ -5,8 +5,8 @@ lockfile), then three offline checks:
   visible   head, the repo's own tests only       -> recorded: fail = "trigger" case, pass = "silent_break"
   head      head + hidden tests                   -> must FAIL (the bump breaks something the tests see)
   fixed     head + human fix + hidden tests       -> must PASS (the fix goes through the agent's write allowlist)
-With repeats > 1 the three checks run that many times on the same install; a check whose pass/fail verdict changes
-between runs makes the case flaky, which is a problem (the case is not valid).
+With repeats > 1 the three checks of a case that passed run that many times on the same install; a check whose
+pass/fail verdict changes between runs makes the case flaky, which is a problem (the case is not valid).
 """
 
 import secrets
@@ -155,7 +155,7 @@ def validate(case: RealCase, *, work: Path, maxsockets: int | None = None, repea
         if out.fixed.exit_code != 0 or out.fixed.timed_out:
             out.problems.append(f"human fix + hidden tests fail (rc {out.fixed.exit_code})")
         reruns: list[dict[str, Step]] = []
-        for n in range(1, repeats):
+        for n in range(1, repeats if not out.problems else 1):  # an invalid case needs no flakiness check
             trees = {"visible": tree, "head": head, "fixed": fixed}
             reruns.append({k: _check(t, case, run_id, 3 * n + i + 1) for i, (k, t) in enumerate(trees.items())})
         out.reruns = [{k: s.exit_code for k, s in r.items()} for r in reruns]

@@ -6,6 +6,7 @@ resumable (PRs already in the output file are skipped).
 """
 
 import base64
+import dataclasses
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -17,7 +18,7 @@ from ddra.bench.real.mined.commit_hits import pr_ref
 from ddra.bench.real.mined.files import split_fix
 from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError
 from ddra.bench.real.mined.pr import PullRequest, parse
-from ddra.bench.real.mined.queries import BOTS, PACKAGES, PAGE_SIZE, pulls_query, search_path
+from ddra.bench.real.mined.queries import BOTS, PACKAGES, PAGE_SIZE, checks_query, pulls_query, search_path
 from ddra.bench.real.mined.record import Candidate
 from ddra.bench.real.mined.screen import first_pass, split
 
@@ -136,6 +137,28 @@ def pull_nodes(gh: Gh, refs: list[tuple[str, int]]) -> list[dict[str, Any]]:
     return out
 
 
+def with_checks(gh: Gh, prs: list[PullRequest]) -> list[PullRequest]:
+    """`prs` with the check state of each PR's last bot commit and final commit filled in, for the PRs whose commit
+    shape passed the first pass (the others are returned as they are)."""
+    wanted: list[tuple[str, str]] = []
+    for pr in prs:
+        if not first_pass(pr, checks=False):
+            bot, human = split(pr)
+            wanted += [(pr.repo, bot[-1].sha), (pr.repo, human[-1].sha)]
+    states: dict[tuple[str, str], str] = {}
+    for start in range(0, len(wanted), PULLS_PER_QUERY):
+        batch = wanted[start : start + PULLS_PER_QUERY]
+        data = gh.graphql(checks_query(batch), {}).get("data") or {}
+        for i, ref in enumerate(batch):
+            obj = (data.get(f"c{i}") or {}).get("object") or {}
+            states[ref] = str((obj.get("statusCheckRollup") or {}).get("state") or "")
+    return [
+        dataclasses.replace(pr, commits=tuple(
+            dataclasses.replace(c, checks=states.get((pr.repo, c.sha), c.checks)) for c in pr.commits))
+        for pr in prs
+    ]  # fmt: skip
+
+
 def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple[str, ...] = tuple(BOTS),
          max_pages: int = 3, max_picks: int | None = None, log: Callable[[str], None] = print) -> Stats:  # fmt: skip
     existing = record.load(out)
@@ -146,13 +169,13 @@ def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple
         for bot in bots:
             try:
                 refs = [r for r in search_refs(gh, bot, pkg, max_pages) if f"{r[0]}#{r[1]}" not in seen]
-                nodes = pull_nodes(gh, refs)
+                parsed = [pr for node in pull_nodes(gh, refs) if (pr := parse(node)) is not None]
+                prs = with_checks(gh, [pr for pr in parsed if pr.key not in seen])
             except GhError as exc:  # not cached, so a rerun tries this query again
                 log(f"SKIP query {bot} {pkg}: {exc}"[:300])
                 continue
-            for node in nodes:
-                pr = parse(node)
-                if pr is None or pr.key in seen:
+            for pr in prs:
+                if pr.key in seen:
                     continue
                 seen.add(pr.key)
                 stats.seen += 1

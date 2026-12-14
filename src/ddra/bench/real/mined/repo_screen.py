@@ -20,6 +20,10 @@ NOT_OFFLINE = (
     "start-server-and-test", "electron", "detox", "mongodb-memory-server", "redis-memory-server", "nightwatch",
     "@web/test-runner", "jest-puppeteer", "testem",
 )  # fmt: skip
+# Native addons that only work after their install script runs; the sandbox installs with --ignore-scripts.
+NEEDS_INSTALL_SCRIPT = frozenset(
+    {"better-sqlite3", "sqlite3", "sharp", "bcrypt", "canvas", "node-pty", "argon2", "re2", "leveldown", "zeromq"}
+)
 NPM_DEFAULT_TEST = "no test specified"
 
 
@@ -72,6 +76,8 @@ def package_problems(package_json: str) -> tuple[str, str]:
     if pm.startswith("pnpm") or pm.startswith("bun") or (pm.startswith("yarn@") and not pm.startswith("yarn@1.")):
         return f"packageManager {pm}", test
     deps = {**(data.get("dependencies") or {}), **(data.get("devDependencies") or {})}
+    if native := sorted(NEEDS_INSTALL_SCRIPT & set(deps)):
+        return f"native addon needs its install script: {native[:3]}", test
     haystack = " ".join([test, *deps])
     if hits := [t for t in NOT_OFFLINE if t in haystack]:
         return f"tests may need a browser, database or service: {hits[:3]}", test

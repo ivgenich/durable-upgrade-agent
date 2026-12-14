@@ -37,6 +37,18 @@ PACKAGES = (
     "@octokit/plugin-retry", "conf", "env-paths", "hosted-git-info", "normalize-package-data", "npm-package-arg",
     "validator", "ip", "ipaddr.js", "lodash-es", "rxjs", "immer", "redux", "graphql", "openai", "@anthropic-ai/sdk",
     "@octokit/rest", "@octokit/core", "@actions/core", "@actions/github",  # Actions repos: mostly fixes in dist/
+    # Second wave (added after the first ran out of picks): more libraries with breaking majors.
+    "express", "koa", "fastify", "helmet", "multer", "socket.io", "graphql-request", "react-markdown", "remark-gfm",
+    "unist-util-visit", "mdast-util-from-markdown", "micromark", "shiki", "highlight.js", "decimal.js", "cron",
+    "node-cron", "ioredis", "knex", "jose", "jwks-rsa", "passport", "crypto-js", "node-forge", "qs", "cookie",
+    "tough-cookie", "form-data", "formidable", "busboy", "file-type", "pdf-lib", "exceljs", "papaparse",
+    "csv-stringify", "handlebars", "ejs", "nunjucks", "i18next", "eventsource", "yup", "class-validator", "lodash",
+    "fp-ts", "zx", "shelljs", "cross-spawn", "simple-git", "@octokit/graphql", "probot", "ts-node", "tsx", "terser",
+    "sass", "autoprefixer", "@types/express", "happy-dom", "turndown", "sanitize-html", "dompurify", "entities",
+    "iconv-lite", "minimist", "cac", "@oclif/core", "listr2", "enquirer", "prompts", "@inquirer/prompts", "kleur",
+    "cli-progress", "log-update", "winston", "debug", "eventemitter3", "p-map", "bottleneck", "keyv", "quick-lru",
+    "lowdb", "fast-glob", "picomatch", "ignore", "deepmerge", "dot-prop", "json5", "@iarna/toml", "smol-toml", "sax",
+    "xmlbuilder2", "strip-json-comments", "hast-util-to-html", "rehype-stringify", "remark-stringify", "retext",
 )  # fmt: skip
 
 
@@ -53,8 +65,9 @@ PR_FIELDS = """
   author { login }
   repository { nameWithOwner isFork isArchived stargazerCount licenseInfo { spdxId } primaryLanguage { name } }
   commits(first: 10) { totalCount nodes { commit { oid committedDate parents(first: 2) { nodes { oid } }
-    author { user { login } name } statusCheckRollup { state } } } }
+    author { user { login } name } } } }
 """
+# Check states are read separately (checks_query), only for PRs whose commit shape passed: they are slow to compute.
 
 
 def pulls_query(refs: list[tuple[str, int]]) -> str:
@@ -74,3 +87,20 @@ def pulls_query(refs: list[tuple[str, int]]) -> str:
         + PR_FIELDS
         + "}\n"
     )
+
+
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def checks_query(commits: list[tuple[str, str]]) -> str:
+    """One GraphQL query reading the combined check state of several commits (aliases c0, c1, ...)."""
+    parts = []
+    for i, (repo, sha) in enumerate(commits):
+        owner, name = repo.split("/", 1)
+        if not (_NAME.fullmatch(owner) and _NAME.fullmatch(name) and _SHA.fullmatch(sha)):
+            raise ValueError(f"bad commit reference {repo}@{sha}")
+        parts.append(
+            f'c{i}: repository(owner: "{owner}", name: "{name}") '
+            f'{{ object(oid: "{sha}") {{ ... on Commit {{ statusCheckRollup {{ state }} }} }} }}'
+        )
+    return "query {\n  " + "\n  ".join(parts) + "\n}\n"

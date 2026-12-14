@@ -26,7 +26,17 @@ class FakeGh(Gh):
     def __init__(self, rest: dict[str, Any], pulls: list[dict[str, Any]]) -> None:
         super().__init__(Path("/nonexistent"), offline=True)
         self.responses = rest
-        self.pulls = {(p["repository"]["nameWithOwner"], p["number"]): p for p in pulls}
+        # The search query no longer asks for check states: the fake strips them and serves them per commit.
+        self.states = {
+            (p["repository"]["nameWithOwner"], n["commit"]["oid"]): (n["commit"].get("statusCheckRollup") or {})
+            for p in pulls
+            for n in p["commits"]["nodes"]
+        }
+        stripped = json.loads(json.dumps(pulls))
+        for p in stripped:
+            for n in p["commits"]["nodes"]:
+                n["commit"].pop("statusCheckRollup", None)
+        self.pulls = {(p["repository"]["nameWithOwner"], p["number"]): p for p in stripped}
         self.asked: list[str] = []
 
     def rest(self, path: str) -> Any:
@@ -40,6 +50,11 @@ class FakeGh(Gh):
     def graphql(self, query: str, variables: dict[str, Any]) -> Any:
         self.asked.append("graphql")
         data: dict[str, Any] = {}
+        for i, (owner, name, sha) in enumerate(
+            re.findall(r'repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ object\(oid: "([0-9a-f]+)"\)', query)
+        ):
+            self.asked.append(f"checks {sha[:4]}")
+            data[f"c{i}"] = {"object": {"statusCheckRollup": self.states.get((f"{owner}/{name}", sha)) or None}}
         refs = re.findall(r'repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ pullRequest\(number: (\d+)', query)
         for i, (owner, name, number) in enumerate(refs):
             data[f"p{i}"] = {"pullRequest": self.pulls.get((f"{owner}/{name}", int(number)))}
@@ -104,3 +119,21 @@ def test_mine_caps_picks_per_repo(tmp_path: Path) -> None:
     mine(recorded(), out, packages=("got",), bots=("dependabot[bot]",), log=lambda _: None)
     last = record.load(out)[-1]
     assert (last.key, last.status, last.reason) == ("example/good#1", "skipped", "repo already has 2 picks")
+
+
+def test_check_states_are_read_only_for_prs_whose_shape_passed() -> None:
+    from ddra.bench.real.mined.mine import with_checks
+    from ddra.bench.real.mined.pr import parse
+    from ddra.bench.real.mined.screen import first_pass
+
+    gh = recorded()
+    nodes = [gh.pulls[k] for k in sorted(gh.pulls)]
+    prs = [pr for n in nodes if (pr := parse(n)) is not None]
+    assert all(c.checks == "" for pr in prs for c in pr.commits)
+    filled = {pr.key: pr for pr in with_checks(gh, prs)}
+    asked = [a for a in gh.asked if a.startswith("checks")]
+    # rules before the check states pass for: good (b, f), green (3, 4), renovated (5, 6); not gpl (licence)
+    assert sorted(asked) == sorted(f"checks {c * 4}" for c in "bf3456")
+    assert first_pass(filled["example/green#5"]) == "bump commit checks SUCCESS, not failed"
+    assert first_pass(filled["example/good#1"]) == ""
+    assert filled["example/one-commit#2"].commits[0].checks == ""  # not asked

@@ -162,6 +162,7 @@ def test_bump_shape() -> None:
         ({"scripts": {"test": "jest"}, "packageManager": "pnpm@9.0.0"}, "packageManager pnpm@9.0.0"),
         ({"scripts": {"test": "karma start"}}, "browser, database or service"),
         ({"scripts": {"test": "jest"}, "devDependencies": {"mongodb-memory-server": "1"}}, "browser, database"),
+        ({"scripts": {"test": "vitest"}, "dependencies": {"better-sqlite3": "12"}}, "needs its install script"),
     ],
 )
 def test_package_problems(pkg: dict[str, Any], problem: str) -> None:

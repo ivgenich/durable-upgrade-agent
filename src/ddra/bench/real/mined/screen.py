@@ -21,7 +21,8 @@ def split(pr: PullRequest) -> tuple[tuple[Commit, ...], tuple[Commit, ...]]:
     return pr.commits[:n], pr.commits[n:]
 
 
-def first_pass(pr: PullRequest) -> str:
+def first_pass(pr: PullRequest, *, checks: bool = True) -> str:
+    """Why `pr` is skipped on its search data ("" if it is not). checks=False stops before the check-state rules."""
     if pr.author not in PR_BOTS:
         return f"author {pr.author!r} is not a dependency bot"
     if not pr.merged_at:
@@ -43,6 +44,8 @@ def first_pass(pr: PullRequest) -> str:
         return f"later commits by a bot or an unlinked author: {odd}"
     if any(len(c.parents) != 1 for c in pr.commits):
         return "a merge commit in the PR"
+    if not checks:
+        return ""
     if bot[-1].checks not in FAILED and bot[-1].checks != "":
         return f"bump commit checks {bot[-1].checks}, not failed"
     if human[-1].checks not in ("SUCCESS", ""):
