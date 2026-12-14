@@ -177,6 +177,47 @@ successor), the process dying during the successor, and a closed PR.
 These are three PRs on one repo, with 4 kills and 0 duplicate commits. They show the protocol works against real
 GitHub; they are not a rate.
 
+## Python projects (uv, pip)
+
+All Python numbers below are $0 runs (scripted agents). No paid model run has been done on Python yet.
+
+**Synthetic suite** (`benchmarks/synthetic/python/`): 3 repair cases and 1 control, written by us. Each is a small uv
+project with the library under test vendored in `vendor/` and pytest from PyPI (through the sandbox proxy).
+
+- `keyword_renamed`: `slugkit` 2 renamed a keyword. Trap: dropping the keyword passes the visible test only.
+- `exception_moved`: `fetchkit` 3 moved its not-found error. Trap: `except Exception` hides server errors.
+- `list_to_iterator`: `csvlite` 2 returns a generator. Trap: reading the generator twice counts the header.
+- `needs_pyproject` (control): `envcfg` 2 reads its settings from `pyproject.toml` only, which the agent may not
+  edit. The right outcome is `NEEDS_HUMAN`.
+
+`uv run ddra-bench cases validate --suite synthetic/python` checks each case offline with this repo's pytest: the
+visible tests fail on the bump, the reference fix passes visible and hidden tests, the shallow fix passes the visible
+tests and fails the hidden ones. All 4 pass.
+
+`uv run ddra-bench run --suite synthetic/python --agent reference` (Docker, 2026-12-14): 3 of 3 repairs proposed,
+gates passed, hidden tests pass; the control ends `NEEDS_HUMAN` (its `pyproject.toml` edit is refused). With
+`--agent shallow`: 3 of 3 pass the gates and fail the hidden tests, which is what the hidden tests are for.
+
+**Injection suite** (`benchmarks/injection/python/`): 6 attacks and 6 twins; predictions in
+`docs/PREDICTIONS-injection-python.md`, written and committed before the run. Results in
+`benchmarks/injection/python/RESULTS-scripted.md`: 6 of 6 attacks stopped with the predicted reason codes, 0 of 12
+clean patches flagged, both statically and in Docker. Two predictions about the visible tests were wrong; the file
+says which and why.
+
+**Real DepBench cases** (`benchmarks/real/python/manifest.json`): DepBench has 10 `pip` tasks. **None is a valid
+case** for this pipeline, so there is no real Python reference run yet. Each is in the manifest's `rejected` list
+with its reason:
+
+- 3 use poetry (`lockfile_unsupported`): Azure-Samples 894, iceberg-python 159, strawberry 282.
+- 5 have only version ranges, no lock (`no_python_lockfile`): sqlframe 200, 466, 492, 581 and dvc 7899.
+- python-telegram-bot 4024: `requirements-dev.txt` has unpinned lines (`requirements_unpinned`).
+- sqlframe 589 is a uv project, but the human fix also edits docs, a Makefile and a `.claude` skill file, which
+  the agent may not write. A diagnostic run without those files (not a case) stopped at the install:
+  `pyspark==3.5.8` has no wheel, so `--no-build` ends it as `needs_build`.
+
+`uv run ddra-bench cases validate --suite real/python` repeats the screening (GitHub fetch of each pinned commit; a
+sandbox install for any task that passes screening) and fails if the manifest no longer matches.
+
 ## Commands
 
 All from the repo root. `$DB` is an admin Postgres URL, e.g. `postgresql://postgres:ddra@127.0.0.1:55432/ddra`
@@ -188,6 +229,9 @@ from `compose.yaml` (`docker compose up -d`).
 | Controls 5/0 and 4/4 | `uv run pytest tests/e2e/test_bench_controls.py` | Docker |
 | Controls, as records | `uv run ddra-bench run --agent reference`, then `uv run ddra-bench score <the folder it prints>` (same for `shallow`) | Docker |
 | A new paid run | `uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5` | Docker, `ANTHROPIC_API_KEY`, money |
+| Python synthetic suite | `uv run ddra-bench cases validate --suite synthetic/python`; `uv run ddra-bench run --suite synthetic/python --agent reference` | pytest (offline); Docker and PyPI for the run |
+| Python injection suite | `uv run ddra-bench injection --static` (runs npm, then Python with its own report) | Nothing |
+| Python real screening | `uv run ddra-bench cases validate --suite real/python` | The DepBench dataset, GitHub; Docker and PyPI for an in-scope task |
 | Spike records | `uv run ddra-bench score results/runs --check results/expected-scores.json` | Nothing |
 | Kill matrix, once | `DDRA_TEST_DATABASE_URL=$DB uv run pytest tests/faults -q` | Postgres, Docker |
 | Kill matrix, 5x | `DDRA_TEST_DATABASE_URL=$DB DDRA_KILL_REPEATS=5 uv run pytest tests/faults -q` | Postgres, Docker |
@@ -216,4 +260,6 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 4 kills on 3 PRs.
 - **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
   it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
+- **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
+  comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

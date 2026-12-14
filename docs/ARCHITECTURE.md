@@ -259,6 +259,54 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 - **Names and cleanup.** Names are deterministic (`ddra-<slug>-<hash>`), and the same name is removed before each
   run. Every resource carries the labels `ddra=1` and `ddra.run=<run id>`. Each run's ending removes its volumes.
 
+## Python projects (uv, pip)
+
+One place decides the ecosystem: `src/ddra/ecosystems/dispatch.py`. It reads the files at the root of the base tree.
+
+- `uv.lock` at the root: **uv**.
+- Pinned requirements files (`requirements*.txt`, every line `==`) and no other lock: **pip**.
+- `package-lock.json` and no Python manifest: **npm**, as before.
+- Anything else Python-shaped is refused with a reason code (`src/ddra/ecosystems/python/layout.py`):
+  `lockfile_unsupported` (poetry, pipenv, pdm), `mixed_ecosystem` (npm and Python at the root),
+  `project_in_subdirectory`, `no_python_lockfile` (only ranges), `requirements_unpinned`, `unsupported_python`.
+
+The choice is made once per run and travels with it:
+
+- `preflight_step` returns `ecosystem` with its findings and bumps. A Python base goes to
+  `src/ddra/ecosystems/python/checks.py`: the uv.lock or requirements diff, the pytest-config check and the bumps.
+- The PR workflow takes the test command from it (`python -m pytest -q`) and passes it to the repair round.
+- The model turn picks the system prompt and the tool texts by ecosystem (`ecosystems/python/agent_text.py`).
+  The tools themselves are the same.
+- The canonical tree picks its write allowlist by ecosystem (`ecosystems/python/paths.py`). `read_file` and
+  `search_code` also reach `site-packages/...`, read-only, from the post-install snapshot.
+- `security.gates.evaluate` sends a Python tree to the Python gates (`security/py_integrity.py` plus the shared risk
+  rules and refused-edit findings).
+- `sandbox.checks.install` and `run_check` hand a Python tree to `ecosystems/python/sandbox.py`.
+
+The step sequence of the workflows did not change, so `APPLICATION_VERSION` stays `ddra-5`. A preflight recorded
+before this change has no `ecosystem` key; the workflow reads that as npm.
+
+### Python sandbox
+
+- **Image.** `python:3.11/3.12/3.13-slim-bookworm`, each pinned by digest, plus the uv binary copied from
+  `ghcr.io/astral-sh/uv:0.13.13`, also pinned by digest (`ecosystems/python/images.py`). The image is built locally
+  once and tagged by its Dockerfile hash. The minor version is the lowest supported one that fits `requires-python`
+  (from `pyproject.toml`, else `uv.lock`); default 3.12. `.python-version` is ignored.
+- **Install.** Same hardened container and per-run proxy as npm. The proxy allows exactly `pypi.org:443` and
+  `files.pythonhosted.org:443` for this run only; the npm allowlist is unchanged.
+  - uv: `uv sync --frozen --no-install-project --no-build --no-python-downloads --default-index
+    https://pypi.org/simple`, plus `--extra`/`--group` for the test sets the project declares (`dev`, `test`, `tests`,
+    `testing`).
+  - pip: a venv, then `pip --isolated install --only-binary=:all: [--require-hashes --no-deps] -r <root files>`
+    with `--index-url https://pypi.org/simple`.
+  - `UV_NO_CONFIG=1`, `PIP_CONFIG_FILE=/dev/null`, and `uv.toml`, `pip.conf`, `pip.ini`, `.python-version` are left
+    out of the install volume. So no repo, image or user config can change the index.
+  - The venv is made at `/sandbox/venv` in the deps volume. `site-packages` is then copied to the host snapshot
+    (same caps as `node_modules`).
+- **Tests.** `python -m pytest -q` with `--network none`. `/sandbox/venv` is a link to the read-only deps volume,
+  the venv is first on `PATH`, and `PYTHONPATH` is `src/` and the repo root, so the project is imported from the work
+  tree. The project itself is never built or installed.
+
 ## The service process
 
 1. `POST /webhooks/github` checks `X-Hub-Signature-256`, stores the delivery in `webhook_inbox`, and nudges the

@@ -14,11 +14,15 @@ A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, a
 Generated from the committed result files. All the evidence on one page: https://ivgenich.github.io/durable-upgrade-agent/
 <!-- proof:end -->
 
-A service that repairs failing Dependabot and Renovate npm pull requests. It takes the failing PR, fixes the
-project code in a locked-down Docker container with a bounded LLM loop, checks the fix outside the model, and
-proposes the patch in a PR comment. It pushes one commit only after a writer approves the patch's hash. Then it
-waits for CI and a human review. It never merges. It is built to survive `kill -9` at any step without repeating
-a GitHub write.
+A service that repairs failing Dependabot and Renovate pull requests for npm and Python projects. It takes the
+failing PR, fixes the project code in a locked-down Docker container with a bounded LLM loop, checks the fix outside
+the model, and proposes the patch in a PR comment. It pushes one commit only after a writer approves the patch's
+hash. Then it waits for CI and a human review. It never merges. It is built to survive `kill -9` at any step without
+repeating a GitHub write.
+
+Supported: npm projects with a `package-lock.json`, and Python projects at the repository root with a `uv.lock` or
+pinned `requirements*.txt` (Python 3.11 to 3.13, tests run with pytest, no package builds). Other layouts end
+`NEEDS_HUMAN` with a reason code ([docs/DECISIONS.md](docs/DECISIONS.md#python-uv-pip)).
 
 Why: fixing dependency PRs with an agent is not new. What this project adds is measurement of the parts that make
 such an agent safe to run as a service: crash-safe writes, verification outside the model, and a human approval

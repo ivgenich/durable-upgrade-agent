@@ -65,6 +65,26 @@ and the model never see them.
 | T26 | Service | A crash after our push frees the PR for a second write. | An unexpected error after the ledger shows a pushed or attempted commit ends `NEEDS_HUMAN` (with the commit sha when known), never `FAILED` (`src/ddra/storage/runs.py`, `end_after_error`). |
 | T27 | Repo content | A test file sends data out once our commit runs in CI. | Not covered by the gates: egress rules apply to source files, to files with a test-like path (a test folder, `*.test.*`, `*.spec.*`) that declare no tests (test helpers), and to files that declare tests outside such a path (`lib/test.js` with a `function test(...)`, `src/speed-test.js`), but not to real test files, which legitimately start servers, spawn CLIs and read `process.env`. Under `approve_first` the writer sees such a line in the diff; under `auto` nothing stops it, and CI runs it with the repo's secrets. |
 
+## Python projects (uv, pip)
+
+The same boundaries apply. What is new is the install surface: a Python install can run code from the network in
+more ways than `npm ci --ignore-scripts`.
+
+| # | Boundary | Threat | Control |
+|---|---|---|---|
+| P1 | Repo content | A package is a source distribution (sdist). Installing it runs its build backend (`setup.py`, a PEP 517 backend), which is attacker code with network access during the install. | No build at all: `uv sync --no-build`, `pip --only-binary=:all:`. A package with no wheel stops the install; the run ends `NEEDS_HUMAN needs_build`. A changed uv.lock entry with only an sdist is refused in preflight (`needs_build`). |
+| P2 | Repo content | The project's own build backend runs when the project is installed (editable or not). | The project is never installed: `--no-install-project` for uv, and pip installs only the requirement files. Tests import the project from the work tree (`PYTHONPATH` = `src/` and the root). A project that only works when built fails its base tests and ends `base_already_red`. |
+| P3 | Repo content | The repo points the installer at another index or a local path: `uv.toml`, `[tool.uv]` index settings, `pip.conf`, `PIP_*`, `--index-url` or `--find-links` in requirements, `git+`/URL/path/editable requirements. | `UV_NO_CONFIG=1`, `PIP_CONFIG_FILE=/dev/null`, `pip --isolated`; those files are left out of the install volume; the index is passed as `https://pypi.org/simple`. Preflight refuses a changed uv.lock entry whose source is not `registry = "https://pypi.org/simple"` or whose files are not on `files.pythonhosted.org`, and any new requirements line that is a URL, path, VCS, `-e` or an index option (`non_registry_resolved`). A PR that changes `[tool.uv]`, `uv.toml`, `pip.conf` or `.python-version` goes to `NEEDS_HUMAN` (`python_config_changed`). |
+| P4 | Network | The install reaches a host other than PyPI. | The per-run proxy allows exactly `pypi.org:443` and `files.pythonhosted.org:443` for a Python install, and nothing else. npm runs keep `registry.npmjs.org:443` only. Tests run with `--network none`. |
+| P5 | Repo content | A tampered file is served for a pinned version. | uv.lock entries must carry `sha256` hashes (`missing_integrity` otherwise). For pip, hashed requirements install with `--require-hashes --no-deps`. A bump PR whose new requirement lines have no hash goes to `NEEDS_HUMAN missing_integrity` in preflight: pip without hashes only has TLS to PyPI. |
+| P6 | Repo content | The PR changes what "the tests" mean: pytest options, `conftest.py`, collection hooks. | `[tool.pytest.ini_options]`, `pytest.ini`, `[tool:pytest]` in setup.cfg, `[pytest]` in tox.ini and every `conftest.py` must be the same in head and base (`pytest_config_changed`). `requires-python` too (`engines_changed`). |
+| P7 | Model output | The agent weakens the tests or the import system. | Write allowlist: `.py` and `.pyi` only; never `conftest.py`, `pyproject.toml`, `setup.*`, `tox.ini`, `noxfile.py`, locks, requirements, `sitecustomize.py`, `usercustomize.py`, `*.pth`, `site-packages/`, hidden folders or top-level `scripts/`. Patch integrity (`security/py_integrity.py`): added skip/skipif/xfail/`pytest.skip(`/`importorskip`, fewer asserts, trivial asserts, an early `return` or `pass` at the top of a test, `if False:`, a monkeypatch or `mock.patch` of a project module, `sys.modules[...] =`, `pytest_*` hooks and `pytest_plugins` in any file, a new `__init__.py` or a module named like the bumped package (shadowing), `os._exit`/`sys.exit`, network or process access added to source, and non-ASCII characters in code. |
+| P8 | Repo content | Interpreter start-up files run code before the tests. | `sitecustomize.py`, `usercustomize.py` and `*.pth` are refused for the agent. The venv is installed only from the lock. Gap: a `.pth` file inside an installed wheel runs at start-up; that is the package's own code, the same trust as importing it. |
+
+Gaps: the rules read code with Python's tokenizer and regexes, so a determined patch can hide behaviour the same
+way as in JS (see below). `exec` of a computed string, attribute access by `getattr`, and changes in what a fixture
+returns are not followed. The sensitive-package rule lists npm names only.
+
 ## The gates are heuristics
 
 The patch gates (egress rules, test-weakening rules, hidden and look-alike characters, long lines, the write
