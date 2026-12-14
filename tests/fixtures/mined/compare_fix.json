@@ -1,0 +1,16 @@
+{
+ "files": [
+  {
+   "filename": "src/fetch.ts",
+   "status": "modified"
+  },
+  {
+   "filename": "test/fetch.test.ts",
+   "status": "modified"
+  },
+  {
+   "filename": "test/__snapshots__/fetch.test.ts.snap",
+   "status": "modified"
+  }
+ ]
+}

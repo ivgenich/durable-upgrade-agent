@@ -19,6 +19,7 @@ from ddra.bench import agents
 from ddra.bench.cases import Case, list_cases
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.suite import list_real_cases
+from ddra.bench.records import with_patch_digests
 from ddra.bench.run import Agent, run_case
 from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
@@ -53,6 +54,11 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     p.add_argument("--max-usd-per-case", type=float, default=1.0)
     p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
+    p.add_argument(
+        "--patch-digests",
+        action="store_true",
+        help="store each patched file's sha256 instead of its content (records about third-party code)",
+    )
     p.add_argument(
         "--loop", default="native", choices=["native", "langgraph"], help="langgraph needs: uv sync --group langgraph"
     )
@@ -117,6 +123,8 @@ def main(args: argparse.Namespace) -> int:
             **case_options(case),
         )
         spent += record.usd
+        if args.patch_digests:
+            record = with_patch_digests(record)
         (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")
         print(
             f"{case.case_id:28} {record.outcome.value:15} gates={record.gates_passed!s:5} "

@@ -1,16 +1,20 @@
-"""benchmarks/real/manifest.json: which DepBench tasks form the real suite, and what we expect of each.
+"""benchmarks/real/manifest.json: which DepBench tasks and mined PRs form the real suite, and what we expect of each.
 
-Only task IDs and small expected properties live in the repository. Everything else is read from the DepBench
-dataset and the pinned upstream commit at build time, and the expected properties are checked against it.
+Only task IDs, commit SHAs and small expected properties live in the repository. A DepBench case is read from the
+DepBench dataset and the pinned upstream commit at build time, and the expected properties are checked against it.
+A mined case (`source: "mined"`) names a public repo, the bot PR and three commits: the bump's parent, the bot's
+bump and the human fix; it is fetched from GitHub at build time.
 """
 
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MANIFEST = "manifest.json"
 CaseSet = Literal["trigger", "silent_break"]
+CaseSource = Literal["depbench", "mined"]
+_SHA = r"^([0-9a-f]{40})?$"
 
 
 class Entry(BaseModel):
@@ -28,6 +32,23 @@ class Entry(BaseModel):
     # only DepBench's hidden tests catch it, so the service would never start on such a PR.
     set: CaseSet
     note: str = ""
+    source: CaseSource = "depbench"
+    # Mined cases only: where the case comes from (a merged Dependabot or Renovate PR) and the command its tests run.
+    repo_url: str = Field(default="", pattern=r"^(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
+    pr: int = 0
+    parent_sha: str = Field(default="", pattern=_SHA)
+    bump_sha: str = Field(default="", pattern=_SHA)
+    fix_sha: str = Field(default="", pattern=_SHA)
+    test_cmd: str = ""
+
+    @model_validator(mode="after")
+    def _mined_fields(self) -> Entry:
+        mined = (self.repo_url, self.pr, self.parent_sha, self.bump_sha, self.fix_sha, self.test_cmd)
+        if self.source == "mined" and not all(mined):
+            raise ValueError(f"{self.task_id}: a mined case needs repo_url, pr, parent/bump/fix shas and test_cmd")
+        if self.source == "depbench" and any(mined):
+            raise ValueError(f"{self.task_id}: mined-only fields on a DepBench case")
+        return self
 
 
 class Rejected(BaseModel):
@@ -37,6 +58,7 @@ class Rejected(BaseModel):
 
     task_id: str
     reason: str
+    source: CaseSource = "depbench"
 
 
 class Source(BaseModel):
@@ -44,6 +66,7 @@ class Source(BaseModel):
 
     dataset: str
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    mined: str = ""  # how the mined cases were found (ddra-bench cases mine)
 
 
 class Manifest(BaseModel):

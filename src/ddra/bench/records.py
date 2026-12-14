@@ -1,5 +1,7 @@
 """The per-run record every benchmark run writes, and loading a directory of them."""
 
+import base64
+import hashlib
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -49,6 +51,16 @@ class RunRecord(BaseModel):
     # The patch itself (path -> base64 bytes), so later gates can be re-checked on real model output offline.
     patch_b64: dict[str, str] | None = None
     refused_edits: list[str] | None = None  # protected paths the model tried to edit (a gate since Release 2)
+    # In place of patch_b64 when the patch is third-party code that should not be republished (path -> sha256 hex).
+    patch_sha256: dict[str, str] | None = None
+
+
+def with_patch_digests(record: RunRecord) -> RunRecord:
+    """The record with each patched file's content replaced by its sha256 (path kept, bytes dropped)."""
+    if record.patch_b64 is None:
+        return record
+    digests = {p: hashlib.sha256(base64.b64decode(b)).hexdigest() for p, b in record.patch_b64.items()}
+    return record.model_copy(update={"patch_b64": None, "patch_sha256": digests})
 
 
 class DuplicateRunIdError(ValueError):

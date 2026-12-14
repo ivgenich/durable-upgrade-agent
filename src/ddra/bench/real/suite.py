@@ -1,4 +1,5 @@
-"""Load the real suite: manifest entries -> parsed DepBench tasks (checked against the manifest) -> built cases."""
+"""Load the real suite: manifest entries -> parsed DepBench tasks (checked against the manifest) or mined PRs ->
+built cases."""
 
 from pathlib import Path
 
@@ -6,6 +7,7 @@ from ddra.bench.real.build import build
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.depbench import DepbenchTask, load_task
 from ddra.bench.real.manifest import Entry, load_manifest
+from ddra.bench.real.mined.build import build_mined
 
 
 class ManifestDriftError(ValueError):
@@ -26,6 +28,8 @@ def check_entry(entry: Entry, task: DepbenchTask) -> list[str]:
 
 
 def load_entry(entry: Entry, *, dataset: Path | None = None, root: Path | None = None) -> RealCase:
+    if entry.source == "mined":
+        return build_mined(entry, root=root)
     task = load_task(entry.task_id, dataset)
     if drift := check_entry(entry, task):
         raise ManifestDriftError(f"{entry.task_id}: {'; '.join(drift)}")

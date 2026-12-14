@@ -1,4 +1,5 @@
-"""`ddra-bench cases validate --suite real`: build and sandbox-validate the manifest's cases (or named DepBench tasks).
+"""`ddra-bench cases validate --suite real`: build and sandbox-validate the manifest's cases (or named DepBench tasks,
+or mined picks from <work dir>/mined/candidates.jsonl).
 
 Network: GitHub (fetch the pinned commit) and the npm registry (install, inside the sandbox). No model calls.
 Writes a JSON report to <work dir>/real/validation/<timestamp>.json and prints one line per case.
@@ -9,8 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ddra.bench.real.build import build
+from ddra.bench.real.case import RealCase
 from ddra.bench.real.depbench import TaskError, load_task
-from ddra.bench.real.manifest import load_manifest
+from ddra.bench.real.manifest import Entry, load_manifest
+from ddra.bench.real.mined import record
+from ddra.bench.real.mined.entry import picked_entries
 from ddra.bench.real.suite import load_entry
 from ddra.bench.real.validate import Step, Validation, validate
 from ddra.core.paths import work_dir
@@ -29,8 +33,25 @@ def _row(v: Validation) -> str:
     )
 
 
+def resolve(task_id: str, entries: dict[str, Entry], candidates: Path | None = None) -> RealCase:
+    """A manifest case; else a mined pick from the candidates file (`mined__...`); else any DepBench task id."""
+    if task_id in entries:
+        return load_entry(entries[task_id])
+    if task_id.startswith("mined__"):
+        picks = picked_entries(record.load(candidates or record.default_path()))
+        if task_id not in picks:
+            raise ValueError(f"{task_id}: not in the manifest, and not a picked candidate")
+        return load_entry(picks[task_id])
+    return build(load_task(task_id))
+
+
 def main(
-    suite_dir: Path, tasks: list[str] | None, *, stop_after: int | None = None, maxsockets: int | None = None
+    suite_dir: Path,
+    tasks: list[str] | None,
+    *,
+    stop_after: int | None = None,
+    maxsockets: int | None = None,
+    repeats: int = 1,
 ) -> int:
     """Validate manifest entries (or `tasks`, any DepBench ids). Exit 1 if any manifest case fails."""
     manifest = load_manifest(suite_dir)
@@ -44,11 +65,11 @@ def main(
         if stop_after is not None and passed >= stop_after:
             break
         try:
-            case = load_entry(entries[task_id]) if task_id in entries else build(load_task(task_id))
+            case = resolve(task_id, entries)
         except (TaskError, ValueError, RuntimeError) as exc:
             result = Validation(task_id, "", problems=[f"build: {type(exc).__name__}: {exc}"[:800]])
         else:
-            result = validate(case, work=work, maxsockets=maxsockets)
+            result = validate(case, work=work, maxsockets=maxsockets, repeats=repeats)
         passed += result.ok
         print(_row(result), flush=True)
         report.append(result.as_dict())

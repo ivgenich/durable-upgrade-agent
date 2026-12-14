@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "filename": "package.json",
+   "status": "modified",
+   "patch": "@@ -10,7 +10,7 @@\n   \"dependencies\": {\n-    \"got\": \"^11.8.6\",\n+    \"got\": \"^14.4.1\",\n     \"yargs\": \"^17.0.0\"\n"
+  },
+  {
+   "filename": "package-lock.json",
+   "status": "modified"
+  }
+ ]
+}
