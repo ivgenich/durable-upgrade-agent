@@ -44,6 +44,7 @@ NEXT_STEP: dict[str, str] = {
     "github_unavailable": "GitHub stayed unreachable for about half an hour: reopen the PR to get a new run.",
     "model_unavailable": "The model API stayed unavailable for about half an hour: reopen the PR to get a new run.",
     "service_unavailable": "A service stayed unavailable for about half an hour: reopen the PR to get a new run.",
+    "docker_unavailable": "Docker stayed unavailable for about half an hour: start Docker, then reopen the PR to get a new run.",
     "internal_error_after_push": (
         "ddra hit an error after its commit was pushed: review that commit on the PR, then merge or revert it."
     ),

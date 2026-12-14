@@ -105,7 +105,7 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert "publish_already_decided" in codes
     assert sorted(codes - set(NEXT_STEP)) == []  # every code has its own line
     assert sorted(set(NEXT_STEP) - codes) == []  # and no line is for a code nothing produces
-    assert len(codes) == 29
+    assert len(codes) == 30
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 
