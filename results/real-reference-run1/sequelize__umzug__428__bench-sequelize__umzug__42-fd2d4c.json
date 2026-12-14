@@ -1,0 +1,53 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-sequelize__umzug__42-fd2d4c",
+  "case_id": "sequelize__umzug__428",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-13T21:37:15.641032Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 1,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/umzug.ts"
+  ],
+  "code_version": "git:67d97e8-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/sequelize/umzug",
+    "commit": "6647a993b981593233d2cc62d2981019aacf6bfb",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/umzug.ts",
+        "sha256": "c03e2c9720f1fdbdafc82d327f58948045105ee62cd33cee1bbd8ba1bbe6c068",
+        "size": 16895
+      }
+    ],
+    "fix_patch_sha256": "fd17a4dd5b84e95837bf36a0599efc14df7ea9afcd385db10a80fec88f53ebc2"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

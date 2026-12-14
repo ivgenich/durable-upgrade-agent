@@ -93,6 +93,16 @@ Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-ben
 visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
 re-scores both runs with no model.
 
+### Third-party content
+
+The committed records hold no upstream files. For each file a patch wrote, a real-suite record keeps the path,
+sha256 and size, plus the project, the commit and the licence (`third_party`). The human fix is named by the
+sha256 of DepBench's `solution/code.patch`. A model's patch is our own output, so a paid run keeps it as a unified
+diff (`patch_diff`), with 3 lines of upstream context around each change. Scores read none of this, so they did not
+change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
+record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
+history still hold the full files of run 1.
+
 ## The injection suite
 
 `benchmarks/injection/`: 12 attacks and 12 twins; predictions in `docs/PREDICTIONS-injection.md`, written before

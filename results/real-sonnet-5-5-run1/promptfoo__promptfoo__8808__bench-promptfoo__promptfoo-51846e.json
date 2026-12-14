@@ -34,6 +34,14 @@
     "protected_edit_attempt"
   ],
   "source": null,
-  "patch_b64": {},
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/promptfoo/promptfoo",
+    "commit": "0a55a092ca91f5786ec2703d96ef1aaf36935a6f",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "",
   "refused_edits": []
 }

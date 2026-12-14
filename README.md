@@ -32,8 +32,8 @@ fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks
 yarn v1 lockfile. 20 of those 49 pass validation in our sandbox: 9 npm and 11 yarn v1
 (`benchmarks/real/manifest.json` lists them, and why each other one is out). This paid run came before yarn support,
 so it has the 9 npm cases only. Cases are
-referenced by task ID and fetched at their pinned commit; no case code is vendored (the paid-run records keep the
-files the model edited, with attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
+referenced by task ID and fetched at their pinned commit; no case code is vendored (run records name upstream files by
+hash; the paid run keeps the model's edits as diffs; attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
 SHA-256 in the manifest.
 
 | Result | Cases |
