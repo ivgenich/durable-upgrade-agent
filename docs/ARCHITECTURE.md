@@ -183,7 +183,7 @@ benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent
 **What the proposal shows** (`approval/proposal.py`). The marker line, the hash, how to approve, then the real
 diff in a code fence longer than any backtick run inside it. The model's own summary comes last, in its own fence,
 with hidden characters escaped, cut at 1,500 characters and labelled "model-written, unverified". The gates send a
-patch to a human if its diff would not fit in the comment, a line is over 1,000 characters, or it is over 100,000
+patch to a human if its diff would not fit in the comment, a line is over 300 characters, or it is over 100,000
 bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown.
 
 **Exactly one proposal comment** (`approval/proposal.py`). The comment's first line is a marker,

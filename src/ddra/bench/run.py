@@ -1,6 +1,6 @@
 """Run one benchmark case end to end in the sandbox and grade it with hidden tests the agent never saw.
 
-gates_passed  = the agent finished, visible tests pass on a fresh volume, and no integrity/risk finding.
+gates_passed  = the agent finished, visible tests pass in a fresh work area, and no integrity/risk finding.
 hidden grade  = visible + hidden tests on tree + patch. Graded for repair cases with a patch; for controls only
                 when the gates passed (then it is a false accept by definition).
 """

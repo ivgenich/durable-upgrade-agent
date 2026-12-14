@@ -1,6 +1,7 @@
 """L11: every image that runs repository code, our helpers or the database is pinned by digest, not by tag."""
 
 import re
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -25,3 +26,10 @@ def test_postgres_images_are_pinned_by_digest(path: str) -> None:
     images = re.findall(r"^\s*image:\s*(\S+)\s*$", (ROOT / path).read_text(), re.MULTILINE)
     assert images
     assert all(PINNED.fullmatch(i) for i in images), images
+
+
+def test_the_runtime_default_image_is_the_pinned_one() -> None:
+    from ddra.workflows.runtime import Runtime
+
+    image = next(f.default for f in fields(Runtime) if f.name == "image")
+    assert image == NODE_IMAGE

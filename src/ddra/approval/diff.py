@@ -83,7 +83,3 @@ def cap(text: str, limit: int = MAX_CHARS) -> str:
     cut = text.rfind("\n", 0, budget) + 1 or budget
     note = _note(len(text) - cut, len(text), _not_shown(text, cut))
     return f"{text[:cut]}{note}"
-
-
-def would_truncate(text: str, limit: int = MAX_CHARS) -> bool:
-    return len(text) > limit

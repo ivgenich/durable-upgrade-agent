@@ -185,3 +185,10 @@ def test_out_of_process_commit_is_journaled(served: str) -> None:
         oid = answer["data"]["createCommitOnBranch"]["commit"]["oid"]
         writes = client.get("/_fake/journal").json()["writes"]
     assert writes == [{"kind": "commit", "repo": REPO, "op_key": "oop-1", "oid": oid}]
+
+
+def test_two_fakes_never_share_an_oid() -> None:
+    # Docker resources are named after head shas; two test processes with equal fakes must not collide on them.
+    from tests.fakes.github_state import GitHubState
+
+    assert GitHubState().new_oid("same", "content") != GitHubState().new_oid("same", "content")

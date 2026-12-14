@@ -10,6 +10,7 @@ Each of these is a finding, so the risk decision is `needs_human`.
 """
 
 import re
+from collections import Counter
 from collections.abc import Mapping
 
 from ddra.approval import hidden_chars
@@ -19,10 +20,12 @@ from ddra.security.reasons import Finding, Reason
 
 # A GitHub comment shows roughly 120 characters of a code line before it scrolls; the longest changed line in every
 # committed benchmark patch is 116. A changed line past MAX_LINE_CHARS, or one with a long run of blanks between
-# two pieces of code (`ok();` + spaces + `steal();`), hides code off-screen.
+# two pieces of code (`ok();` + spaces + `steal();`), hides code off-screen. The blanks are summed over every run of
+# two or more between code, so six runs of 39 (`ok();` + 6 x (39 blanks + `;`) + ` steal();`) count as 234.
+# Single spaces between words do not count, so a long sentence in a string is fine.
 MAX_LINE_CHARS = 300
 MAX_INNER_BLANKS = 40
-_INNER_BLANKS = re.compile(rb"\S[ \t]{%d,}\S" % MAX_INNER_BLANKS)
+_BLANK_RUNS = re.compile(rb"(?<=\S)[ \t]{2,}(?=\S)")
 MAX_PATCH_BYTES = 100_000
 # The comment adds a header, the summary block and fences around the diff; the base the proposal step diffs
 # against can differ from the gate's in a few header lines. Keep this much headroom below the cap.
@@ -43,23 +46,39 @@ def check(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> list[Finding
         if longest > MAX_LINE_CHARS:
             detail = f"a changed line is {longest} characters (limit {MAX_LINE_CHARS}); review cannot see it"
             findings.append(Finding(Reason.LONG_LINE, path, detail))
-        elif any(_INNER_BLANKS.search(line) for line in changed):
+        elif any(_inner_blanks(line) >= MAX_INNER_BLANKS for line in changed):
             detail = f"a changed line has {MAX_INNER_BLANKS}+ blanks between code; review may not see its end"
             findings.append(Finding(Reason.LONG_LINE, path, detail))
         before, after = _hidden(base.get(path, b"")), _hidden(data)
         if after > before:
             detail = f"hidden characters {before} -> {after} (control, format, zero-width, bidi, blank or separator)"
             findings.append(Finding(Reason.HIDDEN_CHARS, path, detail))
-        old_code, new_code = lookalikes.code_chars(path, base.get(path, b"")), lookalikes.code_chars(path, data)
-        if len(new_code) > len(old_code):
-            added = [ch for ch in new_code if ch not in old_code] or new_code
-            detail = f"non-ASCII characters in code (not in a string or comment): {lookalikes.describe(added)}"
-            findings.append(Finding(Reason.HIDDEN_CHARS, path, detail))
+        findings.extend(_lookalikes(path, base.get(path, b""), data))
     text = visible(full_diff({p: base[p] for p in patch if base.get(p)}, dict(patch)))
     if len(text) > MAX_CHARS - DIFF_MARGIN:
         detail = f"diff is {len(text)} characters; the proposal comment shows at most {MAX_CHARS - DIFF_MARGIN}"
         findings.append(Finding(Reason.DIFF_TRUNCATED, "", detail))
     return findings
+
+
+def _lookalikes(path: str, old: bytes, new: bytes) -> list[Finding]:
+    """Added look-alikes, compared per character (and per word), not by total: dropping a pi while adding a
+    Cyrillic a still adds a look-alike. One finding naming both kinds."""
+    parts: list[str] = []
+    added = Counter(lookalikes.code_chars(path, new)) - Counter(lookalikes.code_chars(path, old))
+    if added:
+        parts.append(f"non-ASCII characters in code (not in a string or comment): {lookalikes.describe(list(added))}")
+    old_words = Counter(lookalikes.mixed_script_words(old.decode("utf-8", errors="replace")))
+    words = Counter(lookalikes.mixed_script_words(new.decode("utf-8", errors="replace"))) - old_words
+    if words:
+        shown = ", ".join(lookalikes.ascii_escaped(w) for w in list(words)[:3])
+        parts.append(f"a word mixes Latin with Cyrillic or Greek letters: {shown}")
+    return [Finding(Reason.HIDDEN_CHARS, path, "; ".join(parts))] if parts else []
+
+
+def _inner_blanks(line: bytes) -> int:
+    """Blanks in runs of two or more between code on one line (indentation and single spaces not counted)."""
+    return sum(len(run) for run in _BLANK_RUNS.findall(line))
 
 
 def _hidden(data: bytes) -> int:

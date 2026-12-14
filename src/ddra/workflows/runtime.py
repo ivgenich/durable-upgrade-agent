@@ -10,6 +10,7 @@ from pathlib import Path
 from ddra.agent.pricing import PriceTable
 from ddra.agent.provider import Provider
 from ddra.core.config import PushPolicy
+from ddra.core.images import NODE_IMAGE
 from ddra.github.client import GitHubClient
 
 
@@ -25,7 +26,7 @@ class Runtime:
     github: Callable[[str], GitHubClient] = _no_github  # repo -> client authenticated for that repo
     work_dir: Path = Path(".cache/runs")
     trace_dir: Path | None = None  # one <run>.spans.jsonl per run; None: <work_dir>/traces
-    image: str = "node:24-bookworm-slim"
+    image: str = NODE_IMAGE  # pinned by digest, like every image that runs repository code
     push_policy: PushPolicy = "approve_first"
     bot_login: str | None = None
     wait_poll_s: float = 900.0  # a lost webhook is picked up by the next poll

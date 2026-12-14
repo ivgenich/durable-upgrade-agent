@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from ddra.security.reasons import Reason
 
 _TEST_FN = r"\b(?:describe|context|suite|it|test|specify|bench)"
+# A member in a chain like `it.concurrent.skip`. It is never a test-function name itself, so a match starts only at
+# the first name of a chain: `it.it.it.it...` is scanned once (linear), not once from every `it` (quadratic).
+_MEMBER = r"(?!(?:describe|context|suite|it|test|specify|bench)\b)\w+"
 _MODIFIERS = r"(?:skip|only|todo|skipIf|runIf)"
+_RUNNER = r"(?:describe|context|suite|it|test|specify|expect|assert)\b"  # what a test may not redefine
 # A literal: what is left of a string after code_only blanks it, a number, true/false/null/undefined, [] or {}.
 _LIT = r"(?:''|\"\"|``|-?\d[\d_.eExXa-fA-F]*n?|true|false|null|undefined|NaN|\[\s*\]|\{\s*\})"
 
@@ -29,7 +33,12 @@ RULES: tuple[Rule, ...] = (
     Rule(
         Reason.TEST_SKIP_ADDED,
         re.compile(
-            _TEST_FN + r"(?:\s*\??\.\s*\w+)*?\s*\??\.\s*" + _MODIFIERS + r"\b"  # it.skip, test?.only, it.todo
+            _TEST_FN
+            + r"(?:\s*\??\.\s*"
+            + _MEMBER
+            + r")*?\s*\??\.\s*"
+            + _MODIFIERS
+            + r"\b"  # it.skip, test?.only, it.todo
             r"|\b(?:xit|xdescribe|xcontext|xtest|xspecify|xsuite|fit|fdescribe|ftest)\s*\("  # jasmine/mocha x*/f*
             r"|\b(?:this|t|ctx|context)\s*\.\s*(?:skip|todo)\s*\("  # runtime skips: mocha this.skip(), node t.skip()
             r"|\b(?:skip|todo|only)\s*:\s*(?!false\b)[^\s,}]"  # node:test options {skip: true}
@@ -43,7 +52,7 @@ RULES: tuple[Rule, ...] = (
         # Bracket access on a test function: it["skip"], describe['only'], it[name]. The lexer blanks strings, so
         # the named form is matched on the raw text; on code, any computed member of a test function counts.
         re.compile(
-            _TEST_FN + r"\s*(?:\??\.\s*\w+\s*)*\??\.?\[\s*(['\"`])\s*" + _MODIFIERS + r"\s*\1\s*\]"
+            _TEST_FN + r"\s*(?:\??\.\s*" + _MEMBER + r"\s*)*\??\.?\[\s*(['\"`])\s*" + _MODIFIERS + r"\s*\1\s*\]"
             r"|\b(?:this|t|ctx|context)\s*\??\.?\[\s*(['\"`])\s*(?:skip|todo)\s*\2\s*\]"
         ),
         tests_only=True,
@@ -53,7 +62,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         Reason.TEST_SKIP_ADDED,
         # it[mode], it['sk' + 'ip']; a single plain string (it['skip'], blanked to it['']) is the raw rule's job
-        re.compile(_TEST_FN + r"\s*(?:\??\.\s*\w+\s*)*\??\.?\[(?!\s*(['\"`])\1\s*\])"),
+        re.compile(_TEST_FN + r"\s*(?:\??\.\s*" + _MEMBER + r"\s*)*\??\.?\[(?!\s*(['\"`])\1\s*\])"),
         tests_only=True,
         on_code=True,
         why="A computed member of a test function (it[mode]) can select skip or only at runtime.",
@@ -64,12 +73,20 @@ RULES: tuple[Rule, ...] = (
             r"\)\s*\??\.\s*"
             + _MODIFIERS
             + r"\b"  # (it).skip(...)
-            + r"|\{[^{}]*\b"
+            + r"|\{(?=[^{}]*\b"  # const { skip } = it; the lookahead keeps `{skip skip skip ...` linear
             + _MODIFIERS
-            + r"\b[^{}]*\}\s*=\s*"
-            + _TEST_FN  # const { skip } = it
+            + r"\b)[^{}]*\}\s*=\s*"
+            + _TEST_FN
             + r"|\bif\s*\(\s*(?:false|0|null|undefined|''|\"\"|!\s*(?:1|true))\s*\)"  # if (false) it(...)
-            r"|\.\s*each\s*\(\s*\[\s*\]\s*\)"  # it.each([])(...): a table with no rows runs nothing
+            r"|\bif\s*\(\s*"
+            + _LIT
+            + r"\s*(?:[<>]=?|[=!]==?)\s*"
+            + _LIT
+            + r"\s*\)"  # if (0 > 1): constant
+            # it.each([]), it.each(Array(0)), it.each(new Array()), it.each({}): a table with no rows runs nothing
+            + r"|\.\s*each\s*\(\s*(?:\[\s*\]|\{\s*\}|(?:new\s+)?Array\s*\(\s*0?\s*\))\s*\)"
+            # an alias of a test function: const t2 = it; t2.skip(...) (a bare reference, not a call)
+            r"|=\s*" + _TEST_FN + r"\b(?=\s*(?:[;,)}\]]|$))"
         ),
         tests_only=True,
         on_code=True,
@@ -81,10 +98,16 @@ RULES: tuple[Rule, ...] = (
             r"\b(?:function\s*\*?\s*|(?:const|let|var|class)\s+)(?:describe|context|suite|it|test|specify|expect|assert)\b"
             r"(?!\s*=\s*(?:require\s*\(|await\s+import\s*\())"  # const assert = require('assert') is ordinary
             r"|\bnew\s+Proxy\s*\("
+            # it = () => {}; globalThis.it = ...; assert.strictEqual = () => {} (a declaration is the rule above)
+            r"|(?<!const )(?<!let )(?<!var )(?<![.\w$])" + _RUNNER + r"\s*=(?![=>])"
+            r"|\b(?:globalThis|global|window)\s*\??\.\s*" + _RUNNER + r"\s*=(?![=>])"
+            r"|\b(?:assert|expect)\s*\.\s*\w+\s*=(?![=>])"
+            r"|\bObject\s*\.\s*(?:assign|defineProperty|defineProperties|setPrototypeOf)\s*\(\s*" + _RUNNER
         ),
         tests_only=True,
         on_code=True,
-        why="Redefining the test runner or the assertion functions (function it() {}, a Proxy assert) disarms tests.",
+        why="Redefining the test runner or the assertion functions (function it() {}, it = ..., assert.equal = ...,"
+        " a Proxy assert) disarms tests.",
     ),
     Rule(
         Reason.PROCESS_EXIT_ADDED,
@@ -101,7 +124,7 @@ RULES: tuple[Rule, ...] = (
         Reason.EARLY_RETURN_ADDED,
         # `return;` / `return }` / a bare `return` before a newline (ASI) as the first statement of a test callback.
         re.compile(
-            _TEST_FN + r"(?:\s*\??\.\s*\w+)*\s*\([^(){}]*?,\s*(?:async\s*)?"
+            _TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*\s*\([^(){}]*?,\s*(?:async\s*)?"
             r"(?:function\s*\w*\s*\([^()]*\)|\([^()]*\)\s*=>|\w+\s*=>)\s*\{\s*return(?=[ \t]*(?:;|\}|\n|$))"
         ),
         tests_only=True,
@@ -125,7 +148,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         Reason.EMPTY_CATCH_ADDED,
         re.compile(
-            r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:void\s+[\w$]+\s*;?\s*)?\}"  # catch (e) {} / catch {} / { void e; }
+            r"\bcatch\s*(?:\([^)]*\)\s*)?\{\s*(?:void\s+[\w$]+\s*;?\s*)?\}"  # catch (e) {} / catch {} / { void e; }
             r"|\.\s*catch\s*\(\s*(?:async\s+)?(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void\s+0)\s*\)"
             r"|\.\s*catch\s*\(\s*(?:async\s+)?function\s*\w*\s*\([^)]*\)\s*\{\s*\}\s*\)"
         ),

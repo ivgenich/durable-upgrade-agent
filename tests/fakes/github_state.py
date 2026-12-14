@@ -1,6 +1,7 @@
 """In-memory repositories: branches, commits, pull requests, comments and reviews."""
 
 import hashlib
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -92,6 +93,9 @@ class GitHubState:
     def __init__(self) -> None:
         self.repos: dict[str, Repo] = {}
         self._counter = 0
+        # Per instance: two test processes (pytest -n, or two checkouts testing at once) never share an oid, so the
+        # Docker resources named after a head sha never collide between them.
+        self._seed = uuid.uuid4().hex
 
     def tick(self) -> int:
         self._counter += 1
@@ -103,7 +107,7 @@ class GitHubState:
     def new_oid(self, *parts: str) -> str:
         # Unpredictable to callers in the same way real SHAs are: the counter makes identical content differ.
         digest = hashlib.sha1(usedforsecurity=False)
-        for part in (*parts, str(self.tick())):
+        for part in (self._seed, *parts, str(self.tick())):
             digest.update(part.encode())
         return digest.hexdigest()
 

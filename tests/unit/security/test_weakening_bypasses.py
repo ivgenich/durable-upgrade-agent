@@ -146,3 +146,35 @@ def test_ordinary_test_edits_stay_clean(new: bytes) -> None:
 
 def test_a_source_file_that_declares_tests_gets_the_test_rules() -> None:
     assert Reason.TEST_SKIP_ADDED in codes("src/selftest.js", BASE, BASE.replace(b"it('works'", b"it.skip('works'"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"const t2 = it; t2.skip('x', () => {})",
+        b"it = () => {}",
+        b"globalThis.it = () => {}",
+        b"assert.strictEqual = () => {}",
+        b"Object.assign(assert, { strictEqual() {} })",
+        b"if (0 > 1) it('x', () => {})",
+        b"it.each(Array(0))('x', () => {})",
+        b"`${it.skip('x', () => {})}`",
+        b"const r = a\n  / 2; it.skip('x', () => {}); const q = 1 / 3;",
+    ],
+)
+def test_round_two_weakening_forms_are_flagged(line: bytes) -> None:
+    assert codes("test/a.test.js", BASE, BASE + line + b"\n") != []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"const assert = require('node:assert');",
+        b"const assert = require('assert').strict;",
+        b"if (x === 1) expect(f()).toBe(1);",
+        b"expect(a).toBe(b); const r = a / 2;",
+        b"it.each([[1, 2]])('x %i', (a) => { expect(a).toBe(1) })",
+    ],
+)
+def test_ordinary_test_code_stays_clean(line: bytes) -> None:
+    assert codes("test/a.test.js", BASE, BASE + line + b"\n") == []

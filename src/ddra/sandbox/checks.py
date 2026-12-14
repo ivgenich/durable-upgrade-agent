@@ -1,4 +1,4 @@
-"""Install dependencies once per run and run the project's checks offline, each in a fresh volume.
+"""Install dependencies once per run and run the project's checks offline, each in a fresh work area.
 
 install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore-scripts` with user and global
 npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply. The install

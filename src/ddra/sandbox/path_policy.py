@@ -120,11 +120,6 @@ def normalize(path: str) -> str:
     return "/".join(parts) or "."
 
 
-def is_protected(rel: str) -> bool:
-    """True if the (normalised) path is one the agent may never write (see `write_refusal` for why)."""
-    return write_refusal(rel) is not None
-
-
 def write_refusal(rel: str) -> str | None:
     """Why the agent may not write this normalised path, or None if it may. The reason is shown to the agent."""
     parts = [p.casefold() for p in PurePosixPath(rel).parts]

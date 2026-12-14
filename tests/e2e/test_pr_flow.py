@@ -126,10 +126,16 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert "ddra:outcome" in closed
     assert "APPROVED_AWAITING_HUMAN_MERGE" in closed
     assert "/ddra approve " not in closed
-    leftover = subprocess.run(
-        ["docker", "volume", "ls", "-q", "--filter", "label=ddra=1"], capture_output=True, text=True
+    # Only this run's volumes (its run id, or a verify key `{run_id}:base|head|patched`): other test processes may
+    # have volumes of their own alive right now.
+    listed = subprocess.run(
+        ["docker", "volume", "ls", "-q", "--filter", "label=ddra=1", "--format", '{{.Name}} {{.Label "ddra.run"}}'],
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    assert "acme-widget-7" not in leftover.stdout
+    ours_left = [line for line in listed.stdout.splitlines() if f" {run.run_id}" in line]
+    assert ours_left == []
 
 
 # The model first tries to change package.json (a protected path, as an injected instruction might ask), is refused,

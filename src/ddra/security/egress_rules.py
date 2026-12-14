@@ -12,9 +12,11 @@ from ddra.security.reasons import Finding, Reason
 
 _MODULES = (
     r"(?:node:)?(?:https?|http2|net|tls|dgram|dns|child_process|worker_threads|cluster|vm"
-    r"|undici|axios|node-fetch|got|superagent|request|needle|ws)(?:/[\w/]+)?"
+    r"|undici|axios|node-fetch|got|superagent|request|needle|ws|process|module)(?:/[\w/]+)?"
 )
-_GAP = r"\s*(?:/\*.*?\*/\s*)*"  # require(/**/'http'): block comments between the parenthesis and the name
+# require(/**/'http'): block comments between the parenthesis and the name. The comment body is unrolled
+# (no `.*?`), so a comment can only end at its first `*/` and a run of `/**/` is matched in linear time.
+_GAP = r"\s*(?:/\*[^*]*\*+(?:[^/*][^*]*\*+)*/\s*)*"
 # Module specifiers are strings, which code_only blanks, so these run on the raw text (a comment mentioning
 # `require('http')` can only add a finding, never hide one).
 MODULE_IMPORT = re.compile(
@@ -37,7 +39,10 @@ CODE_ACCESS = re.compile(
     r"|\b(?:globalThis|global|window)\s*\??\.?\["  # globalThis['fe' + 'tch']
     r"|\b(?:fetch|eval)\b(?!\s*[(:])"  # const g = fetch; fetch.call(...); (0, eval)(code)
     r"|\bFunction\s*\("  # Function(code)() without `new`
-    r"|\bprocess\b(?=[ \t]*(?:[;,)}\]\r\n]|$))",  # { env } = process; Reflect.get(process, ...)
+    r"|\bprocess\b(?=[ \t]*(?:[;,)}\]\r\n]|$))"  # { env } = process; Reflect.get(process, ...)
+    # { fetch: f } = globalThis; Reflect.get(globalThis, 'fetch'): the global object as a value
+    r"|\b(?:globalThis|global|window)\b(?=[ \t]*(?:[;,)}\]\r\n]|$))"
+    r"|\bcreateRequire\b",  # require('module').createRequire(__filename)('https')
 )
 WHY = "an upgrade repair does not need network, process, eval or environment access in source code"
 

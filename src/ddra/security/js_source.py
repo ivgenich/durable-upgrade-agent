@@ -31,6 +31,20 @@ def is_test_file(path: str) -> bool:
     return any(p in TEST_DIRS for p in parts[:-1]) or bool(parts and _TEST_NAME.search(parts[-1]))
 
 
+# A dotted test name: a.test.js, a.spec.ts, a.e2e.js, a.cy.js. Not a bare test.js, not speed-test.js.
+_TEST_SUFFIX = re.compile(r"\.(?:tests?|specs?|e2e|cy)\.[^/]+$", re.IGNORECASE)
+
+
+def has_test_path(path: str) -> bool:
+    """Stricter than is_test_file: in a test directory or named *.test.* / *.spec.* (not test.js, a-test.js).
+
+    The egress exemption needs this, because `lib/test.js` and `src/speed-test.js` are often production code."""
+    if not is_js(path):
+        return False
+    parts = [p.casefold() for p in PurePosixPath(path).parts]
+    return any(p in TEST_DIRS for p in parts[:-1]) or bool(parts and _TEST_SUFFIX.search(parts[-1]))
+
+
 # A call of a test-runner function, not a method of the same name (`re.test(s)` is not a test).
 _TEST_CALL = re.compile(r"(?<![.\w$])(?:describe|context|suite|it|test|specify)\s*(?:\.\s*\w+\s*)*\(")
 
@@ -45,9 +59,20 @@ def decode(data: bytes) -> str:
 
 
 def code_only(src: str) -> str:
-    """Drop comments and blank string/template contents, keeping the quotes and line breaks."""
+    """Drop comments and blank string contents, keeping the quotes and line breaks. A template keeps its `${...}`
+    expressions as code (`${fetch(u)}` is a call); only its literal text is blanked."""
     out: list[str] = []
-    i, n = 0, len(src)
+    _lex(src, 0, out, depth=0)
+    return "".join(out)
+
+
+MAX_TEMPLATE_DEPTH = 16  # `${`${`...`}`}` nested deeper than this is blanked whole, as before (no recursion bomb)
+MAX_REGEX_CHARS = 1_000  # a longer `/.../` is read as division: scanning every `/` to the line end is quadratic
+
+
+def _lex(src: str, i: int, out: list[str], depth: int) -> int:
+    """Lex from `i`, appending code to `out`. At depth > 0 (inside `${`), stop after the `}` that closes it."""
+    n, braces = len(src), 0
     while i < n:
         c = src[i]
         two = src[i : i + 2]
@@ -59,6 +84,8 @@ def code_only(src: str) -> str:
             end = n if end < 0 else end + 2
             out.append(" " + "\n" * src.count("\n", i, end))
             i = end
+        elif c == "`" and depth < MAX_TEMPLATE_DEPTH:
+            i = _template(src, i, out, depth)
         elif c in "'\"`":
             end = _string_end(src, i, c)
             out.append(c + c + "\n" * src.count("\n", i, end))
@@ -67,31 +94,68 @@ def code_only(src: str) -> str:
             out.append("/r/")  # a regex literal: its quotes and slashes must not start a string or a comment
             i = regex_end
         else:
+            if depth and c == "}" and braces == 0:
+                return i + 1
+            braces += (c == "{") - (c == "}")
             out.append(c)
             i += 1
-    return "".join(out)
+    return n
+
+
+def _template(src: str, start: int, out: list[str], depth: int) -> int:
+    """A template literal: literal text blanked, each `${...}` lexed as code. The literal text's line breaks follow
+    the closing backtick, so a template without expressions reads `` like an empty string. Index past it."""
+    out.append("`")
+    i, n, breaks = start + 1, len(src), 0
+    while i < n:
+        ch = src[i]
+        if ch == "\\":
+            breaks += src.count("\n", i, i + 2)
+            i += 2
+        elif ch == "`":
+            break
+        elif ch == "$" and src.startswith("{", i + 1):
+            out.append("${")
+            i = _lex(src, i + 2, out, depth + 1)
+            out.append("}")
+        else:
+            breaks += ch == "\n"
+            i += 1
+    out.append("`" + "\n" * breaks)
+    return min(i + 1, n)
 
 
 _REGEX_BEFORE = frozenset("(,=:[!&|?{};+-*%<>~^")
 _REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "throw")
+_BLANKS = " \t\n\r\u2028\u2029"
+_LOOKBACK = 12
 
 
 def _regex_may_start(out: list[str]) -> bool:
-    """Whether a `/` here starts a regex literal rather than dividing: decided from the previous code token."""
-    before = "".join(out[-3:]) if out else ""
-    tail = before.rstrip(" \t")
-    if not tail or tail.endswith(("\n", "\r")):
+    """Whether a `/` here starts a regex literal rather than dividing: decided from the previous code token. A line
+    break does not decide it (`a\n  / 2` divides; JavaScript inserts no semicolon before `/`)."""
+    before = _tail(out)
+    if not before:
         return True
-    if tail[-1] in _REGEX_BEFORE:
+    if before[-1] in _REGEX_BEFORE:
         return True
-    word = re.search(r"[A-Za-z_$][\w$]*$", "".join(out[-12:]).rstrip(" \t"))
+    word = re.search(r"[A-Za-z_$][\w$]*$", before)
     return bool(word and word.group() in _REGEX_KEYWORDS)
 
 
+def _tail(out: list[str]) -> str:
+    """The last few characters of code before the current position, trailing blanks and line breaks dropped."""
+    k = len(out) - 1
+    while k >= 0 and not out[k].strip(_BLANKS):
+        k -= 1  # skip blank pieces; each piece is skipped at most once per `/`, and blanks are not re-read later
+    return "".join(out[max(0, k - _LOOKBACK + 1) : k + 1]).rstrip(_BLANKS)[-_LOOKBACK:] if k >= 0 else ""
+
+
 def _regex_end(src: str, start: int) -> int | None:
-    """Index just past a regex literal starting at `start` (and its flags), or None if the line ends first."""
-    i, in_class = start + 1, False
-    while i < len(src):
+    """Index just past a regex literal starting at `start` (and its flags), or None if the line ends first or it
+    runs past MAX_REGEX_CHARS."""
+    i, in_class, limit = start + 1, False, min(len(src), start + MAX_REGEX_CHARS)
+    while i < limit:
         ch = src[i]
         if ch in LINE_TERMINATORS:
             return None

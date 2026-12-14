@@ -124,6 +124,14 @@ def test_code_pushed_off_screen_by_blanks_needs_a_human() -> None:
     assert codes({"src/a.js": b"const ok = 1;\n"}, {"src/a.js": line}) == [Reason.LONG_LINE]
 
 
+def test_code_pushed_off_screen_by_many_shorter_blank_runs_needs_a_human() -> None:
+    line = b"ok();" + (b" " * 39 + b";") * 6 + b" steal();\n"  # 254 chars + newline; no run reaches 40
+    assert len(line) == 255
+    assert codes({"src/a.js": b"ok();\n"}, {"src/a.js": line}) == [Reason.LONG_LINE]
+    prose = b"const s = '" + b"a long sentence with single spaces " * 7 + b"';\n"  # ~250 chars, single spaces
+    assert codes({"src/a.js": b"x\n"}, {"src/a.js": prose}) == []
+
+
 def test_a_line_over_300_characters_needs_a_human_and_aligned_code_does_not() -> None:
     assert codes({"src/a.js": b"x\n"}, {"src/a.js": b"x\nconst s = '" + b"a" * 300 + b"';\n"}) == [Reason.LONG_LINE]
     aligned = b"const a   = 1;   // one\nconst bcd = 2;   // two\n"

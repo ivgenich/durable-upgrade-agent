@@ -35,7 +35,7 @@ def test_comments_are_removed_and_strings_blanked() -> None:
     assert "skip" not in out
     assert "any" not in out
     assert out.count("\n") == src.count("\n")
-    assert "b('', \"\", ``)" in out
+    assert "b('', \"\", `${y}`)" in out  # a template keeps its expressions as code
 
 
 def test_escaped_quotes_and_unterminated_strings_stay_on_their_line() -> None:
