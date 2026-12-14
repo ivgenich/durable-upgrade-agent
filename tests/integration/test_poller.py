@@ -128,10 +128,11 @@ def test_a_finished_check_suite_on_our_commit_wakes_the_run(setup: Setup, conn: 
     assert any(d.startswith("poll:check_suite:") for d in _inbox(conn))
 
 
-def test_a_pr_from_a_person_is_ignored(setup: Setup) -> None:
+def test_a_pr_from_a_person_is_ignored(setup: Setup, conn: Conn) -> None:
     setup.gh.seed_pr(REPO, number=8, branch="feature", author="octocat", title="Add a feature")
     setup.cycle()
     assert [r.split(":")[3] for r in setup.engine.started] == ["7"]
+    assert len(_inbox(conn)) == 1  # not even stored: only update bots' PRs become deliveries
 
 
 def test_a_closed_pr_wakes_its_run(setup: Setup) -> None:

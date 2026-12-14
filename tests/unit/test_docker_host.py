@@ -75,7 +75,7 @@ def test_docker_that_never_starts_raises_the_sandbox_infra_error_after_the_wait(
     with pytest.raises(DockerUnavailableError, match="within 30s") as info:
         _ensure(host)
     assert isinstance(info.value, SandboxInfraError)
-    assert host.now >= 30
+    assert 30 <= host.now <= 30 + docker_host.POLL_S  # the wait is bounded by DDRA_DOCKER_START_S
     assert host.calls.count(["open", "-a", "Docker"]) == 1
 
 
