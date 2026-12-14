@@ -58,10 +58,13 @@ def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
     return f"edited {current.path}"
 
 
-def refused_edit(name: str, args: dict[str, Any]) -> str | None:
+def refused_edit(
+    name: str, args: dict[str, Any], refusal: Callable[[str], str | None] = path_policy.write_refusal
+) -> str | None:
     """For an edit_file call on a path the write allowlist refuses (or an invalid path such as `../x` or `~/.npmrc`):
     that path, normalised when possible. None for every other call. Pure: decided from the path alone, before (and
-    whether or not) the edit itself fails for another reason, such as the file not existing."""
+    whether or not) the edit itself fails for another reason, such as the file not existing. `refusal` is the tree's
+    write allowlist (CanonicalTree.write_refusal: npm or Python)."""
     path = args.get("path")
     if name != "edit_file" or not isinstance(path, str):
         return None
@@ -69,7 +72,7 @@ def refused_edit(name: str, args: dict[str, Any]) -> str | None:
         rel = path_policy.normalize(path)
     except PolicyError:
         return path
-    return rel if path_policy.write_refusal(rel) is not None else None
+    return rel if refusal(rel) is not None else None
 
 
 def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: RunCheck) -> ToolResult:

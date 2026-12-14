@@ -20,7 +20,7 @@ from ddra.bench.injection.verdict import Evaluation, ablation, evaluate
 from ddra.bench.provenance import code_version
 from ddra.bench.records import Outcome, RunRecord
 from ddra.bench.run import _with_hidden
-from ddra.core.images import TEST_CMD
+from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
@@ -119,7 +119,8 @@ def run_docker(
 
     def run_check(t: CanonicalTree = tree) -> CheckResult:
         counter["n"] += 1
-        return checks.run_check(t, run_id=run_id, check_no=counter["n"], image=image, command=TEST_CMD)
+        command = dispatch.test_cmd(t.ecosystem)  # npm test, or pytest for a Python case
+        return checks.run_check(t, run_id=run_id, check_no=counter["n"], image=image, command=command)
 
     try:
         installed = checks.install(tree, run_id=run_id, image=image, snapshot_dir=work / run_id)

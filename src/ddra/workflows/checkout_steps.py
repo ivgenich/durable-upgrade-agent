@@ -7,6 +7,8 @@ from typing import Any
 
 from dbos import DBOS
 
+from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import checks as python_checks
 from ddra.github import observe
 from ddra.github.checkout import checkout
 from ddra.github.retry import transient_retry
@@ -75,6 +77,11 @@ def read_or_empty(path: Path) -> bytes:
 @transient_retry
 def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
     base, head = Path(base_dir), Path(head_dir)
+    if (layout := dispatch.classify_dir(base)) is not None:  # uv / pip, or why a Python-looking repo is refused
+        py_findings, py_bumps = python_checks.preflight(base, head, layout)
+        advisory = observe.workflow_risk(runtime.current().github(repo), repo, base_ref)
+        annotate(findings=len(py_findings), bumps=len(py_bumps), advisory=len(advisory))
+        return python_checks.preflight_result(layout, py_findings, py_bumps, advisory)
     findings = [
         *lockfile_diff.check(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json")),
         *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),

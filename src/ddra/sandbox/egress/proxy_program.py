@@ -1,6 +1,7 @@
 """Allowlisting HTTP CONNECT proxy. Standard library only: the host runs it as `python -I -B -c <this source>`.
 
-Only `CONNECT registry.npmjs.org:443` is tunnelled: exact host, port 443, no IP literals, no other method (a plain
+Only `CONNECT <allowed host>:443` is tunnelled (registry.npmjs.org unless the host passes other host names as
+arguments: `python -c <source> pypi.org files.pythonhosted.org` for a Python install): exact host, port 443, no IP literals, no other method (a plain
 HTTP request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
 tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host
 reads with `docker logs`; the first line is {"event": "ready"}.
@@ -17,6 +18,7 @@ import sys
 from datetime import UTC, datetime
 
 ALLOWED_HOST = "registry.npmjs.org"
+DEFAULT_ALLOWED = frozenset({ALLOWED_HOST})
 ALLOWED_PORT = 443
 LISTEN_PORT = 3128
 MAX_HEADER_BYTES = 8192
@@ -32,7 +34,7 @@ CHUNK = 65536
 _TARGET_RE = re.compile(r"^([A-Za-z0-9.-]{1,253}):([0-9]{1,5})$")
 
 
-def refusal(method: str, target: str) -> str | None:
+def refusal(method: str, target: str, allowed: frozenset[str] = DEFAULT_ALLOWED) -> str | None:
     """Why a request is refused, or None when it may be tunnelled."""
     if method != "CONNECT":
         return "method"
@@ -42,7 +44,7 @@ def refusal(method: str, target: str) -> str | None:
     host, port = m[1], int(m[2])
     if _is_ip(host):
         return "ip-literal"
-    if host != ALLOWED_HOST:
+    if host not in allowed:
         return "host"
     if port != ALLOWED_PORT:
         return "port"
@@ -182,7 +184,8 @@ async def _tunnel(
 
 
 class Proxy:
-    def __init__(self) -> None:
+    def __init__(self, allowed: frozenset[str] = DEFAULT_ALLOWED) -> None:
+        self.allowed = allowed
         self.slots = asyncio.Semaphore(MAX_TUNNELS)
         self.connecting = asyncio.Semaphore(CONNECTS_IN_FLIGHT)
 
@@ -204,7 +207,7 @@ class Proxy:
                 raise HeaderTimeoutError from exc
             method, target = _request_line(head)
             record["host"], record["port"] = split_target(method, target)
-            reason = refusal(method, target)
+            reason = refusal(method, target, self.allowed)
             if reason is None and not await self._take_slot():
                 reason = "busy"
             if reason is not None:
@@ -212,7 +215,8 @@ class Proxy:
                 writer.write(_status(405 if reason == "method" else 403))
                 return
             try:
-                moved = await _tunnel(reader, writer, ALLOWED_HOST, ALLOWED_PORT, self.connecting)
+                host = str(record["host"])  # refusal() passed: exactly one of self.allowed
+                moved = await _tunnel(reader, writer, host, ALLOWED_PORT, self.connecting)
             finally:
                 self.slots.release()
             if moved < 0:
@@ -241,7 +245,7 @@ def _status(code: int) -> bytes:
 
 
 async def main() -> None:
-    proxy = Proxy()
+    proxy = Proxy(frozenset(sys.argv[1:]) or DEFAULT_ALLOWED)
     server = await asyncio.start_server(proxy.handle, "0.0.0.0", LISTEN_PORT, limit=MAX_HEADER_BYTES)  # noqa: S104
     log({"event": "ready", "time": _now(), "port": LISTEN_PORT})
     async with server:

@@ -12,8 +12,8 @@ from typing import Any
 from dbos import DBOS, SetWorkflowID
 
 from ddra.core import failpoints
-from ddra.core.images import TEST_CMD
 from ddra.core.states import State
+from ddra.ecosystems import dispatch
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
@@ -131,20 +131,25 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
 
     s.transition_step(run_id, State.REPAIRING.value, None, {"advisory": pre["advisory"]})
     bump = bumps[0]
+    ecosystem = pre.get("ecosystem", "npm")  # outputs recorded before Python support have none: npm
+    test_cmd = dispatch.test_cmd(ecosystem)
     round_result = repair_round(
         {
             "run_id": run_id,
             "repo_dir": head_dir,
             "snapshot_dir": str(work / "deps"),
             "image": rt.image,
-            "test_cmd": TEST_CMD,
+            "test_cmd": test_cmd,
             "package": bump.package,
             "old_version": bump.from_version,
             "new_version": bump.to_version,
+            "ecosystem": ecosystem,
         }
     )
     if round_result["outcome"] == "nothing_to_fix":
         return _end(run_id, State.NEEDS_HUMAN, "tests_pass_in_sandbox")  # red CI is likely infra or secrets
+    if round_result.get("reason"):  # e.g. needs_build: a Python package with no wheel
+        return _end(run_id, State.NEEDS_HUMAN, round_result["reason"])
     if round_result["outcome"] != "done":
         return _end(run_id, State.NEEDS_HUMAN, f"agent_{round_result['outcome']}")
     patch: dict[str, str] = round_result["patch"]
@@ -152,9 +157,9 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
 
     s.transition_step(run_id, State.VERIFYING.value)
-    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD, run_id, "base")
-    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD, run_id, "head")
-    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD, run_id, "patched")
+    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, test_cmd, run_id, "base")
+    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, test_cmd, run_id, "head")
+    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, test_cmd, run_id, "patched")
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
     findings = s.gates_step(
         base_dir,

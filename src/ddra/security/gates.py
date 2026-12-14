@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import checks as python_checks
 from ddra.security import attempts, importers, lockfile_diff, patch_integrity, scripts_check
 from ddra.security.reasons import Finding
 from ddra.security.risk_rules import Bump, decide
@@ -35,6 +37,10 @@ def evaluate(
     refused_edits: Iterable[str] = (),
     manifests: Manifests | None = None,
 ) -> list[Finding]:
+    if dispatch.ecosystem_of_dir(repo_dir) in dispatch.PYTHON:  # uv / pip: the pytest gates (ecosystems.python)
+        return python_checks.evaluate(
+            repo_dir=repo_dir, base_tree=base_tree, patch=patch, bumps=bumps, refused_edits=refused_edits
+        )
     findings = list(patch_integrity.check(dict(base_tree), dict(patch)))
     if manifests is not None:
         findings += lockfile_diff.check(manifests.base_lock, manifests.head_lock)

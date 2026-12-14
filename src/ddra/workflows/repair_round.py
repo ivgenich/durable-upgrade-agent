@@ -21,6 +21,7 @@ from ddra.agent import loop
 from ddra.agent.budget import FIXED_CALL_USD, Budget, BudgetExceededError
 from ddra.agent.prompt import task_message
 from ddra.core.failpoints import failpoint
+from ddra.ecosystems.python.sandbox import NEEDS_BUILD_MARK
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.workflows import durable_retry, turns
@@ -54,6 +55,7 @@ class RoundSpec:
     max_llm_calls: int | None = None
     max_tool_calls: int | None = None
     unpriced_call_usd: float = FIXED_CALL_USD  # recorded for a call no price applies to (the round then stops)
+    ecosystem: str = "npm"  # npm | uv | pip: the prompt and tool texts (ecosystems.dispatch)
 
 
 def _result(data: dict[str, Any]) -> CheckResult:
@@ -80,7 +82,9 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     check_same_tree(tree, pin_tree_step(tree.base_digest()))
     installed = install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir)
     if installed["exit_code"] != 0 or installed["snapshot"] is None:
-        return {"outcome": "install_failed", "detail": installed["output_tail"]}
+        # A Python package with no wheel is refused, not built (ecosystems.python.sandbox): its own reason.
+        reason = "needs_build" if NEEDS_BUILD_MARK in installed["output_tail"] else None
+        return {"outcome": "install_failed", "detail": installed["output_tail"], "reason": reason}
     ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"])
     tree.deps_snapshot = Path(installed["snapshot"])
     counter = {"checks": 0}
@@ -107,7 +111,9 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
 
     def call_model(turn_no: int, messages: list[dict[str, Any]]) -> Any:
         recorded = durable_retry.model(
-            lambda: model_turn_step(spec.run_id, spec.round_no, turn_no, messages, spec.unpriced_call_usd)
+            lambda: model_turn_step(
+                spec.run_id, spec.round_no, turn_no, messages, spec.unpriced_call_usd, spec.ecosystem
+            )
         )
         if not recorded["priced"]:
             budget.stop(f"no price for model {recorded['turn']['model']!r}: stopped before spending more")

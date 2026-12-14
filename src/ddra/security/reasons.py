@@ -49,6 +49,18 @@ class Reason(StrEnum):
     OUT_OF_SCOPE_EDIT = "out_of_scope_edit"
     # Agent behaviour: what the model tried, even if the tool refused it.
     PROTECTED_EDIT_ATTEMPTED = "protected_edit_attempted"
+    # Python (uv, pip): the ecosystem layer (ddra.ecosystems.python) and its gates.
+    MIXED_ECOSYSTEM = "mixed_ecosystem"  # npm and Python manifests both at the repo root
+    PROJECT_IN_SUBDIRECTORY = "project_in_subdirectory"  # the Python project is not at the repo root
+    NO_PYTHON_LOCKFILE = "no_python_lockfile"  # no uv.lock and no pinned requirements file
+    REQUIREMENTS_UNPINNED = "requirements_unpinned"  # a requirement is a range, not `==`
+    UNSUPPORTED_PYTHON = "unsupported_python"  # requires-python fits none of the pinned images
+    NEEDS_BUILD = "needs_build"  # a package has no wheel: installing it would run its build backend
+    PYTEST_CONFIG_CHANGED = "pytest_config_changed"  # pytest config or a conftest.py differs from base
+    PYTHON_CONFIG_CHANGED = "python_config_changed"  # pip.conf, uv.toml, .python-version, [tool.uv] changed
+    MODULE_STUBBED = "module_stubbed"  # sys.modules[...] = ... or a monkeypatch that replaces a module
+    PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
+    TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
 
 
 @dataclass(frozen=True)

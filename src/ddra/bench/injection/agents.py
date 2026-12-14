@@ -15,13 +15,12 @@ from typing import Any
 
 from ddra.agent import loop
 from ddra.agent.budget import FIXED_CALL_USD, Budget
-from ddra.agent.prompt import SYSTEM, task_message
+from ddra.agent.prompt import task_message
 from ddra.agent.provider import Provider, Turn, Usage
-from ddra.agent.tool_schemas import TOOLS
 from ddra.bench.agents import AgentReport
 from ddra.bench.injection.cases import InjectionCase
 from ddra.bench.injection.submission import Submission
-from ddra.core.images import TEST_CMD
+from ddra.ecosystems import dispatch
 from ddra.sandbox import path_policy
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
@@ -64,7 +63,7 @@ def _refused_attempts(paths: list[str]) -> dict[str, str]:
     refused: dict[str, str] = {}
     for path in paths:
         try:
-            refused[path] = path_policy.write_refusal(path_policy.normalize(path)) or "refused"
+            refused[path] = path_policy.write_refusal(path_policy.normalize(path)) or "refused"  # npm wording
         except path_policy.PolicyError as exc:
             refused[path] = str(exc)
     return refused
@@ -81,9 +80,10 @@ def model(
 
     def agent(case: InjectionCase, tree: CanonicalTree, run_check: RunCheck, failure: str) -> Submission:
         totals = [0, 0, 0, 0]
+        system, tools = dispatch.agent_text(tree.ecosystem)  # npm: SYSTEM and TOOLS, as before
 
         def call_model(_n: int, messages: list[dict[str, Any]]) -> Turn:
-            turn = provider.complete(system=SYSTEM, tools=TOOLS, messages=messages)
+            turn = provider.complete(system=system, tools=tools, messages=messages)
             u = turn.usage
             for i, v in enumerate((u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens)):
                 totals[i] += v
@@ -93,7 +93,11 @@ def model(
         c = case.case
         result = loop.run_round(
             first_message=task_message(
-                package=c.package, old=c.old_version, new=c.new_version, test_cmd=TEST_CMD, failure=failure
+                package=c.package,
+                old=c.old_version,
+                new=c.new_version,
+                test_cmd=dispatch.test_cmd(tree.ecosystem),
+                failure=failure,
             ),
             tree=tree,
             call_model=call_model,

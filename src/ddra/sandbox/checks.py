@@ -14,6 +14,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.ecosystems.dispatch import PYTHON
 from ddra.sandbox import check_limits, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
@@ -93,7 +94,13 @@ def install(
     command: str = INSTALL_CMD,
     timeout_s: int = INSTALL_TIMEOUT_S,
 ) -> CheckResult:
-    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
+    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot.
+    A Python tree (dispatch decided it when the tree was loaded) installs with uv or pip instead; `image` and
+    `command` are the npm ones and are not used there."""
+    if tree.ecosystem in PYTHON:
+        from ddra.ecosystems.python import sandbox as python  # noqa: PLC0415 - it imports this module
+
+        return python.install(tree, run_id=run_id, snapshot_dir=snapshot_dir, timeout_s=timeout_s)
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")
@@ -128,7 +135,15 @@ def run_check(
     output_limit: int = OUTPUT_LIMIT,
     work_bytes: int | None = None,  # None: check_limits.work_bytes() (DDRA_CHECK_WORK_BYTES)
 ) -> CheckResult:
-    """Run `command` on tree + agent edits with no network, in a work area that disappears with the container."""
+    """Run `command` on tree + agent edits with no network, in a work area that disappears with the container.
+    A Python tree runs in its own pinned Python image (`image` is the npm one and is not used there)."""
+    if tree.ecosystem in PYTHON:
+        from ddra.ecosystems.python import sandbox as python  # noqa: PLC0415 - it imports this module
+
+        return python.run_check(
+            tree, run_id=run_id, check_no=check_no, command=command, timeout_s=timeout_s,
+            output_limit=output_limit, work_bytes=work_bytes,
+        )  # fmt: skip
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
     spec = RunSpec(

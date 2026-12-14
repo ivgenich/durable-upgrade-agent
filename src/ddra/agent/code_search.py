@@ -6,6 +6,7 @@ the service, and the same tool call ran again after a restart. RE2 refuses the f
 (backreferences, lookaround); such a pattern is a tool error the model can correct, never a slow search.
 """
 
+import itertools
 import time
 
 import re2
@@ -41,7 +42,7 @@ def search(tree: CanonicalTree, pattern: str) -> str:
     regex = compile_pattern(pattern)
     deadline = time.monotonic() + SEARCH_BUDGET_S
     hits: list[str] = []
-    for rel in tree.list_files():
+    for rel in itertools.chain(tree.list_files(), tree.deps_files()):  # deps: Python's site-packages only
         text = tree.read(rel).content.decode(errors="replace")
         for n, line in enumerate(text.splitlines(), 1):
             if time.monotonic() > deadline:

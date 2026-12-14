@@ -22,6 +22,7 @@ rootless Docker has no macvlan.
 
 import ipaddress
 import json
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -35,6 +36,8 @@ from ddra.sandbox.egress.records import EgressRecord, parse_log
 PROXY_IMAGE = "python:3.14.10-alpine3.23@sha256:f6a7dec95e6205059dccfcb07faca3ca38729ea35df01231caf1d127bacedec8"
 PROXY_PORT = proxy_program.LISTEN_PORT
 READY_TIMEOUT_S = 30
+PYPI_HOSTS = ("pypi.org", "files.pythonhosted.org")  # a Python install's only way out: the index and its files
+_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z]{2,63}$")
 LOG_LIMIT = 8 * 1024 * 1024  # bytes of `docker logs` read back; the oldest lines go first
 
 
@@ -84,24 +87,32 @@ def network_argv(names: EgressNames, run_id: str) -> list[str]:
     return ["network", "create", "--internal", "--driver", "macvlan", *labels(run_id), names.network]
 
 
-def proxy_argv(names: EgressNames, run_id: str, *, lifetime_s: int, source: str) -> list[str]:
-    """`docker run -d` args for the proxy: hardened like run_argv, killed after `lifetime_s` whatever happens."""
+def proxy_argv(
+    names: EgressNames, run_id: str, *, lifetime_s: int, source: str, hosts: tuple[str, ...] = ()
+) -> list[str]:
+    """`docker run -d` args for the proxy: hardened like run_argv, killed after `lifetime_s` whatever happens.
+    `hosts`: the host names it may tunnel to (port 443); empty means its default, registry.npmjs.org."""
+    if any(not _HOST_RE.fullmatch(h) for h in hosts):
+        raise ValueError(f"invalid allowed host in {hosts!r}")
     argv = ["run", "-d", "--name", names.proxy, *labels(run_id)]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only"]
     argv += ["--pids-limit", "64", "--memory", "128m", "--memory-swap", "128m", "--cpus", "1"]
     argv += ["--log-driver", "json-file", "--log-opt", "max-size=20m", "--network", "bridge", PROXY_IMAGE]
-    return [*argv, "timeout", "-s", "KILL", str(lifetime_s), "python", "-I", "-B", "-c", source]
+    return [*argv, "timeout", "-s", "KILL", str(lifetime_s), "python", "-I", "-B", "-c", source, *hosts]
 
 
 @contextmanager
-def session(run_id: str, *, lifetime_s: int, attached: tuple[str, ...] = ()) -> Iterator[Egress]:
+def session(
+    run_id: str, *, lifetime_s: int, attached: tuple[str, ...] = (), hosts: tuple[str, ...] = ()
+) -> Iterator[Egress]:
     """The run's internal network and proxy, removed on exit. `attached`: containers of this run that may still
-    sit on the network from a crashed attempt (removed before and after, so the network can be removed)."""
+    sit on the network from a crashed attempt (removed before and after, so the network can be removed). `hosts`:
+    what the proxy tunnels to (default registry.npmjs.org; a Python install passes PYPI_HOSTS)."""
     names = EgressNames.for_run(run_id)
     teardown(names, attached)
     try:
         _ok(network_argv(names, run_id))
-        _ok(proxy_argv(names, run_id, lifetime_s=lifetime_s, source=program_source()))
+        _ok(proxy_argv(names, run_id, lifetime_s=lifetime_s, source=program_source(), hosts=hosts))
         _ok(["network", "connect", names.network, names.proxy])
         egress = Egress(names, f"http://{_proxy_ip(names)}:{PROXY_PORT}")
         _wait_ready(names.proxy)

@@ -37,7 +37,7 @@ def run_tool_batch(
         except BudgetExceededError as exc:
             batch.budget_error = str(exc)
             return batch
-        if (path := tool_executor.refused_edit(call.name, call.input)) is not None:
+        if (path := tool_executor.refused_edit(call.name, call.input, tree.write_refusal)) is not None:
             batch.refused.append(path)
         res = tool_executor.execute(call.name, call.input, tree, run_check)
         batch.log.append({"turn": turn_no, "tool": call.name, "input": call.input, "is_error": res.is_error})

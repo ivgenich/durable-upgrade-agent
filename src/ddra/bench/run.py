@@ -19,6 +19,7 @@ from ddra.bench.provenance import code_version
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
+from ddra.ecosystems import dispatch
 from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
@@ -59,6 +60,8 @@ def run_case(
     run_id = f"bench-{case.case_id[:20]}-{secrets.token_hex(3)}"
     started = datetime.now(UTC)
     tree = CanonicalTree.from_dir(case.repo_dir)
+    if tree.ecosystem != "npm" and test_cmd == TEST_CMD:  # a Python case: pytest, in its own pinned image
+        test_cmd = dispatch.test_cmd(tree.ecosystem)
     counter = {"n": 0}
     work_bytes = check_limits.REAL_SUITE_WORK_BYTES if suite == "real" else None  # promptfoo: ~2.5 GB node_modules
 

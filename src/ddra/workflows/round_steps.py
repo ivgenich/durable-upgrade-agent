@@ -12,9 +12,8 @@ from typing import Any
 from dbos import DBOS
 
 from ddra.agent.pricing import UnpricedModelError
-from ddra.agent.prompt import SYSTEM
-from ddra.agent.tool_schemas import TOOLS
 from ddra.core.failpoints import failpoint
+from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import runs, spend
@@ -73,13 +72,20 @@ def install_step(run_id: str, repo_dir: str, image: str, snapshot_dir: str) -> d
 @DBOS.step()
 @traced
 def model_turn_step(
-    run_id: str, round_no: int, turn_no: int, messages: list[dict[str, Any]], unpriced_usd: float
+    run_id: str,
+    round_no: int,
+    turn_no: int,
+    messages: list[dict[str, Any]],
+    unpriced_usd: float,
+    ecosystem: str = "npm",
 ) -> dict[str, Any]:
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
-    `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending."""
+    `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending. `ecosystem` picks the
+    system prompt and tool texts (dispatch.agent_text; npm's are SYSTEM and TOOLS, unchanged)."""
     rt = runtime.current()
+    system, tools = dispatch.agent_text(ecosystem)
     try:
-        turn = call_with_retry(lambda: rt.provider.complete(system=SYSTEM, tools=TOOLS, messages=messages))
+        turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
     except TRANSIENT_MODEL_ERRORS as exc:  # unpaid; the round waits durably and calls this step again
         raise ModelUnavailableError(type(exc).__name__) from None
     failpoint("round.before_usage_recorded")  # paid, no row yet: the replay pays again and only that call is counted
