@@ -52,7 +52,7 @@ def test_the_proposal_is_edited_once_and_stops_asking(conn: Conn, setup: tuple[F
     assert body.startswith(outcome.marker(run_id))
     assert "approval_timeout" in body
     assert "no longer read" in body
-    assert "/ddra approve " not in body
+    assert body.endswith("<!-- ddra:proposal run=x sha=y -->\n/ddra approve")  # the proposal is kept whole
     assert len(fake.journal.writes_of("comment_edit")) == 1
     entry = ledger.get(conn, outcome_steps.op_key(run_id))
     assert entry is not None
@@ -83,3 +83,14 @@ def test_the_outcome_text_carries_no_free_text() -> None:
     assert "<script>" not in body
     assert "@everyone" not in body
     assert "not-a-sha" not in body
+
+
+def test_an_overlong_proposal_keeps_its_head_and_fits_the_limit() -> None:
+    section = outcome.render("r", "NEEDS_HUMAN", "ci_failed")
+    proposal = "<!-- ddra:proposal run=r sha=abc -->\n" + "+x\n" * 40_000
+    body = outcome_steps.with_outcome(section, proposal)
+    assert len(body) <= outcome_steps.COMMENT_MAX_CHARS
+    assert body.startswith(section)
+    assert "<!-- ddra:proposal run=r sha=abc -->" in body
+    assert body.endswith("comment limit)\n")
+    assert outcome_steps.with_outcome(section, "short") == section + "\n---\n\nshort"

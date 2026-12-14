@@ -87,14 +87,18 @@ def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any])
     if "comment_id" not in posted or result.get("state") in (None, "UNKNOWN"):
         return
     try:
-        s.outcome_comment_step(
-            run_id,
-            posted["repo"],
-            posted["comment_id"],
-            result["state"],
-            result.get("reason", ""),
-            result.get("commit"),
-        )
+        for delay in (*durable_retry.OUTAGE_DELAYS_S, None):  # an unclear edit is tried again after durable sleeps
+            status = s.outcome_comment_step(
+                run_id,
+                posted["repo"],
+                posted["comment_id"],
+                result["state"],
+                result.get("reason", ""),
+                result.get("commit"),
+            )
+            if status != "UNKNOWN" or delay is None:
+                return
+            DBOS.sleep(delay)
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):
             raise

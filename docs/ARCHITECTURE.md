@@ -84,12 +84,15 @@ crash cannot change a run's path. The five terminal states are APPROVED_AWAITING
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
 REPAIRING. Multi-round repair is not built (future work).
 
-**The outcome on GitHub.** When a run that posted a proposal ends, any ending, the proposal comment is edited to
-state the end state, its reason code and our commit sha (if any), and that `/ddra approve` and `/ddra reject` are
-no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The edit is a GitHub write, so it goes through
+**The outcome on GitHub.** When a run that posted a proposal ends, any ending, an outcome section is put on top
+of the proposal comment: the end state, its reason code, our commit sha (if any), and that `/ddra approve` and
+`/ddra reject` are no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The proposal itself (diff
+and hash) stays below it unchanged; only a proposal past GitHub's 65,536-character limit loses its tail. The edit is a GitHub write, so it goes through
 the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row means done; otherwise the step reads
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
-does not edit twice (kill case `pr.after_outcome_edit`). Only our own fixed text goes in: no model text. A run that
+does not edit twice (kill case `pr.after_outcome_edit`). An edit left UNKNOWN (GitHub unclear past the step's
+short retries) is tried again after durable sleeps on the outage schedule (`durable_retry.OUTAGE_DELAYS_S`). The
+outcome section holds only our own fixed text: no model text. A run that
 ended before posting a proposal writes nothing to the PR; a run ended by the reaper (its workflow dead) does not
 edit the comment either.
 

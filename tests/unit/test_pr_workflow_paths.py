@@ -219,3 +219,28 @@ def test_the_pr_read_reports_auto_merge(tmp_path: Path) -> None:
     assert read("o/r", 3)["auto_merge"] is False
     pr.auto_merge = True
     assert read("o/r", 3)["auto_merge"] is True
+
+
+def test_an_unclear_outcome_edit_is_tried_again_after_durable_sleeps(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    """F10: an outcome edit that stays UNKNOWN through the step's short retries is not left unwritten."""
+    answers = ["UNKNOWN", "UNKNOWN", "CONFIRMED"]
+    monkeypatch.setattr(s, "outcome_comment_step", lambda *a: answers.pop(0))
+    wf._report_outcome("run", {"repo": "o/r", "comment_id": 5}, {"state": "NEEDS_HUMAN", "reason": "ci_failed"})
+    assert answers == []
+    assert [c for c in steps if c[0] == "sleep"] == [("sleep", 30.0), ("sleep", 60.0)]
+
+
+def test_an_outcome_edit_that_never_lands_stops_after_the_schedule(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def unclear(*args: Any) -> str:
+        calls.append(args)
+        return "UNKNOWN"
+
+    monkeypatch.setattr(s, "outcome_comment_step", unclear)
+    wf._report_outcome("run", {"repo": "o/r", "comment_id": 5}, {"state": "NEEDS_HUMAN", "reason": "ci_failed"})
+    assert len(calls) == len(durable_retry.OUTAGE_DELAYS_S) + 1

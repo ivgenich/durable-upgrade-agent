@@ -264,8 +264,8 @@ Both resume unfinished runs after a restart, and both honour the same settings: 
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
-writer approves, and, when the run ends, the same comment edited to state the outcome (end state, reason code, our
-commit) and that approvals are no longer read. A run that ends before posting a proposal writes nothing to the PR;
+writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
+code, our commit; approvals no longer read), with the proposal kept below it. A run that ends before posting a proposal writes nothing to the PR;
 its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
