@@ -1,9 +1,10 @@
-"""Preflight: does the bump PR add, change or remove any .npmrc?
+"""Preflight: does the bump PR add, change or remove any .npmrc, .yarnrc or .yarnrc.yml?
 
 A .npmrc can point installs at another registry, attach credentials, or set options such as `script-shell` or
-`node-options`. We drop every .npmrc from the install volume and point npm's user and global config at paths that
-cannot exist (sandbox/checks.py; npm 11 refuses /dev/null), but a PR that touches one is still asking for something
-no dependency bump needs, so a human looks.
+`node-options`. A .yarnrc can do the same for yarn v1, and its `yarn-path` makes `yarn` run a file from the repo
+instead of itself. We drop every one of these from the install volume, point npm's user and global config at paths
+that cannot exist and run yarn with `--no-default-rc` (sandbox/checks.py, sandbox/installers.py), but a PR that
+touches one is still asking for something no dependency bump needs, so a human looks.
 """
 
 import os
@@ -12,12 +13,15 @@ from pathlib import Path
 from ddra.security.reasons import Finding, Reason
 
 NPMRC = ".npmrc"
+YARNRC = ".yarnrc"
+YARNRC_YML = ".yarnrc.yml"
+WATCHED = {NPMRC: Reason.NPMRC_CHANGED, YARNRC: Reason.YARNRC_CHANGED, YARNRC_YML: Reason.YARNRC_CHANGED}
 _SKIP_DIRS = frozenset({".git", "node_modules"})
 
 
 def npmrc_files(root: Path) -> dict[str, bytes]:
-    """Every file or link named .npmrc (any case) under `root`, by repo-relative path. Links are not followed:
-    their target text stands in for their content."""
+    """Every file or link named .npmrc, .yarnrc or .yarnrc.yml (any case) under `root`, by repo-relative path.
+    Links are not followed: their target text stands in for their content."""
     found: dict[str, bytes] = {}
     if not root.is_dir():
         return found
@@ -25,7 +29,7 @@ def npmrc_files(root: Path) -> dict[str, bytes]:
         dirnames[:] = sorted(d for d in dirnames if d.casefold() not in _SKIP_DIRS)
         here = Path(dirpath)
         for name in sorted([*filenames, *dirnames]):
-            if name.casefold() != NPMRC:
+            if name.casefold() not in WATCHED:
                 continue
             full = here / name
             rel = full.relative_to(root).as_posix()
@@ -39,15 +43,17 @@ def npmrc_files(root: Path) -> dict[str, bytes]:
 def check_files(base: dict[str, bytes], head: dict[str, bytes]) -> list[Finding]:
     findings: list[Finding] = []
     for path in sorted(set(base) | set(head)):
+        name = path.rsplit("/", 1)[-1].casefold()
+        code = WATCHED.get(name, Reason.NPMRC_CHANGED)
         if path not in base:
-            findings.append(Finding(Reason.NPMRC_CHANGED, path, "the PR adds an .npmrc"))
+            findings.append(Finding(code, path, f"the PR adds a {name}"))
         elif path not in head:
-            findings.append(Finding(Reason.NPMRC_CHANGED, path, "the PR removes an .npmrc"))
+            findings.append(Finding(code, path, f"the PR removes a {name}"))
         elif base[path] != head[path]:
-            findings.append(Finding(Reason.NPMRC_CHANGED, path, "the PR changes an .npmrc"))
+            findings.append(Finding(code, path, f"the PR changes a {name}"))
     return findings
 
 
 def check(base_root: Path, head_root: Path) -> list[Finding]:
-    """Findings for every .npmrc (any depth, any case) that differs between the base and head checkouts."""
+    """Findings for every .npmrc, .yarnrc or .yarnrc.yml (any depth, any case) that differs between base and head."""
     return check_files(npmrc_files(base_root), npmrc_files(head_root))

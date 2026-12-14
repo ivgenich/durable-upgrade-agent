@@ -1,9 +1,10 @@
 """Install dependencies once per run and run the project's checks offline, each in a fresh work area.
 
-install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore-scripts` with user and global
-npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply. The install
-container sits on the run's internal network; its only way out is the allowlisting proxy (sandbox.egress_proxy),
-which tunnels to registry.npmjs.org:443 and nothing else, and whose log comes back as `CheckResult.egress`.
+install: deps volume <- canonical base tree without any .npmrc, .yarnrc or .yarnrc.yml; then `npm ci
+--ignore-scripts`, or for a yarn v1 project `yarn install --frozen-lockfile --ignore-scripts` (sandbox.installers:
+which one, and how each is kept to the registry's defaults). The install container sits on the run's internal
+network; its only way out is the allowlisting proxy (sandbox.egress_proxy), which tunnels to the npm registry on 443
+and nothing else, and whose log comes back as `CheckResult.egress`.
 node_modules exported to a host snapshot the agent can read. run_check: a fresh size-capped tmpfs work area <- tree
 + edits (a tar on stdin) + node_modules (copied from the deps volume, mounted read-only); `--network none`. Nothing
 a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
@@ -14,7 +15,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import check_limits, egress_proxy, volumes
+from ddra.sandbox import check_limits, egress_proxy, installers, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -30,15 +31,9 @@ from ddra.sandbox.docker_runner import (
 )
 from ddra.sandbox.egress.records import EgressRecord
 
-INSTALL_CMD = "npm ci --ignore-scripts --no-audit --no-fund --userconfig=/ddra-none/user-npmrc"
-# A repo's .npmrc could point installs at another registry, add auth headers or set options such as script-shell.
-INSTALL_SKIP = frozenset({volumes.NPMRC})
-# Paths that cannot exist (read-only root fs): npm skips a missing config file. /dev/null for both is refused by npm 11
-# ("double-loading config"), so user and global must be different paths.
-INSTALL_ENV = (
-    ("npm_config_userconfig", "/ddra-none/user-npmrc"),
-    ("npm_config_globalconfig", "/ddra-none/global-npmrc"),
-)
+# A repo's .npmrc or .yarnrc could point installs at another registry, add auth headers or set options such as
+# script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn.
+INSTALL_SKIP = frozenset({volumes.NPMRC, ".yarnrc", ".yarnrc.yml"})
 INSTALL_TIMEOUT_S = 600
 CHECK_TIMEOUT_S = 300
 SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
@@ -90,10 +85,14 @@ def install(
     run_id: str,
     image: str,
     snapshot_dir: Path,
-    command: str = INSTALL_CMD,
+    command: str | None = None,
     timeout_s: int = INSTALL_TIMEOUT_S,
 ) -> CheckResult:
-    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
+    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot.
+
+    `command` (default: the tree's installer's) replaces only the command; the installer's environment stays.
+    Raises installers.UnsupportedLockfileError for lockfiles no installer here reads."""
+    installer = installers.for_tree(tree)
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")
@@ -103,11 +102,11 @@ def install(
             name=name,
             image=image,
             mounts=(Mount(volume, VOLUME_MOUNT),),
-            script=_script(command, 2000),
+            script=_script(command or installer.command, 2000),
             timeout_s=timeout_s,
             network=egress.network,
             run_id=run_id,
-            env=INSTALL_ENV + egress.env,
+            env=installer.env + egress.env,
         )
         done = run(spec)
         log = egress.records()

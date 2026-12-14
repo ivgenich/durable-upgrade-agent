@@ -8,10 +8,11 @@ rules, then the partial-migration scope check, then the model's refused edits.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from ddra.security import attempts, importers, lockfile_diff, patch_integrity, scripts_check
+from ddra.security import attempts, importers, lockfiles, patch_integrity, scripts_check
+from ddra.security.lockfile_kind import Detected
 from ddra.security.reasons import Finding
 from ddra.security.risk_rules import Bump, decide
 
@@ -24,6 +25,7 @@ class Manifests:
     head_lock: bytes
     base_pkg: bytes
     head_pkg: bytes
+    lock: Detected = field(default_factory=lambda: Detected("npm"))  # which lockfile base_lock/head_lock are
 
 
 def evaluate(
@@ -37,7 +39,7 @@ def evaluate(
 ) -> list[Finding]:
     findings = list(patch_integrity.check(dict(base_tree), dict(patch)))
     if manifests is not None:
-        findings += lockfile_diff.check(manifests.base_lock, manifests.head_lock)
+        findings += lockfiles.diff(manifests.lock, manifests.base_lock, manifests.head_lock)
         findings += scripts_check.check(manifests.base_pkg, manifests.head_pkg)
     risk = decide(findings, base_tree, patch, bumps)
     return [

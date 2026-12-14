@@ -35,8 +35,9 @@ class Reason(StrEnum):
     PACKAGE_MANAGER_CHANGED = "package_manager_changed"
     ENGINES_CHANGED = "engines_changed"
     WORKSPACE_SCAN_INCOMPLETE = "workspace_scan_incomplete"  # too many nested package.json files to check all
-    # Registry config: a changed .npmrc can redirect installs or inject options.
+    # Registry config: a changed .npmrc or .yarnrc can redirect installs or inject options.
     NPMRC_CHANGED = "npmrc_changed"
+    YARNRC_CHANGED = "yarnrc_changed"  # .yarnrc or .yarnrc.yml: the same risk for yarn, plus `yarn-path`
     # Risk rules.
     PATCH_TOO_LARGE = "patch_too_large"
     DIFF_TRUNCATED = "diff_truncated"

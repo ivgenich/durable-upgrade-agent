@@ -30,3 +30,13 @@ def test_added_changed_and_removed_npmrc_are_findings(tmp_path: Path) -> None:
 def test_node_modules_and_git_are_not_scanned(tmp_path: Path) -> None:
     head = _tree(tmp_path / "h", {"node_modules/x/.npmrc": "a", ".git/.npmrc": "b"})
     assert check(_tree(tmp_path / "b", {}), head) == []
+
+
+def test_yarnrc_files_are_watched_like_npmrc(tmp_path: Path) -> None:
+    base = _tree(tmp_path / "b", {".yarnrc": 'registry "https://registry.yarnpkg.com"\n'})
+    head = _tree(tmp_path / "h", {".yarnrc": 'yarn-path "./evil.js"\n', "pkg/.yarnrc.yml": "npmRegistryServer: x\n"})
+    found = check(base, head)
+    assert [(f.code, f.path) for f in found] == [
+        (Reason.YARNRC_CHANGED, ".yarnrc"),
+        (Reason.YARNRC_CHANGED, "pkg/.yarnrc.yml"),
+    ]

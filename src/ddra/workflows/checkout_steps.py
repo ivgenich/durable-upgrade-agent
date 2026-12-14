@@ -10,8 +10,7 @@ from dbos import DBOS
 from ddra.github import observe
 from ddra.github.checkout import checkout
 from ddra.github.retry import transient_retry
-from ddra.security import lockfile_diff, npmrc_check, scripts_check
-from ddra.security.bumps import bumps_from_lockfiles
+from ddra.security import lockfiles, npmrc_check, scripts_check
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import durable_retry, runtime
@@ -75,21 +74,20 @@ def read_or_empty(path: Path) -> bytes:
 @transient_retry
 def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
     base, head = Path(base_dir), Path(head_dir)
+    lock = lockfiles.preflight(base, head)  # npm or yarn v1; anything else is lockfile_unsupported
     findings = [
-        *lockfile_diff.check(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json")),
+        *lock.findings,
         *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),
         *npmrc_check.check(base, head),
-        *lockfile_diff.check_variants(head),
         *scripts_check.check_workspaces(base, head),
     ]
-    if not (head / "package-lock.json").is_file():
+    if lock.kind == "none":
         return {"findings": ["no_npm_lockfile"], "advisory": [], "bumps": []}
     # What the PR upgrades comes from the lockfiles, never from its free-text title.
-    found = bumps_from_lockfiles(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json"))
     advisory = observe.workflow_risk(runtime.current().github(repo), repo, base_ref)
-    annotate(findings=len(findings), bumps=len(found), advisory=len(advisory))
+    annotate(findings=len(findings), bumps=len(lock.bumps), advisory=len(advisory), lockfile=lock.kind or "")
     return {
         "findings": [str(f.code) for f in findings],
         "advisory": advisory,
-        "bumps": [[b.package, b.from_version, b.to_version] for b in found],
+        "bumps": [[b.package, b.from_version, b.to_version] for b in lock.bumps],
     }

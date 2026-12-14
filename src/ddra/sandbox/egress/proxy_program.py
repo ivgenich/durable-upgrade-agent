@@ -1,8 +1,10 @@
 """Allowlisting HTTP CONNECT proxy. Standard library only: the host runs it as `python -I -B -c <this source>`.
 
-Only `CONNECT registry.npmjs.org:443` is tunnelled: exact host, port 443, no IP literals, no other method (a plain
-HTTP request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
-tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host
+Only `CONNECT registry.npmjs.org:443` and `CONNECT registry.yarnpkg.com:443` are tunnelled: exact host, port 443,
+no IP literals, no other method (a plain HTTP request gets 405). The second name serves the same npm registry; yarn v1
+writes it into yarn.lock `resolved` URLs and fetches exactly those, so a yarn install needs it. The upstream address
+must be a global unicast one, so a poisoned DNS answer cannot turn the tunnel towards the Docker host or a private
+network. One JSON line per request goes to stdout, which the host
 reads with `docker logs`; the first line is {"event": "ready"}.
 """
 
@@ -16,7 +18,7 @@ import socket
 import sys
 from datetime import UTC, datetime
 
-ALLOWED_HOST = "registry.npmjs.org"
+ALLOWED_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com")
 ALLOWED_PORT = 443
 LISTEN_PORT = 3128
 MAX_HEADER_BYTES = 8192
@@ -42,7 +44,7 @@ def refusal(method: str, target: str) -> str | None:
     host, port = m[1], int(m[2])
     if _is_ip(host):
         return "ip-literal"
-    if host != ALLOWED_HOST:
+    if host not in ALLOWED_HOSTS:
         return "host"
     if port != ALLOWED_PORT:
         return "port"
@@ -212,7 +214,8 @@ class Proxy:
                 writer.write(_status(405 if reason == "method" else 403))
                 return
             try:
-                moved = await _tunnel(reader, writer, ALLOWED_HOST, ALLOWED_PORT, self.connecting)
+                upstream = ALLOWED_HOSTS[ALLOWED_HOSTS.index(str(record["host"]))]  # our constant, not request text
+                moved = await _tunnel(reader, writer, upstream, ALLOWED_PORT, self.connecting)
             finally:
                 self.slots.release()
             if moved < 0:

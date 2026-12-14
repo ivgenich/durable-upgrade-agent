@@ -15,6 +15,12 @@ from ddra.sandbox.egress.records import EgressRecord, parse_log
     ("method", "target", "reason"),
     [
         ("CONNECT", "registry.npmjs.org:443", None),
+        ("CONNECT", "registry.yarnpkg.com:443", None),  # the npm registry under the name yarn.lock files use
+        ("CONNECT", "registry.yarnpkg.com:80", "port"),
+        ("CONNECT", "yarnpkg.com:443", "host"),
+        ("CONNECT", "evil.registry.yarnpkg.com:443", "host"),
+        ("CONNECT", "registry.yarnpkg.com.evil.com:443", "host"),
+        ("CONNECT", "repo.yarnpkg.com:443", "host"),  # Berry's own host: not needed, not allowed
         ("CONNECT", "example.com:443", "host"),
         ("CONNECT", "registry.npmjs.org:80", "port"),
         ("CONNECT", "registry.npmjs.org:4430", "port"),
