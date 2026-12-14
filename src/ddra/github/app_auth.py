@@ -1,6 +1,7 @@
 """GitHub App auth: a 9-minute RS256 JWT, exchanged for a 1-hour installation token scoped to one repo.
 
-The private key is read from a file path; it is never logged, and the token is cached until 5 minutes before expiry.
+The private key is a file path or, from the macOS Keychain, the PEM text itself (a SecretStr). It is never logged,
+and the token is cached until 5 minutes before expiry.
 """
 
 import time
@@ -9,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import jwt
+from pydantic import SecretStr
 
 from ddra.github.client import GitHubClient
 
@@ -24,15 +26,19 @@ def app_jwt(app_id: int, private_key_pem: str, now: float | None = None) -> str:
 @dataclass
 class InstallationTokens:
     app_id: int
-    private_key_path: Path
+    private_key: Path | SecretStr
     gh: GitHubClient  # an unauthenticated client; the JWT is passed per request
     _cache: dict[str, tuple[str, float]] = field(default_factory=dict, repr=False)
+
+    def _pem(self) -> str:
+        key = self.private_key
+        return key.get_secret_value() if isinstance(key, SecretStr) else key.read_text()
 
     def token_for(self, repo: str) -> str:
         cached = self._cache.get(repo)
         if cached and cached[1] - time.time() > REFRESH_MARGIN_S:
             return cached[0]
-        jwt_token = app_jwt(self.app_id, self.private_key_path.read_text())
+        jwt_token = app_jwt(self.app_id, self._pem())
         headers = {"Authorization": f"Bearer {jwt_token}"}
         install = self.gh.get_with_headers(f"/repos/{repo}/installation", headers)
         body = {"repositories": [repo.split("/", 1)[1]]}

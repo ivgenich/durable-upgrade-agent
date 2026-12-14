@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ddra-serve as a launchd agent. Rendered into ~/Library/LaunchAgents by `ddra-mac install`; do not edit there. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${label}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${bin_dir}/ddra-serve</string>
+        <string>--log-file</string>
+        <string>${log_dir}/serve.log</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>${state_dir}</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>${path}</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- Restart after a crash or a kill; at most once every 30 s. -->
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <!-- Only what escapes the rotating log (start-up errors). The service log rotates at 10 MB, 5 files. -->
+    <key>StandardOutPath</key>
+    <string>${log_dir}/serve.launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>${log_dir}/serve.launchd.log</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

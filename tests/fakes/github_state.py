@@ -31,6 +31,8 @@ class PullRequest:
     author: str = "dependabot[bot]"
     title: str = "Bump js-yaml from 3.14.1 to 4.1.0"
     auto_merge: bool = False  # GitHub auto-merge armed by a maintainer
+    state: str = "open"  # open | closed
+    id: int = 0  # GitHub's global PR id; 0 means "derive from the number" (rest_shapes.pull)
 
 
 @dataclass

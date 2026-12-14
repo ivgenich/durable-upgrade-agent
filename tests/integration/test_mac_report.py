@@ -1,0 +1,172 @@
+"""ddra-mac report and alert on a real database: end states, spend, errors, stuck runs and the heartbeat."""
+
+import io
+import json
+import uuid
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+
+from ddra.core.config import Settings
+from ddra.mac import alerts, backup, cli, report
+from ddra.mac.backup import BackupError
+from ddra.storage import heartbeat
+from ddra.storage.db import Conn
+from tests.helpers import db_url
+
+pytestmark = pytest.mark.integration
+
+
+def _run(conn: Conn, n: int, state: str, *, terminal: bool, reason: str | None = None, age_h: float = 0) -> str:
+    run_id = f"ddra:v1:me/repo:{n}:h{n}"
+    conn.execute(
+        "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state, terminal, reason_code,"
+        " updated_at) VALUES (%s, 'me/repo', %s, %s, 'b', %s, %s, %s, now() - make_interval(hours => %s))",
+        (run_id, n, f"h{n}", state, terminal, reason, age_h),
+    )
+    conn.commit()
+    return run_id
+
+
+def _spend(conn: Conn, run_id: str, usd: float) -> None:
+    conn.execute(
+        "INSERT INTO usage_records (call_key, request_id, run_id, model, input_tokens, output_tokens, usd,"
+        " pricing_version) VALUES (%s, %s, %s, 'm', 1, 1, %s, 'v')",
+        (f"{run_id}:1:1", uuid.uuid4().hex, run_id, usd),
+    )
+    conn.commit()
+
+
+def _beat(conn: Conn, minutes_ago: float) -> None:
+    heartbeat.beat(conn, version="ddra-5", ingest="poll", started=True)
+    conn.execute("UPDATE service_heartbeat SET beat_at = now() - make_interval(mins => %s)", (minutes_ago,))
+    conn.commit()
+
+
+def _keys(conn: Conn, cap: float | None = None) -> list[str]:
+    return sorted(a.key.split(":")[0] for a in alerts.check(report.gather(conn, daily_cap_usd=cap)))
+
+
+def test_the_report_counts_end_states_spend_and_errors(conn: Conn) -> None:
+    _beat(conn, 1)
+    done = _run(conn, 1, "APPROVED_AWAITING_HUMAN_MERGE", terminal=True)
+    _run(conn, 2, "FAILED", terminal=True, reason="internal_error:KeyError")
+    _run(conn, 3, "NEEDS_HUMAN", terminal=True, reason="tests_pass_in_sandbox")
+    _run(conn, 4, "FAILED", terminal=True, reason="old", age_h=30)  # outside the window
+    _run(conn, 5, "AWAITING_APPROVAL", terminal=False)
+    _spend(conn, done, 0.25)
+    s = report.gather(conn, daily_cap_usd=2.0)
+    assert s.ended == {"APPROVED_AWAITING_HUMAN_MERGE": 1, "FAILED": 1, "NEEDS_HUMAN": 1}
+    assert s.active == {"AWAITING_APPROVAL": 1}
+    assert s.spend_usd == pytest.approx(0.25)
+    assert s.errors == {"FAILED internal_error:KeyError": 1}
+    assert s.alive
+    text = report.as_text(s)
+    assert "spend: $0.25 of the $2.00 daily cap" in text
+    assert "service: alive" in text
+
+
+def test_a_run_with_no_step_for_two_hours_is_stuck_and_alerts(conn: Conn) -> None:
+    _beat(conn, 1)
+    stuck = _run(conn, 1, "REPAIRING", terminal=False, age_h=3)
+    _run(conn, 2, "AWAITING_CI", terminal=False, age_h=1)
+    s = report.gather(conn)
+    assert [r.run_id for r in s.stuck] == [stuck]
+    assert _keys(conn) == ["stuck"]
+
+
+def test_a_recent_dbos_step_means_not_stuck(conn: Conn) -> None:
+    """A run waiting for approval updates no run row for days, but its workflow records a poll step."""
+    _beat(conn, 1)
+    run_id = _run(conn, 1, "AWAITING_APPROVAL", terminal=False, age_h=48)
+    conn.execute("CREATE SCHEMA dbos")
+    conn.execute(
+        "CREATE TABLE dbos.operation_outputs (workflow_uuid text, function_id int,"
+        " started_at_epoch_ms bigint, completed_at_epoch_ms bigint)"
+    )
+    conn.execute("CREATE TABLE dbos.workflow_status (workflow_uuid text, updated_at bigint)")
+    conn.execute(
+        "INSERT INTO dbos.operation_outputs VALUES (%s || '-7', 1, NULL,"
+        " (EXTRACT(EPOCH FROM now() - interval '10 minutes') * 1000)::bigint)",
+        (run_id,),
+    )
+    conn.commit()
+    assert report.gather(conn).stuck == []
+    conn.execute("UPDATE dbos.operation_outputs SET completed_at_epoch_ms = completed_at_epoch_ms - 3 * 3600 * 1000")
+    conn.commit()
+    assert [r.run_id for r in report.gather(conn).stuck] == [run_id]
+
+
+def test_spend_over_80_percent_of_the_cap_alerts(conn: Conn) -> None:
+    _beat(conn, 1)
+    run_id = _run(conn, 1, "APPROVED_AWAITING_HUMAN_MERGE", terminal=True)
+    _spend(conn, run_id, 0.79)
+    assert _keys(conn, cap=1.0) == []
+    _spend(conn, _run(conn, 2, "FAILED", terminal=True, reason="x"), 0.02)
+    assert _keys(conn, cap=1.0) == ["spend"]
+    assert _keys(conn, cap=None) == []  # no cap: no spend alert
+
+
+def test_a_service_silent_for_over_30_minutes_is_down(conn: Conn) -> None:
+    assert _keys(conn) == ["down"]  # never ran
+    _beat(conn, 29)
+    assert _keys(conn) == []
+    _beat(conn, 31)
+    assert _keys(conn) == ["down"]
+    assert not report.gather(conn).alive
+
+
+def test_an_alert_is_sent_once_then_again_after_the_repeat_time(tmp_path: Path) -> None:
+    log = tmp_path / "sent.json"
+    a = [alerts.Alert("down:x", "down")]
+    assert alerts.due(a, log, now=1000.0) == a
+    assert alerts.due(a, log, now=1000.0 + 60) == []
+    assert alerts.due(a, log, now=1000.0 + alerts.REPEAT_S + 1) == a
+
+
+def test_ddra_mac_alert_notifies_at_once(conn: Conn, tmp_path: Path) -> None:
+    _beat(conn, 45)
+    sent: list[list[str]] = []
+    out = io.StringIO()
+    settings = Settings(_env_file=("/does-not-exist.env",), database_url=db_url(conn))  # type: ignore[call-arg]
+    log = tmp_path / "sent.json"
+
+    def osascript(argv: list[str]) -> int:
+        sent.append(argv)
+        return 0
+
+    args: dict[str, Any] = {"settings": lambda: settings, "osascript": osascript, "alert_log": lambda: log, "out": out}
+    assert cli.main(["alert"], **args) == 0
+    assert len(sent) == 1
+    assert "no heartbeat for 45 min" in sent[0][-2]
+    assert cli.main(["alert"], **args) == 0
+    assert len(sent) == 1  # not repeated within REPEAT_S
+    assert json.loads(log.read_text())
+    cli.main(["notify"], **args)
+    assert sent[-1][-1] == "ddra"
+    assert "DOWN" in sent[-1][-2]
+
+
+def test_restore_refuses_a_database_that_has_tables(conn: Conn, tmp_path: Path) -> None:
+    dump = tmp_path / "x.dump"
+    dump.write_bytes(b"PGDMP")
+    called: list[list[str]] = []
+
+    def run(argv: list[str], **_: Any) -> tuple[int, str]:
+        called.append(argv)
+        return 0, ""
+
+    with pytest.raises(BackupError, match="already has"):
+        backup.restore(dump, db_url(conn), run=run)
+    assert called == []
+    fresh = f"ddra_restore_t_{uuid.uuid4().hex[:8]}"
+    target = db_url(conn).rsplit("/", 1)[0] + f"/{fresh}"
+    try:
+        backup.restore(dump, target, run=run)
+        assert called[0][:3] == ["pg_restore", "--no-owner", "--exit-on-error"]
+        assert called[0][-1].endswith(f"/{fresh}")
+    finally:
+        with psycopg.connect(db_url(conn).rsplit("/", 1)[0] + "/postgres", autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{fresh}" WITH (FORCE)')

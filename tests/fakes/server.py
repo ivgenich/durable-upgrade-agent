@@ -1,5 +1,6 @@
 """FakeGitHub: an httpx.MockTransport over in-memory state, with a journal and fault injection."""
 
+import hashlib
 import time
 
 import httpx
@@ -61,7 +62,19 @@ class FakeGitHub(ActorsMixin):
             if fault.error == "connect":
                 raise httpx.ConnectError("Connection reset by peer (fake: applied, response lost)", request=request)
             raise httpx.ReadTimeout("The read operation timed out (fake: applied, response lost)", request=request)
+        response = self._conditional(request, response)
         self.journal.record_request(method, path, name, str(response.status_code))
+        return response
+
+    @staticmethod
+    def _conditional(request: httpx.Request, response: httpx.Response) -> httpx.Response:
+        """GitHub's ETags on GET: a matching If-None-Match gets 304 with no body (and costs no rate limit)."""
+        if request.method != "GET" or response.status_code != 200:
+            return response
+        etag = '"' + hashlib.sha256(response.content).hexdigest()[:32] + '"'
+        if request.headers.get("if-none-match") == etag:
+            return httpx.Response(304, headers={"etag": etag})
+        response.headers["etag"] = etag
         return response
 
     @staticmethod

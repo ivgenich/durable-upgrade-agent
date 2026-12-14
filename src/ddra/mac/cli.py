@@ -1,0 +1,171 @@
+"""`ddra-mac`: run ddra-serve on one Mac, for one person.
+
+  install | uninstall | status   launchd agents: the service, nightly backup, daily summary, 5-minute alerts
+  secrets set <name>             store a secret in the macOS Keychain from stdin (never echoed)
+  secrets list                   which secrets the Keychain holds (names only)
+  backup                         pg_dump -Fc into ~/Library/Application Support/ddra/backups, keep 14
+  restore <file> --to <db-url>   into a new, empty database
+  drill --target-db <name>       backup + restore + compare row counts, as JSON
+  report                         the last 24 hours
+  notify                         the same as a macOS notification
+  alert                          notify at once on a stuck run, spend over 80% of the cap, or the service down
+
+Nothing runs at import. Settings (database URL, daily cap) come from the same places as ddra-serve's.
+"""
+
+import argparse
+import getpass
+import json
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TextIO
+
+from ddra.core import keychain
+from ddra.core.config import Settings
+from ddra.mac import alerts, backup, drill, launchd, notify, paths, report
+from ddra.storage.db import connect
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="ddra-mac", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    inst = sub.add_parser("install", help="render the launchd agents and load them")
+    inst.add_argument("--dry-run", action="store_true", help="print the rendered plists; change nothing")
+    sub.add_parser("uninstall", help="unload the launchd agents and remove their files")
+    sub.add_parser("status", help="the agents' state and the service heartbeat")
+    sec = sub.add_parser("secrets", help="secrets in the macOS Keychain")
+    sec_sub = sec.add_subparsers(dest="action", required=True)
+    put = sec_sub.add_parser("set", help="read the value from stdin")
+    put.add_argument("name", choices=sorted(keychain.NAMES))
+    sec_sub.add_parser("list", help="which names are stored (never the values)")
+    for name in ("backup", "restore", "drill"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--database-url", default=None, help="default: DDRA_DATABASE_URL")
+        cmd.add_argument(
+            "--pg-docker", metavar="CONTAINER", help="run pg_dump/pg_restore inside this Postgres container"
+        )
+        if name == "backup":
+            cmd.add_argument("--keep", type=int, default=backup.KEEP)
+        if name == "restore":
+            cmd.add_argument("file", type=Path)
+            cmd.add_argument("--to", required=True, help="URL of the database to restore into (created if missing)")
+        if name == "drill":
+            cmd.add_argument("--target-db", required=True)
+            cmd.add_argument("--out", type=Path, default=None, help="write the JSON record here")
+            cmd.add_argument("--work", type=Path, default=None, help="where the dump goes (default: the state dir)")
+    sub.add_parser("report", help="the last 24 hours")
+    sub.add_parser("notify", help="the last 24 hours as a notification")
+    sub.add_parser("alert", help="notify on a stuck run, high spend or the service down")
+    return p
+
+
+def _tools(container: str | None) -> backup.Tools:
+    if container is None:
+        return backup.Tools()
+    # Inside the container its Postgres listens on 5432; PGPASSWORD is passed through by name, never by value.
+    return backup.Tools(prefix=("docker", "exec", "-i", "-e", "PGPASSWORD", container), host="127.0.0.1:5432")
+
+
+def _layout() -> launchd.Layout:
+    return launchd.Layout(
+        templates=paths.templates_dir(),
+        agents_dir=paths.launch_agents_dir(),
+        bin_dir=Path(sys.executable).parent,
+        state_dir=paths.state_dir(),
+        log_dir=paths.log_dir(),
+    )
+
+
+def _read_secret(stdin: TextIO) -> str:
+    """From a terminal: getpass (no echo). From a pipe or file (`< app.pem`): all of it."""
+    if stdin.isatty():
+        return getpass.getpass("value (not shown): ").strip()
+    return stdin.read().strip()
+
+
+def _summary(settings: Settings) -> report.Summary:
+    with connect(settings.database_url) as conn:
+        return report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    settings: Callable[[], Settings] = Settings,
+    out: TextIO | None = None,
+    stdin: TextIO | None = None,
+    launchctl: launchd.Launchctl = launchd.run_launchctl,
+    security: keychain.Runner = keychain.run_security,
+    osascript: notify.Run = notify.run_osascript,
+    layout: Callable[[], launchd.Layout] = _layout,
+    alert_log: Callable[[], Path] = lambda: paths.state_dir() / "alerts-sent.json",
+) -> int:
+    args = _parser().parse_args(argv)
+    write = (out or sys.stdout).write
+    cmd = args.command
+    if cmd == "install":
+        lay = layout()
+        if args.dry_run:
+            for label in launchd.AGENTS:
+                write(f"--- {launchd.plist_path(lay, label)}\n{launchd.render(lay, label)}\n")
+            return 0
+        for line in launchd.install(lay, launchctl):
+            write(line + "\n")
+        return 0
+    if cmd == "uninstall":
+        for line in launchd.uninstall(layout(), launchctl):
+            write(line + "\n")
+        return 0
+    if cmd == "status":
+        for st in launchd.status(launchctl):
+            detail = f"{st.state or '?'}, pid {st.pid or '-'}, last exit {st.last_exit or '-'}" if st.loaded else "-"
+            write(f"{st.label}: {'loaded' if st.loaded else 'not loaded'} {detail}\n")
+        try:
+            write(report.service_line(_summary(settings())) + "\n")
+        except Exception as exc:  # the database may be down: say so instead of a traceback
+            write(f"service: database not reachable ({type(exc).__name__})\n")
+        return 0
+    if cmd == "secrets":
+        if args.action == "list":
+            for name in keychain.NAMES:
+                found = keychain.read(name, security) is not None
+                write(f"{name}: {'stored' if found else 'missing'}\n")
+            return 0
+        keychain.write(args.name, _read_secret(stdin or sys.stdin), security)
+        write(f"{args.name}: stored in the Keychain (service {keychain.SERVICE})\n")
+        return 0
+    if cmd in ("backup", "restore", "drill"):
+        url = args.database_url or settings().database_url
+        tools = _tools(args.pg_docker)
+        if cmd == "backup":
+            made = backup.backup(url, paths.backups_dir(), keep=args.keep, tools=tools)
+            write(f"backup: {made} ({made.stat().st_size} bytes)\n")
+        elif cmd == "restore":
+            backup.restore(args.file, args.to, tools=tools)
+            write(f"restored {args.file.name} into {backup.parse(args.to).dbname}\n")
+        else:
+            work = args.work or paths.state_dir() / "drill"
+            record = drill.run(url, args.target_db, work, tools=tools)
+            text = json.dumps(record, indent=2) + "\n"
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(text)
+            write(text)
+            return 0 if record["passed"] else 1
+        return 0
+    summary = _summary(settings())
+    if cmd == "report":
+        write(report.as_text(summary) + "\n")
+        return 0
+    if cmd == "notify":
+        ok = notify.notify(report.one_line(summary), run=osascript)
+        write(("sent: " if ok else "notification failed: ") + report.one_line(summary) + "\n")
+        return 0 if ok else 1
+    # alert
+    fresh = alerts.due(alerts.check(summary), alert_log(), now=time.time())
+    for a in fresh:
+        notify.notify(a.text, title="ddra alert", run=osascript)
+        write(f"alert: {a.text}\n")
+    return 0

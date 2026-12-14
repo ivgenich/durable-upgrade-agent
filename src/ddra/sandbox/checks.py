@@ -14,7 +14,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import check_limits, egress_proxy, volumes
+from ddra.sandbox import check_limits, docker_host, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -94,6 +94,7 @@ def install(
     timeout_s: int = INSTALL_TIMEOUT_S,
 ) -> CheckResult:
     """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
+    docker_host.ensure_docker()  # starts Docker Desktop on a Mac if it is not running
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")
@@ -108,6 +109,7 @@ def install(
             network=egress.network,
             run_id=run_id,
             env=INSTALL_ENV + egress.env,
+            runtime=docker_host.runtime(),
         )
         done = run(spec)
         log = egress.records()
@@ -131,6 +133,7 @@ def run_check(
     """Run `command` on tree + agent edits with no network, in a work area that disappears with the container."""
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
+    docker_host.ensure_docker()
     spec = RunSpec(
         name=resource_name(run_id, f"check-{check_no}-run"),
         image=image,
@@ -142,6 +145,7 @@ def run_check(
         run_id=run_id,
         work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
         stdin=volumes.tree_tar(tree, with_edits=True),
+        runtime=docker_host.runtime(),
     )
     with check_limits.slot():  # process-wide: each check holds its work area in memory
         done = run(spec)

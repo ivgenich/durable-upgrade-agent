@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from tests.fakes import rest_shapes as shape
-from tests.fakes import routes_archive, routes_observe
+from tests.fakes import routes_archive, routes_observe, routes_poll
 from tests.fakes.github_state import IssueComment, Repo
 from tests.fakes.journal import parse_op_key
 from tests.fakes.wire import Ctx, Handler, error, json_response, not_found, page_of, read_json
@@ -149,6 +149,7 @@ ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("PATCH", "rest.edit_comment", re.compile(rf"{_REPO}/issues/comments/(?P<id>\d+)"), edit_comment),
     ("GET", "rest.list_reviews", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)/reviews"), list_reviews),
     *routes_observe.ROUTES,
+    *routes_poll.ROUTES,
     *routes_archive.ROUTES,
 ]
 

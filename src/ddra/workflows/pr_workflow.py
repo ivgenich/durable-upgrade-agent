@@ -105,6 +105,20 @@ def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any])
         log.warning("run %s: could not write the outcome comment (%s)", run_id, type(exc).__name__)
 
 
+def _verify_checks(
+    run_id: str, base_dir: str, head_dir: str, patch: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Base, head and head+patch from scratch. Docker being down (a Mac with Docker Desktop quit) is waited out
+    durably; when Docker is up, the steps recorded are the same as before."""
+    return (
+        durable_retry.sandbox(lambda: s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD, run_id, "base")),
+        durable_retry.sandbox(lambda: s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD, run_id, "head")),
+        durable_retry.sandbox(
+            lambda: s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD, run_id, "patched")
+        ),
+    )
+
+
 def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
@@ -152,9 +166,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
 
     s.transition_step(run_id, State.VERIFYING.value)
-    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, TEST_CMD, run_id, "base")
-    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, TEST_CMD, run_id, "head")
-    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, TEST_CMD, run_id, "patched")
+    base_res, head_res, patched = _verify_checks(run_id, base_dir, head_dir, patch)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
     findings = s.gates_step(
         base_dir,

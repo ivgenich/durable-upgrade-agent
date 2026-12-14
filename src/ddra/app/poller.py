@@ -1,0 +1,147 @@
+"""Poll mode (DDRA_INGEST=poll): list GitHub instead of receiving webhooks, so no public endpoint is needed.
+
+Every DDRA_POLL_S seconds, for each repo in DDRA_REPOS, the poller lists:
+- the open PRs (Dependabot and Renovate ones become `pull_request` events);
+- for each PR with an active run: its comments and reviews, and the check suites on the commits we pushed;
+- a PR with an active run that is no longer open, to see that it was closed.
+
+It writes each as a synthetic delivery into the same `webhook_inbox` (github/poll_events.py: deterministic ids, so
+the existing dedup and router work unchanged) and asks the drainer for a pass. Lists use ETags (github/conditional.py).
+A rate limit (403/429) backs that repo off for the Retry-After time; other errors skip the repo for this pass.
+
+The first pass runs at once when the service starts (the catch-up): a Mac that slept or rebooted loses nothing,
+because everything still open on GitHub is listed again and the inbox drops what it has already seen.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from ddra.github import poll_events
+from ddra.github.client import GitHubClient
+from ddra.github.conditional import ConditionalCache
+from ddra.github.errors import GitHubError, RateLimitedError
+from ddra.github.poll_events import PollEvent
+from ddra.storage import inbox, poll_targets
+from ddra.storage.db import Conn, connect
+
+log = logging.getLogger(__name__)
+PER_PAGE = 100
+SINCE_MARGIN = timedelta(minutes=10)  # comments a little older than the run: clock skew between GitHub and the Mac
+
+Clients = Callable[[str], GitHubClient]
+
+
+@dataclass
+class PassResult:
+    stored: int = 0  # new inbox rows
+    seen: int = 0  # synthetic events built (new or not)
+    skipped: list[str] = field(default_factory=list)  # repos backed off or failed this pass
+
+
+class Poller:
+    def __init__(
+        self,
+        database_url: str,
+        repos: tuple[str, ...],
+        clients: Clients,
+        *,
+        interval_s: float,
+        nudge: Callable[[], None] = lambda: None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._url = database_url
+        self._repos = repos
+        self._clients = clients
+        self._interval_s = interval_s
+        self._nudge = nudge
+        self._clock = clock
+        self.cache = ConditionalCache()
+        self.backoff_until: dict[str, float] = {}
+        self._task: asyncio.Task[None] | None = None
+
+    def poll_once(self) -> PassResult:
+        result = PassResult()
+        with connect(self._url) as conn:
+            for repo in self._repos:
+                self._poll_repo(conn, repo, result)
+        if result.stored:
+            self._nudge()
+        return result
+
+    def _poll_repo(self, conn: Conn, repo: str, result: PassResult) -> None:
+        if self.backoff_until.get(repo, 0.0) > self._clock():
+            result.skipped.append(repo)
+            return
+        try:
+            for event in self._events(conn, repo):
+                result.seen += 1
+                result.stored += inbox.store(
+                    conn, delivery_id=event.delivery_id, event=event.event, payload=event.payload
+                )
+        except RateLimitedError as exc:
+            self.backoff_until[repo] = self._clock() + exc.retry_after_s
+            log.warning("poll %s: rate limited, backing off %.0fs", repo, exc.retry_after_s)
+            result.skipped.append(repo)
+        except GitHubError as exc:
+            log.warning("poll %s: %s; trying again next pass", repo, exc)
+            result.skipped.append(repo)
+
+    def _events(self, conn: Conn, repo: str) -> Iterator[PollEvent]:
+        """Yielded list by list and stored as they come: a rate limit half-way keeps what was already stored."""
+        gh = self._clients(repo)
+        pulls = self.cache.get(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)
+        yield from poll_events.from_open_pulls(repo, pulls)
+        open_numbers = {int(p["number"]) for p in pulls}
+        watched = poll_targets.active(conn, repo)  # after the PRs are stored: a run they just made is not yet here
+        conn.commit()
+        for run in watched:
+            n = run.pr_number
+            if n not in open_numbers:
+                yield from poll_events.from_closed_pull(repo, self.cache.get(gh, f"/repos/{repo}/pulls/{n}"))
+            since = (run.created_at - SINCE_MARGIN).strftime("%Y-%m-%dT%H:%M:%SZ")
+            comments = self.cache.get(gh, f"/repos/{repo}/issues/{n}/comments", since=since, per_page=PER_PAGE)
+            yield from poll_events.from_comments(repo, n, comments)
+            reviews = self.cache.get(gh, f"/repos/{repo}/pulls/{n}/reviews", per_page=PER_PAGE)
+            yield from poll_events.from_reviews(repo, n, reviews)
+            for sha in run.our_commits:
+                suites = self.cache.get(gh, f"/repos/{repo}/commits/{sha}/check-suites", per_page=PER_PAGE)
+                yield from poll_events.from_check_suites(repo, suites.get("check_suites") or [])
+
+    # ---- the loop ---------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run(), name="ddra-poll")
+
+    async def stop(self) -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._task
+        self._task = None
+
+    async def catch_up(self) -> PassResult | None:
+        """One pass now, at service start, before the loop's first wait. A failure is logged, never fatal: the
+        loop's next pass tries again."""
+        try:
+            done = await asyncio.to_thread(self.poll_once)
+        except Exception:
+            log.exception("catch-up poll failed; the next pass is in %.0fs", self._interval_s)
+            return None
+        log.info("catch-up poll: %d new events from %d seen, skipped %s", done.stored, done.seen, done.skipped)
+        return done
+
+    async def _run(self) -> None:
+        while True:
+            await asyncio.sleep(self._interval_s)
+            try:
+                done = await asyncio.to_thread(self.poll_once)
+                if done.stored:
+                    log.info("poll: %d new events from %d seen", done.stored, done.seen)
+            except Exception:
+                log.exception("poll pass failed; retrying in %.0fs", self._interval_s)
