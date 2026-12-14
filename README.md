@@ -28,8 +28,10 @@ is labelled with where it comes from, and small samples carry their intervals.
 ### False-accept rate: 9 real DepBench cases, `claude-sonnet-5-5`, effort medium
 
 DepBench tasks are real upgrade breakages from open-source npm projects, each with the human
-fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks, 20 bump an npm lockfile; 9 of those
-pass validation in our sandbox (`benchmarks/real/manifest.json` lists all 20 and why 11 are out). Cases are
+fix and hidden tests taken from the fixing commit. Of its 67 npm/yarn/pnpm tasks, 20 bump an npm lockfile and 29 a
+yarn v1 lockfile. 20 of those 49 pass validation in our sandbox: 9 npm and 11 yarn v1
+(`benchmarks/real/manifest.json` lists them, and why each other one is out). This paid run came before yarn support,
+so it has the 9 npm cases only. Cases are
 referenced by task ID and fetched at their pinned commit; no case code is vendored (the paid-run records keep the
 files the model edited, with attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
 SHA-256 in the manifest.
@@ -55,6 +57,12 @@ bumps, which can need edits in files that never import them. It now makes no sco
 (`results/real-reference-run1`): 2 human fixes pass every gate; 1 is stopped by the check that a patch adds no `any`
 type in TypeScript, a measured false positive (1 of 7) we keep on purpose; 4 fail the visible tests, because the human
 PR also changed tests (those test changes are the hidden tests). All 7 pass the hidden tests.
+
+The $0 human-fix run on all 20 cases, npm and yarn v1 (`results/real-reference-run2`): 14 cases fail the visible
+tests on the bump, and all 14 human fixes pass the hidden tests. Only the same 2 npm fixes pass every gate. 6 of the
+7 yarn v1 fixes fail the visible tests, for the reason above (the human PR also changed tests). The 7th
+(`reearth/resium` #625) is stopped by the scope check: the cesium bump edits files that do not import cesium. The
+other 6 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
@@ -292,8 +300,9 @@ laptop ([DECISIONS.md](docs/DECISIONS.md), "DBOS state is trusted").
 
 ```
 webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
-  -> PREFLIGHT   checkout base + head; bumps read from the lockfiles; lockfile: registry only, no install scripts,
-                 integrity; scripts unchanged; no .npmrc change
+  -> PREFLIGHT   checkout base + head; npm or yarn v1 (from the lockfile; anything else -> NEEDS_HUMAN); bumps read
+                 from the lockfiles; lockfile: registry only, no install scripts, integrity; scripts unchanged;
+                 no .npmrc or .yarnrc change
   -> REPAIRING   bounded model loop; edits apply to an in-memory tree; tests run in a fresh, offline container
   -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts, ...);
                  size, diff-visibility and sensitive-package rules; partial-migration check
