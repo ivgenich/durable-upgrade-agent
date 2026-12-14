@@ -56,6 +56,7 @@ def run_round(
     turn_no = 0
     while True:
         try:
+            budget.check_llm_call()  # stopped or at the call limit: refuse before any reservation work
             budget.reserve_llm_call(None if reserve_usd is None else reserve_usd(messages))
         except BudgetExceededError as exc:
             return LoopResult("budget", str(exc), turn_no, log, refused)

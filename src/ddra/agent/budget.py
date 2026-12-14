@@ -26,12 +26,16 @@ class Budget:
     tool_calls: int = 0
     stopped: str | None = None  # set by stop(): every later reservation fails with this reason
 
-    def reserve_llm_call(self, worst_case_usd: float | None = None) -> None:
-        """`worst_case_usd`: this call's own worst case; None: the fixed `worst_case_call_usd`."""
+    def check_llm_call(self) -> None:
+        """The checks that need no price: stopped, or the call limit reached."""
         if self.stopped is not None:
             raise BudgetExceededError(self.stopped)
         if self.llm_calls >= self.max_llm_calls:
             raise BudgetExceededError(f"LLM call limit {self.max_llm_calls} reached")
+
+    def reserve_llm_call(self, worst_case_usd: float | None = None) -> None:
+        """`worst_case_usd`: this call's own worst case; None: the fixed `worst_case_call_usd`."""
+        self.check_llm_call()
         worst = self.worst_case_call_usd if worst_case_usd is None else worst_case_usd
         if self.spent_usd + worst > self.max_usd:
             raise BudgetExceededError(f"next call could pass ${self.max_usd:.2f} (spent ${self.spent_usd:.4f})")

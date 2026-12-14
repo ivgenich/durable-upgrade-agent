@@ -97,9 +97,11 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     run_total = {"usd": budget.spent_usd}
 
     def reserve_usd(messages: list[dict[str, Any]]) -> float:
-        reserved = durable_retry.model(lambda: reserve_call_step(messages))
-        cap, day_spent = reserved["day_cap"], reserved["day_spent"]
-        if cap is not None and day_spent + reserved["usd"] > cap:
+        turn_no = sum(1 for m in messages if m.get("role") == "assistant") + 1  # the call this reserves for
+        call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
+        reserved = reserve_call_step(messages, spec.run_id, call_key, budget.max_usd - budget.spent_usd)
+        if not reserved["allowed"]:
+            cap = reserved["day_cap"]
             raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of all runs in 24 hours")
         return float(reserved["usd"])
 
