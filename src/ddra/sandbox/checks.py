@@ -98,7 +98,7 @@ def install(
     A Python tree (dispatch decided it when the tree was loaded) installs with uv or pip instead; `image` and
     `command` are the npm ones and are not used there."""
     if tree.ecosystem in PYTHON:
-        from ddra.ecosystems.python import sandbox as python  # noqa: PLC0415 - it imports this module
+        from ddra.ecosystems.python import sandbox as python
 
         return python.install(tree, run_id=run_id, snapshot_dir=snapshot_dir, timeout_s=timeout_s)
     volume = deps_volume(run_id)
@@ -138,7 +138,7 @@ def run_check(
     """Run `command` on tree + agent edits with no network, in a work area that disappears with the container.
     A Python tree runs in its own pinned Python image (`image` is the npm one and is not used there)."""
     if tree.ecosystem in PYTHON:
-        from ddra.ecosystems.python import sandbox as python  # noqa: PLC0415 - it imports this module
+        from ddra.ecosystems.python import sandbox as python
 
         return python.run_check(
             tree, run_id=run_id, check_no=check_no, command=command, timeout_s=timeout_s,

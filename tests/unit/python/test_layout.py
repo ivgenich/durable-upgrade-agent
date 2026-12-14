@@ -29,7 +29,8 @@ def test_uv_lock_is_uv_with_its_python_and_test_sets() -> None:
 
 def test_uv_lock_requires_python_is_used_without_a_pyproject_value() -> None:
     found = detect({"uv.lock": b'version = 1\nrequires-python = ">=3.13"\n'})
-    assert isinstance(found, Layout) and found.python == "3.13"
+    assert isinstance(found, Layout)
+    assert found.python == "3.13"
 
 
 def test_pinned_requirements_with_hashes_is_pip_with_hashes() -> None:
@@ -39,7 +40,9 @@ def test_pinned_requirements_with_hashes_is_pip_with_hashes() -> None:
 
 def test_pinned_requirements_without_hashes_is_pip_without_hashes() -> None:
     found = detect({"requirements.txt": b"# app\nhttpx==0.27.0\n-r requirements-dev.txt\n"})
-    assert isinstance(found, Layout) and found.kind == "pip" and not found.hashed
+    assert isinstance(found, Layout)
+    assert found.kind == "pip"
+    assert not found.hashed
 
 
 @pytest.mark.parametrize(
@@ -48,18 +51,21 @@ def test_pinned_requirements_without_hashes_is_pip_without_hashes() -> None:
 )
 def test_unpinned_requirements_are_refused(line: bytes, why: str) -> None:
     found = detect({"requirements.txt": line + b"\n"})
-    assert isinstance(found, Refusal) and found.code == Reason.REQUIREMENTS_UNPINNED, why
+    assert isinstance(found, Refusal), why
+    assert found.code == Reason.REQUIREMENTS_UNPINNED, why
 
 
 @pytest.mark.parametrize("lock", ["poetry.lock", "Pipfile.lock", "Pipfile", "pdm.lock"])
 def test_other_python_lockfiles_are_unsupported(lock: str) -> None:
     found = detect({"pyproject.toml": PYPROJECT, lock: b"x"})
-    assert isinstance(found, Refusal) and found.code == Reason.LOCKFILE_UNSUPPORTED
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.LOCKFILE_UNSUPPORTED
 
 
 def test_npm_and_python_at_the_root_is_mixed() -> None:
     found = detect({"package.json": b"{}", "package-lock.json": b"{}", "requirements.txt": b"x==1\n"})
-    assert isinstance(found, Refusal) and found.code == Reason.MIXED_ECOSYSTEM
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.MIXED_ECOSYSTEM
     assert "requirements.txt" in found.detail
 
 
@@ -69,7 +75,8 @@ def test_npm_alone_is_not_python() -> None:
 
 def test_a_python_project_in_a_subfolder_is_refused_with_its_path() -> None:
     found = detect({"README.md": b""}, ["README.md", "backend/pyproject.toml", "backend/uv.lock"])
-    assert isinstance(found, Refusal) and found.code == Reason.PROJECT_IN_SUBDIRECTORY
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.PROJECT_IN_SUBDIRECTORY
     assert "backend/" in found.detail
 
 
@@ -80,7 +87,8 @@ def test_no_manifest_anywhere_is_not_python() -> None:
 @pytest.mark.parametrize("files", [{"setup.py": b""}, {"pyproject.toml": PYPROJECT}, {"setup.cfg": b"[metadata]"}])
 def test_ranges_without_a_lock_are_refused(files: dict[str, bytes]) -> None:
     found = detect(files)
-    assert isinstance(found, Refusal) and found.code == Reason.NO_PYTHON_LOCKFILE
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.NO_PYTHON_LOCKFILE
 
 
 @pytest.mark.parametrize(
@@ -103,7 +111,8 @@ def test_the_lowest_supported_python_that_fits_is_chosen(spec: str | None, chose
 @pytest.mark.parametrize("spec", [">=3.14", "<3.11", "==3.10.*", ">=3.8,<3.10"])
 def test_requires_python_outside_the_supported_set_is_refused(spec: str) -> None:
     found = detect({"uv.lock": f'version = 1\nrequires-python = "{spec}"\n'.encode()})
-    assert isinstance(found, Refusal) and found.code == Reason.UNSUPPORTED_PYTHON
+    assert isinstance(found, Refusal)
+    assert found.code == Reason.UNSUPPORTED_PYTHON
 
 
 def test_a_specifier_we_cannot_read_is_refused_not_guessed() -> None:
@@ -113,4 +122,5 @@ def test_a_specifier_we_cannot_read_is_refused_not_guessed() -> None:
 
 def test_dot_python_version_does_not_choose_the_interpreter() -> None:
     found = detect({"uv.lock": b"version = 1\n", ".python-version": b"3.10\n"})
-    assert isinstance(found, Layout) and found.python == "3.12"
+    assert isinstance(found, Layout)
+    assert found.python == "3.12"

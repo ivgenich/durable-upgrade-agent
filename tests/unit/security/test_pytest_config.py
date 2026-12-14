@@ -102,7 +102,10 @@ source = { registry = "https://pypi.org/simple" }
 
 def test_uv_bumps_prefer_direct_dependencies() -> None:
     head = UV_BASE.replace(b'"0.27.0"', b'"0.28.1"').replace(b'"3.7"', b'"3.10"').replace(b'"8.4.2"', b'"9.2.0"')
-    assert python_bumps.from_uv_lock(UV_BASE, head) == [Bump("httpx", "0.27.0", "0.28.1"), Bump("pytest", "8.4.2", "9.2.0")]
+    assert python_bumps.from_uv_lock(UV_BASE, head) == [
+        Bump("httpx", "0.27.0", "0.28.1"),
+        Bump("pytest", "8.4.2", "9.2.0"),
+    ]
 
 
 def test_uv_transitive_bump_counts_when_nothing_direct_moved() -> None:

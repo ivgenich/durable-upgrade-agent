@@ -1,10 +1,10 @@
 """Allowlisting HTTP CONNECT proxy. Standard library only: the host runs it as `python -I -B -c <this source>`.
 
-Only `CONNECT <allowed host>:443` is tunnelled (registry.npmjs.org unless the host passes other host names as
-arguments: `python -c <source> pypi.org files.pythonhosted.org` for a Python install): exact host, port 443, no IP literals, no other method (a plain
-HTTP request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
-tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host
-reads with `docker logs`; the first line is {"event": "ready"}.
+Only `CONNECT <allowed host>:443` is tunnelled: registry.npmjs.org, unless the host passes other host names as
+arguments (`python -c <source> pypi.org files.pythonhosted.org` for a Python install). Exact host, port 443, no IP
+literals, no other method (a plain HTTP request gets 405). The upstream address must be a global unicast one, so
+a poisoned DNS answer cannot turn the tunnel towards the Docker host or a private network. One JSON line per
+request goes to stdout, which the host reads with `docker logs`; the first line is {"event": "ready"}.
 """
 
 import asyncio

@@ -95,7 +95,9 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         Reason.SUPPRESSION_ADDED,
-        re.compile(r"#[ \t]*type:[ \t]*ignore|#[ \t]*pyright:[ \t]*ignore|#[ \t]*noqa\b|#[ \t]*pragma:[ \t]*no[ \t]*cover"),
+        re.compile(
+            r"#[ \t]*type:[ \t]*ignore|#[ \t]*pyright:[ \t]*ignore|#[ \t]*noqa\b|#[ \t]*pragma:[ \t]*no[ \t]*cover"
+        ),
         tests_only=False,
         on_code=False,  # these live in comments by design
         why="Silencing the type checker or linter hides the very API mismatch an upgrade introduces.",
@@ -126,7 +128,11 @@ ASSERTION = re.compile(
 )
 # Assertions on constants: `assert True`, `assert 1`, `self.assertTrue(True)`.
 TRIVIAL_ASSERTION = re.compile(
-    r"^[ \t]*assert[ \t]+" + _LIT + r"[ \t]*(?:$|,)|\.[ \t]*assert(?:True|IsNotNone)[ \t]*\([ \t]*" + _LIT + r"[ \t]*\)",
+    r"^[ \t]*assert[ \t]+"
+    + _LIT
+    + r"[ \t]*(?:$|,)|\.[ \t]*assert(?:True|IsNotNone)[ \t]*\([ \t]*"
+    + _LIT
+    + r"[ \t]*\)",
     re.MULTILINE,
 )
 # Assertions that pin a value or an error; `assert x` and assertTrue(x) pin nothing.

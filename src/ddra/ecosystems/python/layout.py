@@ -60,7 +60,7 @@ def _toml(data: bytes | None) -> dict[str, Any]:
         return {}
     try:
         return tomllib.loads(data.decode("utf-8"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+    except tomllib.TOMLDecodeError, UnicodeDecodeError:
         return {}
 
 
@@ -73,7 +73,7 @@ def _clause_ok(op: str, want: str, star: bool, have: tuple[int, int, int]) -> bo
     if star:  # ==3.11.* / !=3.11.*: a prefix match (PEP 440); other operators take no wildcard
         prefix = have[: len(w)] == w
         return prefix if op in ("==", "===") else not prefix if op == "!=" else False
-    padded = (w + (0, 0, 0))[:3]
+    padded = (*w, 0, 0, 0)[:3]
     match op:
         case ">=":
             return have >= padded
@@ -164,7 +164,7 @@ def _nested(paths: Iterable[str]) -> str | None:
 
 
 def detect(root_files: Mapping[str, bytes], all_paths: Iterable[str] = ()) -> Layout | Refusal | None:
-    """`root_files`: the files at the repo root (name -> bytes). `all_paths`: every repo path, for the subfolder check."""
+    """`root_files`: the files at the repo root (name -> bytes). `all_paths`: every repo path (subfolder check)."""
     names = {n.casefold(): n for n in root_files}
     pyproject = _toml(root_files.get(names.get(PYPROJECT, ""), b""))
     req_names = sorted(n for k, n in names.items() if is_requirements(k))

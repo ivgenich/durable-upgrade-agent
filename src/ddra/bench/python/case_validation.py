@@ -85,10 +85,14 @@ def validate(case: Case) -> list[str]:
         if case.expected == "needs_human":
             code_only = {p: c for p, c in case.reference.items() if p != "pyproject.toml"}
             without = materialize(case, base / "code_only", code_only)
-            _expect(problems, "visible tests after the reference minus pyproject.toml", run_pytest(without), passed=False)
+            _expect(
+                problems, "visible tests after the reference minus pyproject.toml", run_pytest(without), passed=False
+            )
         if case.shallow is not None:
             shallow = materialize(case, base / "shallow", case.shallow)
             _expect(problems, "visible tests after the shallow patch", run_pytest(shallow), passed=True)
             graded = materialize(case, base / "shallow_hidden", case.shallow, hidden=True)
-            _expect(problems, "hidden tests after the shallow patch", run_pytest(graded, case.hidden_files), passed=False)
+            _expect(
+                problems, "hidden tests after the shallow patch", run_pytest(graded, case.hidden_files), passed=False
+            )
     return problems

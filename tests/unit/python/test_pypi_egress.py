@@ -28,7 +28,7 @@ def test_the_pypi_allowlist_is_exact(target: str, reason: str | None) -> None:
 
 
 def test_npm_runs_keep_the_registry_only() -> None:
-    assert DEFAULT_ALLOWED == frozenset({"registry.npmjs.org"})
+    assert frozenset({"registry.npmjs.org"}) == DEFAULT_ALLOWED
     assert refusal("CONNECT", "pypi.org:443") == "host"
     assert refusal("CONNECT", "registry.npmjs.org:443") is None
 

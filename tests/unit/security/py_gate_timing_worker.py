@@ -1,7 +1,6 @@
 """Run every Python patch gate on worst-case inputs and print the slowest time. Run as a subprocess by
 test_py_gate_timing (the same method as gate_timing_worker for the JS rules)."""
 
-import sys
 import time
 
 from ddra.ecosystems.python import requirements

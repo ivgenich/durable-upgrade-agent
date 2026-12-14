@@ -1,5 +1,4 @@
 import fetchkit
-
 from profiles.lookup import find_profile
 
 

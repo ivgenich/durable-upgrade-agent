@@ -108,7 +108,7 @@ def needs_build(result: CheckResult) -> bool:
 
 
 def _layout(tree: CanonicalTree) -> Layout:
-    from ddra.ecosystems import dispatch  # noqa: PLC0415 - dispatch imports this layer's siblings
+    from ddra.ecosystems import dispatch
 
     found = dispatch.classify({p: tree.read(p).content for p in tree.list_files() if "/" not in p})
     if not isinstance(found, Layout):
@@ -120,9 +120,7 @@ def image_for(tree: CanonicalTree) -> str:
     return images.ensure(_layout(tree).python)
 
 
-def install(
-    tree: CanonicalTree, *, run_id: str, snapshot_dir: Path, timeout_s: int = INSTALL_TIMEOUT_S
-) -> CheckResult:
+def install(tree: CanonicalTree, *, run_id: str, snapshot_dir: Path, timeout_s: int = INSTALL_TIMEOUT_S) -> CheckResult:
     """Install from the base tree into the run's deps volume and attach the site-packages snapshot."""
     layout = _layout(tree)
     image = images.ensure(layout.python)

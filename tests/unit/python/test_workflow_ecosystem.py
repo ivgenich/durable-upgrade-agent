@@ -31,9 +31,7 @@ def flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     monkeypatch.setattr(s, "needs_work_folders", lambda run_id: False)
     monkeypatch.setattr(s, "transition_step", lambda run_id, state, *a: seen.update(ended=(state, *a)))
     monkeypatch.setattr(s, "cleanup_step", lambda *a: None)
-    monkeypatch.setattr(
-        s, "verify_check_step", lambda key, d, patch, cmd, *a: seen["verify"].append(cmd) or CHECK
-    )
+    monkeypatch.setattr(s, "verify_check_step", lambda key, d, patch, cmd, *a: seen["verify"].append(cmd) or CHECK)
     monkeypatch.setattr(s, "gates_step", lambda *a: ["test_skip_added"])
     return seen
 
@@ -46,7 +44,11 @@ def _preflight(monkeypatch: pytest.MonkeyPatch, ecosystem: str | None) -> None:
 
 
 def _round(monkeypatch: pytest.MonkeyPatch, result: dict[str, Any], specs: list[dict[str, Any]]) -> None:
-    monkeypatch.setattr(wf, "repair_round", lambda spec: specs.append(spec) or result)
+    def fake(spec: dict[str, Any]) -> dict[str, Any]:
+        specs.append(spec)
+        return result
+
+    monkeypatch.setattr(wf, "repair_round", fake)
 
 
 def test_a_uv_preflight_runs_pytest_everywhere(monkeypatch: pytest.MonkeyPatch, flow: dict[str, Any]) -> None:
@@ -54,7 +56,8 @@ def test_a_uv_preflight_runs_pytest_everywhere(monkeypatch: pytest.MonkeyPatch, 
     specs: list[dict[str, Any]] = []
     _round(monkeypatch, {"outcome": "done", "patch": {"a.py": "eA=="}, "patch_sha256": "x", "final_text": ""}, specs)
     wf._pr_run(RUN, {})
-    assert specs[0]["test_cmd"] == "python -m pytest -q" and specs[0]["ecosystem"] == "uv"
+    assert specs[0]["test_cmd"] == "python -m pytest -q"
+    assert specs[0]["ecosystem"] == "uv"
     assert flow["verify"] == ["python -m pytest -q"] * 3
 
 
@@ -65,7 +68,8 @@ def test_a_preflight_recorded_before_python_support_stays_npm(
     specs: list[dict[str, Any]] = []
     _round(monkeypatch, {"outcome": "install_failed", "detail": ""}, specs)
     wf._pr_run(RUN, {})
-    assert specs[0]["test_cmd"] == "npm test" and specs[0]["ecosystem"] == "npm"
+    assert specs[0]["test_cmd"] == "npm test"
+    assert specs[0]["ecosystem"] == "npm"
     assert flow["ended"][:2] == ("NEEDS_HUMAN", "agent_install_failed")
 
 
@@ -81,7 +85,9 @@ def test_a_python_install_that_needs_a_build_ends_needs_build(
 def test_the_model_gets_the_python_prompt_and_tools_only_in_a_python_round() -> None:
     assert dispatch.agent_text("npm") == (SYSTEM, TOOLS)
     system, tools = dispatch.agent_text("uv")
-    assert "Python project" in system and "uv.lock" in system and "conftest.py" in system
+    assert "Python project" in system
+    assert "uv.lock" in system
+    assert "conftest.py" in system
     assert [t["name"] for t in tools] == [t["name"] for t in TOOLS]
     assert "site-packages" in next(t["description"] for t in tools if t["name"] == "read_file")
     assert [t["input_schema"] for t in tools] == [t["input_schema"] for t in TOOLS]
@@ -92,20 +98,20 @@ def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPa
 
     sent: dict[str, Any] = {}
 
-    class Stop(Exception):
+    class StopError(Exception):
         pass
 
     class Provider:
         def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[Any]) -> Any:
             sent.update(system=system, tools=tools)
-            raise Stop
+            raise StopError
 
-    runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))  # type: ignore[arg-type]
+    runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))
     step = round_steps.model_turn_step.__wrapped__ if hasattr(round_steps.model_turn_step, "__wrapped__") else None
     fn = step or round_steps.model_turn_step
-    with pytest.raises(Stop):
+    with pytest.raises(StopError):
         fn("r", 1, 1, [{"role": "user", "content": "x"}], 0.4, "pip")
     assert sent["system"] == dispatch.agent_text("pip")[0]
-    with pytest.raises(Stop):
+    with pytest.raises(StopError):
         fn("r", 1, 1, [{"role": "user", "content": "x"}], 0.4)
     assert sent["system"] == SYSTEM

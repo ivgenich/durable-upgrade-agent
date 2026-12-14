@@ -27,7 +27,9 @@ _SKIP = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})
 MAX_SCAN = 20_000  # paths looked at for a project in a subfolder
 
 
-def classify(root_files: Mapping[str, bytes], all_paths: Iterable[str] = ()) -> py_layout.Layout | py_layout.Refusal | None:
+def classify(
+    root_files: Mapping[str, bytes], all_paths: Iterable[str] = ()
+) -> py_layout.Layout | py_layout.Refusal | None:
     """The Python layout of a tree, a refusal with its reason, or None for a non-Python (npm) tree."""
     return py_layout.detect(root_files, all_paths)
 
@@ -80,10 +82,10 @@ def is_deps_path(ecosystem: str, rel: str) -> bool:
 def agent_text(ecosystem: str) -> tuple[str, list[dict[str, Any]]]:
     """The system prompt and tool definitions the model gets."""
     if ecosystem in PYTHON:
-        from ddra.ecosystems.python import agent_text as py_text  # noqa: PLC0415 - keeps the npm import path as it was
+        from ddra.ecosystems.python import agent_text as py_text
 
         return py_text.system(ecosystem), py_text.TOOLS
-    from ddra.agent.prompt import SYSTEM  # noqa: PLC0415 - agent.prompt is above this layer
-    from ddra.agent.tool_schemas import TOOLS  # noqa: PLC0415
+    from ddra.agent.prompt import SYSTEM
+    from ddra.agent.tool_schemas import TOOLS
 
     return SYSTEM, TOOLS

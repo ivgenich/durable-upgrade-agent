@@ -1,6 +1,5 @@
-import pytest
-
 import fetchkit
+import pytest
 from fetchkit.errors import HTTPError
 from profiles.lookup import find_profile
 

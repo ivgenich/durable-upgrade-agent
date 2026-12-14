@@ -18,4 +18,4 @@ def load(environ: dict[str, str] | None = None) -> dict[str, str]:
     prefix = data.get("tool", {}).get("envcfg", {}).get("prefix")
     if not prefix:
         raise LookupError("envcfg: set [tool.envcfg] prefix in pyproject.toml")
-    return {k[len(prefix):].lower(): v for k, v in env.items() if k.startswith(prefix)}
+    return {k[len(prefix) :].lower(): v for k, v in env.items() if k.startswith(prefix)}

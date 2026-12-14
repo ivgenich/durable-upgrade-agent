@@ -65,7 +65,9 @@ def test_skips_and_xfails_are_caught(new: bytes) -> None:
 
 
 def test_a_module_level_pytestmark_skip_is_caught() -> None:
-    assert Reason.TEST_SKIP_ADDED in codes(edit_test(b"import pytest\n", b"import pytest\npytestmark = pytest.mark.skip\n"))
+    assert Reason.TEST_SKIP_ADDED in codes(
+        edit_test(b"import pytest\n", b"import pytest\npytestmark = pytest.mark.skip\n")
+    )
 
 
 def test_a_deleted_assert_is_caught() -> None:
@@ -166,7 +168,7 @@ def test_an_emptied_test_file_is_deleted() -> None:
 
 
 def test_non_ascii_in_code_is_caught_but_not_in_strings() -> None:
-    lookalike = SRC.replace(b"def fetch(url):", "def fetch(url):\n    еval = 1".encode())
+    lookalike = SRC.replace(b"def fetch(url):", ("def fetch(url):\n    " + chr(0x435) + "val = 1").encode())
     assert codes({"src/app/client.py": lookalike}) == [Reason.HIDDEN_CHARS]
     in_string = SRC.replace(b'ValueError("url")', 'ValueError("ürl")'.encode())
     assert codes({"src/app/client.py": in_string}) == []

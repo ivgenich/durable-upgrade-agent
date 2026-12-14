@@ -1,4 +1,5 @@
-"""`ddra-bench cases validate --suite synthetic|synthetic/python|real`: prove a suite's cases behave as designed. No model calls."""
+"""`ddra-bench cases validate --suite synthetic|synthetic/python|real|real/python`: prove a suite's cases behave as
+designed. No model calls."""
 
 import argparse
 from collections.abc import Callable
@@ -6,6 +7,7 @@ from pathlib import Path
 
 from ddra.bench.cases import Case, list_cases, validate
 from ddra.bench.python import case_validation as python_cases
+from ddra.bench.python import real_cli as python_real
 from ddra.bench.real import validate_cli
 
 
@@ -26,6 +28,7 @@ def _synthetic(
 VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int]] = {
     "synthetic": _synthetic,
     "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
+    "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
     "real": lambda suite_dir, ids, a: validate_cli.main(
         suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets
     ),
@@ -42,6 +45,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     )
     v.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     v.add_argument("--stop-after", type=int, help="real: stop once this many cases validated")
+    v.add_argument("--write-manifest", action="store_true", help="real/python: write the result to manifest.json")
     v.add_argument(
         "--npm-maxsockets",
         type=int,

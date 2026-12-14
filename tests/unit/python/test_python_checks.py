@@ -7,10 +7,11 @@ from typing import Any
 
 import pytest
 
+from ddra.github import observe
 from ddra.security import gates
 from ddra.security.reasons import Reason
 from ddra.security.risk_rules import Bump
-from ddra.workflows import checkout_steps, runtime
+from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import preflight_step
 
 CASE = Path(__file__).parents[3] / "benchmarks" / "synthetic" / "python" / "keyword_renamed" / "repo"
@@ -26,7 +27,9 @@ def entry(name: str, version: str) -> str:
     )
 
 
-ROOT = '\n[[package]]\nname = "app"\nversion = "1.0.0"\nsource = { virtual = "." }\ndependencies = [{ name = "httpx" }]\n'
+ROOT = (
+    '\n[[package]]\nname = "app"\nversion = "1.0.0"\nsource = { virtual = "." }\ndependencies = [{ name = "httpx" }]\n'
+)
 PYPROJECT = '[project]\nname = "app"\nversion = "1.0.0"\nrequires-python = ">=3.12"\ndependencies = ["httpx"]\n'
 
 
@@ -39,14 +42,15 @@ def write(root: Path, files: dict[str, str]) -> Path:
 
 @pytest.fixture
 def no_github(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(checkout_steps.observe, "workflow_risk", lambda gh, repo, ref: [])
+    monkeypatch.setattr(observe, "workflow_risk", lambda gh, repo, ref: [])
     monkeypatch.setattr(runtime, "current", lambda: type("R", (), {"github": lambda self, repo: None})())
 
 
 def pre(tmp_path: Path, base: dict[str, str], head: dict[str, str]) -> dict[str, Any]:
     b, h = write(tmp_path / "base", base), write(tmp_path / "head", head)
     fn = getattr(preflight_step, "__wrapped__", preflight_step)
-    return fn("acme/app", "main", str(b), str(h))  # type: ignore[no-any-return]
+    out: dict[str, Any] = fn("acme/app", "main", str(b), str(h))
+    return out
 
 
 UV = {"pyproject.toml": PYPROJECT, "uv.lock": "version = 1\n" + ROOT + entry("httpx", "0.27.0")}
@@ -74,7 +78,8 @@ def test_a_conftest_change_in_the_pr_is_refused(tmp_path: Path, no_github: None)
 
 def test_a_pip_bump_without_hashes_is_flagged(tmp_path: Path, no_github: None) -> None:
     out = pre(tmp_path, {"requirements.txt": "httpx==0.27.0\n"}, {"requirements.txt": "httpx==0.28.1\n"})
-    assert out["findings"] == ["missing_integrity"] and out["ecosystem"] == "pip"
+    assert out["findings"] == ["missing_integrity"]
+    assert out["ecosystem"] == "pip"
     assert out["bumps"] == [["httpx", "0.27.0", "0.28.1"]]
 
 
@@ -92,7 +97,8 @@ def test_refused_layouts_end_with_their_reason(
     tmp_path: Path, no_github: None, base: dict[str, str], code: str
 ) -> None:
     out = pre(tmp_path, base, base)
-    assert out["findings"] == [code] and out["bumps"] == []
+    assert out["findings"] == [code]
+    assert out["bumps"] == []
 
 
 def test_a_layout_change_in_the_pr_is_refused(tmp_path: Path, no_github: None) -> None:

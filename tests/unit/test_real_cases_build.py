@@ -130,6 +130,6 @@ def test_manifest_matches_the_dataset_and_is_in_scope() -> None:
 
 
 def test_suites_dispatch_by_name() -> None:
-    assert set(run_cli.SUITES) == set(cases_cli.VALIDATORS) == {"synthetic", "real"}
+    assert set(run_cli.SUITES) == set(cases_cli.VALIDATORS) == {"synthetic", "real", "synthetic/python", "real/python"}
     synthetic = list_cases(SUITE.parent / "synthetic")[0]  # synthetic cases keep the default image
     assert run_cli.case_options(synthetic) == {"image": NODE_IMAGE}

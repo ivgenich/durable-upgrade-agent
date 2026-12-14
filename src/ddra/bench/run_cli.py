@@ -17,6 +17,7 @@ from ddra.agent import loop
 from ddra.agent.loop import LoopResult
 from ddra.bench import agents
 from ddra.bench.cases import Case, list_cases
+from ddra.bench.python import real_cli as python_real
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.suite import list_real_cases
 from ddra.bench.run import Agent, run_case
@@ -33,6 +34,7 @@ def default_out() -> Path:
 SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
     "synthetic": list_cases,
     "synthetic/python": list_cases,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
+    "real/python": python_real.list_cases,  # DepBench pip tasks (benchmarks/real/python/manifest.json)
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
 }
 
@@ -40,7 +42,7 @@ SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
 def case_options(case: Case) -> dict[str, Any]:
     """What differs per case: a real case brings its own pinned image and test command."""
     if isinstance(case, RealCase):
-        return {"image": case.image, "test_cmd": case.test_cmd, "suite": "real"}
+        return {"image": case.image, "test_cmd": case.test_cmd, "suite": "real"}  # a Python image is not used
     return {"image": NODE_IMAGE}
 
 

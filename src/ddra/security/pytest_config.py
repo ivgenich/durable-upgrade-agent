@@ -30,7 +30,7 @@ def _pyproject(root: Path) -> dict[str, Any]:
     data = _read(root / "pyproject.toml")
     try:
         return tomllib.loads(data.decode("utf-8")) if data else {}
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+    except tomllib.TOMLDecodeError, UnicodeDecodeError:
         return {"__unreadable__": data}
 
 

@@ -29,7 +29,9 @@ def pkg(
     return text + f"wheels = {wheels}\n"
 
 
-ROOT = '\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\ndependencies = [{ name = "httpx" }]\n'
+ROOT = (
+    '\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\ndependencies = [{ name = "httpx" }]\n'
+)
 BASE = lock(ROOT, pkg("httpx", "0.27.0"), pkg("idna", "3.7"))
 
 

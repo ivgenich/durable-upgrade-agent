@@ -56,7 +56,7 @@ def code_only(src: str) -> str:
                 text = tok.string
             out.append(text)
             last = tok.end
-    except (tokenize.TokenError, SyntaxError, IndentationError):
+    except tokenize.TokenError, SyntaxError, IndentationError:
         return src
     return "".join(out)
 
