@@ -1,10 +1,10 @@
-"""Sandbox volumes: a fresh one per check (canonical tree + edits) and one deps volume per run.
+"""Sandbox volumes: one deps volume per run, and the tree as a tar stream.
 
-Files reach a volume as a tar stream built in Python from the canonical tree, unpacked by a small
-helper container. node_modules goes the other way as a tar stream into a host snapshot that is only read,
-capped in total bytes and entries so a package cannot fill the host disk. Check volumes are ordinary disk
-volumes: a tmpfs volume is unmounted (and emptied) when the helper that filled it exits, so it cannot be filled
-first and run later. What a test run writes is capped per file by `--ulimit fsize` in docker_runner instead.
+The tree reaches a container as a tar stream built in Python from the canonical tree: unpacked into the deps
+volume by a small helper container for the install, and by the check container itself into its tmpfs work area
+(checks.run_check). Only npm writes to the deps volume (`--ignore-scripts`: no repository code runs there).
+node_modules goes the other way as a tar stream into a host snapshot that is only read, capped in total bytes and
+entries so a package cannot fill the host disk.
 """
 
 import io
@@ -89,14 +89,6 @@ def fill(
     args = ["run", "-i", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
     stdin = tree_tar(tree, with_edits=with_edits, skip_names=skip_names)
     _check([*args, "sh", "-c", script], stdin=stdin)
-
-
-def copy_node_modules(deps_volume: str, volume: str, *, run_id: str | None = None) -> None:
-    """Copy installed packages from the deps volume (read-only) into a check volume, as the sandbox user."""
-    script = f"if [ -d /deps/repo/node_modules ]; then cp -a /deps/repo/node_modules {REPO_DIR}/; fi"
-    args = ["run", *_HELPER_FLAGS, *labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER]
-    args += ["-v", f"{deps_volume}:/deps:ro", "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE, "sh", "-c", script]
-    _check(args, timeout_s=600)
 
 
 def extract_capped(stream: IO[bytes], dest: Path, *, max_bytes: int, max_entries: int) -> int:

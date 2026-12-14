@@ -19,6 +19,8 @@ HELPER_IMAGE = "alpine:3.23"
 HOST_GRACE_S = 30  # the host waits this long beyond the in-container timeout before killing the container
 OUTPUT_LIMIT = 6000
 MAX_FILE_BYTES = 512 * 1024 * 1024  # RLIMIT_FSIZE: no single file the sandbox writes may grow past this
+MEMORY_BYTES = 3 * 1024**3  # for the processes; a tmpfs work area adds its own size on top
+DOCKER_ERROR = 125  # `docker run` itself failed (image, daemon, mount): not the command's exit code
 
 # "none" for checks; an install joins its own `ddra-...` internal network (sandbox.egress_proxy). "bridge" is
 # Docker's default network with a route out; nothing in the sandbox uses it any more.
@@ -46,6 +48,14 @@ class RunSpec:
     workdir: str = REPO_DIR
     run_id: str | None = None
     env: tuple[tuple[str, str], ...] = ()  # extra fixed variables set by our code (never from the host or repo)
+    # A size-capped tmpfs at VOLUME_MOUNT instead of a disk volume: every byte the command writes there counts
+    # against this cap and the container's memory limit, never against the Docker disk.
+    work_tmpfs_bytes: int | None = None
+    stdin: bytes | None = None  # sent to the command (`docker run -i`)
+
+
+class SandboxInfraError(RuntimeError):
+    """Docker could not run the container (exit 125): an infrastructure failure, never a test result."""
 
 
 @dataclass(frozen=True)
@@ -92,10 +102,19 @@ def run_argv(spec: RunSpec) -> list[str]:
         raise ValueError(f"network must be 'none', 'bridge' or a ddra- network, not {spec.network!r}")
     if spec.timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
-    argv = ["docker", "run", "--rm", "--name", _check_name(spec.name), *labels(spec.run_id)]
+    argv = ["docker", "run", "--rm", *(["-i"] if spec.stdin is not None else [])]
+    argv += ["--name", _check_name(spec.name), *labels(spec.run_id)]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     argv += ["--read-only", "--tmpfs", "/tmp:rw,size=768m,mode=1777"]  # noqa: S108 - tmpfs inside the container
-    argv += ["--pids-limit", "512", "--memory", "3g", "--memory-swap", "3g", "--cpus", "2"]
+    memory = MEMORY_BYTES
+    if spec.work_tmpfs_bytes is not None:
+        if spec.work_tmpfs_bytes <= 0:
+            raise ValueError("work_tmpfs_bytes must be positive")
+        memory += spec.work_tmpfs_bytes
+        uid, gid = SANDBOX_USER.split(":")
+        opts = f"rw,exec,nosuid,nodev,size={spec.work_tmpfs_bytes},uid={uid},gid={gid},mode=0755"
+        argv += ["--tmpfs", f"{VOLUME_MOUNT}:{opts}"]
+    argv += ["--pids-limit", "512", "--memory", str(memory), "--memory-swap", str(memory), "--cpus", "2"]
     argv += ["--ulimit", f"fsize={MAX_FILE_BYTES}:{MAX_FILE_BYTES}"]  # bytes; a disk-filling write gets SIGXFSZ
     argv += ["--network", spec.network]
     for var in FIXED_ENV:
@@ -136,13 +155,18 @@ def remove_containers(*names: str) -> None:
 
 
 def run(spec: RunSpec) -> Completed:
-    """Run a hardened container. Any old container with the same name is removed first."""
+    """Run a hardened container. Any old container with the same name is removed first.
+
+    Raises SandboxInfraError when Docker itself fails (exit 125); scripts must not use 125 for their own result
+    (checks._script maps a command's 125 to 1)."""
     remove_containers(spec.name)
     argv = run_argv(spec)
-    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S)
+    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S, stdin=spec.stdin)
     if result.timed_out:
         remove_containers(spec.name)
         return result
+    if result.exit_code == DOCKER_ERROR:
+        raise SandboxInfraError(f"docker run failed (rc {DOCKER_ERROR}): {result.output[-800:]}")
     # `timeout -s KILL` exits 124 (or 137 if the kill reaches the whole group); only count it near the limit.
     killed = result.exit_code in (124, 137) and result.duration_s >= spec.timeout_s - 0.5
     return Completed(result.exit_code, result.output, result.duration_s, timed_out=killed)
