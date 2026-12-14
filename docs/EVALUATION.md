@@ -123,8 +123,8 @@ That is 12 test cases. **Duplicates are counted from the fake GitHub's own write
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
-- **Local, 5 repeats: 60 of 60 passed (12 cases x 5), 0 failures, 0 duplicate writes.** Source:
-  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-13 on the Release 2 code) and
+- **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
+  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on the code after the pre-release review fixes) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
@@ -132,7 +132,7 @@ duplicate.
   yet): the restart pays turn 1 again, 5 paid calls, 4 rows. That last call is the one spend the service cannot
   count, at most one call per crash.
 - **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
-  (`DDRA_KILL_REPEATS=25`, 300 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
+  (`DDRA_KILL_REPEATS=25`, 325 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
   GitHub's own write log). Each push also runs them once in `.github/workflows/ci.yml`.
 
 ## The live scratch-repo run

@@ -1,14 +1,14 @@
 {
-  "cases": 12,
-  "commits_seen": 40,
+  "cases": 13,
+  "commits_seen": 45,
   "duplicate_writes": 0,
   "failed": 0,
   "failed_tests": [],
-  "github_write_tests": 40,
+  "github_write_tests": 45,
   "github_writes_unknown": 0,
   "ok": true,
-  "passed": 60,
+  "passed": 65,
   "repeats": 5,
   "skipped": 0,
-  "tests": 60
+  "tests": 65
 }

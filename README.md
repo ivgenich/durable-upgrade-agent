@@ -118,15 +118,16 @@ write journal, not in the service's ledger.
 |---|---|---|---|---|
 | The publisher alone: after intent, before the write, after the write but before the ledger, while the response hangs | 4 | 1 each | – | – |
 | One repair round: no kill, after the first test run, after a model call but before its usage row, after the usage row | 4 | – | – | one per paid call (see below) |
-| The whole PR run: no kill, after posting the proposal, after the push but before the ledger, while waiting for CI | 4 | 1 each | 1 each | – |
+| The whole PR run: no kill, after posting the proposal, after the push but before the ledger, while waiting for CI, after the outcome edit but before its ledger row | 5 | 1 each | 1 each, plus 1 outcome edit each | – |
 
-That is 12 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
+That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
 `test_pr_kill.py`.
 
-Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-13 on the Release 2 code, after milestone 14),
-all 12 cases x 5 repeats: 60 of 60 passed, 0 failures, 0 duplicate writes. The duplicate count comes from the fake
-GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 40 tests that write to GitHub, 0 duplicates).
-A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (300 runs) and writes a
+Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on the code after the pre-release review
+fixes, `ddra-5`), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The duplicate count
+comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests that write to
+GitHub, 0 duplicates).
+A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (325 runs) and writes a
 JSON summary; its duplicate count comes from the fake GitHub's journal.
 
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
