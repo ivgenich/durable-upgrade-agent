@@ -120,7 +120,10 @@ def install(
     result = CheckResult(done.exit_code, done.output[-2000:], done.duration_s, done.timed_out, egress=log)
     if result.passed:
         record = install_record.read_record(volume, install_record.record_path(installer.kind), run_id=run_id)
-        if problem := install_record.verify(installer.kind, tree, record):
+        problem = install_record.verify(installer.kind, tree, record) or install_record.verify_installed(
+            installer.kind, tree, install_record.read_installed(volume, run_id=run_id)
+        )
+        if problem:
             return CheckResult(install_record.EXIT_RECORD, f"ddra: {problem}", done.duration_s, False, egress=log)
         tree.deps_snapshot = volumes.export_node_modules(volume, snapshot_dir, run_id=run_id)
     return result

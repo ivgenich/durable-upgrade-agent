@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.security.declared_deps import check, special_range, workspace_manifests
+from ddra.security.declared_deps import check, glob_match, special_range, workspace_manifests
 from ddra.security.reasons import Reason
 from ddra.security.yarn_lock import parse
 
@@ -83,3 +83,64 @@ def test_registry_ranges_are_not_special() -> None:
 def test_odd_workspace_globs_fail_closed(tmp_path: Path) -> None:
     write(tmp_path, "package.json", {"workspaces": ["packages/{a,b}"]})
     assert [f.code for f in workspace_manifests(tmp_path)[1]] == [Reason.WORKSPACE_SCAN_INCOMPLETE]
+
+
+@pytest.mark.parametrize(
+    ("rel", "pattern", "expected"),
+    [
+        ("packages", "packages/**", True),  # `**` is zero or more folders (B3)
+        ("packages/a", "packages/*/**", True),
+        ("packages/a/b/c", "packages/**", True),
+        ("packages/a", "packages/*", True),
+        ("packages/a/b", "packages/*", False),
+        ("packages/.evil", "packages/*", False),  # wildcards never match a dot folder (P1)
+        ("packages/.evil/x", "packages/**", False),
+        ("packages/.config", "packages/.config", True),  # unless the glob names it
+        ("tools/x", "packages/**", False),
+    ],
+)
+def test_glob_match_follows_node_glob(rel: str, pattern: str, expected: bool) -> None:
+    assert glob_match(rel, pattern) is expected
+
+
+@pytest.mark.parametrize(("glob", "where"), [("packages/**", "packages"), ("packages/*/**", "packages/a")])
+def test_a_manifest_a_double_star_glob_reaches_is_read(tmp_path: Path, glob: str, where: str) -> None:
+    """B3: `packages/**` was rewritten to `packages/*` and never matched `packages/package.json` itself."""
+    write(tmp_path, "package.json", {"private": True, "workspaces": [glob]})
+    write(tmp_path, f"{where}/package.json", {"name": "z", "version": "1.0.0", "dependencies": {"bar": "^1.0.0"}})
+    assert [f.code for f in check(tmp_path, parse(LOCK.encode()))] == [Reason.DEPENDENCY_NOT_LOCKED]
+
+
+def test_every_package_json_gets_the_range_kind_rule_workspace_or_not(tmp_path: Path) -> None:
+    """Whatever the globs say, a git dependency in any manifest of the tree goes to a human."""
+    write(tmp_path, "package.json", {"private": True, "workspaces": ["packages/*"]})
+    write(tmp_path, "tools/odd/package.json", {"dependencies": {"bar": "git+file:///sandbox/repo/vendor/bar.git"}})
+    write(tmp_path, "node_modules/x/package.json", {"dependencies": {"y": "link:/etc"}})  # installed, not the repo's
+    found = check(tmp_path, parse(LOCK.encode()))
+    assert [(f.code, f.path) for f in found] == [(Reason.NON_REGISTRY_DEPENDENCY, "tools/odd/package.json")]
+
+
+@pytest.mark.parametrize("decoy", ["package.json", "packages/.evil/package.json"])
+def test_only_packages_yarn_links_count_as_workspaces(mono: Path, decoy: str) -> None:
+    """P1: yarn links neither the root nor a dot folder, so `bar@^1.0.0` would be fetched live."""
+    doc = json.loads((mono / decoy).read_text()) if (mono / decoy).is_file() else {}
+    write(mono, decoy, {**doc, "name": "bar", "version": "1.0.0"})
+    write(mono, "packages/a/package.json", {"name": "a", "version": "1.2.0", "dependencies": {"bar": "^1.0.0"}})
+    assert codes(mono) == [Reason.DEPENDENCY_NOT_LOCKED]
+
+
+@pytest.mark.parametrize("glob", ["packages/a**", "../outside/*", "packages/{a,b}"])
+def test_globs_this_module_cannot_match_like_yarn_fail_closed(tmp_path: Path, glob: str) -> None:
+    write(tmp_path, "package.json", {"workspaces": [glob]})
+    assert [f.code for f in workspace_manifests(tmp_path)[1]] == [Reason.WORKSPACE_SCAN_INCOMPLETE]
+
+
+def test_a_non_workspace_range_the_base_already_has_is_not_the_prs_doing(tmp_path: Path) -> None:
+    for tree in ("base", "head"):
+        write(tmp_path / tree, "package.json", {"private": True, "workspaces": ["packages/*"]})
+        write(tmp_path / tree, "examples/x/package.json", {"dependencies": {"app": "file:../.."}})
+    write(tmp_path / "head", "examples/y/package.json", {"dependencies": {"app": "file:../.."}})
+    found = check(tmp_path / "head", None, tmp_path / "base")
+    assert [(f.code, f.path) for f in found] == [(Reason.NON_REGISTRY_DEPENDENCY, "examples/y/package.json")]
+    write(tmp_path / "head", "package.json", {"private": True, "workspaces": ["packages/*", "examples/*"]})
+    assert len(check(tmp_path / "head", None, tmp_path / "base")) == 2  # a workspace manifest gets no such pass

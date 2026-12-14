@@ -1,4 +1,4 @@
-"""The yarn checker's bypasses (B1, B2), against the real yarn 1.22 in a pinned node image, with no network.
+"""The yarn checker's bypasses (B1, B2, B3), against the real yarn 1.22 in a pinned node image, with no network.
 
 Each test first shows what yarn itself does with the crafted tree (the raw install below runs the service's own
 yarn command, with no preflight in front of it), then that our gates refuse that tree. A node HTTP server inside
@@ -17,8 +17,10 @@ from pathlib import Path
 import pytest
 
 from ddra.sandbox import install_record, installers
+from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.security import lockfiles, yarn_lock
 from ddra.security.reasons import Reason
+from ddra.workflows.checkout_steps import preflight_findings
 
 pytestmark = pytest.mark.docker
 
@@ -138,17 +140,21 @@ def test_b2_a_workspace_range_outside_yarn_lock_installs_live_and_is_refused(tmp
     assert [f.code for f in found] == [Reason.DEPENDENCY_NOT_LOCKED]
 
 
-def test_b2_a_workspace_git_dependency_runs_prepare_and_is_refused(tmp_path: Path, image: str) -> None:
+def _bar_git(tmp_path: Path, into: Path, prepare: str = "touch /tmp/CANARY_prepare") -> None:
+    """A bare git repo of package `bar` at `into`, whose `prepare` script runs `prepare`."""
     repo = tmp_path / "bar-src"
-    write(repo, {"package.json": json.dumps({"name": "bar", "version": "1.0.0",
-                                             "scripts": {"prepare": "touch /tmp/CANARY_prepare"}}),
+    write(repo, {"package.json": json.dumps({"name": "bar", "version": "1.0.0", "scripts": {"prepare": prepare}}),
                  "index.js": "module.exports = 1\n"})  # fmt: skip
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
     subprocess.run([*git, "init", "-q", str(repo)], check=True)
     subprocess.run([*git, "-C", str(repo), "add", "."], check=True)
     subprocess.run([*git, "-C", str(repo), "commit", "-qm", "x"], check=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(into)], check=True)
+
+
+def test_b2_a_workspace_git_dependency_runs_prepare_and_is_refused(tmp_path: Path, image: str) -> None:
     root = _workspace(tmp_path, "git+file:///sandbox/repo/vendor/bar.git")
-    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(root / "src/repo/vendor/bar.git")], check=True)
+    _bar_git(tmp_path, root / "src/repo/vendor/bar.git")
     after = "ls /tmp/CANARY_prepare && echo CANARY-WRITTEN; cat node_modules/.yarn-integrity"
     rc, out = raw_install(root / "src", image, after=after)
     assert rc == 0, out[-1500:]
@@ -156,6 +162,57 @@ def test_b2_a_workspace_git_dependency_runs_prepare_and_is_refused(tmp_path: Pat
     assert install_record.verify_yarn(V1.encode(), record_in(out)) is not None  # the post-install check refuses it
     found = lockfiles.preflight(root / "base", root / "head").findings
     assert [f.code for f in found] == [Reason.NON_REGISTRY_DEPENDENCY]  # so the service never installs it
+
+
+def test_b3_a_double_star_workspace_with_a_git_dependency_never_reaches_the_installer(
+    tmp_path: Path, image: str
+) -> None:
+    """B3 (the checker's E1): `packages/**` makes `packages/` itself a workspace (`**` is zero or more folders);
+    yarn runs the git dependency's prepare. The service's preflight must refuse the tree, so nothing installs."""
+    root_pkg = json.dumps({"private": True, "workspaces": ["packages/**"]})
+    pkg = {"name": "z", "version": "1.0.0", "dependencies": {"bar": "git+file:///sandbox/repo/vendor/bar.git"}}
+    write(tmp_path / "base", {"package.json": root_pkg, "yarn.lock": V1})
+    for tree in (tmp_path / "head", tmp_path / "src/repo"):
+        write(tree, {"package.json": root_pkg, "yarn.lock": V1, "packages/package.json": json.dumps(pkg)})
+    _bar_git(tmp_path, tmp_path / "src/repo/vendor/bar.git")
+    rc, out = raw_install(tmp_path / "src", image, after="ls /tmp/CANARY_prepare && echo CANARY-WRITTEN")
+    assert rc == 0, out[-1500:]
+    assert "CANARY-WRITTEN" in out  # with no preflight in front of it, yarn runs bar's prepare
+    _lock, found = preflight_findings(tmp_path / "base", tmp_path / "head")
+    assert [(f.code, f.path) for f in found] == [(Reason.NON_REGISTRY_DEPENDENCY, "packages/package.json")]
+
+
+def test_p2_install_time_code_that_forges_the_yarn_record_is_still_refused(tmp_path: Path, image: str) -> None:
+    """P2: a dependency's prepare keeps rewriting .yarn-integrity to an empty map until the install ends; the
+    post-install check refuses the empty map, and what is on disk (bar 1.0.0) is not in yarn.lock either."""
+    forge = ("(while true; do echo '{\"lockfileEntries\":{}}' > /sandbox/repo/node_modules/.yarn-integrity"
+             " 2>/dev/null; sleep 0.02; done) >/dev/null 2>&1 &")  # fmt: skip
+    foo = tgz("foo", "1.0.0", "module.exports='GOOD'")
+    lock = V1 + f'foo@^1.0.0:\n  version "1.0.0"\n  resolved "http://127.0.0.1:8080/foo.tgz"\n  integrity {sri(foo)}\n'
+    root_pkg = {"private": True, "workspaces": ["packages/*"], "dependencies": {"foo": "^1.0.0"}}
+    a_pkg = {"name": "a", "version": "1.0.0", "dependencies": {"bar": "git+file:///sandbox/repo/vendor/bar.git"}}
+    write(tmp_path / "src", {"www/foo.tgz": foo, "repo/yarn.lock": lock, "repo/package.json": json.dumps(root_pkg),
+                             "repo/packages/a/package.json": json.dumps(a_pkg)})  # fmt: skip
+    _bar_git(tmp_path, tmp_path / "src/repo/vendor/bar.git", prepare=forge)
+    after = ("sleep 0.3; cat node_modules/.yarn-integrity; for p in foo bar; do echo MANIFEST;"
+             " cat node_modules/$p/package.json; done")  # fmt: skip
+    rc, out = raw_install(tmp_path / "src", image, after=after)
+    assert rc == 0, out[-1500:]
+    record, *manifests = out.split("MANIFEST")
+    assert json.loads(record_in(record)) == {"lockfileEntries": {}}  # the record yarn wrote was overwritten
+    assert install_record.verify_yarn(lock.encode(), record_in(record)) is not None
+    on_disk = {f"node_modules/{p}/package.json": m[m.index("{") : m.rindex("}") + 1].encode()
+               for p, m in zip(("foo", "bar"), manifests, strict=True)}  # fmt: skip
+    tree = CanonicalTree({"yarn.lock": BaseFile(lock.encode(), sha256(lock.encode()), False)}, {})
+    assert (
+        install_record.verify_installed(
+            "yarn", tree, {"node_modules/foo/package.json": on_disk["node_modules/foo/package.json"]}
+        )
+        is None
+    )
+    problem = install_record.verify_installed("yarn", tree, on_disk)
+    assert problem is not None
+    assert "bar@1.0.0" in problem
 
 
 def test_b2_a_workspace_link_out_of_the_volume_is_refused(tmp_path: Path, image: str) -> None:

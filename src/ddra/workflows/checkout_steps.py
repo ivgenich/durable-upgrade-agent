@@ -11,6 +11,7 @@ from ddra.github import observe
 from ddra.github.checkout import checkout
 from ddra.github.retry import transient_retry
 from ddra.security import lockfiles, npmrc_check, scripts_check
+from ddra.security.reasons import Finding
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import durable_retry, runtime
@@ -69,11 +70,8 @@ def read_or_empty(path: Path) -> bytes:
     return path.read_bytes() if path.is_file() else b""
 
 
-@DBOS.step()
-@traced
-@transient_retry
-def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
-    base, head = Path(base_dir), Path(head_dir)
+def preflight_findings(base: Path, head: Path) -> tuple[lockfiles.Preflight, list[Finding]]:
+    """Every preflight rule over the two trees; any finding ends the run for a human before anything installs."""
     lock = lockfiles.preflight(base, head)  # npm or yarn v1; anything else is lockfile_unsupported
     findings = [
         *lock.findings,
@@ -81,6 +79,14 @@ def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> di
         *npmrc_check.check(base, head),
         *scripts_check.check_workspaces(base, head),
     ]
+    return lock, findings
+
+
+@DBOS.step()
+@traced
+@transient_retry
+def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> dict[str, Any]:
+    lock, findings = preflight_findings(Path(base_dir), Path(head_dir))
     if lock.kind == "none":
         return {"findings": ["no_npm_lockfile"], "advisory": [], "bumps": []}
     # What the PR upgrades comes from the lockfiles, never from its free-text title.

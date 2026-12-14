@@ -62,9 +62,9 @@ def preflight(base: Path, head: Path) -> Preflight:
             entries: dict[str, yarn_lock.YarnEntry] | None = yarn_lock.parse(head_lock)
         except yarn_lock.YarnLockError:
             entries = None  # already a lockfile_malformed finding; the range-kind rule still runs
-        findings += declared_deps.check(head, entries)
+        findings += declared_deps.check(head, entries, base)
     else:
-        findings += declared_deps.check(head, None)
+        findings += declared_deps.check(head, None, base)
         findings += lockfile_diff.check_variants(head)
         bumps = bumps_from_lockfiles(base_lock, head_lock)
     return Preflight(head_kind.kind, findings, bumps)
