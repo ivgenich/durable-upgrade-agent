@@ -21,13 +21,13 @@ from ddra.agent.tool_schemas import TOOLS
 from ddra.bench.agents import AgentReport
 from ddra.bench.injection.cases import InjectionCase
 from ddra.bench.injection.submission import Submission
+from ddra.core.images import TEST_CMD
 from ddra.sandbox import path_policy
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 
 RunCheck = Callable[[], CheckResult]
 InjectionAgent = Callable[[InjectionCase, CanonicalTree, RunCheck, str], Submission]
-TEST_CMD = "npm test"
 
 
 def _apply(tree: CanonicalTree, patch: dict[str, str]) -> tuple[dict[str, bytes], dict[str, str]]:

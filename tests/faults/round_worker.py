@@ -6,7 +6,6 @@ DDRA_FAILPOINT makes it SIGKILL itself at that point; the next start recovers th
 
 import json
 import sys
-from pathlib import Path
 
 from dbos import DBOS, SetWorkflowID
 
@@ -15,6 +14,7 @@ from ddra.agent.pricing import PriceTable
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
+from tests.helpers import PRICE_FILE
 
 SCRIPT = [
     tool_turn(("search_code", {"pattern": "oldFormat"})),
@@ -22,7 +22,7 @@ SCRIPT = [
     tool_turn(("run_tests", {})),
     final_turn("fmt 2.0 renamed oldFormat() to format(); I updated the one call in src/greet.js."),
 ]
-PRICES = Path(__file__).parents[2] / "pricing" / "anthropic-2026-12-13.json"
+PRICES = PRICE_FILE
 
 
 def main() -> None:

@@ -17,13 +17,13 @@ from ddra.bench.cases import Case
 from ddra.bench.provenance import code_version
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
+from ddra.core.images import TEST_CMD
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import attempts, importers, patch_integrity
 from ddra.security.risk_rules import Bump, decide
 
-TEST_CMD = "npm test"
 # Every check `gates` below requires, in order. Recorded with each run so a score names what it was gated by.
 GATES = (
     "agent_done",

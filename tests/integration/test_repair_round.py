@@ -27,11 +27,12 @@ from ddra.workflows import durable_retry, model_retry, round_rebuild, runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.usage import record_usage
+from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "rename_api"
-PRICES = PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json")
+PRICES = PriceTable.load(PRICE_FILE)
 RUN_ID = "ddra:v1:o/r:1:h1"
 SCRIPT = [
     tool_turn(("search_code", {"pattern": "oldFormat"})),

@@ -91,14 +91,22 @@ class Drainer:
             started = 0
             for (raw,) in rows:
                 run_id = str(raw)
-                info = self._workflows.info(run_id, idle_after_s=STALL_S)
-                if info is not None and (why := self._unhealthy(info)) is not None:
-                    self._end_dead(conn, run_id, why, info)
-                    continue
-                self._engine.start(run_id)
-                started += 1
+                try:
+                    started += self._resume_one(conn, run_id)
+                except Exception:  # one bad row (a DBOS or DB error for this run) must not stop the pass
+                    log.exception("run %s: resume check failed; the next pass retries", run_id)
+                    conn.rollback()
             started += self._settle_successors(conn)
         return started
+
+    def _resume_one(self, conn: Conn, run_id: str) -> int:
+        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one."""
+        info = self._workflows.info(run_id, idle_after_s=STALL_S)
+        if info is not None and (why := self._unhealthy(info)) is not None:
+            self._end_dead(conn, run_id, why, info)
+            return 0
+        self._engine.start(run_id)
+        return 1
 
     def _unhealthy(self, info: WorkflowInfo) -> str | None:
         if info.status in DEAD_WORKFLOW:
@@ -183,14 +191,14 @@ class Drainer:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._event.wait(), timeout=self._interval_s)
             self._event.clear()
+            passes += 1  # counted even when the drain fails, so the reaper and the sweep still run meanwhile
             try:
                 done = await asyncio.to_thread(self.run_once)
             except Exception:
                 log.exception("inbox drain pass failed; retrying in %.0fs", self._interval_s)
-                continue
+                done = []
             for item in done:
                 log.info("delivery %s -> %s %s", item.delivery_id, item.action, item.run_id or "")
-            passes += 1
             if passes % RESUME_EVERY_PASSES == 0:
                 try:
                     await asyncio.to_thread(self.resume_active)

@@ -7,7 +7,6 @@ committed records CI re-scores.
 
 import argparse
 import functools
-import inspect
 import os
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -44,12 +43,6 @@ def case_options(case: Case) -> dict[str, Any]:
     return {"image": NODE_IMAGE}
 
 
-def _check_run_case_supports(case: Case) -> None:
-    missing = set(case_options(case)) - set(inspect.signature(run_case).parameters)
-    if missing:
-        raise SystemExit(f"ddra.bench.run.run_case lacks {sorted(missing)}: apply the run.py change for real cases")
-
-
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("run", help="run a benchmark suite (Docker required)")
     p.add_argument("--suite", default="synthetic", choices=sorted(SUITES))
@@ -80,12 +73,12 @@ def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
         raise SystemExit(f"unknown agent {args.agent}")
     if args.total_usd <= 0:
         raise SystemExit("a paid agent needs --total-usd > 0")
-    import anthropic
-
+    from ddra.agent.anthropic_provider import make_client
     from ddra.pricing import load_prices
 
     prices = load_prices()
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    # No step-level retry in the benchmark: the SDK retries twice, with the same request timeout as the service.
+    client = make_client(api_key=os.environ.get("ANTHROPIC_API_KEY"), sdk_retries=2)
     real = functools.partial(
         agents.real,
         client=client,
@@ -104,8 +97,6 @@ def main(args: argparse.Namespace) -> int:
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")
     cases = [c for c in SUITES[args.suite](suite_dir) if not args.cases or c.case_id in args.cases]
-    for case in cases[:1]:
-        _check_run_case_supports(case)
     out: Path = args.out or default_out()
     out.mkdir(parents=True, exist_ok=True)
     print(f"records -> {out}", flush=True)

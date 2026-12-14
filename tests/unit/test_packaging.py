@@ -17,11 +17,10 @@ def test_prices_load_from_package_data() -> None:
     assert "claude-sonnet-5-5" in prices.models
 
 
-def test_root_price_copy_matches_package_data() -> None:
-    """pricing/ at the repo root is kept only for older tests; it must not drift from the packaged file."""
-    packaged = ROOT / "src" / "ddra" / "pricing" / DEFAULT_PRICE_FILE
-    root_copy = ROOT / "pricing" / DEFAULT_PRICE_FILE
-    assert json.loads(root_copy.read_text()) == json.loads(packaged.read_text())
+def test_there_is_one_price_file() -> None:
+    """The packaged file is the only copy: tests load it too (tests.helpers.PRICE_FILE), so nothing can drift."""
+    assert not (ROOT / "pricing").exists()
+    assert json.loads((ROOT / "src" / "ddra" / "pricing" / DEFAULT_PRICE_FILE).read_text())["models"]
 
 
 def test_work_dir_defaults_to_dot_cache(monkeypatch: pytest.MonkeyPatch) -> None:

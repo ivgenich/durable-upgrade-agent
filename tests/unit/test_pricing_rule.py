@@ -1,14 +1,13 @@
 """Item: an unpriced model must never cost $0. The same rule prices the workflow and the benchmark."""
 
-from pathlib import Path
-
 import pytest
 
 from ddra.agent.budget import Budget, BudgetExceededError
 from ddra.agent.pricing import PriceTable, UnpricedModelError
 from ddra.agent.provider import Turn, Usage
+from tests.helpers import PRICE_FILE
 
-PRICES = PriceTable.load(Path(__file__).parents[2] / "pricing" / "anthropic-2026-12-13.json")
+PRICES = PriceTable.load(PRICE_FILE)
 USAGE = Usage(1000, 1000)
 
 

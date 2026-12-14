@@ -14,6 +14,7 @@ from ddra.workflows import runtime
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S, create_successor
 from ddra.workflows.states import State
 from tests.fakes import FakeGitHub
+from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
@@ -28,7 +29,7 @@ def fake(conn: Conn, tmp_path: Path) -> FakeGitHub:
     runtime.configure(
         runtime.Runtime(
             MockProvider([]),
-            PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json"),
+            PriceTable.load(PRICE_FILE),
             f"postgresql://{i.user}:{i.password}@{i.host}:{i.port}/{i.dbname}",
             github=lambda _repo: GitHubClient(gh.client()),
             work_dir=tmp_path / "runs",

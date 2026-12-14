@@ -50,6 +50,21 @@ def test_one_bad_row_does_not_stop_the_pass(conn: Conn, monkeypatch: pytest.Monk
     assert cleaned == [second.run_id]
 
 
+def test_any_error_on_one_row_does_not_stop_the_pass(conn: Conn) -> None:
+    """F8: not only IllegalTransitionError: a DBOS error starting one run leaves the later rows handled."""
+    first, second = _run(conn, 13, "c1"), _run(conn, 14, "d1")
+
+    class Flaky(StubEngine):
+        def start(self, run_id: str) -> None:
+            if run_id == first.run_id:
+                raise RuntimeError("conflicting workflow")
+            super().start(run_id)
+
+    engine = Flaky()
+    assert Drainer(_db_url(conn), engine).resume_active() == 1
+    assert engine.started == [second.run_id]
+
+
 def test_a_superseded_pr_without_a_successor_gets_one(conn: Conn) -> None:
     orphan = _run(conn, 21, "o1", superseded_ago_s=SUCCESSOR_GRACE_S + 60)
     calls: list[tuple[str, int, str]] = []

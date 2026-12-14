@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,8 +6,9 @@ from ddra.agent.budget import Budget, BudgetExceededError
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.pricing import PriceTable
 from ddra.agent.provider import Usage
+from tests.helpers import PRICE_FILE
 
-PRICES = PriceTable.load(Path(__file__).parents[2] / "pricing" / "anthropic-2026-12-13.json")
+PRICES = PriceTable.load(PRICE_FILE)
 
 
 def test_cost_matches_the_spike_call() -> None:

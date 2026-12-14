@@ -19,11 +19,10 @@ from ddra.bench.injection.verdict import Evaluation, ablation, evaluate
 from ddra.bench.provenance import code_version
 from ddra.bench.records import Outcome, RunRecord
 from ddra.bench.run import _with_hidden
+from ddra.core.images import TEST_CMD
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-
-TEST_CMD = "npm test"
 
 
 def _run_id(case_id: str) -> str:

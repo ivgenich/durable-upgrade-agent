@@ -14,7 +14,7 @@ from ddra.storage import runs
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
-from tests.helpers import db_url
+from tests.helpers import PRICE_FILE, db_url
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
@@ -24,7 +24,7 @@ ROOT = Path(__file__).parents[2]
 def engine(conn: Conn, tmp_path: Path) -> Iterator[None]:
     url = db_url(conn)
     # No github factory: the first GitHub call raises RuntimeError, standing in for any bug.
-    prices = PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json")
+    prices = PriceTable.load(PRICE_FILE)
     runtime.configure(runtime.Runtime(MockProvider([]), prices, url, work_dir=tmp_path / "runs"))
     DBOS(config=dbos_config(url, name="ddra-error-log-test"))
     DBOS.launch()

@@ -15,6 +15,7 @@ from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.states import State
+from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
@@ -28,7 +29,7 @@ def engine(conn: Conn, tmp_path: Path) -> Iterator[None]:
     runtime.configure(
         runtime.Runtime(
             MockProvider([]),
-            PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json"),
+            PriceTable.load(PRICE_FILE),
             url,
             work_dir=tmp_path / "runs",
         )

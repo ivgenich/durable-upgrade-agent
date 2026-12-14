@@ -7,8 +7,9 @@ from ddra.agent.pricing import PriceTable
 from ddra.core.tracing import read_spans, span_file
 from ddra.workflows import runtime
 from ddra.workflows.step_trace import annotate, bind_run, traced
+from tests.helpers import PRICE_FILE
 
-PRICES = Path(__file__).parents[2] / "pricing" / "anthropic-2026-12-13.json"
+PRICES = PRICE_FILE
 
 
 @traced

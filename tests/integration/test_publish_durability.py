@@ -16,6 +16,7 @@ from ddra.publish.publisher import publish
 from ddra.workflows import github_steps, runtime
 from tests.fakes import FakeGitHub
 from tests.fakes.wire import API
+from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
@@ -93,7 +94,7 @@ def configured(conn: Conn, fake: FakeGitHub, tmp_path: Path, monkeypatch: pytest
     runtime.configure(
         runtime.Runtime(
             MockProvider([]),
-            PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json"),
+            PriceTable.load(PRICE_FILE),
             _url(conn),
             github=lambda _repo: GitHubClient(fake.client()),
             work_dir=tmp_path / "runs",

@@ -12,6 +12,7 @@ from typing import Any
 from dbos import DBOS, SetWorkflowID
 
 from ddra.core import failpoints
+from ddra.core.images import TEST_CMD
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
@@ -26,7 +27,6 @@ from ddra.workflows.step_trace import bind_run
 from ddra.workflows.waits import wait_for
 
 log = logging.getLogger(__name__)
-TEST_CMD = "npm test"
 APPROVAL_DEADLINE_S = 7 * 24 * 3600.0
 CI_DEADLINE_S = 6 * 3600.0
 REVIEW_DEADLINE_S = 14 * 24 * 3600.0

@@ -20,6 +20,7 @@ from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.states import State
 from tests.fakes import FakeGitHub
+from tests.helpers import PRICE_FILE
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
@@ -36,7 +37,7 @@ def fake(conn: Conn, tmp_path: Path) -> Iterator[FakeGitHub]:
     runtime.configure(
         runtime.Runtime(
             MockProvider([]),
-            PriceTable.load(ROOT / "pricing" / "anthropic-2026-12-13.json"),
+            PriceTable.load(PRICE_FILE),
             url,
             github=lambda _repo: GitHubClient(gh.client()),
             work_dir=tmp_path / "runs",

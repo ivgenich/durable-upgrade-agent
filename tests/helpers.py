@@ -9,10 +9,15 @@ import os
 import shutil
 import subprocess
 from functools import cache
+from pathlib import Path
 
 import pytest
 
+import ddra.pricing
+from ddra.pricing import DEFAULT_PRICE_FILE
 from ddra.publish.ledger import Conn
+
+PRICE_FILE = Path(ddra.pricing.__file__).parent / DEFAULT_PRICE_FILE  # the one price file, as packaged
 
 REQUIRE_DOCKER_ENV = "DDRA_REQUIRE_DOCKER"
 
