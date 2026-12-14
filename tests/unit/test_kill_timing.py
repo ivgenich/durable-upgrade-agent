@@ -54,6 +54,27 @@ def test_times_group_per_kill_point_and_pool_overall() -> None:
     assert t["overall"]["recovery_latency"] == {"n": 2, "median_s": 2.0, "p95_s": 3.0}
     assert t["unmeasured"] == {"recovery_latency": 1, "end_to_end": 0}
     assert t["records"] == 4
+    assert t["groups"]["pr"] == {
+        "kill_points": 1,
+        "recovery_latency": {"n": 2, "median_s": 2.0, "p95_s": 3.0},
+        "end_to_end": {"n": 3, "median_s": 5.0, "p95_s": 6.0},
+    }
+    assert t["groups"]["publisher"]["end_to_end"] == {"n": 1, "median_s": 0.5, "p95_s": 0.5}
+    assert t["settle_after_first_step_s"] == {"n": 2, "max": 3.0, "min": 3.0}
+
+
+def test_groups_pool_their_kill_points_and_the_settle_gap_takes_the_extremes() -> None:
+    rows = [
+        _row("round:round.a", 2.0, 2.0),
+        _row("round:round.b", 2.2, 2.25),
+        _row("round:round.b", 2.4, 2.398),  # a ledger settled inside the first step: end-to-end below latency
+        _row("pr:pr.x", 3.0, 3.01),
+    ]
+    t = summarise_times(rows)
+    assert t["groups"]["round"]["kill_points"] == 2
+    assert t["groups"]["round"]["end_to_end"] == {"n": 3, "median_s": 2.25, "p95_s": 2.398}
+    assert sorted(t["groups"]) == ["pr", "round"]
+    assert t["settle_after_first_step_s"] == {"n": 4, "max": 0.05, "min": -0.002}
 
 
 def test_the_summary_reads_the_times_log_next_to_the_writes_log(
