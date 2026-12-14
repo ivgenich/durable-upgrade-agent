@@ -45,7 +45,7 @@ class _Broken:
 
 
 def test_a_failed_count_reserves_from_the_local_estimate(tmp_path: Path) -> None:
-    runtime.configure(runtime.Runtime(_Broken(), load_prices(), "postgresql://unused", work_dir=tmp_path))  # type: ignore[arg-type]
+    runtime.configure(runtime.Runtime(_Broken(), load_prices(), "postgresql://unused", work_dir=tmp_path))
     messages = [{"role": "user", "content": "x" * 30_000}]
     step = reserve_steps.reserve_call_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
     out = step(messages, "run", "run:1:1", 100.0)

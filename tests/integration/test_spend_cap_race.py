@@ -35,7 +35,7 @@ def _setup(conn: Conn, tmp_path: Path) -> str:
         (run.run_id,),
     )
     conn.commit()
-    rt = runtime.Runtime(Priced(), load_prices(), db_url(conn), work_dir=tmp_path, budget_usd_per_day=5.0)  # type: ignore[arg-type]
+    rt = runtime.Runtime(Priced(), load_prices(), db_url(conn), work_dir=tmp_path, budget_usd_per_day=5.0)
     runtime.configure(rt)
     return run.run_id
 
