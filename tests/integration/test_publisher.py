@@ -157,6 +157,41 @@ def test_rate_limit_leaves_the_intent_for_a_later_retry(conn: Conn, fake: FakeGi
     assert _commits(fake) == 1
 
 
+@pytest.mark.parametrize(
+    ("committer", "verified"),
+    [("mallory", True), ("web-flow", False)],
+    ids=["pushed-not-by-github", "unsigned"],
+)
+def test_a_trailer_commit_with_our_author_login_but_not_made_by_github_is_not_ours(
+    conn: Conn, fake: FakeGitHub, committer: str, verified: bool
+) -> None:
+    """L1: a writer can get our bot as the author login (its noreply e-mail), but not GitHub as the committer and
+    signer of a createCommitOnBranch commit."""
+    gh, req = _setup(conn, fake)
+    forged = f"x\n\n{req.trailer}"
+    fake.push_external(
+        req.branch,
+        {"x.js": "1\n"},
+        repo=REPO,
+        message=forged,
+        author="ddra-app[bot]",
+        committer=committer,
+        verified=verified,
+    )
+    assert publish(conn, gh, "run-1", req).status is Status.REJECTED
+    assert _commits(fake) == 0
+
+
+def test_our_own_commit_on_another_parent_is_not_ours(conn: Conn, fake: FakeGitHub) -> None:
+    """L1: the parent must be the head we wrote against, even for a commit that is otherwise exactly ours."""
+    gh, req = _setup(conn, fake)
+    other = fake.repo(REPO).commits[req.expected_head].parents[0]
+    fake.push_external(
+        req.branch, {"x.js": "1\n"}, repo=REPO, message=f"x\n\n{req.trailer}", author="ddra-app[bot]", parent=other
+    )
+    assert publish(conn, gh, "run-1", req).status is Status.REJECTED
+
+
 def test_endless_server_errors_hand_over_to_a_human(conn: Conn, fake: FakeGitHub) -> None:
     gh, req = _setup(conn, fake)
     fake.faults.fail_before_apply("graphql.*", times=None)

@@ -46,8 +46,7 @@ def test_parallel_reservations_never_pass_the_cap(conn: Conn, tmp_path: Path) ->
     out: list[dict[str, Any]] = []
     msgs = [{"role": "user", "content": "x"}]
     threads = [
-        threading.Thread(target=lambda n=n: out.append(step(msgs, run_id, f"{run_id}:1:{n}", 100.0)))
-        for n in range(10)
+        threading.Thread(target=lambda n=n: out.append(step(msgs, run_id, f"{run_id}:1:{n}", 100.0))) for n in range(10)
     ]
     for t in threads:
         t.start()

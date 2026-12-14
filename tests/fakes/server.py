@@ -128,9 +128,16 @@ class FakeGitHub(ActorsMixin):
         deletions: list[str] | None = None,
         message: str = "external push",
         author: str = "dependabot[bot]",
+        committer: str = "web-flow",
+        verified: bool = True,
+        parent: str | None = None,
     ) -> Commit:
-        """Someone else moves the branch (e.g. Dependabot rebases). Journaled as external_push, not commit."""
+        """Someone else moves the branch (e.g. Dependabot rebases). Journaled as external_push, not commit.
+        `committer`/`verified`: how GitHub shows it (a `git push` has the pusher as committer and is unsigned).
+        `parent`: build on this commit instead of the branch tip (a force push of a sibling commit)."""
         r = self.repo(repo)
+        if parent is not None:
+            r.move_branch(branch, parent)
         commit = self.state.create_commit(
             r,
             branch=branch,
@@ -138,6 +145,8 @@ class FakeGitHub(ActorsMixin):
             author=author,
             additions=files or {"CHANGELOG.md": "rebased\n"},
             deletions=deletions,
+            committer=committer,
+            verified=verified,
         )
         self.journal.record_write("external_push", r.full_name, None, commit.oid)
         return commit

@@ -17,6 +17,8 @@ class Commit:
     files: dict[str, str]  # path -> full text content at this commit
     author: str
     date: str
+    committer: str = "web-flow"  # API and web-UI commits; a pushed commit has its pusher's login here
+    verified: bool = True  # GitHub-signed; a pushed commit is unverified unless its pusher signed it
 
 
 @dataclass
@@ -123,6 +125,8 @@ class GitHubState:
         author: str,
         additions: dict[str, str] | None = None,
         deletions: list[str] | None = None,
+        committer: str = "web-flow",
+        verified: bool = True,
     ) -> Commit:
         """Commit on top of the branch tip (or as a root commit) and move the branch."""
         parent = repo.branches.get(branch)
@@ -138,6 +142,8 @@ class GitHubState:
             files=files,
             author=author,
             date=self.now(),
+            committer=committer,
+            verified=verified,
         )
         repo.commits[commit.oid] = commit
         repo.move_branch(branch, commit.oid)
