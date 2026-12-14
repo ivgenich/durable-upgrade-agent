@@ -13,6 +13,7 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.core import failpoints
 from ddra.core.images import TEST_CMD
+from ddra.core.states import State
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
@@ -22,7 +23,6 @@ from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
-from ddra.workflows.states import State
 from ddra.workflows.step_trace import bind_run
 from ddra.workflows.waits import wait_for
 
@@ -87,14 +87,18 @@ def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any])
     if "comment_id" not in posted or result.get("state") in (None, "UNKNOWN"):
         return
     try:
-        s.outcome_comment_step(
-            run_id,
-            posted["repo"],
-            posted["comment_id"],
-            result["state"],
-            result.get("reason", ""),
-            result.get("commit"),
-        )
+        for delay in (*durable_retry.OUTAGE_DELAYS_S, None):  # an unclear edit is tried again after durable sleeps
+            status = s.outcome_comment_step(
+                run_id,
+                posted["repo"],
+                posted["comment_id"],
+                result["state"],
+                result.get("reason", ""),
+                result.get("commit"),
+            )
+            if status != "UNKNOWN" or delay is None:
+                return
+            DBOS.sleep(delay)
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):
             raise
@@ -211,6 +215,10 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if ci["state"] == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
+        return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
+    if ci["state"] == "none":  # nothing registered for our commit after the settle pause: nothing to wait for
+        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours)
     if ci["state"] != "success":
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
@@ -222,6 +230,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if review == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    if review == "auto_merge":
+        return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
     return _end(run_id, State.NEEDS_HUMAN, "changes_requested" if review else "review_timeout")
 
 
@@ -280,15 +290,17 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
             return None  # our push has not shown on the PR yet
         if pull["head"] != ours:
             return {"state": "moved"}
+        if pull.get("auto_merge"):
+            return {"state": "auto_merge"}
         ci = s.ci_step(repo, ours)
-        if ci["state"] == "success":
-            # Not yet: a check that registers late would read as "all green" now. Read again after a durable
-            # pause (always taken, so the recorded step sequence does not depend on the configured length).
+        if ci["state"] in ("success", "none"):
+            # Not yet: a check that registers late would read as "all green" (or "no CI") now. Read again after a
+            # durable pause (always taken, so the recorded step sequence does not depend on the configured length).
             DBOS.sleep(runtime.current().ci_settle_s)
             ci = s.ci_step(repo, ours)
     except TRANSIENT:
         return None
-    return ci if ci["state"] in ("success", "failure") else None
+    return ci if ci["state"] in ("success", "failure", "none") else None
 
 
 def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
@@ -300,6 +312,8 @@ def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
             return None  # our push has not shown on the PR yet
         if pull["head"] != ours:
             return "moved"
+        if pull.get("auto_merge"):
+            return "auto_merge"
         state = s.review_step(repo, number, ours)
     except TRANSIENT:
         return None

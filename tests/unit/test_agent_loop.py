@@ -116,3 +116,27 @@ def test_refusal_ends_the_round() -> None:
     refusal = Turn("refusal", [], refusal_category="cyber")
     result = _run(_tree(), lambda _n, _m: refusal)
     assert (result.outcome, result.final_text) == ("refusal", "cyber")
+
+
+def test_the_call_limit_is_checked_before_any_reservation_work() -> None:
+    """No token count (and no outage wait) for a call the budget will refuse anyway."""
+    mock = MockProvider(list(SCRIPT))
+    tree = _tree()
+    reserved: list[int] = []
+
+    def reserve(messages: list[dict[str, Any]]) -> float:
+        reserved.append(len(messages))
+        return 0.0
+
+    budget = Budget(max_usd=1.0, max_llm_calls=2, max_tool_calls=60, worst_case_call_usd=0.1)
+    result = run_round(
+        first_message="fix it",
+        tree=tree,
+        call_model=lambda _n, m: mock.complete(system="", tools=[], messages=m),
+        run_check=lambda: _check(tree),
+        budget=budget,
+        cost_of=lambda _t: 0.0,
+        reserve_usd=reserve,
+    )
+    assert result.outcome == "budget"
+    assert len(reserved) == 2  # the third call hit the limit before reserve_usd ran

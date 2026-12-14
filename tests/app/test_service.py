@@ -11,9 +11,9 @@ from pydantic import SecretStr
 from ddra.app.drainer import Drainer
 from ddra.app.main import create_app
 from ddra.core.config import Settings
+from ddra.core.states import State
 from ddra.storage import runs
 from ddra.storage.db import Conn
-from ddra.workflows.states import State
 from tests.fakes import FakeGitHub
 from tests.fakes.webhooks import Delivery
 

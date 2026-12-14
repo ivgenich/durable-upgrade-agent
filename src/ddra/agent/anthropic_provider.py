@@ -32,13 +32,13 @@ class AnthropicProvider:
     max_tokens: int = 16000
 
     def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
-        """The API's count for exactly this request (free; the API calls it an estimate, so callers add a margin)."""
-        resp = self.client.beta.messages.count_tokens(
+        """The API's count for this request (free; the API calls it an estimate, so callers add a margin). The plain
+        endpoint, no betas: the server-side-fallback beta is a property of the create call, not of the count."""
+        resp = self.client.messages.count_tokens(
             model=self.model,
             system=system,
             tools=cast(Any, tools),
             messages=cast(Any, messages),
-            betas=[FALLBACK_BETA],
         )
         return int(resp.input_tokens)
 

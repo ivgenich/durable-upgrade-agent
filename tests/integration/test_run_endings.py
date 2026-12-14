@@ -6,14 +6,14 @@ import pytest
 
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.core.states import State
 from ddra.github.client import GitHubClient
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage import runs
 from ddra.storage.db import Conn
-from ddra.workflows import runtime
+from ddra.workflows import run_endings, runtime
 from ddra.workflows.run_steps import create_successor, needs_work_folders
-from ddra.workflows.states import State
 from tests.fakes import FakeGitHub
 from tests.helpers import PRICE_FILE
 
@@ -44,7 +44,7 @@ def _state(conn: Conn, run_id: str) -> tuple[State, str | None]:
 
 def test_error_before_any_write_ends_failed(conn: Conn) -> None:
     run = _run(conn)
-    ended = runs.end_after_error(conn, run.run_id, "internal_error:KeyError", "boom")
+    ended = run_endings.end_after_error(conn, run.run_id, "internal_error:KeyError", "boom")
     conn.commit()
     assert ended == (State.FAILED, "internal_error:KeyError")
     assert _state(conn, run.run_id) == (State.FAILED, "internal_error:KeyError")
@@ -56,7 +56,7 @@ def test_error_after_a_confirmed_push_needs_a_human_with_the_commit(conn: Conn) 
     ledger.record_intent(conn, op_key="k", run_id=run.run_id, repo=REPO, branch="b", parent_sha="h1")
     ledger.set_status(conn, "k", Status.CONFIRMED, result_sha="c2")
     conn.commit()
-    ended = runs.end_after_error(conn, run.run_id, "internal_error:KeyError", "boom")
+    ended = run_endings.end_after_error(conn, run.run_id, "internal_error:KeyError", "boom")
     conn.commit()
     assert ended == (State.NEEDS_HUMAN, "internal_error_after_push")
     audit = conn.execute(
@@ -72,7 +72,7 @@ def test_error_with_an_unclear_publish_never_ends_failed(conn: Conn) -> None:
     ledger.record_intent(conn, op_key="k", run_id=run.run_id, repo=REPO, branch="b", parent_sha="h1")
     ledger.set_status(conn, "k", Status.UNKNOWN, error="timeout")
     conn.commit()
-    runs.end_after_error(conn, run.run_id, "internal_error:OperationalError", "db")
+    run_endings.end_after_error(conn, run.run_id, "internal_error:OperationalError", "db")
     conn.commit()
     assert _state(conn, run.run_id) == (State.NEEDS_HUMAN, "internal_error_during_publish")
 
@@ -80,7 +80,7 @@ def test_error_with_an_unclear_publish_never_ends_failed(conn: Conn) -> None:
 def test_an_ended_run_is_left_alone(conn: Conn) -> None:
     run = _run(conn)
     _walk(conn, run.run_id, State.CANCELLED)
-    assert runs.end_after_error(conn, run.run_id, "x", "y") is None
+    assert run_endings.end_after_error(conn, run.run_id, "x", "y") is None
 
 
 def test_generation_zero_keeps_the_v1_id_and_a_reused_head_gets_a_new_one(conn: Conn) -> None:

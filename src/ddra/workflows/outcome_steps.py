@@ -1,11 +1,14 @@
 """Tell the PR how the run ended: edit our proposal comment, exactly once across crashes, through the ledger.
 
+The edit puts the outcome section on top and keeps the whole proposal (diff and hash) below it, so the PR still
+shows what was proposed and approved. Only a proposal too long for GitHub's comment limit loses its tail.
+
 Order, every time (including after a restart): the ledger row says CONFIRMED -> done. Otherwise read the comment:
 if it already carries the outcome (an edit whose ledger update was lost) -> CONFIRMED without writing. Otherwise
 edit it and record CONFIRMED. The edit is idempotent anyway; the read keeps the write count at one.
 
 A failure here never changes the run's ending: GitHub trouble is retried briefly in the step, then recorded on the
-ledger row (UNKNOWN or REJECTED) and logged.
+ledger row (UNKNOWN or REJECTED). The workflow calls the step again after durable sleeps while it says UNKNOWN.
 """
 
 import logging
@@ -26,8 +29,21 @@ from ddra.workflows.step_trace import annotate, traced
 log = logging.getLogger(__name__)
 
 
+COMMENT_MAX_CHARS = 65_536  # GitHub rejects a longer comment body
+_SEPARATOR = "\n---\n\n"
+_CUT_NOTE = "\n\n(proposal cut here to fit GitHub's comment limit)\n"
+
+
 def op_key(run_id: str) -> str:
     return f"{run_id}:outcome"
+
+
+def with_outcome(section: str, proposal: str) -> str:
+    """The outcome section, then the original proposal unchanged (its tail cut only past GitHub's limit)."""
+    room = COMMENT_MAX_CHARS - len(section) - len(_SEPARATOR)
+    if len(proposal) > room:
+        proposal = proposal[: room - len(_CUT_NOTE)] + _CUT_NOTE
+    return section + _SEPARATOR + proposal
 
 
 @DBOS.step()
@@ -58,11 +74,12 @@ def outcome_comment_step(
 
 
 @transient_retry
-def _edit(repo: str, comment_id: int, body: str, run_id: str) -> Status:
+def _edit(repo: str, comment_id: int, section: str, run_id: str) -> Status:
     gh = runtime.current().github(repo)
     path = f"/repos/{repo}/issues/comments/{comment_id}"
-    if str(gh.get(path).get("body", "")).startswith(outcome.marker(run_id)):
+    proposal = str(gh.get(path).get("body", ""))
+    if proposal.startswith(outcome.marker(run_id)):  # the marker can only be first if we put it there
         return Status.CONFIRMED  # an earlier edit landed; its ledger update was lost
-    gh.patch(path, {"body": body})
+    gh.patch(path, {"body": with_outcome(section, proposal)})
     failpoints.failpoint("pr.after_outcome_edit")  # edited, ledger not updated yet
     return Status.CONFIRMED

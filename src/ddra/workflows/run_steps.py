@@ -7,13 +7,13 @@ from typing import Any
 import psycopg
 from dbos import DBOS
 
+from ddra.core.states import State
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
 from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
-from ddra.workflows import runtime
-from ddra.workflows.states import State
+from ddra.workflows import run_endings, runtime
 from ddra.workflows.step_trace import annotate, traced
 
 SUCCESSOR_GRACE_S = 300.0  # how long GitHub may still show a superseded run's own head before we believe it
@@ -50,7 +50,7 @@ def fail_step(run_id: str, reason: str, detail: str) -> dict[str, str] | None:
     never FAILED, which would free the PR for a second write). If the run had already ended, its actual ending.
     None only if the run does not exist."""
     with connect(runtime.current().database_url) as conn:
-        ended = runs.end_after_error(conn, run_id, reason, detail)
+        ended = run_endings.end_after_error(conn, run_id, reason, detail)
         conn.commit()
         return _ending(conn, run_id) if ended is None else {"state": ended[0].value, "reason": ended[1]}
 

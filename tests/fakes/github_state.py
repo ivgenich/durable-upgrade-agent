@@ -18,6 +18,8 @@ class Commit:
     files: dict[str, str]  # path -> full text content at this commit
     author: str
     date: str
+    committer: str = "web-flow"  # API and web-UI commits; a pushed commit has its pusher's login here
+    verified: bool = True  # GitHub-signed; a pushed commit is unverified unless its pusher signed it
 
 
 @dataclass
@@ -61,6 +63,8 @@ class Repo:
     roles: dict[str, str] = field(default_factory=dict)  # login -> role_name; absent means "none"
     check_runs: dict[str, list[CheckRun]] = field(default_factory=dict)  # commit sha -> runs
     statuses: dict[str, list[CommitStatus]] = field(default_factory=dict)  # commit sha -> statuses
+    # Like a GitHub Actions workflow on push: a check run of this name is queued for every new commit. None: no CI.
+    ci_on_push: str | None = "ci"
 
     @property
     def full_name(self) -> str:
@@ -127,6 +131,8 @@ class GitHubState:
         author: str,
         additions: dict[str, str] | None = None,
         deletions: list[str] | None = None,
+        committer: str = "web-flow",
+        verified: bool = True,
     ) -> Commit:
         """Commit on top of the branch tip (or as a root commit) and move the branch."""
         parent = repo.branches.get(branch)
@@ -142,7 +148,11 @@ class GitHubState:
             files=files,
             author=author,
             date=self.now(),
+            committer=committer,
+            verified=verified,
         )
         repo.commits[commit.oid] = commit
+        if repo.ci_on_push:
+            repo.check_runs.setdefault(commit.oid, []).append(CheckRun(self.tick(), repo.ci_on_push, "queued", None))
         repo.move_branch(branch, commit.oid)
         return commit

@@ -12,14 +12,15 @@ from collections.abc import Callable
 
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.run_cleanup import remove_run_leftovers
+from ddra.core.states import TERMINAL, IllegalTransitionError, State
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from ddra.storage.inbox_processor import Processed, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
+from ddra.workflows import run_endings
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S as SUCCESSOR_GRACE_S
 from ddra.workflows.run_steps import create_successor
-from ddra.workflows.states import TERMINAL, IllegalTransitionError, State
 from ddra.workflows.workflow_health import ACTIVE, DBOSWorkflows, EngineWorkflows, WorkflowInfo, Workflows
 
 Successor = Callable[[str, int, str], str | None]  # (repo, pr, ended run id) -> new run id or None
@@ -122,7 +123,7 @@ class Drainer:
     def _end_dead(self, conn: Conn, run_id: str, status: str, info: WorkflowInfo | None = None) -> None:
         try:
             if status in DEAD_WORKFLOW:
-                ended = runs.end_after_error(conn, run_id, f"workflow_{status.lower()}", f"workflow {status}")
+                ended = run_endings.end_after_error(conn, run_id, f"workflow_{status.lower()}", f"workflow {status}")
             else:
                 self._workflows.cancel(run_id)  # if anything ever runs it again, it stops at its next step
                 ended = self._end_unhealthy(conn, run_id, status, info)
@@ -139,7 +140,7 @@ class Drainer:
     def _end_unhealthy(conn: Conn, run_id: str, status: str, info: WorkflowInfo | None) -> tuple[State, str] | None:
         if status == "VERSION_RETIRED":
             version = info.app_version if info else None
-            return runs.end_after_error(conn, run_id, "workflow_version_retired", f"started by {version}")
+            return run_endings.end_after_error(conn, run_id, "workflow_version_retired", f"started by {version}")
         run = runs.get(conn, run_id)
         if run is None or run.state in TERMINAL:
             return None

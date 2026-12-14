@@ -9,13 +9,13 @@ from datetime import timedelta
 
 import pytest
 
+from ddra.core.states import State
 from ddra.sandbox import volumes
 from ddra.sandbox.docker_runner import Completed, resource_name
 from ddra.sandbox.resources import DockerFn, real_docker
 from ddra.sandbox.sweep import sweep
 from ddra.storage import runs
 from ddra.storage.db import Conn
-from ddra.workflows.states import State
 
 pytestmark = [pytest.mark.docker, pytest.mark.integration]
 

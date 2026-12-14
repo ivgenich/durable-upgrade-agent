@@ -17,7 +17,7 @@ from ddra.agent.tool_schemas import TOOLS
 from ddra.core.failpoints import failpoint
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.storage import runs
+from ddra.storage import runs, spend
 from ddra.storage.db import connect
 from ddra.workflows import runtime, turns
 from ddra.workflows.durable_retry import ModelUnavailableError
@@ -98,6 +98,7 @@ def model_turn_step(
             usd=usd,
             pricing_version=version,
         )
+        spend.settle(conn, f"{run_id}:{round_no}:{turn_no}")  # its usage row now counts toward the daily cap
     failpoint("round.after_model_call")  # paid and counted, step not recorded: the replay pays and counts again
     u = turn.usage
     annotate(

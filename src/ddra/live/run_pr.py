@@ -24,6 +24,27 @@ from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.workflow_health import DBOSWorkflows
 
 
+def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: float) -> runtime.Runtime:
+    """The Runtime ddra-live runs with: the settings' key, push policy, limits and work dir, plus polling."""
+    api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
+    github, bot = app_from(settings)
+    return runtime.Runtime(
+        provider=AnthropicProvider(make_client(api_key=api_key), model=model, effort=settings.effort),
+        prices=load_prices(),
+        database_url=database_url,
+        github=github,
+        work_dir=settings.work_dir.expanduser() / "live",
+        image=NODE_IMAGE,
+        push_policy=settings.push_policy,
+        bot_login=bot,
+        wait_poll_s=poll_s,
+        budget_usd_per_run=settings.budget_usd_per_run,
+        budget_usd_per_day=settings.budget_usd_per_day,
+        max_llm_calls=settings.max_llm_calls,
+        max_tool_calls=settings.max_tool_calls,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     p = argparse.ArgumentParser(prog="ddra-live", description=__doc__)
@@ -33,10 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=settings.model, help="default: DDRA_MODEL")
     p.add_argument("--poll-s", type=float, default=20.0)
     args = p.parse_args(argv)
-    api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
-
-    github, bot = app_from(settings)
-    pull = github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
+    rt = live_runtime(settings, model=args.model, database_url=args.database_url, poll_s=args.poll_s)
+    pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
     with connect(args.database_url) as conn:
         apply_schema(conn)
         # Resume the PR's active run: after our own push the PR head is our commit, not the run's initial head.
@@ -47,23 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         if run is None:
             raise SystemExit("could not create or find a run for this PR")
         run_id = run.run_id
-    runtime.configure(
-        runtime.Runtime(
-            provider=AnthropicProvider(make_client(api_key=api_key), model=args.model, effort=settings.effort),
-            prices=load_prices(),
-            database_url=args.database_url,
-            github=github,
-            work_dir=settings.work_dir.expanduser() / "live",
-            image=NODE_IMAGE,
-            push_policy=settings.push_policy,
-            bot_login=bot,
-            wait_poll_s=args.poll_s,
-            budget_usd_per_run=settings.budget_usd_per_run,
-            budget_usd_per_day=settings.budget_usd_per_day,
-            max_llm_calls=settings.max_llm_calls,
-            max_tool_calls=settings.max_tool_calls,
-        )
-    )
+    runtime.configure(rt)
     DBOS(config=dbos_config(args.database_url, name="ddra-live"))
     DBOS.launch()
     # A run may belong to a process that died holding another executor slot (e.g. a successor started by an earlier

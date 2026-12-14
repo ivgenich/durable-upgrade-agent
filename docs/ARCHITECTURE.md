@@ -27,7 +27,7 @@ Terms used below:
 | Drainer | Run the inbox processor every 5 s; about once a minute resume or reap runs and start missing successors. | `src/ddra/app/drainer.py` |
 | Engine | Start a workflow, wake it, read its status (DBOS in production, a stub in tests). | `src/ddra/app/engine.py` |
 | Runs table | One row per run; checks every state change and writes an audit event. | `src/ddra/storage/runs.py` |
-| State machine | The allowed states and moves. There is no merged state. | `src/ddra/workflows/states.py` |
+| State machine | The allowed states and moves. There is no merged state. | `src/ddra/core/states.py` |
 | PR workflow | The whole PR, from load to hand-over to a human. | `src/ddra/workflows/pr_workflow.py` |
 | Repair round | Install, see the failure, run the model loop, return the patch. A child workflow. | `src/ddra/workflows/repair_round.py` |
 | Round rebuild | Put back a wiped checkout or `node_modules` snapshot on replay; not a step, idempotent. | `src/ddra/workflows/round_rebuild.py` |
@@ -84,23 +84,32 @@ crash cannot change a run's path. The five terminal states are APPROVED_AWAITING
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
 REPAIRING. Multi-round repair is not built (future work).
 
-**The outcome on GitHub.** When a run that posted a proposal ends, any ending, the proposal comment is edited to
-state the end state, its reason code and our commit sha (if any), and that `/ddra approve` and `/ddra reject` are
-no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The edit is a GitHub write, so it goes through
+**The outcome on GitHub.** When a run that posted a proposal ends, any ending, an outcome section is put on top
+of the proposal comment: the end state, its reason code, our commit sha (if any), and that `/ddra approve` and
+`/ddra reject` are no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The proposal itself (diff
+and hash) stays below it unchanged; only a proposal past GitHub's 65,536-character limit loses its tail. The edit is a GitHub write, so it goes through
 the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row means done; otherwise the step reads
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
-does not edit twice (kill case `pr.after_outcome_edit`). Only our own fixed text goes in: no model text. A run that
+does not edit twice (kill case `pr.after_outcome_edit`). An edit left UNKNOWN (GitHub unclear past the step's
+short retries) is tried again after durable sleeps on the outage schedule (`durable_retry.OUTAGE_DELAYS_S`). The
+outcome section holds only our own fixed text: no model text. A run that
 ended before posting a proposal writes nothing to the PR; a run ended by the reaper (its workflow dead) does not
 edit the comment either.
 
 **Before the push.** The PR is read again: closed means CANCELLED; GitHub auto-merge armed on it means
 `NEEDS_HUMAN auto_merge_enabled`. Auto-merge would merge our commit as soon as CI turned green, with no human
 review of the PR; the service hands over rather than switching auto-merge off, which would need another write and
-override the maintainer's choice.
+override the maintainer's choice. The CI and review waits read the PR on every poll, so auto-merge armed after our
+push also ends the run `NEEDS_HUMAN auto_merge_enabled`, with the outcome on the comment. The service cannot stop
+GitHub from merging in that window: if CI is already green when auto-merge is armed, GitHub may merge before the
+next poll (20 s) sees it.
 
-**CI must settle.** A first all-green CI read is confirmed by a second read after a durable pause
-(`Runtime.ci_settle_s`, 120 s), so a check that registers late (a workflow chained by `workflow_run`, an external
-status) shows as pending instead of letting the run move on.
+**CI must settle.** A first all-green (or "no checks") CI read is confirmed by a second read after a durable pause
+(`Runtime.ci_settle_s`, 120 s), so a check that registers within 120 s of the first read (a workflow chained by
+`workflow_run`, an external status) shows as pending instead of letting the run move on. A check that registers
+later is not caught. If nothing at all is registered for our commit after the pause, the repo has no CI for it and
+the run ends `NEEDS_HUMAN no_ci` at once rather than waiting 6 hours: with no CI result, a human must judge the
+commit (we do not move to the review wait as if CI had passed).
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
@@ -115,7 +124,7 @@ the work-folder rebuilds in replay rule 3:
 | `load_pr_step`, `pr_head_step`, `ci_step`, `review_step`, `decision_step` | GitHub answers change over time. Replay must see the answer the run acted on. |
 | `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
 | `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
-| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count) and the spend of all runs in the last 24 h. |
+| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
 | `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. They also have their own exactly-once protection (below). |
@@ -159,8 +168,13 @@ cap. After each call the round charges the run's total from `SUM(usd)` of its us
 calls paid twice across a crash count. What this bounds: each call's cost as priced by the requested model's row.
 Not bounded: a reply that the API's server-side fallback answers with a different, dearer model is priced at that
 model's rates, and the one-call gap of replay rule 4. A model with no entry in the price file reserves and is
-charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also sums all runs'
-usage rows of the last 24 hours, and a call that could pass that cap is not made (the round ends `budget`). The
+charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also takes the call's room under that cap
+atomically (`storage/spend.py`): under a Postgres advisory lock it adds all runs' usage rows of the last 24 hours,
+the open reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits.
+So parallel runs cannot both take the last room. The model step deletes the reservation when it writes the call's
+usage row; a reservation left by a crash stops counting after an hour. A call that does not fit is not made (the
+round ends `budget`). If `count_tokens` fails for any reason, the step reserves from a local estimate (one token
+per 3 characters of system prompt, tools and messages) instead of failing the run. The
 benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent/budget.py`, `FIXED_CALL_USD`).
 
 **Ledger write protocol** (`publish/publisher.py`). Each status change commits before the next GitHub call.
@@ -283,8 +297,9 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-4"` (durable outage retries, the per-call
-reservation step, the outcome comment, the CI settle read). DBOS uses this to decide which saved workflows a process
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-5"` (ddra-4: durable outage retries, the
+per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
+settle read for "no checks", the auto-merge read in the waits, the outcome edit retried). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 

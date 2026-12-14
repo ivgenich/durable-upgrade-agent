@@ -6,6 +6,7 @@ import pytest
 
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.core.states import State
 from ddra.github.client import GitHubClient
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
@@ -13,7 +14,6 @@ from ddra.storage import runs
 from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S, create_successor
-from ddra.workflows.states import State
 from tests.fakes import FakeGitHub
 from tests.helpers import PRICE_FILE
 

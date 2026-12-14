@@ -1,0 +1,80 @@
+{
+  "author": {
+    "avatar_url": "https://avatars.githubusercontent.com/u/5586115?v=4",
+    "events_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/events{/privacy}",
+    "followers_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/followers",
+    "following_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/following{/other_user}",
+    "gists_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/gists{/gist_id}",
+    "gravatar_id": "",
+    "html_url": "https://github.com/apps/ddra-scratch-6ac64e",
+    "id": 368634498,
+    "login": "ddra-scratch-6ac64e[bot]",
+    "node_id": "BOT_kgDOFfjqgg",
+    "organizations_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/orgs",
+    "received_events_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/received_events",
+    "repos_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/repos",
+    "site_admin": false,
+    "starred_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D/subscriptions",
+    "type": "Bot",
+    "url": "https://api.github.com/users/ddra-scratch-6ac64e%5Bbot%5D",
+    "user_view_type": "public"
+  },
+  "comments_url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a/comments",
+  "commit": {
+    "author": {
+      "date": "2026-12-13T17:01:30Z",
+      "email": "368634498+ddra-scratch-6ac64e[bot]@users.noreply.github.com",
+      "name": "ddra-scratch-6ac64e[bot]"
+    },
+    "comment_count": 0,
+    "committer": {
+      "date": "2026-12-13T17:01:30Z",
+      "email": "noreply@github.com",
+      "name": "GitHub"
+    },
+    "message": "Fix code for js-yaml 5.6.0\n\nDdra-Op: ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db:commit:1",
+    "tree": {
+      "sha": "614ebbd82dd9daaeb31a2b2c9ea1f44560feafc6",
+      "url": "https://api.github.com/repos/ivgenich/ddra-scratch/git/trees/614ebbd82dd9daaeb31a2b2c9ea1f44560feafc6"
+    },
+    "url": "https://api.github.com/repos/ivgenich/ddra-scratch/git/commits/e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a",
+    "verification": {
+      "reason": "valid",
+      "verified": true,
+      "verified_at": "2026-12-13T17:01:31Z"
+    }
+  },
+  "committer": {
+    "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+    "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+    "followers_url": "https://api.github.com/users/web-flow/followers",
+    "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+    "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+    "gravatar_id": "",
+    "html_url": "https://github.com/web-flow",
+    "id": 19864447,
+    "login": "web-flow",
+    "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+    "organizations_url": "https://api.github.com/users/web-flow/orgs",
+    "received_events_url": "https://api.github.com/users/web-flow/received_events",
+    "repos_url": "https://api.github.com/users/web-flow/repos",
+    "site_admin": false,
+    "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+    "type": "User",
+    "url": "https://api.github.com/users/web-flow",
+    "user_view_type": "public"
+  },
+  "html_url": "https://github.com/ivgenich/ddra-scratch/commit/e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a",
+  "node_id": "C_kwDOWR6r0NoAKGU1ZjYzNTNhMWNkY2YyYjE0MmQ5MTJmZjRjODJmNGRlOWExNDhlM2E",
+  "parents": [
+    {
+      "html_url": "https://github.com/ivgenich/ddra-scratch/commit/36e7876065eb6e799dfd6e172bd5e4552f7449db",
+      "sha": "36e7876065eb6e799dfd6e172bd5e4552f7449db",
+      "url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/36e7876065eb6e799dfd6e172bd5e4552f7449db"
+    }
+  ],
+  "sha": "e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a",
+  "url": "https://api.github.com/repos/ivgenich/ddra-scratch/commits/e5f6353a1cdcf2b142d912ff4c82f4de9a148e3a"
+}

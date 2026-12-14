@@ -264,10 +264,12 @@ Both resume unfinished runs after a restart, and both honour the same settings: 
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
-writer approves, and, when the run ends, the same comment edited to state the outcome (end state, reason code, our
-commit) and that approvals are no longer read. A run that ends before posting a proposal writes nothing to the PR;
+writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
+code, our commit; approvals no longer read), with the proposal kept below it. A run that ends before posting a proposal writes nothing to the PR;
 its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
-does not push: it ends `NEEDS_HUMAN auto_merge_enabled`.
+does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
+next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
+our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
@@ -276,7 +278,7 @@ run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` i
 `FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-4`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-5`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
 Deploy a version change when no run is waiting, or nudge those PRs afterwards.

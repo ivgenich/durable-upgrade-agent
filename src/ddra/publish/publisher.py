@@ -29,7 +29,9 @@ from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage.db import Conn
 
-MAX_ATTEMPTS = 5  # writes, spaced by the caller's backoff (30 s, 60 s, 120 s, 300 s): several minutes in all
+# Writes, spaced by the caller's backoff (pr_workflow.PUBLISH_BACKOFF_S: 30 s, 60 s, 120 s, 300 s between them);
+# 900 s after the fifth, a last call only reconciles, then ends `attempts_exhausted`. About 23.5 minutes in all.
+MAX_ATTEMPTS = 5
 
 
 @dataclass(frozen=True)

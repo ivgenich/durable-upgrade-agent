@@ -14,12 +14,12 @@ def commit_summary(repo: Repo, c: Commit) -> dict[str, Any]:
             "author": {"name": c.author, "email": f"{c.author}@users.noreply.github.com", "date": c.date},
             "committer": {"name": "GitHub", "email": "noreply@github.com", "date": c.date},
             "message": c.message,
-            "verification": {"verified": True, "reason": "valid"},
+            "verification": {"verified": c.verified, "reason": "valid" if c.verified else "unsigned"},
         },
         "url": f"{API}/repos/{repo.full_name}/commits/{c.oid}",
         "html_url": f"{WEB}/{repo.full_name}/commit/{c.oid}",
         "author": user(c.author),
-        "committer": user("web-flow"),
+        "committer": user(c.committer),
         "parents": [
             {
                 "sha": p,

@@ -27,6 +27,7 @@ def fake() -> FakeGitHub:
 
 def test_ci_none_pending_failure_success(fake: FakeGitHub) -> None:
     gh, sha = GitHubClient(fake.client()), fake.repo().branches[BRANCH]
+    fake.repo().check_runs.clear()  # a repo with no CI: the fake queues none
     assert ci_status(gh, REPO, sha) == {"state": "none", "failing": []}
     fake.add_check_run(sha, "test", status="in_progress")
     fake.add_check_run(sha, "lint", conclusion="skipped")

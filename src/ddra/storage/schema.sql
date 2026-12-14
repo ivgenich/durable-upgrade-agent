@@ -96,3 +96,12 @@ CREATE TABLE IF NOT EXISTS evidence (
 );
 ALTER TABLE evidence ADD COLUMN IF NOT EXISTS label text NOT NULL DEFAULT '';  -- base | head | patched | ...
 CREATE UNIQUE INDEX IF NOT EXISTS evidence_run_kind_label ON evidence (run_id, kind, label);
+
+-- Open reservations of the spend cap across runs (storage/spend.py): one per model call in flight, deleted when its
+-- usage row is written, ignored after an hour.
+CREATE TABLE IF NOT EXISTS spend_reservations (
+    call_key    text PRIMARY KEY,                  -- {run_id}:{round}:{turn}, like usage_records.call_key
+    run_id      text NOT NULL REFERENCES repair_runs (run_id),
+    usd         numeric(12, 6) NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);

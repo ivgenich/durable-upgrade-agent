@@ -6,10 +6,10 @@ from dataclasses import dataclass, field
 import pytest
 
 from ddra.app.drainer import STALL_S, Drainer
+from ddra.core.states import State
 from ddra.storage import runs
 from ddra.storage.db import Conn
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
-from ddra.workflows.states import State
 from ddra.workflows.workflow_health import WorkflowInfo
 from tests.app.test_service import StubEngine, _db_url
 
