@@ -17,3 +17,16 @@ def test_every_gate_is_fast_on_worst_case_inputs(tmp_path: Path) -> None:
     )
     took, _, which = done.stdout.strip().partition(" ")
     assert float(took) < PER_INPUT_S, which
+
+
+def test_the_destructured_skip_rule_is_linear() -> None:
+    # R2: `{` + `skip ` x 20,000 took 6.9 s in the old `\{[^{}]*\bskip\b[^{}]*\}` rule (quadratic).
+    import time
+
+    from ddra.security.js_rules import RULES
+
+    text = "{" + "skip " * 20_000
+    started = time.perf_counter()
+    for rule in RULES:
+        rule.pattern.findall(text)
+    assert time.perf_counter() - started < 0.5
