@@ -149,3 +149,16 @@ def test_resolve_under_refuses_symlinks(tmp_path: Path) -> None:
     for rel in ("link/a.js", "out"):
         with pytest.raises(PolicyError):
             resolve_under(tmp_path, rel)
+
+
+FORGED = "src/a.js\n@@ -1 +1 @@\n-old()\n+harmless()\ndiff --git a/src/zz.js b/src/zz.js"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [FORGED, "src/a\r.js", "src/a\t.js", "src/a\x1b.js", "src/a" + chr(0x202E) + ".js", "src/a" + chr(0x3164) + ".js"],
+    ids=["newline-forged-diff", "cr", "tab", "escape", "bidi-override", "hangul-filler"],
+)
+def test_normalize_refuses_control_and_hidden_characters(raw: str) -> None:
+    with pytest.raises(PolicyError, match="invalid path"):
+        normalize(raw)

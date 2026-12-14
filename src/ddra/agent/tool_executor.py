@@ -34,10 +34,18 @@ def _invalid(args: dict[str, Any], *keys: str) -> str | None:
     return None
 
 
+MAX_LISTED = 500
+
+
 def _list(tree: CanonicalTree, directory: str) -> str:
-    prefix = directory.strip("./").rstrip("/")
+    """Files under `directory` (repo-relative; "", "." and "./" mean the root). Dot-directories such as .github are
+    listed like any other; a path that leaves the repository is refused."""
+    rel = path_policy.normalize(directory) if directory.strip() else "."
+    prefix = "" if rel == "." else rel
     files = [f for f in tree.list_files() if not prefix or f == prefix or f.startswith(prefix + "/")]
-    return "\n".join(files[:500]) or "no files"
+    shown = "\n".join(files[:MAX_LISTED]) or "no files"
+    more = len(files) - MAX_LISTED
+    return shown + (f"\n({more} more files not listed; list a subdirectory)" if more > 0 else "")
 
 
 def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
@@ -93,4 +101,7 @@ def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: Run
                 )
     except (PolicyError, StaleEditError, FileNotFoundError, IsADirectoryError, UnicodeDecodeError) as exc:
         return ToolResult(f"{type(exc).__name__}: {exc}", is_error=True)
-    return ToolResult(out[:MAX_RESULT_CHARS])
+    if len(out) > MAX_RESULT_CHARS:
+        cut = len(out) - MAX_RESULT_CHARS
+        out = out[:MAX_RESULT_CHARS] + f"\n(result cut: {cut} more characters not shown)"
+    return ToolResult(out)

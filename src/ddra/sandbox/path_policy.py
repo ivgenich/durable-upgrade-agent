@@ -12,6 +12,8 @@ Paths are compared case-insensitively because the host filesystem (macOS) may be
 import re
 from pathlib import Path, PurePosixPath
 
+from ddra.approval import hidden_chars
+
 CONTAINER_REPO = "/sandbox/repo"
 MAX_PATH_LEN = 1024
 
@@ -86,13 +88,18 @@ class PolicyError(ValueError):
     """The agent asked for a path it may not use. The message is safe to show to the agent."""
 
 
+def _has_hidden(path: str) -> bool:
+    return any(ch in "\t\n" or hidden_chars.is_hidden(ch) for ch in path)
+
+
 def normalize(path: str) -> str:
     """Return a clean repo-relative POSIX path, or raise PolicyError.
 
     Container paths copied from test output (`/sandbox/repo/x`) are mapped to `x`; any other absolute path,
-    `..` component, NUL byte or backslash is refused.
+    `..` component, backslash, or control or other hidden character (a newline in a name would forge a section of
+    the proposal diff) is refused.
     """
-    if not path or len(path) > MAX_PATH_LEN or "\0" in path or "\\" in path:
+    if not path or len(path) > MAX_PATH_LEN or "\\" in path or _has_hidden(path):
         raise PolicyError(f"invalid path: {path!r}")
     if path == CONTAINER_REPO or path.startswith(CONTAINER_REPO + "/"):
         path = path[len(CONTAINER_REPO) :].lstrip("/") or "."

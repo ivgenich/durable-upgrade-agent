@@ -76,3 +76,25 @@ def test_search_stops_at_the_time_budget(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("ddra.agent.code_search.SEARCH_BUDGET_S", -1.0)
     out, _ = _search(_tree({"a.js": b"x\n"}), "x")
     assert "results incomplete" in out
+
+
+def _list(tree: CanonicalTree, directory: str) -> tuple[str, bool]:
+    res = execute("list_files", {"directory": directory}, tree, lambda: CheckResult(0, "", 0, False))
+    return res.content, res.is_error
+
+
+def test_list_files_lists_dot_directories_and_refuses_leaving_the_repo() -> None:
+    tree = _tree({".github/workflows/ci.yml": b"x", "github/other.js": b"y", "src/a.js": b"z"})
+    assert _list(tree, ".github") == (".github/workflows/ci.yml", False)
+    assert _list(tree, "./.github/") == (".github/workflows/ci.yml", False)
+    assert _list(tree, ".")[0].splitlines() == [".github/workflows/ci.yml", "github/other.js", "src/a.js"]
+    out, is_error = _list(tree, "..")
+    assert is_error
+    assert "escapes" in out
+
+
+def test_list_files_and_long_results_say_when_they_are_cut() -> None:
+    tree = _tree({f"src/f{i:03}.js": b"x" for i in range(503)} | {"big.js": b"a" * 50_000})
+    assert _list(tree, "src")[0].endswith("(3 more files not listed; list a subdirectory)")
+    res = execute("read_file", {"path": "big.js"}, tree, lambda: CheckResult(0, "", 0, False))
+    assert res.content.endswith("(result cut: 10000 more characters not shown)")
