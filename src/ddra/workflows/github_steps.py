@@ -117,4 +117,12 @@ def review_step(repo: str, pr: int, sha: str) -> str:
 def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
     pull = runtime.current().github(repo).get(f"/repos/{repo}/pulls/{pr}")
     auto_merge = pull.get("auto_merge") is not None  # GitHub auto-merge armed on the PR (REST: null when off)
-    return {"head": pull["head"]["sha"], "state": pull.get("state", "open"), "auto_merge": auto_merge}
+    # GitHub runs no pull_request CI on a PR with merge conflicts. `mergeable` is null while GitHub still computes
+    # it: only a known conflict counts, never an unknown.
+    conflict = pull.get("mergeable") is False or pull.get("mergeable_state") == "dirty"
+    return {
+        "head": pull["head"]["sha"],
+        "state": pull.get("state", "open"),
+        "auto_merge": auto_merge,
+        "conflict": conflict,
+    }

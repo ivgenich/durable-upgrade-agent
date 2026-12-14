@@ -217,6 +217,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
     if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
         return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
+    if ci["state"] == "merge_conflict":  # no CI because GitHub cannot run it on a conflicting PR
+        return _end(run_id, State.NEEDS_HUMAN, "merge_conflict", commit=ours)
     if ci["state"] == "none":  # nothing registered for our commit after the settle pause: nothing to wait for
         return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours)
     if ci["state"] != "success":
@@ -238,12 +240,16 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
 def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
     """Why not to push now, read fresh before the push. GitHub auto-merge on the PR would merge our commit as soon
     as CI is green, with no human review of the PR: we hand over instead of pushing (and do not switch it off for
-    the maintainer, which would need a write and override their choice)."""
+    the maintainer, which would need a write and override their choice). A PR with merge conflicts gets no CI from
+    GitHub, so a push would only end as no_ci: we hand over before pushing. (`conflict` is absent from a PR read
+    recorded by an older version, and reads as no conflict.)"""
     current = durable_retry.github(lambda: s.pr_head_step(repo, number))
     if current["state"] != "open":
         return State.CANCELLED, "pr_closed"
     if current.get("auto_merge"):
         return State.NEEDS_HUMAN, "auto_merge_enabled"
+    if current.get("conflict"):  # GitHub would run no CI on our commit: the conflict is a human's to resolve
+        return State.NEEDS_HUMAN, "merge_conflict"
     return None
 
 
@@ -300,6 +306,8 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
             ci = s.ci_step(repo, ours)
     except TRANSIENT:
         return None
+    if ci["state"] == "none" and pull.get("conflict"):  # this poll's PR read: no CI because the PR conflicts
+        return {"state": "merge_conflict"}
     return ci if ci["state"] in ("success", "failure", "none") else None
 
 

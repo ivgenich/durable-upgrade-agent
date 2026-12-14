@@ -49,7 +49,9 @@ def test_the_proposal_is_edited_once_and_stops_asking(conn: Conn, setup: tuple[F
     assert _step(run_id, comment_id) == "CONFIRMED"
     assert _step(run_id, comment_id) == "CONFIRMED"  # a replay: the ledger says done, nothing is written
     body = fake.repo(REPO).comments[7][0].body
-    assert body.startswith(outcome.marker(run_id))
+    assert "/" in run_id
+    assert body.startswith(f"<!-- ddra:outcome run={run_id} -->\n")  # the exact run id, slash kept
+    assert "Next step: Nobody approved the patch" in body
     assert "approval_timeout" in body
     assert "no longer read" in body
     assert body.endswith("<!-- ddra:proposal run=x sha=y -->\n/ddra approve")  # the proposal is kept whole
@@ -69,6 +71,15 @@ def test_an_edit_whose_ledger_update_was_lost_is_not_written_again(
     conn.commit()
     assert _step(run_id, comment_id) == "CONFIRMED"
     assert len(fake.journal.writes_of("comment_edit")) == 1
+
+
+def test_an_edit_made_by_ddra_5_is_not_written_again(conn: Conn, setup: tuple[FakeGitHub, str, int]) -> None:
+    """ddra-5 wrote the run id with its slash replaced; a run that resumes after the upgrade still finds its edit."""
+    fake, run_id, comment_id = setup
+    old = f"<!-- ddra:outcome run={run_id.replace('/', '_')} -->\n### ddra: run ended (NEEDS_HUMAN)\n"
+    fake.repo(REPO).comments[7][0].body = old + fake.repo(REPO).comments[7][0].body
+    assert _step(run_id, comment_id) == "CONFIRMED"
+    assert fake.journal.writes_of("comment_edit") == []
 
 
 def test_a_deleted_proposal_is_recorded_not_raised(conn: Conn, setup: tuple[FakeGitHub, str, int]) -> None:

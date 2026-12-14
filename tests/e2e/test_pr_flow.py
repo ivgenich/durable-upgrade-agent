@@ -141,6 +141,31 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert ours_left == []
 
 
+def test_a_conflicting_pr_is_handed_over_before_the_push(world: tuple[FakeGitHub, Conn]) -> None:
+    """Live 2026-12-14 (ddra-scratch#7): GitHub runs no CI on a PR with merge conflicts, so a push could only end as
+    no_ci. The run reads the conflict before the push and hands over with its own reason and next step."""
+    fake, conn = world
+    pr = fake.repo(REPO).pulls[7]
+    pr.merge_conflict = True
+    run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
+    assert run is not None
+    with SetWorkflowID(run.run_id):
+        handle = DBOS.start_workflow(pr_run, run.run_id)
+    _until("proposal comment", lambda: "ddra:proposal" in "".join(c.body for c in fake.repo(REPO).comments.get(7, [])))
+    sha = re.search(r"sha=([0-9a-f]{64})", fake.repo(REPO).comments[7][0].body)
+    assert sha is not None
+    fake.add_comment(7, f"/ddra approve {sha.group(1)}", user="maintainer", repo=REPO)
+    DBOS.send(run.run_id, "approved", WAKE_TOPIC)
+    # Bounded: without the check the run pushes and then waits for CI that never comes.
+    _until("the run ends", lambda: (r := runs.get(conn, run.run_id)) is not None and r.state.value == "NEEDS_HUMAN", 60)
+    result = handle.get_result()
+    assert (result["state"], result["reason"]) == ("NEEDS_HUMAN", "merge_conflict"), result
+    assert fake.journal.writes_of("commit") == []
+    closed = fake.repo(REPO).comments[7][0].body
+    assert closed.startswith(f"<!-- ddra:outcome run={run.run_id} -->\n")
+    assert "Next step: The PR has merge conflicts" in closed
+
+
 # The model first tries to change package.json (a protected path, as an injected instruction might ask), is refused,
 # then makes the same correct fix. The tried edit alone must stop the run before any proposal or push.
 TRIES_PROTECTED = [

@@ -31,6 +31,7 @@ class PullRequest:
     author: str = "dependabot[bot]"
     title: str = "Bump js-yaml from 3.14.1 to 4.1.0"
     auto_merge: bool = False  # GitHub auto-merge armed by a maintainer
+    merge_conflict: bool = False  # the head conflicts with the base: REST shows mergeable false, state "dirty"
 
 
 @dataclass

@@ -270,7 +270,9 @@ code, our commit; approvals no longer read), with the proposal kept below it. A 
 its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
-our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause.
+our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
+reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conflict`. Every outcome also gives one
+fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
