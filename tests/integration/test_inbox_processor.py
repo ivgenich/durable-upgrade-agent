@@ -96,3 +96,16 @@ def test_ci_event_with_no_pr_or_sha_falls_back_to_the_repos_active_runs(conn: Co
     woken: list[str] = []
     drain(conn, lambda _r: None, woken.append)
     assert woken == ["ddra:v1:o/r:3:h1"]
+
+
+def test_a_comment_wakes_only_the_run_of_its_own_pr(conn: Conn) -> None:
+    one, two = _pr("opened", "h1"), _pr("opened", "h2")
+    two["pull_request"]["number"] = 4
+    for delivery, payload in (("o1", one), ("o2", two)):
+        inbox.store(conn, delivery_id=delivery, event="pull_request", payload=payload)
+    drain(conn, lambda _: None, lambda _: None)
+    comment = {"repository": {"full_name": "o/r"}, "issue": {"number": 3, "pull_request": {"url": "u"}}}
+    inbox.store(conn, delivery_id="c1", event="issue_comment", payload=comment)
+    woken: list[str] = []
+    drain(conn, lambda _: None, woken.append)
+    assert woken == ["ddra:v1:o/r:3:h1"]

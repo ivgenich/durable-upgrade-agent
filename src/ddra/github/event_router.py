@@ -22,11 +22,24 @@ def route(event: str, payload: dict[str, Any], *, is_our_commit: bool = False) -
     match event:
         case "pull_request":
             return _pull_request(repo, payload, is_our_commit)
-        case "check_suite" | "check_run" | "pull_request_review" | "issue_comment" | "workflow_run":
-            # Anything that can change what a waiting run sees just wakes it; the run re-reads GitHub itself.
+        case "issue_comment":
+            # A comment wakes only the run of the PR it is on; a comment on a plain issue wakes nothing.
+            issue = payload.get("issue") or {}
+            if not issue.get("pull_request"):
+                return Decision("ignore", "comment on an issue, not a PR", repo)
+            return Decision("wake_run", event, repo, _number(issue))
+        case "pull_request_review":
+            return Decision("wake_run", event, repo, _number(payload.get("pull_request") or {}))
+        case "check_suite" | "check_run" | "workflow_run":
+            # CI events: the processor finds the run by the PRs or head sha the payload names.
             return Decision("wake_run", event, repo)
         case _:
             return Decision("ignore", f"event {event}", repo)
+
+
+def _number(obj: dict[str, Any]) -> int | None:
+    number = obj.get("number")
+    return number if isinstance(number, int) else None
 
 
 def _pull_request(repo: str, payload: dict[str, Any], is_our_commit: bool) -> Decision:
