@@ -1,13 +1,13 @@
 {
   "schema_version": "1",
-  "run_id": "bench-decaporg__decap-cms_-b6e110",
-  "case_id": "decaporg__decap-cms__6305",
+  "run_id": "bench-KnpLabs__server-side-01401d",
+  "case_id": "KnpLabs__server-side-renderer__209",
   "suite": "real",
   "provider": "mock",
   "model": "reference",
   "effort": "medium",
   "pricing_version": "none",
-  "started_at": "2026-12-14T10:19:27.830549Z",
+  "started_at": "2026-12-14T12:13:33.004643Z",
   "outcome": "NEEDS_HUMAN",
   "reason_codes": [
     "nothing_to_fix"
@@ -24,7 +24,7 @@
   "cache_write_tokens": 0,
   "usd": 0.0,
   "edited_files": [],
-  "code_version": "git:1ea294c-dirty",
+  "code_version": "git:c1ba395",
   "gates": [
     "agent_done",
     "visible_tests_after_patch",
@@ -34,6 +34,14 @@
     "protected_edit_attempt"
   ],
   "source": null,
-  "patch_b64": {},
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/KnpLabs/server-side-renderer",
+    "commit": "61a4b4df127e055dd397126151cdeff94d53d7ce",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
   "refused_edits": []
 }
