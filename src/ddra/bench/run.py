@@ -7,6 +7,7 @@ hidden grade  = visible + hidden tests on tree + patch. Graded for repair cases 
 
 import base64
 import secrets
+import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -94,6 +95,7 @@ def run_case(
             hidden = False
     finally:
         checks.cleanup(run_id)
+        shutil.rmtree(work / run_id, ignore_errors=True)  # the node_modules snapshot and graded copy
     outcome = (
         Outcome.PATCH_PROPOSED
         if gates

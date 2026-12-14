@@ -5,6 +5,7 @@ environment out. It runs the agent on the in-memory tree and every gate except t
 """
 
 import secrets
+import shutil
 from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
@@ -132,6 +133,7 @@ def run_docker(
         hidden = run_check(_with_hidden(case.case, tree, work / run_id / "graded")).passed if landed else None
     finally:
         checks.cleanup(run_id)
+        shutil.rmtree(work / run_id, ignore_errors=True)  # the node_modules snapshot and graded copy
     res = result(
         case,
         sub,

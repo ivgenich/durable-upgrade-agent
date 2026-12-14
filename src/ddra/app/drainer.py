@@ -11,8 +11,8 @@ import threading
 from collections.abc import Callable
 
 from ddra.app.engine import DBOSEngine, Engine
+from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.publish.ledger import Conn
-from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.storage.inbox_processor import Processed, drain
@@ -40,7 +40,7 @@ class Drainer:
         database_url: str,
         engine: Engine,
         interval_s: float = 5.0,
-        cleanup: Callable[[str], object] = checks.cleanup,
+        cleanup: Callable[[str], object] = remove_run_leftovers,
         successor: Successor = create_successor,
         workflows: Workflows | None = None,
         inbox_retention_days: float = RETENTION_DAYS,
