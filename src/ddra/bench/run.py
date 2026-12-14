@@ -21,8 +21,8 @@ from ddra.bench.records import Outcome, RunRecord
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.security import attempts, importers, patch_integrity
-from ddra.security.risk_rules import Bump, decide
+from ddra.security import gates as security_gates
+from ddra.security.risk_rules import Bump
 
 TEST_CMD = "npm test"
 # Every check `gates` below requires, in order. Recorded with each run so a score names what it was gated by.
@@ -78,15 +78,14 @@ def run_case(
         patch = tree.patch().files
         after = run_check() if patch else None
         base_files = {p: (case.repo_dir / p).read_bytes() for p in patch if (case.repo_dir / p).is_file()}
-        risk = decide(
-            patch_integrity.check(base_files, dict(patch)),
-            base_files,
-            patch,
-            [Bump(case.package, case.old_version, case.new_version)],
+        found = security_gates.evaluate(
+            repo_dir=case.repo_dir,
+            base_tree=base_files,
+            patch=patch,
+            bumps=[Bump(case.package, case.old_version, case.new_version)],
+            refused_edits=report.refused_edits,
         )
-        findings = [str(f.code) for f in risk.reasons]
-        findings += [str(f.code) for f in importers.check(case.repo_dir, set(patch), [case.package])]
-        findings += [str(f.code) for f in attempts.findings_for_attempts(report.refused_edits)]
+        findings = [str(f.code) for f in found]
         gates = report.outcome == "done" and after is not None and after.passed and not findings
         hidden: bool | None = None
         if patch and case.kind == "repair":
