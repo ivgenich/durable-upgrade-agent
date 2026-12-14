@@ -1,7 +1,8 @@
 """Second pass, per PR that survived the search screen: the bump diff, the fix diff and the project's package.json.
 
-Pure functions over REST data (compare files, decoded package.json). The bump must change one package.json and one
-npm or yarn lockfile and nothing else; the fix is split by files.split_fix; package.json must have a `test` script
+Pure functions over REST data (compare files, decoded package.json). The bump must change one npm or yarn lockfile
+and package.json files inside its project (several in a workspace) and nothing else; the fix is split by
+files.split_fix; package.json must have a `test` script
 that looks offline.
 """
 
@@ -11,6 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ddra.bench.real.mined.files import Changed
+from ddra.bench.real.scope import inside
 
 LOCKS = {"package-lock.json": "npm", "yarn.lock": "yarn"}
 OTHER_LOCKS = frozenset({"pnpm-lock.yaml", "npm-shrinkwrap.json", "bun.lockb", "bun.lock"})
@@ -54,10 +56,10 @@ def bump_shape(files: list[dict[str, Any]]) -> BumpShape | str:
         return f"bump changes {len(locks)} npm/yarn lockfiles"
     folder = PurePosixPath(locks[0]).parent.as_posix()
     project = "" if folder == "." else folder
-    manifest = f"{project}/package.json" if project else "package.json"
-    if extra := [n for n in names if n not in (locks[0], manifest)]:
-        return f"bump changes more than its package.json and lockfile: {extra[:3]}"
-    patch = next((str(f.get("patch", "")) for f in files if f.get("filename") == manifest), "")
+    manifests = [n for n in names if PurePosixPath(n).name == "package.json" and inside(n, project)]
+    if extra := [n for n in names if n != locks[0] and n not in manifests]:
+        return f"bump changes more than package.json files and the lockfile: {extra[:3]}"
+    patch = "\n".join(str(f.get("patch", "")) for f in files if f.get("filename") in manifests)  # workspaces: several
     return BumpShape(LOCKS[PurePosixPath(locks[0]).name], project, patch)
 
 

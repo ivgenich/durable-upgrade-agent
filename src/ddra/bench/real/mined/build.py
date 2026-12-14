@@ -48,15 +48,18 @@ def diff_status(src: Path, old: str, new: str) -> list[Changed]:
     return [Changed(path, _STATUS.get(code[:1], code)) for code, path in zip(fields[::2], fields[1::2], strict=True)]
 
 
+def is_manifest(path: str) -> bool:
+    return path.rsplit("/", 1)[-1] == "package.json"
+
+
 def bump_problems(changed: list[Changed], entry: Entry) -> list[str]:
-    """The bot's diff (parent -> bump) must change the project's package.json and its lockfile, nothing else."""
+    """The bot's diff (parent -> bump) must change the project's lockfile and package.json files inside the project
+    (a workspace bump changes several), nothing else."""
     prefix = f"{entry.project_dir}/" if entry.project_dir else ""
     lock = next(name for name, kind in LOCKS.items() if kind == entry.package_manager)
-    allowed = {f"{prefix}package.json", f"{prefix}{lock}"}
     paths = {c.path for c in changed}
-    out = (
-        [f"bump changes {sorted(paths - allowed)[:5]} besides package.json and the lockfile"] if paths - allowed else []
-    )
+    other = sorted(p for p in paths - {f"{prefix}{lock}"} if not (p.startswith(prefix) and is_manifest(p)))
+    out = [f"bump changes {other[:5]} besides package.json files and the lockfile"] if other else []
     if f"{prefix}{lock}" not in paths:
         out.append(f"bump does not change {prefix}{lock}")
     return out

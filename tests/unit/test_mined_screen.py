@@ -9,8 +9,8 @@ import pytest
 from ddra.bench.real.mined import node_image, repo_screen, versions
 from ddra.bench.real.mined.files import Changed, is_test, split_fix
 from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError, cache_key
-from ddra.bench.real.mined.pr import parse
-from ddra.bench.real.mined.screen import first_pass
+from ddra.bench.real.mined.pr import Commit, PullRequest, parse
+from ddra.bench.real.mined.screen import Anchor, anchor, first_pass
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "mined"
 
@@ -38,7 +38,7 @@ def test_parse_reads_a_recorded_search_node() -> None:
         (0, ""),
         (1, "1 commits"),
         (2, "licence GPL-3.0 not allowed"),
-        (3, "a merge commit in the PR"),
+        (3, "no human commit after the bot's"),  # bot, then only a merge
         (4, "bump commit checks SUCCESS, not failed"),
         (5, ""),  # Renovate, ERROR on the bump counts as failed
         (6, "later commits by a bot or an unlinked author"),
@@ -148,7 +148,13 @@ def test_bump_shape() -> None:
     extra = repo_screen.bump_shape([{"filename": "package.json"}, {"filename": "package-lock.json"},
                                     {"filename": ".github/workflows/ci.yml"}])  # fmt: skip
     assert isinstance(extra, str)
-    assert "more than its package.json" in extra
+    assert "more than package.json files" in extra
+    workspace = repo_screen.bump_shape([{"filename": "package.json", "patch": "a"}, {"filename": "package-lock.json"},
+                                        {"filename": "packages/core/package.json", "patch": "b"}])  # fmt: skip
+    assert isinstance(workspace, repo_screen.BumpShape)
+    assert workspace.manifest_patch == "a\nb"
+    outside = repo_screen.bump_shape([{"filename": "web/yarn.lock"}, {"filename": "api/package.json"}])
+    assert isinstance(outside, str)
 
 
 @pytest.mark.parametrize(
@@ -216,3 +222,45 @@ def test_gh_refuses_writes_and_serves_the_cache(tmp_path: Path) -> None:
     with pytest.raises(NotFoundError):
         gh.rest("repos/o/r/contents/.nvmrc?ref=a")
     assert gh.calls == 0
+
+
+def _commit(sha: str, author: str, parents: tuple[str, ...], checks: str = "") -> Commit:
+    return Commit(sha * 40, author, tuple(p * 40 for p in parents), checks)
+
+
+def _pr(*commits: Commit) -> PullRequest:
+    return PullRequest("o/r", 1, "Bump x from 1 to 2", "u", "2025-01-01", "dependabot", "MIT", False, False, 1,
+                       "TypeScript", len(commits), commits)  # fmt: skip
+
+
+def test_anchor_plain_and_update_branch_shapes() -> None:
+    plain = anchor(_pr(_commit("b", "dependabot[bot]", ("0",)), _commit("f", "alice", ("b",))))
+    assert isinstance(plain, Anchor)
+    assert (plain.parent, plain.bump.sha, plain.fix.sha) == ("0" * 40, "b" * 40, "f" * 40)
+    # bot, "update branch" merge of main (m1) by anyone, then the human fix: head is the merge
+    updated = anchor(_pr(_commit("b", "dependabot[bot]", ("0",)), _commit("m", "github-actions[bot]", ("b", "9")),
+                         _commit("f", "alice", ("m",))))  # fmt: skip
+    assert isinstance(updated, Anchor)
+    assert (updated.parent, updated.bump.sha, updated.fix.sha) == ("9" * 40, "m" * 40, "f" * 40)
+    twice = anchor(_pr(_commit("b", "dependabot[bot]", ("0",)), _commit("m", "alice", ("b", "8")),
+                       _commit("n", "alice", ("m", "9")), _commit("f", "alice", ("n",))))  # fmt: skip
+    assert isinstance(twice, Anchor)
+    assert (twice.parent, twice.bump.sha) == ("9" * 40, "n" * 40)
+
+
+@pytest.mark.parametrize(
+    ("commits", "reason"),
+    [
+        ((("b", "dependabot[bot]", ("0",)), ("h", "alice", ("b",)), ("m", "alice", ("h", "9")), ("f", "alice", ("m",))),
+         "a human commit before a merge"),
+        ((("b", "dependabot[bot]", ("0",)), ("m", "alice", ("x", "9")), ("f", "alice", ("m",))),
+         "a merge commit in the PR that is not a merge of the base branch"),
+        ((("b", "dependabot[bot]", ("0",)), ("m", "alice", ("b", "9"))), "no human commit after the bot's"),
+        ((("b", "dependabot[bot]", ("0", "9")), ("f", "alice", ("b",))), "a merge commit among the bot's commits"),
+        ((("h", "alice", ("0",)), ("f", "alice", ("h",))), "first commit is not the bot's"),
+    ],
+)  # fmt: skip
+def test_anchor_refusals(commits: tuple[tuple[str, str, tuple[str, ...]], ...], reason: str) -> None:
+    got = anchor(_pr(*(_commit(*c) for c in commits)))
+    assert isinstance(got, str)
+    assert got.startswith(reason)

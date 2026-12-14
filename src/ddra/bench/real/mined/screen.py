@@ -1,9 +1,11 @@
 """The miner's rules, as pure functions over parsed GitHub data. Each returns the reason a PR is skipped, or "".
 
 First pass (search data only): a merged bot PR, licence allowed, 2..MAX_COMMITS commits where the bot's commits come
-first and every later commit is a human's, no merge commits, the last bot commit's checks failed and the final
-commit's checks passed.
+first and every later commit is a human's (see anchor() for "update branch" merges), the bump's checks failed and the
+final commit's checks passed.
 """
+
+from dataclasses import dataclass
 
 from ddra.bench.real.mined.pr import BOT_LOGINS, PR_BOTS, Commit, PullRequest
 
@@ -21,6 +23,46 @@ def split(pr: PullRequest) -> tuple[tuple[Commit, ...], tuple[Commit, ...]]:
     return pr.commits[:n], pr.commits[n:]
 
 
+@dataclass(frozen=True, slots=True)
+class Anchor:
+    """The three commits a case is built from."""
+
+    parent: str  # the base the bump applies to
+    bump: Commit  # head: base + the bot's bump (what the agent gets)
+    fix: Commit  # the PR's final commit: head + the human fix
+
+
+def anchor(pr: PullRequest) -> Anchor | str:
+    """The case's commits, or why the PR's commit list has no clean shape.
+
+    Plain shape: bot commits, then human commits only. bump = last bot commit, parent = the first bot commit's parent.
+    "Update branch" shape: bot commits, then one or more merges of the base branch (anyone may click the button),
+    then human commits only. bump = the last merge: the bot's bump on the newer base; parent = that merge's parent
+    from the base branch. The builder checks parent -> bump still changes only package.json files and the lockfile.
+    """
+    bot, rest = split(pr)
+    if not bot:
+        return "first commit is not the bot's"
+    if any(len(c.parents) != 1 for c in bot):
+        return "a merge commit among the bot's commits"
+    merges = [i for i, c in enumerate(rest) if len(c.parents) != 1]
+    last = merges[-1] if merges else -1
+    if merges and merges != list(range(len(merges))):
+        return "a human commit before a merge of the base branch"
+    fixes = rest[last + 1 :]
+    if not fixes:
+        return "no human commit after the bot's"
+    if odd := [c.sha[:10] for c in fixes if c.is_bot or not c.author]:
+        return f"later commits by a bot or an unlinked author: {odd}"
+    if not merges:
+        return Anchor(bot[0].parents[0], bot[-1], fixes[-1])
+    head = rest[last]
+    branch_side = rest[last - 1].sha if last > 0 else bot[-1].sha
+    if len(head.parents) != 2 or branch_side not in head.parents:
+        return "a merge commit in the PR that is not a merge of the base branch into it"
+    return Anchor(next(p for p in head.parents if p != branch_side), head, fixes[-1])
+
+
 def first_pass(pr: PullRequest, *, checks: bool = True) -> str:
     """Why `pr` is skipped on its search data ("" if it is not). checks=False stops before the check-state rules."""
     if pr.author not in PR_BOTS:
@@ -35,19 +77,13 @@ def first_pass(pr: PullRequest, *, checks: bool = True) -> str:
         return f"primary language {pr.language or 'none'}"
     if not 2 <= pr.total_commits <= MAX_COMMITS or len(pr.commits) != pr.total_commits:
         return f"{pr.total_commits} commits"
-    bot, human = split(pr)
-    if not bot:
-        return "first commit is not the bot's"
-    if not human:
-        return "no human commit after the bot's"
-    if odd := [c.sha[:10] for c in human if c.is_bot or not c.author]:
-        return f"later commits by a bot or an unlinked author: {odd}"
-    if any(len(c.parents) != 1 for c in pr.commits):
-        return "a merge commit in the PR"
+    found = anchor(pr)
+    if isinstance(found, str):
+        return found
     if not checks:
         return ""
-    if bot[-1].checks not in FAILED and bot[-1].checks != "":
-        return f"bump commit checks {bot[-1].checks}, not failed"
-    if human[-1].checks not in ("SUCCESS", ""):
-        return f"final commit checks {human[-1].checks}, not passed"
+    if found.bump.checks not in FAILED and found.bump.checks != "":
+        return f"bump commit checks {found.bump.checks}, not failed"
+    if found.fix.checks not in ("SUCCESS", ""):
+        return f"final commit checks {found.fix.checks}, not passed"
     return ""

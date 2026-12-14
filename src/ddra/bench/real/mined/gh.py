@@ -19,7 +19,7 @@ from ddra.core.paths import work_dir
 GH_TIMEOUT_S = 120
 RETRIES = 4
 # Pauses between network requests, under GitHub's secondary rate limits (search: 30 a minute, and less in bursts).
-SEARCH_GAP_S = 4.0
+SEARCH_GAP_S = 7.0
 OTHER_GAP_S = 1.0
 _REST_PATH = re.compile(r"^(?:repos|search)/[A-Za-z0-9_.\-/]+(?:\?[A-Za-z0-9_.\-=&%+:~]*)?$")
 _MUTATION = re.compile(r"^\s*mutation\b", re.IGNORECASE | re.MULTILINE)

@@ -20,7 +20,7 @@ from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError
 from ddra.bench.real.mined.pr import PullRequest, parse
 from ddra.bench.real.mined.queries import BOTS, PACKAGES, PAGE_SIZE, checks_query, pulls_query, search_path
 from ddra.bench.real.mined.record import Candidate
-from ddra.bench.real.mined.screen import first_pass, split
+from ddra.bench.real.mined.screen import Anchor, anchor, first_pass
 
 MAX_PER_REPO = 2
 MAX_WORKFLOWS = 6
@@ -70,8 +70,9 @@ def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
     """The full screen of one PR (search data first, then REST)."""
     if reason := first_pass(pr):
         return _skip(pr, "search", reason)
-    bot, human = split(pr)
-    shas = {"bump_sha": bot[-1].sha, "fix_sha": human[-1].sha, "parent_sha": bot[0].parents[0]}
+    anc = anchor(pr)
+    assert isinstance(anc, Anchor)  # first_pass passed
+    shas = {"bump_sha": anc.bump.sha, "fix_sha": anc.fix.sha, "parent_sha": anc.parent}
     if picks_in_repo >= MAX_PER_REPO:
         return _skip(pr, "repo", f"repo already has {MAX_PER_REPO} picks", **shas)
     bump_files = gh.rest(f"repos/{pr.repo}/compare/{shas['parent_sha']}...{shas['bump_sha']}").get("files") or []
@@ -108,7 +109,7 @@ def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
     if image is None:
         return _skip(pr, "repo", f"node {major}: no pinned image", **facts)
     facts["image"] = image
-    checks = bot[-1].checks or "none recorded"
+    checks = anc.bump.checks or "none recorded"
     return Candidate(key=pr.key, status="picked", reason=f"bump checks {checks}; human source fix passed", stage="repo",
                      repo=pr.repo, pr=pr.number, url=pr.url, title=pr.title[:200], bot=pr.author,
                      merged_at=pr.merged_at, license=pr.license, stars=pr.stars, **facts)  # fmt: skip
@@ -143,8 +144,9 @@ def with_checks(gh: Gh, prs: list[PullRequest]) -> list[PullRequest]:
     wanted: list[tuple[str, str]] = []
     for pr in prs:
         if not first_pass(pr, checks=False):
-            bot, human = split(pr)
-            wanted += [(pr.repo, bot[-1].sha), (pr.repo, human[-1].sha)]
+            found = anchor(pr)
+            assert isinstance(found, Anchor)
+            wanted += [(pr.repo, found.bump.sha), (pr.repo, found.fix.sha)]
     states: dict[tuple[str, str], str] = {}
     for start in range(0, len(wanted), PULLS_PER_QUERY):
         batch = wanted[start : start + PULLS_PER_QUERY]

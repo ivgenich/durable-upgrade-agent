@@ -79,6 +79,11 @@ def test_build_mined_lays_out_head_hidden_and_reference(tmp_path: Path) -> None:
     assert build_mined(entry, root=tmp_path).reference == case.reference  # stamp matches: reused
 
 
+def test_build_mined_takes_a_workspace_bump(tmp_path: Path) -> None:
+    case = build_mined(make_repo(tmp_path, "w", FIX, {"packages/core/package.json": '{"d": 2}\n'}), root=tmp_path)
+    assert case.reference == {"src/a.js": "new\n"}
+
+
 def test_build_mined_takes_yarn_v1(tmp_path: Path) -> None:
     case = build_mined(make_repo(tmp_path, "y", FIX, lock="yarn.lock"), root=tmp_path)
     assert (case.repo_dir / "yarn.lock").read_text().startswith("# yarn lockfile v1")
@@ -91,7 +96,7 @@ def test_build_mined_takes_yarn_v1(tmp_path: Path) -> None:
         ({"src/a.js": None}, None, "a patch can only write files"),
         ({"test/a.test.js": "t2\n"}, None, "tests only"),
         ({"src/a.vue": "v\n"}, None, "may not write"),
-        (FIX, {".github/workflows/ci.yml": "x\n"}, "besides package.json and the lockfile"),
+        (FIX, {".github/workflows/ci.yml": "x\n"}, "besides package.json files and the lockfile"),
     ],
 )
 def test_build_mined_refuses_out_of_scope(tmp_path: Path, fix: Mapping[str, str | None],
