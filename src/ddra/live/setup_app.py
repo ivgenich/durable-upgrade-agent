@@ -1,8 +1,13 @@
 """`ddra-setup-app <owner/repo>`: create the GitHub App from a manifest in two browser clicks.
 
 It serves a one-button page on 127.0.0.1, GitHub creates the App and redirects back with a one-time code, and the
-code is exchanged for the App's id, slug and private key. The key goes to ~/.config/ddra/app.pem (mode 0600) and is
+code is exchanged for the App's id, slug, private key and webhook secret. The key goes to ~/.config/ddra/app.pem
+(mode 0600) and is never printed. The settings ddra-serve and ddra-live read (DDRA_GITHUB_APP_ID, _APP_SLUG,
+_PRIVATE_KEY_PATH, DDRA_WEBHOOK_SECRET) go to ~/.config/ddra/ddra.env (mode 0600), which Settings loads; the secret is
 never printed. Then install the App on that one repository only.
+
+With `--webhook-url` (or DDRA_WEBHOOK_URL) the App gets its webhook and the events the service routes. Without
+one, the App has no webhook: enough for ddra-live, which polls.
 
 The local server answers only requests whose Host header is exactly 127.0.0.1:<port>, so a web page that rebinds
 its own DNS name to 127.0.0.1 cannot drive it. An existing app.pem is never overwritten: the check runs before the
@@ -23,7 +28,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from ddra.live.github_app import CONFIG_DIR
+from ddra.core.config import CONFIG_DIR, SETUP_ENV_FILE
 
 PERMISSIONS = {
     "contents": "write",  # one commit on the PR branch
@@ -36,14 +41,34 @@ PERMISSIONS = {
 }
 
 
-def manifest(repo: str, port: int, suffix: str) -> dict[str, object]:
-    return {
+# What github/event_router.py routes. Each needs only a permission above (checks, issues, pull_requests, actions).
+EVENTS = ["check_run", "check_suite", "issue_comment", "pull_request", "pull_request_review", "workflow_run"]
+
+
+def manifest(repo: str, port: int, suffix: str, webhook_url: str | None = None) -> dict[str, object]:
+    m: dict[str, object] = {
         "name": f"ddra-{repo.split('/')[1]}-{suffix}"[:34],
         "url": f"https://github.com/{repo}",
         "redirect_url": f"http://127.0.0.1:{port}/cb",
         "public": False,
         "default_permissions": PERMISSIONS,
     }
+    if webhook_url:
+        m["hook_attributes"] = {"url": webhook_url, "active": True}
+        m["default_events"] = EVENTS
+    return m
+
+
+def settings_env(app: dict[str, object], key_path: Path) -> str:
+    """The ddra.env content for the created App. Holds the webhook secret: written 0600, never printed."""
+    lines = [
+        f"DDRA_GITHUB_APP_ID={app['id']}",
+        f"DDRA_GITHUB_APP_SLUG={app['slug']}",
+        f"DDRA_GITHUB_PRIVATE_KEY_PATH={key_path}",
+    ]
+    if app.get("webhook_secret"):
+        lines.append(f"DDRA_WEBHOOK_SECRET={app['webhook_secret']}")
+    return "# Written by ddra-setup-app. Holds a secret: keep it 0600, never commit it.\n" + "\n".join(lines) + "\n"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -114,13 +139,18 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ddra-setup-app", description=__doc__)
     p.add_argument("repo", help="owner/repo the App is meant for")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument(
+        "--webhook-url",
+        default=os.environ.get("DDRA_WEBHOOK_URL"),
+        help="public URL of ddra-serve's POST /webhooks/github (default: DDRA_WEBHOOK_URL; none: no webhook)",
+    )
     args = p.parse_args(argv)
     secure_dir(CONFIG_DIR)
     if (CONFIG_DIR / "app.pem").exists():
         sys.exit(f"{CONFIG_DIR / 'app.pem'} already exists; move it away first")
 
     state = secrets.token_hex(8)
-    m = manifest(args.repo, args.port, secrets.token_hex(3))
+    m = manifest(args.repo, args.port, secrets.token_hex(3), args.webhook_url)
     _Handler.state = state
     _Handler.host = f"127.0.0.1:{args.port}"
     _Handler.page = (
@@ -143,11 +173,15 @@ def main(argv: list[str] | None = None) -> int:
     pem, installed = save_key(CONFIG_DIR, app["pem"])
     info = {k: app[k] for k in ("id", "slug", "html_url")}
     write_private(CONFIG_DIR / "app.json", json.dumps(info, indent=2) + "\n", exclusive=False)
+    write_private(SETUP_ENV_FILE, settings_env(app, pem), exclusive=False)
     if installed:
         print(f"Created {app['slug']} (id {app['id']}). Key saved to {pem}.")
     else:
         print(f"Created {app['slug']} (id {app['id']}). {CONFIG_DIR / 'app.pem'} appeared meanwhile and was kept;")
         print(f"the new key is at {pem}. Move it to app.pem yourself once you have checked which key you want.")
+    print(f"Settings for ddra-serve and ddra-live written to {SETUP_ENV_FILE} (mode 0600; holds the webhook secret).")
+    if not args.webhook_url:
+        print("No webhook: fine for ddra-live. For ddra-serve, run this again with --webhook-url.")
     print(f"Now install it on {args.repo} ONLY: https://github.com/apps/{app['slug']}/installations/new")
     return 0
 

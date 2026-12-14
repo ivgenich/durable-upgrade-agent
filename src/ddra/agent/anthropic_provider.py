@@ -11,11 +11,14 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 REQUEST_TIMEOUT_S = 300.0
 
 
-def make_client(*, sdk_retries: int = 0) -> anthropic.Anthropic:
+def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropic.Anthropic:
     """The service retries transient errors itself, inside the recorded model step (workflows/model_retry.py), so
     the SDK's own retries are off by default: otherwise one turn could make up to 18 attempts, each a possible
-    charge nobody records. The benchmark has no step-level retry and passes `sdk_retries=2`."""
-    return anthropic.Anthropic(max_retries=sdk_retries, timeout=REQUEST_TIMEOUT_S)
+    charge nobody records. The benchmarks have no step-level retry and pass `sdk_retries=2`.
+
+    `api_key` None: the SDK reads ANTHROPIC_API_KEY from the process environment. The service passes the key from
+    Settings, so a key that is only in `.env` still reaches the SDK."""
+    return anthropic.Anthropic(api_key=api_key, max_retries=sdk_retries, timeout=REQUEST_TIMEOUT_S)
 
 
 _KNOWN_STOPS = {"end_turn", "tool_use", "max_tokens", "refusal", "pause_turn"}

@@ -57,7 +57,8 @@ async def receive(
     x_hub_signature_256: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
     body = await read_capped(request, MAX_BODY)
-    if not settings.webhook_secret or not valid_signature(settings.webhook_secret, body, x_hub_signature_256):
+    secret = settings.webhook_secret.get_secret_value() if settings.webhook_secret else ""
+    if not secret or not valid_signature(secret, body, x_hub_signature_256):
         raise HTTPException(401, "bad signature")
     payload = json.loads(body)
     new = await run_in_threadpool(

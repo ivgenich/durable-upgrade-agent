@@ -32,6 +32,7 @@ class Runtime:
     # Per-run limits (Settings.budget_usd_per_run / max_llm_calls / max_tool_calls). A round reads them through
     # a recorded step, so a restart with other settings does not change a run already in progress.
     budget_usd_per_run: float = 2.0
+    budget_usd_per_day: float | None = None  # all runs together, last 24 hours; None: no such cap
     max_llm_calls: int = 25
     max_tool_calls: int = 60
 

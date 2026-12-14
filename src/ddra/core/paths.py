@@ -1,7 +1,8 @@
 """Where the service and the bench keep local working files (snapshots, run output).
 
 DDRA_WORK_DIR overrides the default `./.cache`, so an installed package never writes inside site-packages.
-Read straight from the environment for now; it belongs in Settings as `work_dir`.
+The service and ddra-live read it through Settings.work_dir (so `.env` applies); the benchmark CLIs read the
+environment variable here.
 """
 
 import os

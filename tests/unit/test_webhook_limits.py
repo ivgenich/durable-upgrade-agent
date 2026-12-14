@@ -6,6 +6,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from ddra.app import webhooks
 from ddra.app.webhooks import read_capped
@@ -19,7 +20,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(webhooks, "MAX_BODY", 100)
     app = FastAPI()
     app.include_router(webhooks.router)
-    app.dependency_overrides[webhooks.get_settings] = lambda: Settings.model_construct(webhook_secret="s")
+    app.dependency_overrides[webhooks.get_settings] = lambda: Settings.model_construct(webhook_secret=SecretStr("s"))
     app.dependency_overrides[webhooks.get_conn] = lambda: None
     with TestClient(app) as c:
         yield c

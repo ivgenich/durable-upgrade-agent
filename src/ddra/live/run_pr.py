@@ -1,7 +1,9 @@
-"""`ddra-live <owner/repo> <pr>`: run one real PR end to end with the real model, approve-first, never merging.
+"""`ddra-live <owner/repo> <pr>`: run one real PR end to end with the real model, never merging.
 
 Waits on GitHub by polling (no webhook endpoint needed for a demo). Safe to stop and start again: the run resumes.
-Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
+Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environment, `.env`, then
+~/.config/ddra/ddra.env): App, model, effort, push policy (approve_first unless DDRA_PUSH_POLICY=auto), limits and
+work dir. Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
 """
 
 import argparse
@@ -12,8 +14,7 @@ from dbos import DBOS, SetWorkflowID
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
-from ddra.core.paths import work_dir
-from ddra.live.github_app import clients, load_app
+from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
 from ddra.storage import runs
 from ddra.storage.db import apply_schema, connect
@@ -32,9 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=settings.model, help="default: DDRA_MODEL")
     p.add_argument("--poll-s", type=float, default=20.0)
     args = p.parse_args(argv)
+    api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
 
-    app_id, bot = load_app()
-    github = clients(app_id)
+    github, bot = app_from(settings)
     pull = github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
     with connect(args.database_url) as conn:
         apply_schema(conn)
@@ -48,15 +49,17 @@ def main(argv: list[str] | None = None) -> int:
         run_id = run.run_id
     runtime.configure(
         runtime.Runtime(
-            provider=AnthropicProvider(make_client(), model=args.model),
+            provider=AnthropicProvider(make_client(api_key=api_key), model=args.model, effort=settings.effort),
             prices=load_prices(),
             database_url=args.database_url,
             github=github,
-            work_dir=work_dir("live"),
+            work_dir=settings.work_dir.expanduser() / "live",
             image=NODE_IMAGE,
+            push_policy=settings.push_policy,
             bot_login=bot,
             wait_poll_s=args.poll_s,
             budget_usd_per_run=settings.budget_usd_per_run,
+            budget_usd_per_day=settings.budget_usd_per_day,
             max_llm_calls=settings.max_llm_calls,
             max_tool_calls=settings.max_tool_calls,
         )

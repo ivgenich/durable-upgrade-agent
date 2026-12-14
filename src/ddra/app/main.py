@@ -1,6 +1,9 @@
 """The webhook service as one process: HTTP intake, inbox drain loop and the DBOS workflows.
 
-`uv run ddra-serve` or `uvicorn ddra.app.main:app`. Tests call create_app() with a stub engine.
+`uv run ddra-serve`, or `uvicorn --factory ddra.app.main:create_app`. Importing this module reads no settings:
+the app is built by the factory when the server starts, and a missing setting fails there with one clear error.
+`uvicorn ddra.app.main:app` still works (the module attribute is built on first access). Tests call create_app()
+with a stub engine.
 """
 
 import asyncio
@@ -13,7 +16,7 @@ from ddra.app import webhooks
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.runtime_factory import build_runtime
-from ddra.core.config import Settings
+from ddra.core.config import Settings, require_service
 from ddra.publish.ledger import Conn
 from ddra.sandbox.sweep import sweep
 from ddra.storage.db import apply_schema, connect
@@ -37,6 +40,8 @@ def create_app(
     sweeper: Callable[[Conn], object] = sweep,
 ) -> FastAPI:
     cfg = settings or Settings()
+    if engine is None:
+        require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
     eng = engine or DBOSEngine(cfg, runtime_factory)
     drainer = Drainer(cfg.database_url, eng, drain_interval_s)
 
@@ -65,4 +70,8 @@ def create_app(
     return app
 
 
-app = create_app()
+def __getattr__(name: str) -> FastAPI:
+    """`ddra.app.main:app` for plain `uvicorn ddra.app.main:app`: built on first access, never at import."""
+    if name == "app":
+        return create_app()
+    raise AttributeError(name)

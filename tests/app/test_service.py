@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from ddra.app.drainer import Drainer
 from ddra.app.main import create_app
@@ -58,7 +59,7 @@ def _db_url(conn: Conn) -> str:
 @pytest.fixture
 def service(conn: Conn) -> Iterator[Service]:
     engine = StubEngine()
-    settings = Settings(database_url=_db_url(conn), webhook_secret=SECRET)
+    settings = Settings(database_url=_db_url(conn), webhook_secret=SecretStr(SECRET))
     app = create_app(settings, engine=engine, drain_interval_s=60.0, sweeper=lambda _conn: None)
     with TestClient(app) as client:
         assert engine.launched
