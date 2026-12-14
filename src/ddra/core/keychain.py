@@ -4,14 +4,21 @@ Each secret is a generic password with service "ddra" and the account set to its
 `security find-generic-password -s ddra -a <name> -w`. The item is created by the `security` tool itself
 (`ddra-mac secrets set`), so the same tool reads it later without a Keychain prompt.
 
-Values never reach argv, a log line or an error message: a write sends its command on `security -i`'s stdin with the
-value as hex (`-X`), and every error text is masked first. A value with a newline (the App's PEM key) is stored as
-`b64:<base64>`, because `security -w` prints such data as hex instead of text.
+Values never reach argv, a log line or an error message. A write sends one command line on `security -i`'s stdin
+with the value stored as `b64:<base64>`: one token with no space or quote, and no newline (`security -w` would print
+a multi-line value as hex). `security -i` reads at most 4095 bytes per line and runs the rest of a longer line as a
+second command (measured on macOS 27 with read-only `find-generic-password` probes: a 4095-byte line runs as one
+command, 4096 splits). A cut line would store a truncated value, and `-U` would overwrite a good item with it. So a
+command line longer than LINE_MAX is refused before anything is sent: a 2048-bit PEM (GitHub App keys) makes a line
+of about 2,300 bytes; a 4096-bit PEM does not fit. After a write the item is read back and compared by SHA-256, so
+any truncation fails loudly. Error text is masked: every run of MASK_MIN characters taken from the value, in any of
+its encodings, is replaced.
 
 Every call goes through an injected runner, so tests never touch a real Keychain.
 """
 
 import base64
+import hashlib
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +37,8 @@ NAMES: dict[str, str] = {
 NOT_FOUND = 44  # `security` exits 44 when the item is not in the keychain
 B64_PREFIX = "b64:"
 MASK = "***"
+MASK_MIN = 8  # the shortest piece of a secret that is masked in error text
+LINE_MAX = 4000  # security -i splits lines past 4095 bytes (see above); keep a margin
 
 
 @dataclass(frozen=True)
@@ -51,12 +60,33 @@ def run_security(argv: list[str], stdin: bytes | None) -> Ran:
     return Ran(done.returncode, done.stdout, done.stderr)
 
 
+def _forms(value: str) -> list[str]:
+    """The value in every encoding that could show up in `security`'s output."""
+    raw = value.encode()
+    b64 = base64.b64encode(raw).decode()
+    stored = B64_PREFIX + b64
+    return [value, stored, b64, raw.hex(), stored.encode().hex()]
+
+
 def mask(text: str, *values: str) -> str:
-    """`text` with every non-empty value (and each of its lines, for a multi-line key) replaced by ***."""
-    pieces = {v for value in values if value for v in (value, *value.splitlines()) if len(v.strip()) >= 4}
-    for piece in sorted(pieces, key=len, reverse=True):
-        text = text.replace(piece, MASK)
-    return text
+    """`text` with every run of at least MASK_MIN characters that occurs in a value (or its base64 or hex form)
+    replaced by ***: a cut-off piece of a key is masked as well as the whole key."""
+    forms = [f for v in values if v for f in _forms(v)]
+    if not forms:
+        return text
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        n = 0
+        while i + n < len(text) and any(text[i : i + n + 1] in f for f in forms):
+            n += 1
+        if n >= MASK_MIN:
+            out.append(MASK)
+            i += n
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def check_name(name: str) -> str:
@@ -82,25 +112,32 @@ def read(name: str, run: Runner = run_security) -> str | None:
 
 
 def stored_form(value: str) -> str:
-    """What goes into the Keychain: the value itself, or `b64:<base64>` when it has a newline or other control
-    characters (which `security -w` would print as hex)."""
-    if value.isprintable():
-        return value
+    """What goes into the Keychain: `b64:<base64>`, one token that `security -i` cannot split or misquote.
+    (Items stored as plain text by an earlier version still read back as they are.)"""
     return B64_PREFIX + base64.b64encode(value.encode()).decode()
 
 
 def write(name: str, value: str, run: Runner = run_security) -> None:
-    """Add or update the item. The value goes over stdin as hex: never on argv, where `ps` would show it."""
+    """Add or update the item, then read it back and compare. The value goes over stdin, never on argv (where
+    `ps` would show it), on one line no longer than LINE_MAX."""
     if not value:
         raise KeychainError("refusing to store an empty value")
     stored = stored_form(value)
-    hex_value = stored.encode().hex()
-    command = f"add-generic-password -U -s {SERVICE} -a {check_name(name)} -X {hex_value}\n"
-    done = run(["security", "-i"], command.encode())
+    command = f"add-generic-password -U -s {SERVICE} -a {check_name(name)} -w {stored}"
+    if len(command.encode()) > LINE_MAX:
+        raise KeychainError(
+            f"{name} is too long to store through `security -i` ({len(value.encode())} bytes; at most about "
+            f"{(LINE_MAX - 80) * 3 // 4} fit). Nothing was written."
+        )
+    done = run(["security", "-i"], (command + "\n").encode())
     err = done.stderr.decode(errors="replace").strip()
     if done.returncode != 0 or err:
-        detail = mask(err + " " + done.stdout.decode(errors="replace"), value, stored, hex_value).strip()
+        detail = mask(err + " " + done.stdout.decode(errors="replace"), value).strip()
         raise KeychainError(f"security could not store {name} (exit {done.returncode}): {detail[:300]}")
+    back = read(name, run)
+    if back is None or hashlib.sha256(back.encode()).digest() != hashlib.sha256(value.encode()).digest():
+        got = "nothing" if back is None else f"{len(back.encode())} bytes"
+        raise KeychainError(f"{name} did not read back as written ({got}, expected {len(value.encode())} bytes)")
 
 
 def apply(settings: Settings, run: Runner = run_security) -> Settings:

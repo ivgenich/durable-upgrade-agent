@@ -78,11 +78,17 @@ def _layout() -> launchd.Layout:
     )
 
 
-def _read_secret(stdin: TextIO) -> str:
-    """From a terminal: getpass (no echo). From a pipe or file (`< app.pem`): all of it."""
-    if stdin.isatty():
-        return getpass.getpass("value (not shown): ").strip()
-    return stdin.read().strip()
+MULTI_LINE = frozenset({"github-private-key"})  # a PEM: read from a file, never typed
+
+
+def _read_secret(name: str, stdin: TextIO) -> str:
+    """From a pipe or file (`< app.pem`): everything up to EOF. From a terminal: getpass (no echo), which reads one
+    line, so a multi-line secret is refused there instead of being stored cut after its first line."""
+    if not stdin.isatty():
+        return stdin.read().strip()
+    if name in MULTI_LINE:
+        raise SystemExit(f"{name} has several lines: pass it from the file, `ddra-mac secrets set {name} < key.pem`")
+    return getpass.getpass("value (not shown): ").strip()
 
 
 def _summary(settings: Settings) -> report.Summary:
@@ -133,7 +139,7 @@ def main(
                 found = keychain.read(name, security) is not None
                 write(f"{name}: {'stored' if found else 'missing'}\n")
             return 0
-        keychain.write(args.name, _read_secret(stdin or sys.stdin), security)
+        keychain.write(args.name, _read_secret(args.name, stdin or sys.stdin), security)
         write(f"{args.name}: stored in the Keychain (service {keychain.SERVICE})\n")
         return 0
     if cmd in ("backup", "restore", "drill"):
