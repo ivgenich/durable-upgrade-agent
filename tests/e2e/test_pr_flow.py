@@ -74,7 +74,11 @@ def world(conn: Conn, tmp_path: Path, script: list[Turn]) -> Iterator[tuple[Fake
     try:
         yield fake, conn
     finally:
-        DBOS.destroy()
+        # A failed test can leave its run waiting (for CI, say). Cancel it, so DBOS does not keep it alive after the
+        # per-test database is dropped (it would retry the lost connection for many minutes at interpreter exit).
+        for wf in DBOS.list_workflows(status=["PENDING", "ENQUEUED"], load_input=False, load_output=False):
+            DBOS.cancel_workflow(wf.workflow_id, cancel_children=True)
+        DBOS.destroy(workflow_completion_timeout_sec=10)
 
 
 def _until(what: str, cond: Callable[[], bool], timeout: float = 240) -> None:
@@ -141,12 +145,18 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert ours_left == []
 
 
-def test_a_conflicting_pr_is_handed_over_before_the_push(world: tuple[FakeGitHub, Conn]) -> None:
-    """Live 2026-12-14 (ddra-scratch#7): GitHub runs no CI on a PR with merge conflicts, so a push could only end as
-    no_ci. The run reads the conflict before the push and hands over with its own reason and next step."""
+@pytest.mark.parametrize("when", ["before_push", "after_push"])
+def test_a_conflicting_pr_ends_as_merge_conflict(world: tuple[FakeGitHub, Conn], when: str) -> None:
+    """Live 2026-12-14 (ddra-scratch#7): GitHub runs no CI on a PR with merge conflicts, so the run ended no_ci.
+    before_push: the conflict is known before the push, so nothing is pushed. after_push: the conflict comes with our
+    push (the fake then queues no CI and shows `mergeable` null on the next read, like GitHub); the CI wait reads the
+    PR again before it would end no_ci."""
     fake, conn = world
     pr = fake.repo(REPO).pulls[7]
-    pr.merge_conflict = True
+    if when == "before_push":
+        pr.merge_conflict = True
+    else:
+        pr.conflict_on_next_push = True
     run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
     assert run is not None
     with SetWorkflowID(run.run_id):
@@ -156,11 +166,13 @@ def test_a_conflicting_pr_is_handed_over_before_the_push(world: tuple[FakeGitHub
     assert sha is not None
     fake.add_comment(7, f"/ddra approve {sha.group(1)}", user="maintainer", repo=REPO)
     DBOS.send(run.run_id, "approved", WAKE_TOPIC)
-    # Bounded: without the check the run pushes and then waits for CI that never comes.
+    # Bounded, so a broken check fails the test instead of leaving it waiting on CI.
     _until("the run ends", lambda: (r := runs.get(conn, run.run_id)) is not None and r.state.value == "NEEDS_HUMAN", 60)
     result = handle.get_result()
     assert (result["state"], result["reason"]) == ("NEEDS_HUMAN", "merge_conflict"), result
-    assert fake.journal.writes_of("commit") == []
+    pushed = len(fake.journal.writes_of("commit"))
+    assert pushed == (0 if when == "before_push" else 1)
+    assert result.get("commit") == (None if when == "before_push" else fake.repo(REPO).pulls[7].head_sha)
     closed = fake.repo(REPO).comments[7][0].body
     assert closed.startswith(f"<!-- ddra:outcome run={run.run_id} -->\n")
     assert "Next step: The PR has merge conflicts" in closed

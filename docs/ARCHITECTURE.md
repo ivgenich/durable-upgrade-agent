@@ -86,10 +86,13 @@ REPAIRING. Multi-round repair is not built (future work).
 
 **The outcome on GitHub.** When a run that posted a proposal ends, any ending, an outcome section is put on top
 of the proposal comment: the end state, its reason code, one fixed plain-language next step for that reason
-(`approval/next_steps.py`; a unit test checks every reason code the workflow can end with has its own line), our
+(`approval/next_steps.py`; a unit test checks that every reason an outcome comment can carry has its own line; the
+verification and preflight reasons end a run before any proposal, so they never get an outcome comment), our
 commit sha (if any), and that `/ddra approve` and `/ddra reject` are no longer read (`approval/outcome.py`,
 `workflows/outcome_steps.py`). Its first line is the marker `<!-- ddra:outcome run=<run_id> -->` with the exact run
-id, as the proposal marker writes it (ddra-5 replaced the `/` with `_`; the reconcile still recognises that form). The proposal itself (diff
+id. (The proposal marker writes the run id unfiltered; the outcome marker filters it to `[A-Za-z0-9_.:/-]`, which
+leaves every run id ddra creates unchanged, so the two match. ddra-5 also replaced the `/` with `_`; the reconcile
+still recognises that form.) The proposal itself (diff
 and hash) stays below it unchanged; only a proposal past GitHub's 65,536-character limit loses its tail. The edit is a GitHub write, so it goes through
 the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row means done; otherwise the step reads
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
@@ -106,16 +109,19 @@ override the maintainer's choice. The CI and review waits read the PR on every p
 push also ends the run `NEEDS_HUMAN auto_merge_enabled`, with the outcome on the comment. The service cannot stop
 GitHub from merging in that window: if CI is already green when auto-merge is armed, GitHub may merge before the
 next poll (20 s) sees it. A PR with merge conflicts (REST `mergeable: false` or `mergeable_state: "dirty"`) gets no
-`pull_request` CI from GitHub, so the same read ends the run `NEEDS_HUMAN merge_conflict` instead of pushing. A
-`mergeable` of null (GitHub still computing) is not read as a conflict.
+`pull_request` CI from GitHub, so the same read ends the run `NEEDS_HUMAN merge_conflict` instead of pushing.
+GitHub computes `mergeable` lazily and shows null until it is done (after the head or the base moves): the PR is
+then read again after a 3 s durable pause, at most 3 reads in all. Still unknown, the run pushes as before.
 
 **CI must settle.** A first all-green (or "no checks") CI read is confirmed by a second read after a durable pause
 (`Runtime.ci_settle_s`, 120 s), so a check that registers within 120 s of the first read (a workflow chained by
 `workflow_run`, an external status) shows as pending instead of letting the run move on. A check that registers
 later is not caught. If nothing at all is registered for our commit after the pause, the repo has no CI for it and
 the run ends `NEEDS_HUMAN no_ci` at once rather than waiting 6 hours: with no CI result, a human must judge the
-commit (we do not move to the review wait as if CI had passed). If that poll's PR read shows a merge conflict, the
-reason is `merge_conflict` instead of `no_ci` (found live on 2026-12-14, `results/live/ddra-scratch-2026-12-14.json`).
+commit (we do not move to the review wait as if CI had passed). Before ending `no_ci` the run reads the PR again
+(our push made GitHub compute `mergeable` anew, so earlier reads may show null; up to 3 reads, 3 s apart): a
+conflict ends `merge_conflict` instead (found live on 2026-12-14, `results/live/ddra-scratch-2026-12-14.json`); still
+unknown ends `no_ci` with `mergeable: unknown` in the run's audit data.
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
@@ -303,9 +309,10 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-5"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-6"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
-settle read for "no checks", the auto-merge read in the waits, the outcome edit retried). DBOS uses this to decide which saved workflows a process
+settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
+GitHub still computes `mergeable`, before the push and before ending `no_ci`). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 

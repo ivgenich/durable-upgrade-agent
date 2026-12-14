@@ -6,6 +6,7 @@ head+patch from scratch + integrity and risk gates) -> AWAITING_APPROVAL (approv
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,8 @@ CI_DEADLINE_S = 6 * 3600.0
 REVIEW_DEADLINE_S = 14 * 24 * 3600.0
 PUBLISH_UNKNOWN_DEADLINE_S = 24 * 3600.0  # keep reconciling an unclear publish this long, then hand over
 PUBLISH_BACKOFF_S = (30.0, 60.0, 120.0, 300.0, 900.0)
+MERGEABLE_READS = 3  # PR reads while GitHub still computes `mergeable` (null), before deciding without it
+MERGEABLE_RETRY_S = 3.0
 
 
 def _work_dir(run_id: str) -> Path:
@@ -220,7 +223,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if ci["state"] == "merge_conflict":  # no CI because GitHub cannot run it on a conflicting PR
         return _end(run_id, State.NEEDS_HUMAN, "merge_conflict", commit=ours)
     if ci["state"] == "none":  # nothing registered for our commit after the settle pause: nothing to wait for
-        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours)
+        unknown = {"mergeable": "unknown"} if ci.get("mergeable") == "unknown" else {}  # conflict not ruled out
+        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours, **unknown)
     if ci["state"] != "success":
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
@@ -241,9 +245,9 @@ def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
     """Why not to push now, read fresh before the push. GitHub auto-merge on the PR would merge our commit as soon
     as CI is green, with no human review of the PR: we hand over instead of pushing (and do not switch it off for
     the maintainer, which would need a write and override their choice). A PR with merge conflicts gets no CI from
-    GitHub, so a push would only end as no_ci: we hand over before pushing. (`conflict` is absent from a PR read
-    recorded by an older version, and reads as no conflict.)"""
-    current = durable_retry.github(lambda: s.pr_head_step(repo, number))
+    GitHub, so a push would only end as no_ci: we hand over before pushing. Still unknown after MERGEABLE_READS
+    reads, we push as before: the CI wait reads it again before it would end no_ci."""
+    current = _mergeable_known(lambda: durable_retry.github(lambda: s.pr_head_step(repo, number)))
     if current["state"] != "open":
         return State.CANCELLED, "pr_closed"
     if current.get("auto_merge"):
@@ -251,6 +255,18 @@ def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
     if current.get("conflict"):  # GitHub would run no CI on our commit: the conflict is a human's to resolve
         return State.NEEDS_HUMAN, "merge_conflict"
     return None
+
+
+def _mergeable_known(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Read the PR, and again after a durable pause while GitHub still computes `mergeable` (conflict None), at
+    most MERGEABLE_READS reads. Returns the last read; its `conflict` may still be None."""
+    pull = read()
+    for _ in range(MERGEABLE_READS - 1):
+        if pull.get("conflict", False) is not None:  # a read without the key (a stub) counts as known
+            break
+        DBOS.sleep(MERGEABLE_RETRY_S)
+        pull = read()
+    return pull
 
 
 def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
@@ -304,10 +320,16 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
             # durable pause (always taken, so the recorded step sequence does not depend on the configured length).
             DBOS.sleep(runtime.current().ci_settle_s)
             ci = s.ci_step(repo, ours)
+        if ci["state"] == "none":
+            # GitHub runs no CI on a PR with merge conflicts. Our push made GitHub compute `mergeable` again, so the
+            # read above may show it unknown: read the PR fresh (and again while unknown) before deciding no_ci.
+            fresh = _mergeable_known(lambda: s.pr_head_step(repo, number))
+            if fresh.get("conflict"):
+                return {"state": "merge_conflict"}
+            if fresh.get("conflict", False) is None:
+                return {**ci, "mergeable": "unknown"}
     except TRANSIENT:
         return None
-    if ci["state"] == "none" and pull.get("conflict"):  # this poll's PR read: no CI because the PR conflicts
-        return {"state": "merge_conflict"}
     return ci if ci["state"] in ("success", "failure", "none") else None
 
 
