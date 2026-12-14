@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from ddra.github.checkout import CheckoutError, checkout, extract
+from ddra.github.checkout import CheckoutError, checkout, extract, is_complete
+from ddra.sandbox.canonical_tree import CanonicalTree
 
 
 def _tar(entries: list[tuple[str, bytes | None, str]]) -> bytes:
@@ -64,3 +65,13 @@ def test_oversized_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("ddra.github.checkout.MAX_ARCHIVE_BYTES", 10)
     with pytest.raises(CheckoutError):
         extract(_tar([("o-r-abc/a.txt", b"1" * 100, "file")]), tmp_path / "t")
+
+
+def test_the_checkout_marker_is_not_part_of_the_tree(tmp_path: Path) -> None:
+    def fetch(repo: str, sha: str) -> bytes:
+        return _tar([("o-r-abc/package.json", b"{}", "file"), ("o-r-abc/src/a.js", b"1", "file")])
+
+    target = checkout(fetch, "o/r", "abc", tmp_path / "t")
+    assert CanonicalTree.from_dir(target).list_files() == ["package.json", "src/a.js"]
+    assert is_complete(target, "abc")
+    assert not is_complete(target, "def")

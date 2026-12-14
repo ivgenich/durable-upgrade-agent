@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from ddra.github.checkout import MARKER, checkout
+from ddra.github.checkout import checkout, marker_file
 
 
 def _archive() -> bytes:
@@ -56,8 +56,8 @@ def test_two_threads_checking_out_the_same_wiped_folder_both_succeed(tmp_path: P
         assert errors == []
         assert fetched == ["abc"]  # the second caller found the first one's complete checkout under the lock
         assert (dest / "src" / "f49.js").read_text() == "file 49"
-        assert (dest / MARKER).read_text() == "abc"
-        leftovers = [p.name for p in dest.parent.iterdir() if p.name not in ("head", "head.lock")]
+        assert marker_file(dest).read_text() == "abc"
+        leftovers = [p.name for p in dest.parent.iterdir() if p.name not in ("head", "head.lock", "head.ddra-checkout")]
         assert leftovers == []
 
 
@@ -69,7 +69,7 @@ def test_an_incomplete_folder_and_a_killed_staging_are_replaced(tmp_path: Path) 
     (tmp_path / ".head.x.y.partial").mkdir()  # another target's name: not ours to remove
     checkout(lambda _r, _s: _archive(), "o/r", "abc", dest)
     assert not (dest / "src" / "half.js").exists()
-    assert (dest / MARKER).read_text() == "abc"
+    assert marker_file(dest).read_text() == "abc"
     assert not (tmp_path / ".head.dead1234.partial").exists()
     assert (tmp_path / ".head.x.y.partial").exists()
 
