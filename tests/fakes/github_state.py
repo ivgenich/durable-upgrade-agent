@@ -33,6 +33,7 @@ class PullRequest:
     auto_merge: bool = False  # GitHub auto-merge armed by a maintainer
     state: str = "open"  # open | closed
     id: int = 0  # GitHub's global PR id; 0 means "derive from the number" (rest_shapes.pull)
+    created_at: str = ""  # set by FakeGitHub.seed_pr
 
 
 @dataclass

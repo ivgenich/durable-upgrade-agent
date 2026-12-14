@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     ingest: Ingest = "webhook"
     repos: str = ""  # comma list of owner/name, read in poll mode
     poll_s: float = Field(default=180.0, ge=10)
+    # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
+    # ran against this database (app/poller.py). A PR that already has a run is still followed.
+    poll_start_max_age_h: float = Field(default=72.0, gt=0)
     # How long a sandbox call waits for Docker Desktop after `open -a Docker` (sandbox/docker_host.py).
     docker_start_s: float = Field(default=120.0, gt=0)
     # runc: Docker's default. runsc: gVisor for the check containers; Docker must have it registered.

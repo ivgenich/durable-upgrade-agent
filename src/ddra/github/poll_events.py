@@ -9,9 +9,11 @@ polling the same state again gives the same ids, which the inbox stores once.
 - A comment is an `issue_comment` per (comment id, updated_at); a review a `pull_request_review` per review id.
 - A completed check suite on one of our commits is a `check_suite` per (suite id, updated_at).
 - Armed auto-merge and a closed PR are `pull_request` "auto_merge_enabled" and "closed", which wake the run.
+- A bot PR opened before the poller's cut-off (app/poller.py) gives no event unless it already has a run.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from ddra.github.event_router import UPDATE_BOTS
@@ -33,11 +35,32 @@ def _pull_request(repo: str, pr: dict[str, Any], action: str, version: str) -> P
     return PollEvent(f"poll:{action}:{pr['id']}:{version}", "pull_request", payload)
 
 
-def from_open_pulls(repo: str, pulls: list[dict[str, Any]]) -> list[PollEvent]:
-    """Events for the open PRs an update bot opened: one per head, plus one when auto-merge is armed."""
+def _created(pr: dict[str, Any]) -> datetime | None:
+    raw = pr.get("created_at")
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")) if raw else None
+    except ValueError:
+        return None
+
+
+def from_open_pulls(
+    repo: str,
+    pulls: list[dict[str, Any]],
+    *,
+    not_before: datetime | None = None,
+    watched: frozenset[int] = frozenset(),
+) -> list[PollEvent]:
+    """Events for the open PRs an update bot opened: one per head, plus one when auto-merge is armed.
+
+    A PR opened before `not_before` gives no event unless it already has a run in flight (`watched`): turning poll
+    mode on must not start a paid run on every old bump PR in the repo. A PR with no creation time counts as old."""
     out: list[PollEvent] = []
     for pr in pulls:
         if (pr.get("user") or {}).get("login") not in UPDATE_BOTS:
+            continue
+        created = _created(pr)
+        too_old = not_before is not None and (created is None or created < not_before)
+        if too_old and int(pr["number"]) not in watched:
             continue
         head = str(pr["head"]["sha"])
         out.append(_pull_request(repo, pr, "opened", head))

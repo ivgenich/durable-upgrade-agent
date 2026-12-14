@@ -65,7 +65,12 @@ def create_app(
     poller = None
     if cfg.ingest == "poll":
         poller = Poller(
-            cfg.database_url, cfg.repo_list, poll_clients(cfg), interval_s=cfg.poll_s, nudge=lambda: drainer.nudge()
+            cfg.database_url,
+            cfg.repo_list,
+            poll_clients(cfg),
+            interval_s=cfg.poll_s,
+            nudge=lambda: drainer.nudge(),
+            start_max_age_h=cfg.poll_start_max_age_h,
         )
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
 
@@ -84,12 +89,12 @@ def create_app(
             # as the periodic passes do.
             await asyncio.to_thread(drainer.resume_active)
             drainer.start()
+            await asyncio.to_thread(beats.beat, started=True)  # first: it records the first start poll mode reads
+            beats.start()
             if poller is not None:
                 await poller.catch_up()  # everything still open on GitHub, before the first wait
                 drainer.nudge()
                 poller.start()
-            await asyncio.to_thread(beats.beat, started=True)
-            beats.start()
             yield
         finally:
             await beats.stop()

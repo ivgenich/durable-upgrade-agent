@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +31,10 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 
 @pytest.fixture
 def served(conn: Conn, fake: FakeGitHub) -> Iterator[tuple[TestClient, StubEngine]]:
+    # The service first ran a day ago; the Mac then slept while the bump PR was opened.
+    heartbeat.beat(conn, version="ddra-5", ingest="poll", started=True)
+    conn.execute("UPDATE service_heartbeat SET first_started_at = now() - interval '1 day'")
+    conn.commit()
     engine = StubEngine()
     settings = Settings(database_url=db_url(conn), ingest="poll", repos=REPO, poll_s=3600)
     app = create_app(
@@ -83,3 +87,23 @@ def test_the_service_starts_while_docker_is_down(conn: Conn, fake: FakeGitHub) -
     )
     with TestClient(app):
         assert engine.launched
+
+
+def test_the_age_limit_setting_reaches_the_poller(conn: Conn, fake: FakeGitHub) -> None:
+    """DDRA_POLL_START_MAX_AGE_H: with a 1-hour limit, a bump PR opened 2 hours ago gets no run at start."""
+    heartbeat.beat(conn, version="ddra-5", ingest="poll", started=True)
+    conn.execute("UPDATE service_heartbeat SET first_started_at = now() - interval '1 day'")
+    conn.commit()
+    fake.repo(REPO).pulls[4].created_at = (datetime.now(UTC) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    engine = StubEngine()
+    settings = Settings(database_url=db_url(conn), ingest="poll", repos=REPO, poll_s=3600, poll_start_max_age_h=1)
+    app = create_app(
+        settings,
+        engine=engine,
+        drain_interval_s=3600.0,
+        sweeper=lambda _conn: None,
+        poll_clients=lambda _cfg: lambda _repo: GitHubClient(fake.client()),
+    )
+    with TestClient(app):
+        time.sleep(0.5)
+    assert engine.started == []

@@ -43,3 +43,9 @@ def last(conn: Conn, name: str = NAME) -> Beat | None:
     assert isinstance(started_at, datetime)
     assert isinstance(pid, int)
     return Beat(beat_at, float(str(age)), started_at, pid, str(version), str(ingest))
+
+
+def first_started(conn: Conn, name: str = NAME) -> datetime | None:
+    """When this service first ran against this database (kept across restarts), or None if it never has."""
+    row = conn.execute("SELECT first_started_at FROM service_heartbeat WHERE name = %s", (name,)).fetchone()
+    return row[0] if row and isinstance(row[0], datetime) else None

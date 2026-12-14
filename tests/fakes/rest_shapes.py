@@ -64,7 +64,9 @@ def pull(repo: Repo, pr: PullRequest) -> dict[str, Any]:
         "id": pr.id or 900_000 + pr.number,
         "number": pr.number,
         "state": pr.state,
-        "updated_at": head.date if head else None,  # the fake's PRs change only when their head moves
+        "updated_at": head.date if head else None,
+        "created_at": pr.created_at
+        or (head.date if head else None),  # the fake's PRs change only when their head moves
         "title": pr.title,
         "html_url": f"{WEB}/{repo.full_name}/pull/{pr.number}",
         "user": user(pr.author),

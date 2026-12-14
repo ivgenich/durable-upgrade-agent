@@ -5,13 +5,14 @@ on our commit wake the run, conditional requests come back 304, and a rate limit
 """
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from ddra.app.drainer import Drainer
 from ddra.app.poller import Poller
 from ddra.github.client import GitHubClient
+from ddra.storage import heartbeat
 from ddra.storage.db import Conn
 from tests.fakes import FakeGitHub, github_state
 from tests.helpers import db_url
@@ -57,7 +58,8 @@ class Setup:
     def cycle(self) -> int:
         """One poll pass and one drain pass, as the service does them. Returns how many new inbox rows."""
         stored = self.poller.poll_once().stored
-        self.drainer.run_once()
+        while self.drainer.run_once():  # a pass handles at most 100 deliveries
+            pass
         return stored
 
 
@@ -165,3 +167,95 @@ def test_a_rate_limit_backs_the_repo_off_for_retry_after(setup: Setup) -> None:
     setup.clock.now += 2
     assert setup.cycle() == 1
     assert len(setup.engine.started) == 1
+
+
+def _iso(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_more_than_one_page_of_open_prs_is_read(setup: Setup) -> None:
+    """GitHub lists open PRs newest first, 100 per page: a bot PR on page 2 still gets its run."""
+    for n in range(100, 230):
+        setup.gh.seed_pr(REPO, number=n, branch=f"feature-{n}", author="octocat", title="Human PR")
+    setup.gh.seed_pr(REPO, number=500, branch="dependabot/npm_and_yarn/late-2.0.0")  # 132nd: on page 2
+    setup.cycle()
+    assert sorted(r.split(":")[3] for r in setup.engine.started) == ["500", "7"]
+    assert len(setup.gh.journal.requests_to("rest.list_pulls")) == 2
+
+
+def test_an_approval_after_more_than_100_comments_still_wakes_the_run(setup: Setup) -> None:
+    setup.cycle()
+    run_id = setup.engine.started[0]
+    for i in range(130):
+        setup.gh.add_comment(7, f"chatter {i}", user="someone")
+    setup.cycle()
+    woken = len(setup.engine.woken)
+    setup.gh.add_comment(7, "/ddra approve abc123", user="maintainer")
+    assert setup.cycle() == 1
+    assert setup.engine.woken[woken:] == [run_id]
+
+
+def test_comments_are_listed_from_the_newest_one_already_seen(setup: Setup) -> None:
+    setup.cycle()
+    setup.gh.add_comment(7, "first", user="someone")
+    setup.cycle()
+    newest = setup.gh.repo(REPO).comments[7][-1].created_at
+    setup.cycle()
+    last = [r for r in setup.gh.journal.requests if r.route == "rest.list_comments"][-1]
+    assert last.path.endswith("/issues/7/comments")
+    since = setup.poller._comments_since[setup.engine.started[0]]
+    assert since == newest
+
+
+def test_reviews_past_the_first_page_are_read(setup: Setup) -> None:
+    setup.cycle()
+    for _ in range(105):
+        setup.gh.add_review(7, "COMMENTED")
+    setup.cycle()
+    woken = len(setup.engine.woken)
+    setup.gh.add_review(7, "APPROVED")
+    assert setup.cycle() == 1
+    assert setup.engine.woken[woken:] == setup.engine.started
+
+
+def test_one_failing_pr_does_not_hide_the_others(setup: Setup) -> None:
+    setup.gh.seed_pr(REPO, number=9, branch="dependabot/npm_and_yarn/other-2.0.0")
+    setup.cycle()
+    assert len(setup.engine.started) == 2
+    run_9 = next(r for r in setup.engine.started if ":9:" in r)
+    setup.gh.faults.fail_before_apply("rest.list_reviews", status=404, at_match=1)  # PR 7's reviews: a 404
+    setup.gh.add_comment(9, "/ddra approve abc", user="maintainer")
+    setup.cycle()
+    assert run_9 in setup.engine.woken
+    assert setup.poller.poll_once().skipped == []
+
+
+def test_bot_prs_older_than_the_cut_off_get_no_run(setup: Setup) -> None:
+    pr = setup.gh.repo(REPO).pulls[7]
+    pr.created_at = _iso(datetime.now(UTC) - timedelta(hours=73))
+    setup.cycle()
+    assert setup.engine.started == []
+    pr.created_at = _iso(datetime.now(UTC) - timedelta(hours=71))
+    setup.cycle()
+    assert len(setup.engine.started) == 1
+
+
+def test_bot_prs_opened_before_the_first_start_get_no_run(setup: Setup, conn: Conn) -> None:
+    heartbeat.beat(conn, version="ddra-5", ingest="poll", started=True)  # first start: now
+    setup.gh.repo(REPO).pulls[7].created_at = _iso(datetime.now(UTC) - timedelta(hours=1))
+    setup.cycle()
+    assert setup.engine.started == []
+    setup.gh.seed_pr(REPO, number=11, branch="dependabot/npm_and_yarn/late-1.0.0")
+    setup.gh.repo(REPO).pulls[11].created_at = _iso(datetime.now(UTC) + timedelta(minutes=1))
+    setup.cycle()
+    assert [r.split(":")[3] for r in setup.engine.started] == ["11"]
+
+
+def test_an_old_pr_that_already_has_a_run_is_still_followed(setup: Setup) -> None:
+    setup.cycle()
+    run_id = setup.engine.started[0]
+    pr = setup.gh.repo(REPO).pulls[7]
+    pr.created_at = _iso(datetime.now(UTC) - timedelta(days=30))
+    setup.gh.push_external(pr.head_ref)  # Dependabot rebases: a new head on the old PR
+    setup.cycle()
+    assert run_id in setup.engine.woken  # the run hears of the new head and hands over to its successor

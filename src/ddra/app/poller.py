@@ -6,8 +6,14 @@ Every DDRA_POLL_S seconds, for each repo in DDRA_REPOS, the poller lists:
 - a PR with an active run that is no longer open, to see that it was closed.
 
 It writes each as a synthetic delivery into the same `webhook_inbox` (github/poll_events.py: deterministic ids, so
-the existing dedup and router work unchanged) and asks the drainer for a pass. Lists use ETags (github/conditional.py).
-A rate limit (403/429) backs that repo off for the Retry-After time; other errors skip the repo for this pass.
+the existing dedup and router work unchanged) and asks the drainer for a pass. Lists use ETags and are read page by
+page (github/conditional.py). Comments are listed from the newest one already seen (`since` moves forward), so a
+long PR thread never hides a new `/ddra approve`. A rate limit (403/429) backs that repo off for the Retry-After
+time. Any other error on one PR's lists is logged and that PR skipped for this pass; the repo's other PRs go on.
+
+Old PRs: a bump PR opened more than DDRA_POLL_START_MAX_AGE_H hours ago (default 72), or before the service first
+ran against this database, never gets a run from polling. Switching poll mode on must not start a paid run on
+every old bump PR. A PR that already has a run is still followed. Start an old one by hand with `ddra-live`.
 
 The first pass runs at once when the service starts (the catch-up): a Mac that slept or rebooted loses nothing,
 because everything still open on GitHub is listed again and the inbox drops what it has already seen.
@@ -19,14 +25,14 @@ import logging
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from ddra.github import poll_events
 from ddra.github.client import GitHubClient
 from ddra.github.conditional import ConditionalCache
 from ddra.github.errors import GitHubError, RateLimitedError
 from ddra.github.poll_events import PollEvent
-from ddra.storage import inbox, poll_targets
+from ddra.storage import heartbeat, inbox, poll_targets
 from ddra.storage.db import Conn, connect
 
 log = logging.getLogger(__name__)
@@ -53,7 +59,12 @@ class Poller:
         interval_s: float,
         nudge: Callable[[], None] = lambda: None,
         clock: Callable[[], float] = time.monotonic,
+        start_max_age_h: float = 72.0,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._max_age = timedelta(hours=start_max_age_h)
+        self._wall = wall
+        self._comments_since: dict[str, str] = {}  # run id -> updated_at of the newest comment seen
         self._url = database_url
         self._repos = repos
         self._clients = clients
@@ -72,6 +83,13 @@ class Poller:
         if result.stored:
             self._nudge()
         return result
+
+    def not_before(self, conn: Conn) -> datetime:
+        """The cut-off for starting runs: the later of (now - max age) and the service's first start."""
+        cutoff = self._wall() - self._max_age
+        first = heartbeat.first_started(conn)
+        conn.commit()
+        return cutoff if first is None else max(cutoff, first)
 
     def _poll_repo(self, conn: Conn, repo: str, result: PassResult) -> None:
         if self.backoff_until.get(repo, 0.0) > self._clock():
@@ -94,23 +112,40 @@ class Poller:
     def _events(self, conn: Conn, repo: str) -> Iterator[PollEvent]:
         """Yielded list by list and stored as they come: a rate limit half-way keeps what was already stored."""
         gh = self._clients(repo)
-        pulls = self.cache.get(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)
-        yield from poll_events.from_open_pulls(repo, pulls)
+        watched = poll_targets.active(conn, repo)
+        not_before = self.not_before(conn)
+        pulls = self.cache.get_all(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)
+        numbers = frozenset(run.pr_number for run in watched)
+        yield from poll_events.from_open_pulls(repo, pulls, not_before=not_before, watched=numbers)
         open_numbers = {int(p["number"]) for p in pulls}
-        watched = poll_targets.active(conn, repo)  # after the PRs are stored: a run they just made is not yet here
-        conn.commit()
         for run in watched:
-            n = run.pr_number
-            if n not in open_numbers:
-                yield from poll_events.from_closed_pull(repo, self.cache.get(gh, f"/repos/{repo}/pulls/{n}"))
-            since = (run.created_at - SINCE_MARGIN).strftime("%Y-%m-%dT%H:%M:%SZ")
-            comments = self.cache.get(gh, f"/repos/{repo}/issues/{n}/comments", since=since, per_page=PER_PAGE)
-            yield from poll_events.from_comments(repo, n, comments)
-            reviews = self.cache.get(gh, f"/repos/{repo}/pulls/{n}/reviews", per_page=PER_PAGE)
-            yield from poll_events.from_reviews(repo, n, reviews)
-            for sha in run.our_commits:
-                suites = self.cache.get(gh, f"/repos/{repo}/commits/{sha}/check-suites", per_page=PER_PAGE)
-                yield from poll_events.from_check_suites(repo, suites.get("check_suites") or [])
+            try:
+                yield from self._run_events(gh, repo, run, open_numbers)
+            except RateLimitedError:
+                raise  # the whole repo backs off
+            except GitHubError as exc:  # one bad PR (a 404 for a gone commit) must not hide the others
+                log.warning("poll %s#%d: %s; skipping this PR for this pass", repo, run.pr_number, exc)
+
+    def _run_events(
+        self, gh: GitHubClient, repo: str, run: poll_targets.Watched, open_numbers: set[int]
+    ) -> Iterator[PollEvent]:
+        n = run.pr_number
+        if n not in open_numbers:
+            yield from poll_events.from_closed_pull(repo, self.cache.get(gh, f"/repos/{repo}/pulls/{n}"))
+        start = (run.created_at - SINCE_MARGIN).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since = max(start, self._comments_since.get(run.run_id, start))
+        comments = self.cache.get_all(gh, f"/repos/{repo}/issues/{n}/comments", since=since, per_page=PER_PAGE)
+        yield from poll_events.from_comments(repo, n, comments)
+        stamps = [str(c.get("updated_at") or c.get("created_at") or "") for c in comments]
+        if newest := max(stamps, default=""):
+            self._comments_since[run.run_id] = max(since, newest)  # GitHub's `since` is inclusive: no gap
+        reviews = self.cache.get_all(gh, f"/repos/{repo}/pulls/{n}/reviews", per_page=PER_PAGE)
+        yield from poll_events.from_reviews(repo, n, reviews)
+        for sha in run.our_commits:
+            suites = self.cache.get_all(
+                gh, f"/repos/{repo}/commits/{sha}/check-suites", key="check_suites", per_page=PER_PAGE
+            )
+            yield from poll_events.from_check_suites(repo, suites)
 
     # ---- the loop ---------------------------------------------------------------------------------
 

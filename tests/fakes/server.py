@@ -123,6 +123,7 @@ class FakeGitHub(ActorsMixin):
         bump = head_files if head_files is not None else {"package.json": '{"dependencies": {"js-yaml": "4.1.0"}}\n'}
         head = self.state.create_commit(r, branch=branch, message="Bump dependency", author=author, additions=bump)
         pr = PullRequest(number=number, head_ref=branch, base_ref=base, head_sha=head.oid, author=author, title=title)
+        pr.created_at = head.date
         r.pulls[number] = pr
         return pr
 

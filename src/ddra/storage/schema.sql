@@ -112,7 +112,9 @@ CREATE TABLE IF NOT EXISTS service_heartbeat (
     name        text PRIMARY KEY,                  -- "serve"
     beat_at     timestamptz NOT NULL DEFAULT now(),
     started_at  timestamptz NOT NULL DEFAULT now(),
+    first_started_at timestamptz NOT NULL DEFAULT now(),  -- never moved: poll mode's cut-off for old PRs
     pid         integer NOT NULL,
     version     text NOT NULL,                     -- APPLICATION_VERSION
     ingest      text NOT NULL                      -- webhook | poll
 );
+ALTER TABLE service_heartbeat ADD COLUMN IF NOT EXISTS first_started_at timestamptz NOT NULL DEFAULT now();

@@ -10,7 +10,7 @@ import httpx
 
 from tests.fakes import rest_shapes as shape
 from tests.fakes.github_state import Repo
-from tests.fakes.wire import Ctx, Handler, json_response, not_found, page_of
+from tests.fakes.wire import Ctx, Handler, json_response, next_page, not_found, page_of
 
 _REPO = r"/repos/(?P<owner>[^/]+)/(?P<repo>[^/]+)"
 
@@ -25,7 +25,7 @@ def list_pulls(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Res
         return not_found()
     wanted = request.url.params.get("state", "open")
     pulls = [pr for _, pr in sorted(repo.pulls.items()) if wanted == "all" or pr.state == wanted]
-    return json_response(200, [shape.pull(repo, pr) for pr in page_of(request, pulls)])
+    return json_response(200, [shape.pull(repo, pr) for pr in page_of(request, pulls)], next_page(request, len(pulls)))
 
 
 def list_check_suites(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
