@@ -99,8 +99,7 @@ import hashlib, json, os, re, sys, urllib.request
 pins = json.loads(os.environ.get("DDRA_SDISTS", "[]"))
 SD, RQ, PREFIX = "@SD@", "@RQ@", "@PREFIX@"
 os.makedirs(SD, exist_ok=True); os.makedirs(RQ, exist_ok=True)
-_COMMENT = re.compile(@COMMENT@)
-_COMMENT_START = _COMMENT
+@COMMENT_AT@
 @LOGICAL_LINES@
 def get(url, accept=None):
     req = urllib.request.Request(url, headers={"Accept": accept} if accept else {})
@@ -143,7 +142,7 @@ with open(os.path.join(SD, "built.txt"), "w") as f:
 """.replace("@SD@", SDIST_DIR)
     .replace("@RQ@", REQ_DIR)
     .replace("@PREFIX@", FILES_PREFIX)
-    .replace("@COMMENT@", repr(reqs._COMMENT.pattern))
+    .replace("@COMMENT_AT@", inspect.getsource(reqs.comment_at))
     .replace("@LOGICAL_LINES@", inspect.getsource(reqs.logical_lines))
 )
 

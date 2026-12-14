@@ -14,8 +14,6 @@ from dataclasses import dataclass
 _NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*")
 _PIN = re.compile(r"^(===?)\s*([A-Za-z0-9][A-Za-z0-9.+!_-]*)\s*$")
 _HASH = re.compile(r"--hash[=\s]+(sha256|sha384|sha512):([0-9a-fA-F]+)")
-_COMMENT = re.compile(r"(^|\s+)#.*$")  # pip's COMMENT_RE
-_COMMENT_START = _COMMENT  # pip uses COMMENT_RE.match (anchored at the start) to decide a line is a comment
 # PEP 440 (the public spec's regex, as packaging has it), case-insensitive: anything else after `==` is not a
 # registry version. pip reads `six==1.16.0.zip` as a local archive path, not a pin.
 _PEP440 = re.compile(
@@ -59,6 +57,19 @@ def normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def comment_at(line: str) -> int:
+    """Where pip's COMMENT_RE `(^|\\s+)#.*$` would start its match in `line`, or -1: the whitespace run before the
+    first `#` that starts the line or follows whitespace. A linear scan (the regex backtracks quadratically on
+    long runs of whitespace)."""
+    run = 0
+    for i, ch in enumerate(line):
+        if ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return run if i > 0 else 0
+        if not ch.isspace():
+            run = i + 1
+    return -1
+
+
 def logical_lines(text: str) -> list[str]:
     """Lines as pip 25.0.1 / 26.3 read them (`pip._internal.req.req_file.preprocess`): first continuations are
     joined (a line ending in `\\` is joined with the next, except a line that is a comment: a comment never
@@ -69,8 +80,9 @@ def logical_lines(text: str) -> list[str]:
     joined: list[str] = []
     pending: list[str] = []
     for line in text.splitlines():
-        if not line.endswith("\\") or _COMMENT_START.match(line):
-            if _COMMENT_START.match(line):
+        is_comment = comment_at(line) == 0
+        if not line.endswith("\\") or is_comment:
+            if is_comment:
                 line = " " + line
             if pending:
                 pending.append(line)
@@ -84,7 +96,8 @@ def logical_lines(text: str) -> list[str]:
         joined.append("".join(pending))
     out = []
     for line in joined:
-        line = _COMMENT.sub("", line).strip()
+        at = comment_at(line)
+        line = (line[:at] if at >= 0 else line).strip()
         if line:
             out.append(line)
     return out

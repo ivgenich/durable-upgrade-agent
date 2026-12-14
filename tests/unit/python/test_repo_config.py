@@ -230,9 +230,8 @@ def test_the_build_runs_offline_from_the_fetched_files_only() -> None:
 
 def test_the_build_cannot_write_the_venv_and_installs_only_after_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
     from ddra.ecosystems.python import sandbox as py_sandbox
-    from ddra.sandbox.docker_runner import Completed, RunSpec
-
     from ddra.sandbox import volumes
+    from ddra.sandbox.docker_runner import Completed, RunSpec
 
     seen: list[RunSpec] = []
 
@@ -280,7 +279,7 @@ def test_the_built_wheels_must_match_the_pins(tmp_path: Path, files: list[str], 
 
 def test_the_fetch_script_reads_lines_with_the_audits_parser() -> None:
     namespace: dict[str, Any] = {}
-    start = sdists.FETCH_SCRIPT.index("_COMMENT = ")
+    start = sdists.FETCH_SCRIPT.index("def comment_at(")
     end = sdists.FETCH_SCRIPT.index("def get(")
     exec("import re\n" + sdists.FETCH_SCRIPT[start:end], namespace)  # noqa: S102 - our own constant
     text = "# note \\\n-e ./evil\nsix==1.16.0 \\\n  --hash=sha256:aa\n"
@@ -455,3 +454,15 @@ def test_a_bump_in_a_nested_file_of_a_project_without_hashes_needs_a_hash(
     out = pre(tmp_path, base, {**base, "deps/base.txt": "six==1.17.0\n"})
     assert out["findings"] == ["missing_integrity"]
     assert out["details"][0].startswith("deps/base.txt: six==1.17.0: no --hash")
+
+
+def test_the_linear_comment_scan_matches_pips_regex() -> None:
+    import random
+    import re
+
+    pip_comment = re.compile(r"(^|\s+)#.*$")  # pip._internal.req.req_file.COMMENT_RE (25.0.1, 26.3)
+    rng = random.Random(7)  # noqa: S311 - a fixed corpus, not secrets
+    for _ in range(20_000):
+        line = "".join(rng.choice(" \t#ab\\\u00a0\x1f") for _ in range(rng.randint(0, 12)))
+        m = pip_comment.search(line)
+        assert reqs.comment_at(line) == (m.start() if m else -1), repr(line)

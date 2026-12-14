@@ -61,6 +61,7 @@ class Reason(StrEnum):
     PYTHON_CONFIG_CHANGED = "python_config_changed"  # pip.conf, uv.toml, .python-version, [tool.uv] changed
     MODULE_STUBBED = "module_stubbed"  # sys.modules[...] = ... or a monkeypatch that replaces a module
     PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
+    TEST_RUNNER_PATCHED = "test_runner_patched"  # TestCase, builtins, pytest or a trace hook changed from code
     TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
     PYTHON_UNREADABLE = "python_unreadable"  # a patched .py file too big, too deep or not parseable: a human reads it
     REPO_CONFIG_INVALID = "repo_config_invalid"  # .github/ddra.toml on the base branch cannot be used

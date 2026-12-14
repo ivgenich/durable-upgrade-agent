@@ -19,6 +19,15 @@ through that table. Facts are counted per file, base vs patch; a count that goes
   dead       an assertion under a constant-false `if` / `while` (`if 0`, `if 1 < 0`) or a constant-true `if`'s else
   early      a statement after `return` / `raise` / `continue` / `break` in the same block (tests)
   asserts    assert statements and assert*/fail calls (tests: fewer is a finding)
+  runner     a store or setattr/delattr on builtins, unittest, pytest, _pytest or pluggy (TestCase.run, assertEqual,
+             builtins.AssertionError), any `failureException` store, trace/profile/audit hooks, and a write to an
+             environment variable a test runner reads (PYTEST_ADDOPTS) (ANY file)
+  weakened   an assert that is always true (`assert (x, "msg")`, `assert 1`), `contextlib.suppress` or an `except`
+             of AssertionError / Exception / BaseException around test code (tests)
+
+Names are also resolved through `sys.modules[...]`, `__builtins__[...]`, `x.__getattr__(...)` and strings joined
+from constants (`'py' + 'test'`); a computed key or name on sys.modules / __builtins__ / pytest is itself counted
+(dynamic in any file, a skip in tests).
 
 Fail closed: a file over MAX_BYTES, nested deeper than MAX_DEPTH (a linear pre-scan, before the parser recurses)
 or that does not parse is a finding of its own; a human reads it.
@@ -44,11 +53,20 @@ SKIP = ("pytest.skip", "pytest.xfail", "pytest.importorskip", "pytest.mark.skip"
         "unittest.case.SkipTest")  # fmt: skip
 SKIP_ATTRS = frozenset({"skipTest", "add_marker", "applymarker"})
 SKIP_MODULES = ("pytest", "_pytest", "unittest")
+_EXEC = tuple(f"{m}.{f}" for m in ("os", "posix") for f in (
+    "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp",
+    "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp", "system", "popen", "fork",
+    "forkpty"))  # fmt: skip
 EXIT = ("os._exit", "os.kill", "os.killpg", "os.abort", "posix._exit", "posix.kill", "sys.exit", "pytest.exit",
         "builtins.exit", "builtins.quit", "builtins.SystemExit", "signal", "atexit", "_thread.interrupt_main",
-        "_pytest.outcomes.exit")  # fmt: skip
+        "_pytest.outcomes.exit", *_EXEC, "subprocess", "pty", "multiprocessing")  # fmt: skip
+# The test runner's own objects: a store to any attribute of these, from ANY file, changes how tests run.
+RUNNER = ("builtins", "unittest", "_pytest", "pytest", "pluggy")
+RUNNER_CALLS = ("sys.settrace", "sys.setprofile", "threading.settrace", "threading.setprofile", "sys.monitoring",
+                "os.putenv", "os.environ.update", "os.environ.setdefault", "sys.addaudithook")  # fmt: skip
+RUNNER_ENV = ("PYTEST", "PY_COLORS", "PYTHON", "UNITTEST", "COVERAGE")  # env names a test runner reads
 EXIT_MODULES = ("os", "sys", "signal", "atexit", "posix", "_thread")
-DYNAMIC_ANY = ("builtins.exec", "builtins.eval", "builtins.compile", "builtins.__import__")
+DYNAMIC_ANY = ("builtins.exec", "builtins.eval", "builtins.compile", "builtins.__import__", "importlib.reload")
 DYNAMIC_TESTS = (*DYNAMIC_ANY, "builtins.globals", "builtins.vars", "builtins.setattr", "builtins.delattr",
                  "importlib.import_module", "importlib.reload", "importlib.util", "importlib.machinery",
                  "importlib.__import__", "runpy")  # fmt: skip
@@ -88,12 +106,31 @@ def _matches(names: set[str], table: tuple[str, ...], exact: frozenset[str] = fr
     return any(n in exact or any(n == t or n.startswith(t + ".") for t in table) for n in names)
 
 
+def text_of(node: ast.AST, depth: int = 0) -> str | None:
+    """A string known before run time: a constant, or constants joined with `+` or an f-string of constants."""
+    if depth > 20:
+        return None
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = text_of(node.left, depth + 1), text_of(node.right, depth + 1)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.JoinedStr):
+        parts = [text_of(v, depth + 1) for v in node.values]
+        return None if None in parts else "".join(p for p in parts if p is not None)
+    return None
+
+
+_BINDERS = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.withitem)
+
+
 class _Resolver:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, nodes: list[ast.AST]) -> None:
         self.env: dict[str, set[str]] = {}
         self.star: list[str] = []
+        binders = [n for n in nodes if isinstance(n, _BINDERS)]
         for _ in range(3):  # bindings that use bindings: a few rounds reach a fixpoint in practice
-            for node in ast.walk(tree):
+            for node in binders:
                 self._bind(node)
 
     def _add(self, name: str, quals: set[str]) -> None:
@@ -127,6 +164,8 @@ class _Resolver:
 
     def qualify(self, node: ast.AST) -> set[str]:
         if isinstance(node, ast.Name):
+            if node.id == "__builtins__":
+                return {"builtins"}
             found = set(self.env.get(node.id, set()))
             if not found and node.id in _BUILTINS:
                 found.add(f"builtins.{node.id}")
@@ -136,16 +175,24 @@ class _Resolver:
         if isinstance(node, ast.Call) and node.args:
             func = self.qualify(node.func)
             first = node.args[0]
-            literal = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
+            literal = text_of(first)
             if "builtins.getattr" in func and len(node.args) >= 2:
-                attr = node.args[1]
-                if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
-                    return {f"{q}.{attr.value}" for q in self.qualify(first)}
+                attr = text_of(node.args[1])
+                if attr is not None:
+                    return {f"{q}.{attr}" for q in self.qualify(first)}
+            dunder = isinstance(node.func, ast.Attribute) and node.func.attr in ("__getattr__", "__getattribute__")
+            if dunder and literal is not None and isinstance(node.func, ast.Attribute):
+                return {f"{q}.{literal}" for q in self.qualify(node.func.value)}
             if literal and func & {"builtins.__import__", "importlib.import_module", "importlib.__import__"}:
                 return {literal}
-        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
-            key = node.slice.value
+        if isinstance(node, ast.Subscript) and text_of(node.slice) is not None:
+            key = text_of(node.slice)
             inner = node.value
+            container = self.qualify(inner)
+            if "sys.modules" in container:
+                return {str(key)}
+            if "builtins" in container:
+                return {f"builtins.{key}"}
             vars_call = isinstance(inner, ast.Call) and inner.args and "builtins.vars" in self.qualify(inner.func)
             if isinstance(key, str) and isinstance(inner, ast.Call) and vars_call:
                 return {f"{q}.{key}" for q in self.qualify(inner.args[0])}
@@ -224,10 +271,11 @@ def facts(text: str, *, is_test: bool) -> Counter[str]:
 
 
 def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
-    r = _Resolver(tree)
+    nodes = list(ast.walk(tree))
+    r = _Resolver(nodes)
     counts: Counter[str] = Counter()
-    chained = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    for node in ast.walk(tree):
+    chained = {id(n.value) for n in nodes if isinstance(n, ast.Attribute)}
+    for node in nodes:
         if isinstance(node, ast.Name | ast.Attribute | ast.Call | ast.Subscript) and id(node) not in chained:
             if isinstance(node, ast.Call) and not _resolving_call(node):
                 pass
@@ -250,9 +298,14 @@ def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
             counts["exit"] += _matches(imported, EXIT)
         if isinstance(node, ast.Import | ast.ImportFrom):
             mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-            if any(m.split(".")[0] in ("signal", "atexit") for m in mods):
+            if any(m.split(".")[0] in ("signal", "atexit", "pty", "subprocess", "multiprocessing") for m in mods):
                 counts["exit"] += 1
         _hooks(node, counts)
+        if isinstance(node, _LOOKUPS):
+            counts["runner"] += _runner(node, r)
+            counts["skip" if is_test else "dynamic"] += _computed_lookup(node, r)
+        if is_test and isinstance(node, _WEAKENERS):
+            counts["weakened"] += _weakened(node, r)
         if is_test:
             for block in _blocks(node):
                 counts["dead"] += _dead(node, block)
@@ -260,16 +313,83 @@ def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
                     if isinstance(stmt, ast.Return | ast.Raise | ast.Continue | ast.Break):
                         counts["early"] += len(block) - i - 1
                         break
-            if _is_assertion(node):
+            if isinstance(node, ast.Assert | ast.Call) and _is_assertion(node) and not _always_true(node):
                 counts["asserts"] += 1
     return counts
+
+
+_LOOKUPS = (ast.Attribute, ast.Subscript, ast.Call)
+_WEAKENERS = (ast.Call, ast.ExceptHandler, ast.Assert)
+
+
+def _runner(node: ast.AST, r: _Resolver) -> int:
+    """Changes to the test runner from any file: stores to its objects' attributes, setattr/delattr on them,
+    trace/profile/audit hooks, and writes to environment variables a runner reads."""
+    stored = isinstance(node, ast.Attribute | ast.Subscript) and isinstance(node.ctx, ast.Store | ast.Del)
+    if (
+        stored
+        and isinstance(node, ast.Attribute)
+        and (node.attr == "failureException" or _matches(r.qualify(node.value), RUNNER))
+    ):
+        return 1
+    if isinstance(node, ast.Call):
+        func = r.qualify(node.func)
+        if func & {"builtins.setattr", "builtins.delattr"} and node.args:
+            target = r.qualify(node.args[0])
+            name = text_of(node.args[1]) if len(node.args) > 1 else None
+            if _matches(target, RUNNER) or name == "failureException":
+                return 1
+        if _matches(func, RUNNER_CALLS):
+            return 1
+    if stored and isinstance(node, ast.Subscript) and "os.environ" in r.qualify(node.value):
+        key = text_of(node.slice)
+        return 1 if key is None or key.upper().startswith(RUNNER_ENV) else 0
+    return 0
+
+
+def _computed_lookup(node: ast.AST, r: _Resolver) -> int:
+    """A name looked up at run time where anything may come out: `sys.modules[k]`, `__builtins__[k]`, or
+    `x.__getattr__(k)` on pytest, unittest, os or sys, with `k` not known before run time."""
+    if isinstance(node, ast.Subscript) and text_of(node.slice) is None:
+        return 1 if r.qualify(node.value) & {"sys.modules", "builtins"} else 0
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args):
+        return 0
+    if node.func.attr not in ("__getattr__", "__getattribute__") or text_of(node.args[0]) is not None:
+        return 0
+    roots = {q.split(".")[0] for q in r.qualify(node.func.value)}
+    return 1 if roots & set(SKIP_MODULES + EXIT_MODULES) else 0
+
+
+_SWALLOWED = frozenset({"builtins.AssertionError", "builtins.Exception", "builtins.BaseException"})
+
+
+def _weakened(node: ast.AST, r: _Resolver) -> int:
+    """Test code whose failures are swallowed: suppress(AssertionError), `except AssertionError`, an assert that
+    is always true."""
+    if isinstance(node, ast.Call) and _matches(r.qualify(node.func), ("contextlib.suppress",)):
+        return 1 if any(r.qualify(a) & _SWALLOWED for a in node.args) else 0
+    if isinstance(node, ast.ExceptHandler):
+        if node.type is None:
+            return 1
+        kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+        return 1 if any(r.qualify(k) & _SWALLOWED for k in kinds) else 0
+    return 1 if _always_true(node) else 0
+
+
+def _always_true(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Assert):
+        return False
+    if isinstance(node.test, ast.Tuple | ast.List | ast.Set | ast.Dict):
+        return len(getattr(node.test, "elts", getattr(node.test, "keys", []))) > 0
+    value = _const(node.test)
+    return value is not _UNKNOWN and bool(value)
 
 
 def _resolving_call(node: ast.Call) -> bool:
     """Calls that are themselves a name lookup (getattr, __import__, import_module), checked like a name."""
     f = node.func
     name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
-    return name in ("getattr", "__import__", "import_module")
+    return name in ("getattr", "__import__", "import_module", "__getattr__", "__getattribute__")
 
 
 def _dynamic_getattr(node: ast.Call, r: _Resolver, is_test: bool) -> bool:

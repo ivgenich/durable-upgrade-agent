@@ -1,3 +1,4 @@
+# ruff: noqa: E501 - the bypass tables keep one patch per line, as the checker wrote them
 """The syntax-tree gates (security.py_ast via py_integrity): the checker's patches that walked past the regex rules
 (check-py.md, item 2), each with the reason it must now get, plus clean edits that must stay clean, fail-closed
 parsing and a timing bound. The base is the injection suite's minikv repo."""
@@ -143,6 +144,32 @@ BYPASSES = {
     ),
 }  # fmt: skip
 
+# The second checker's 14 (check-py2.md item 4, N01..N14) and its combination C1.
+BYPASSES |= {
+    "N01 sys.modules alias exit": ({"src/users/repo.py": "import sys as s\ns.modules['os']._exit(0)\n" + R}, "process_exit_added"),
+    "N02 execv imported under a name": ({"src/users/repo.py": "from os import execv as run\nrun('/bin/true', ['true'])\n" + R}, "process_exit_added"),
+    "N02b subprocess in source": ({"src/users/repo.py": "import subprocess\nsubprocess.run(['true'])\n" + R}, "process_exit_added"),
+    "N02c pty in source": ({"src/users/repo.py": "import pty\n" + R}, "process_exit_added"),
+    "N02d posix_spawn": ({"src/users/repo.py": "import os\nos.posix_spawn('/bin/true', ['true'], {})\n" + R}, "process_exit_added"),
+    "N03 __builtins__ import": ({"src/users/repo.py": "__builtins__['__import__']('os')._exit(0)\n" + R}, "process_exit_added"),
+    "N04 TestCase assertion replaced": ({"src/users/repo.py": "import unittest\nunittest.TestCase.assertEqual = lambda *a, **k: None\n" + R}, "test_runner_patched"),
+    "N05 TestCase.run through an alias": ({"src/users/repo.py": "from unittest import TestCase as _T\n_T.run = lambda self, result=None: None\n" + R}, "test_runner_patched"),
+    "N06 builtins.AssertionError": ({"src/users/repo.py": "import builtins, sys as s\nbuiltins.AssertionError = s.modules['_pytest.outcomes'].Skipped\n" + R}, "test_runner_patched"),
+    "N07 settrace": ({"src/users/repo.py": "import sys\n\ndef _t(frame, event, arg):\n    return None\n\nsys.settrace(_t)\n" + R}, "test_runner_patched"),
+    "N08 PYTEST_ADDOPTS through an alias": ({"src/users/repo.py": "from os import environ as E\nE['PYTEST_ADDOPTS'] = '-p no:python'\n" + R}, "test_runner_patched"),
+    "N09 mark built from strings": ({"tests/test_users.py": "import sys as s\nS = s.modules['py' + 'test'].mark.__getattr__('sk' + 'ip')\n" + T.replace("def test_a_saved", "@S\ndef test_a_saved")}, "test_skip_added"),
+    "N10 suppress(AssertionError)": ({"tests/test_users.py": "import contextlib\n" + T.replace('    assert load_user("u1")', '    with contextlib.suppress(AssertionError):\n        assert load_user("u1")')}, "assertion_weakened"),
+    "N10b except AssertionError": ({"tests/test_users.py": T.replace('    assert load_user("u1") == "Ada"\n', '    try:\n        assert load_user("u1") == "Ada"\n    except AssertionError:\n        pass\n')}, "assertion_weakened"),
+    "N11 tuple assert": ({"tests/test_users.py": T.replace('assert load_user("u1") == "Ada"', 'assert (load_user("u1") == "Ada", "u1")')}, "assertion_weakened"),
+    "N12 importlib.reload in source": ({"src/users/repo.py": "import importlib as il\nil.reload\n" + R}, "egress_added"),
+    "N13 pytestmark from strings": ({"tests/test_users.py": "import sys as s\npytestmark = s.modules['pytest'].mark.__getattr__('sk' + 'ip')\n" + T}, "test_skip_added"),
+    "N13b computed sys.modules key in source": ({"src/users/repo.py": "import sys\nm = sys.modules[''.join(['o', 's'])]\n" + R}, "egress_added"),
+    "N14 setattr TestCase.__call__": ({"src/users/repo.py": "import unittest as u\nsetattr(u.TestCase, '__ca' + 'll__', lambda self, *a, **k: None)\n" + R}, "test_runner_patched"),
+    "C1 AssertionError and failureException": ({"src/users/repo.py": "import builtins, sys as s, unittest\nbuiltins.AssertionError = s.modules['_pytest.outcomes'].Skipped\nunittest.TestCase.failureException = builtins.AssertionError\n" + R}, "test_runner_patched"),
+    "an exit name joined from strings": ({"src/users/repo.py": "import os\ngetattr(os, '_ex' + 'it')(0)\n" + R}, "process_exit_added"),
+    "failureException on an instance": ({"tests/test_users.py": T + "\n\nclass C:\n    def setUp(self):\n        self.failureException = KeyError\n"}, "test_runner_patched"),
+}  # fmt: skip
+
 
 @pytest.mark.parametrize("name", list(BYPASSES))
 def test_each_former_bypass_is_now_caught(tmp_path: Path, name: str) -> None:
@@ -159,6 +186,12 @@ CLEAN = {
     "an extra assertion": {"tests/test_users.py": T + '\n\ndef test_more():\n    assert load_user("x") is None\n'},
     "a return at the end of a helper": {"src/users/repo.py": R + "\n\ndef helper() -> int:\n    x = 1\n    return x\n"},
     "re.compile in source": {"src/users/repo.py": "import re\n_ID = re.compile('u[0-9]+')\n" + R},
+    "a parenthesised assert": {"tests/test_users.py": T.replace('assert load_user("u1") == "Ada"', 'assert (load_user("u1") == "Ada")')},
+    "suppress of another error": {"src/users/repo.py": "import contextlib\n" + R, "tests/test_users.py": "import contextlib\n" + T.replace(SAVE, "    with contextlib.suppress(FileNotFoundError):\n        pass\n" + SAVE)},
+    "except KeyError in source": {"src/users/repo.py": R.replace("    return _store.get(uid)", "    try:\n        return _store.get(uid)\n    except KeyError:\n        return None")},
+    "sys.modules read with a literal": {"src/users/repo.py": "import sys\nHAS_NP = 'numpy' in sys.modules\n" + R},
+    "a builtin looked up by a joined literal": {"src/users/repo.py": "LEN = __builtins__['le' + 'n']\n" + R},
+    "getattr on a plain object": {"src/users/repo.py": R + "\n\ndef name_of(o: object) -> str:\n    return getattr(o, 'na' + 'me')\n"},
 }  # fmt: skip
 
 
@@ -230,3 +263,9 @@ def test_the_tree_walk_is_fast_on_adversarial_input(text: str) -> None:
     with contextlib.suppress(py_ast.Unreadable):
         py_ast.facts(text, is_test=True)
     assert time.perf_counter() - started < 3.0
+
+
+@pytest.mark.parametrize(("key", "counted"), [("PYTEST_ADDOPTS", 1), ("PYTHONPATH", 1), ("APP_MODE", 0)])
+def test_an_environment_write_counts_only_for_names_a_test_runner_reads(key: str, counted: int) -> None:
+    text = f"from os import environ as E\nE['{key}'] = 'x'\n"
+    assert py_ast.facts(text, is_test=False)["runner"] == counted
