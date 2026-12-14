@@ -26,8 +26,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "search_code",
         "strict": True,
         "description": (
-            "Regex search over repository source files (not node_modules). Up to 50 matches. Patterns over 200 "
-            "characters are refused; patterns with nested repetition such as (a+)+ are searched as plain text."
+            "Regex search (RE2 syntax) over repository source files (not node_modules). Up to 50 matches. "
+            "Patterns over 200 characters, backreferences and lookaround are refused."
         ),
         "input_schema": _schema({"pattern": _STR}, ["pattern"]),
     },

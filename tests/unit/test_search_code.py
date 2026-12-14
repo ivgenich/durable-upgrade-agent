@@ -1,10 +1,15 @@
+import threading
 import time
 
 import pytest
 
-from ddra.agent.tool_executor import MAX_PATTERN_LEN, execute, unsafe_regex
+from ddra.agent.code_search import MAX_PATTERN_LEN
+from ddra.agent.tool_executor import execute
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.checks import CheckResult
+
+# Each of these backtracks for minutes (or hours) in Python's `re` on a 2,000-character line.
+CATASTROPHIC = [".*.*.*z", ".*.*.*.*.*.*.*.*\x01", "a*a*a*a*a*a*a*a*b", "(a+)+$", "(a|aa)+c", r"(\w+\s?)+$"]
 
 
 def _tree(files: dict[str, bytes]) -> CanonicalTree:
@@ -16,25 +21,38 @@ def _search(tree: CanonicalTree, pattern: str) -> tuple[str, bool]:
     return res.content, res.is_error
 
 
-@pytest.mark.parametrize("pattern", ["(a+)+$", "(a*)*b", "(a|a)*$", "(a|aa)+c", "((ab)*)+", r"(\w+\s?)+$", r"(.)\1"])
-def test_catastrophic_patterns_are_recognised(pattern: str) -> None:
-    assert unsafe_regex(pattern)
+@pytest.mark.parametrize("pattern", CATASTROPHIC)
+def test_catastrophic_pattern_on_long_lines_returns_fast_and_other_threads_run(pattern: str) -> None:
+    lockfile = b'"integrity": "sha512-' + b"a" * 1_980 + b'"\n'
+    tree = _tree({"package-lock.json": lockfile * 200, "src/a.js": b"x" * 2_000 + b"\n"})
+    ticks = 0
+    stop = threading.Event()
 
+    def count() -> None:
+        nonlocal ticks
+        while not stop.is_set():
+            ticks += 1
+            time.sleep(0.01)
 
-@pytest.mark.parametrize("pattern", ["safeLoad", r"yaml\.(safe)?[Ll]oad\(", r"require\(['\"]glob['\"]\)", "[(+*]x"])
-def test_ordinary_patterns_are_regexes(pattern: str) -> None:
-    assert unsafe_regex(pattern) is None
-
-
-def test_redos_pattern_finishes_fast_as_plain_text() -> None:
-    tree = _tree({"src/a.js": b"a" * 5000 + b"!\n" + b"(a+)+$\n"})
+    other = threading.Thread(target=count)
+    other.start()
     start = time.monotonic()
-    out, is_error = _search(tree, "(a+)+$")
-    assert time.monotonic() - start < 1
+    try:
+        _, is_error = _search(tree, pattern)
+    finally:
+        elapsed = time.monotonic() - start
+        stop.set()
+        other.join()
+    assert elapsed < 3
     assert not is_error
-    assert out.startswith("(pattern searched as plain text")
-    assert "src/a.js:2:" in out
-    assert "src/a.js:1:" not in out
+    assert ticks >= elapsed / 0.01 / 4  # the other thread was not starved of the GIL
+
+
+@pytest.mark.parametrize("pattern", [r"(.)\1", r"(?P<n>x)(?P=n)", "foo(?=bar)", "(?<!a)b", "(?!x)y"])
+def test_backtracking_only_features_are_a_tool_error(pattern: str) -> None:
+    out, is_error = _search(_tree({"a.js": b"foobar\n"}), pattern)
+    assert is_error
+    assert "RE2" in out
 
 
 def test_long_pattern_is_refused() -> None:
@@ -49,7 +67,12 @@ def test_regex_search_still_works() -> None:
     assert out.splitlines() == ["src/a.js:1: yaml.safeLoad(t)", "src/a.js:2: yaml.load(t)"]
 
 
+def test_only_the_start_of_a_long_line_is_searched_and_shown() -> None:
+    out, _ = _search(_tree({"a.js": b"x" * 2_500 + b"needle\nneedle " + b"y" * 500 + b"\n"}), "needle")
+    assert out.splitlines() == ["a.js:2: needle " + "y" * 193]
+
+
 def test_search_stops_at_the_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("ddra.agent.tool_executor.SEARCH_BUDGET_S", -1.0)
+    monkeypatch.setattr("ddra.agent.code_search.SEARCH_BUDGET_S", -1.0)
     out, _ = _search(_tree({"a.js": b"x\n"}), "x")
     assert "results incomplete" in out
