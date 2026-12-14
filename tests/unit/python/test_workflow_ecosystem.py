@@ -61,6 +61,30 @@ def test_a_uv_preflight_runs_pytest_everywhere(monkeypatch: pytest.MonkeyPatch, 
     assert flow["verify"] == ["python -m pytest -q"] * 3
 
 
+def test_the_repo_test_command_and_allowed_builds_reach_every_check(
+    monkeypatch: pytest.MonkeyPatch, flow: dict[str, Any]
+) -> None:
+    pins = [["docopt", "0.6.2", ["sha256:" + "d" * 64], ""]]
+    pre = {"findings": [], "advisory": [], "bumps": [["httpx", "0.27.0", "0.28.1"]], "ecosystem": "pip",
+           "test_cmd": "python -B scripts/ci-unittest.py", "sdists": pins}  # fmt: skip
+    monkeypatch.setattr(s, "preflight_step", lambda *a: pre)
+    builds: list[Any] = []
+
+    def verify(key: str, d: str, patch: dict[str, str], cmd: str, *a: Any) -> dict[str, Any]:
+        flow["verify"].append(cmd)
+        builds.append(a)
+        return CHECK
+
+    monkeypatch.setattr(s, "verify_check_step", verify)
+    specs: list[dict[str, Any]] = []
+    _round(monkeypatch, {"outcome": "done", "patch": {"a.py": "eA=="}, "patch_sha256": "x", "final_text": ""}, specs)
+    wf._pr_run(RUN, {})
+    assert specs[0]["test_cmd"] == "python -B scripts/ci-unittest.py"
+    assert specs[0]["sdists"] == pins
+    assert flow["verify"] == ["python -B scripts/ci-unittest.py"] * 3
+    assert [a[-1] for a in builds] == [pins] * 3
+
+
 def test_a_preflight_recorded_before_python_support_stays_npm(
     monkeypatch: pytest.MonkeyPatch, flow: dict[str, Any]
 ) -> None:

@@ -11,7 +11,7 @@ leaves no usage row, so a retry charges nothing twice.
 """
 
 import base64
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +56,7 @@ class RoundSpec:
     max_tool_calls: int | None = None
     unpriced_call_usd: float = FIXED_CALL_USD  # recorded for a call no price applies to (the round then stops)
     ecosystem: str = "npm"  # npm | uv | pip: the prompt and tool texts (ecosystems.dispatch)
+    sdists: list[list[object]] = field(default_factory=list)  # Python: source builds allowed (unchanged from base)
 
 
 def _result(data: dict[str, Any]) -> CheckResult:
@@ -80,12 +81,12 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
     tree = CanonicalTree.from_dir(Path(spec.repo_dir))
     check_same_tree(tree, pin_tree_step(tree.base_digest()))
-    installed = install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir)
+    installed = install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir, spec.sdists)
     if installed["exit_code"] != 0 or installed["snapshot"] is None:
         # A Python package with no wheel is refused, not built (ecosystems.python.sandbox): its own reason.
         reason = "needs_build" if NEEDS_BUILD_MARK in installed["output_tail"] else None
         return {"outcome": "install_failed", "detail": installed["output_tail"], "reason": reason}
-    ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"])
+    ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"], sdists=spec.sdists)
     tree.deps_snapshot = Path(installed["snapshot"])
     counter = {"checks": 0}
 

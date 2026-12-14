@@ -11,6 +11,7 @@ the container's memory limit, so a test that writes without end gets ENOSPC inst
 Postgres shares.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,6 +86,16 @@ def _result(done: Completed, limit: int) -> CheckResult:
     return CheckResult(done.exit_code, done.output[-limit:], done.duration_s, done.timed_out)
 
 
+def install_run(
+    tree: CanonicalTree, *, run_id: str, image: str, snapshot_dir: Path, sdists: Sequence[Sequence[object]] = ()
+) -> CheckResult:
+    """install() for the workflow steps: the allowed source builds are passed only when there are some, so the
+    npm call (and a Python one with nothing to build) stays exactly `install(tree, run_id=, image=, snapshot_dir=)`."""
+    if sdists:
+        return install(tree, run_id=run_id, image=image, snapshot_dir=snapshot_dir, sdists=sdists)
+    return install(tree, run_id=run_id, image=image, snapshot_dir=snapshot_dir)
+
+
 def install(
     tree: CanonicalTree,
     *,
@@ -93,14 +104,17 @@ def install(
     snapshot_dir: Path,
     command: str = INSTALL_CMD,
     timeout_s: int = INSTALL_TIMEOUT_S,
+    sdists: Sequence[Sequence[object]] = (),
 ) -> CheckResult:
     """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot.
     A Python tree (dispatch decided it when the tree was loaded) installs with uv or pip instead; `image` and
     `command` are the npm ones and are not used there."""
     if tree.ecosystem in PYTHON:
         from ddra.ecosystems.python import sandbox as python
+        from ddra.ecosystems.python.sdists import Pin
 
-        return python.install(tree, run_id=run_id, snapshot_dir=snapshot_dir, timeout_s=timeout_s)
+        pins = [Pin.from_list(list(row)) for row in sdists]
+        return python.install(tree, run_id=run_id, snapshot_dir=snapshot_dir, timeout_s=timeout_s, pins=pins)
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")

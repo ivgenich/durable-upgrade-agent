@@ -30,10 +30,12 @@ def check_same_tree(tree: CanonicalTree, recorded_digest: str) -> None:
         raise RebuildError("the rebuilt checkout differs from the tree this round started on")
 
 
-def ensure_snapshot(tree: CanonicalTree, *, run_id: str, image: str, snapshot: str) -> None:
+def ensure_snapshot(
+    tree: CanonicalTree, *, run_id: str, image: str, snapshot: str, sdists: list[list[object]] | None = None
+) -> None:
     """The install already succeeded once (recorded); redo it if its host snapshot was wiped."""
     if Path(snapshot).is_dir():
         return
-    redone = checks.install(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot))
+    redone = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot), sdists=sdists or ())
     if not redone.passed or tree.deps_snapshot is None:
         raise RebuildError(f"re-install after a wiped snapshot failed: {redone.output_tail[-500:]}")

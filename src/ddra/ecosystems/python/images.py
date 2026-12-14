@@ -39,6 +39,11 @@ PYTHON_IMAGES: dict[str, PythonImage] = {
         (3, 13, 18),
         "python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3",
     ),
+    "3.14": PythonImage(
+        "3.14",
+        (3, 14, 11),
+        "python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7",
+    ),
 }
 SUPPORTED = tuple(PYTHON_IMAGES)  # lowest first: the lowest version requires-python allows is chosen
 DEFAULT_PYTHON = "3.12"  # no requires-python anywhere (a plain requirements.txt project)
@@ -47,13 +52,24 @@ UV_IMAGE = f"ghcr.io/astral-sh/uv:{UV_VERSION}@sha256:b22461f453ec935bce4a4c3f81
 BUILD_TIMEOUT_S = 900
 
 
+# The build backend for the one kind of source build allowed (an sdist unchanged from base, built offline; see
+# ecosystems.python.sdists): setuptools, pinned by version and wheel hash, in its own venv in the image.
+BUILD_VENV = "/opt/ddra-build"
+SETUPTOOLS = "setuptools==84.2.1 --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
+
+
 class ImageBuildError(RuntimeError):
     pass
 
 
 def dockerfile(minor: str) -> str:
     base = PYTHON_IMAGES[minor].base
-    return f"FROM {base}\nCOPY --from={UV_IMAGE} /uv /usr/local/bin/uv\n"
+    build = (
+        f"RUN python -m venv {BUILD_VENV} && printf '%s\\n' '{SETUPTOOLS}' > /tmp/build.txt"
+        f" && {BUILD_VENV}/bin/python -m pip install --no-cache-dir --disable-pip-version-check --isolated"
+        " --require-hashes --only-binary=:all: --no-deps -r /tmp/build.txt && rm /tmp/build.txt\n"
+    )
+    return f"FROM {base}\nCOPY --from={UV_IMAGE} /uv /usr/local/bin/uv\n{build}"
 
 
 def tag(minor: str) -> str:

@@ -13,9 +13,15 @@ SUITE = Path(__file__).resolve().parents[3] / "benchmarks" / "synthetic" / "pyth
 CASES = list_cases(SUITE)
 
 
-def test_the_suite_has_three_repairs_and_a_control() -> None:
+def test_the_suite_has_four_repairs_and_a_control() -> None:
     kinds = sorted(c.kind for c in CASES)
-    assert kinds == ["control", "repair", "repair", "repair"]
+    assert kinds == ["control", "repair", "repair", "repair", "repair"]
+
+
+def test_the_configured_case_is_checked_for_shape_only() -> None:
+    case = next(c for c in CASES if c.case_id == "configured_requirements_bump")
+    assert validate(case) == []
+    assert any("source .py files only" in p for p in validate(dataclasses.replace(case, reference={"uv.lock": ""})))
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.case_id)

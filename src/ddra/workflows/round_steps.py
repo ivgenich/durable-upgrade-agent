@@ -58,9 +58,11 @@ def pin_tree_step(digest: str) -> str:
 
 @DBOS.step()
 @traced
-def install_step(run_id: str, repo_dir: str, image: str, snapshot_dir: str) -> dict[str, Any]:
+def install_step(
+    run_id: str, repo_dir: str, image: str, snapshot_dir: str, sdists: list[list[object]] | None = None
+) -> dict[str, Any]:
     tree = CanonicalTree.from_dir(Path(repo_dir))
-    result = checks.install(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot_dir))
+    result = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=Path(snapshot_dir), sdists=sdists or ())
     annotate(exit_code=result.exit_code, timed_out=result.timed_out, duration_s=result.duration_s)
     return {
         "exit_code": result.exit_code,

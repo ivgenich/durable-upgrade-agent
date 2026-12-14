@@ -167,7 +167,7 @@ def test_the_lowest_supported_python_that_fits_is_chosen(spec: str | None, chose
     assert choose_python(spec) == chosen
 
 
-@pytest.mark.parametrize("spec", [">=3.14", "<3.11", "==3.10.*", ">=3.8,<3.10"])
+@pytest.mark.parametrize("spec", [">=3.15", "<3.11", "==3.10.*", ">=3.8,<3.10"])
 def test_requires_python_outside_the_supported_set_is_refused(spec: str) -> None:
     found = detect({"uv.lock": f'version = 1\nrequires-python = "{spec}"\n'.encode()})
     assert isinstance(found, Refusal)

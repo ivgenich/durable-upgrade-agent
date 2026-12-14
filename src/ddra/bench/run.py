@@ -20,6 +20,8 @@ from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import checks as python_checks
+from ddra.ecosystems.python.layout import Layout
 from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
@@ -44,6 +46,17 @@ def _with_hidden(case: Case, tree: CanonicalTree, scratch: Path) -> CanonicalTre
     return graded
 
 
+def _allowed_sdists(case: Case, scratch: Path) -> list[list[object]]:
+    """A case with a `base/` folder (the files the bump changed, as they were before it) gets the service's own
+    preflight answer for which sdists may be built: base = repo/ with base/ laid over it."""
+    if not (case.root / "base").is_dir() or not isinstance(layout := dispatch.classify_dir(case.repo_dir), Layout):
+        return []
+    base = scratch / "preflight-base"
+    shutil.copytree(case.repo_dir, base, dirs_exist_ok=True)
+    shutil.copytree(case.root / "base", base, dirs_exist_ok=True)
+    return python_checks.allowed_sdists(base, case.repo_dir, layout)
+
+
 def run_case(
     case: Case,
     agent: Agent,
@@ -60,8 +73,8 @@ def run_case(
     run_id = f"bench-{case.case_id[:20]}-{secrets.token_hex(3)}"
     started = datetime.now(UTC)
     tree = CanonicalTree.from_dir(case.repo_dir)
-    if tree.ecosystem != "npm" and test_cmd == TEST_CMD:  # a Python case: pytest, in its own pinned image
-        test_cmd = dispatch.test_cmd(tree.ecosystem)
+    if tree.ecosystem != "npm" and test_cmd == TEST_CMD:  # a Python case: its own command (pytest, or ddra.toml)
+        test_cmd = tree.test_cmd
     counter = {"n": 0}
     work_bytes = check_limits.REAL_SUITE_WORK_BYTES if suite == "real" else None  # promptfoo: ~2.5 GB node_modules
 
@@ -72,7 +85,8 @@ def run_case(
         )
 
     try:
-        installed = checks.install(tree, run_id=run_id, image=image, snapshot_dir=work / run_id)
+        builds = _allowed_sdists(case, work / run_id)
+        installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=work / run_id, sdists=builds)
         if not installed.passed:
             raise RuntimeError(f"{case.case_id}: install failed: {installed.output_tail[-500:]}")
         before = run_check()

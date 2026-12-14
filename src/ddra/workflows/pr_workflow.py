@@ -124,7 +124,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         s.ensure_checkout(repo, pr["head"], head_dir)
     pre = durable_retry.github(lambda: s.preflight_step(repo, pr["base_ref"], base_dir, head_dir))
     if pre["findings"]:
-        return _end(run_id, State.NEEDS_HUMAN, pre["findings"][0], findings=pre["findings"])
+        details = {"details": pre["details"]} if pre.get("details") else {}  # Python: the file each one is about
+        return _end(run_id, State.NEEDS_HUMAN, pre["findings"][0], findings=pre["findings"], **details)
     bumps = [Bump(*b) for b in pre["bumps"]]
     if not bumps:
         return _end(run_id, State.NEEDS_HUMAN, "no_bump_in_lockfile")
@@ -132,7 +133,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     s.transition_step(run_id, State.REPAIRING.value, None, {"advisory": pre["advisory"]})
     bump = bumps[0]
     ecosystem = pre.get("ecosystem", "npm")  # outputs recorded before Python support have none: npm
-    test_cmd = dispatch.test_cmd(ecosystem)
+    test_cmd = pre.get("test_cmd") or dispatch.test_cmd(ecosystem)  # the repo's own, from .github/ddra.toml
+    sdists = pre.get("sdists", [])  # source builds allowed: unchanged from base (ecosystems.python.sdists)
     round_result = repair_round(
         {
             "run_id": run_id,
@@ -144,6 +146,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
             "old_version": bump.from_version,
             "new_version": bump.to_version,
             "ecosystem": ecosystem,
+            "sdists": sdists,
         }
     )
     if round_result["outcome"] == "nothing_to_fix":
@@ -157,9 +160,9 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
 
     s.transition_step(run_id, State.VERIFYING.value)
-    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, test_cmd, run_id, "base")
-    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, test_cmd, run_id, "head")
-    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, test_cmd, run_id, "patched")
+    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, test_cmd, run_id, "base", sdists)
+    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, test_cmd, run_id, "head", sdists)
+    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, test_cmd, run_id, "patched", sdists)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
     findings = s.gates_step(
         base_dir,

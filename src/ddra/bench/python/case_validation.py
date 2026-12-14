@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from ddra.bench.case_load import Case, materialize
 from ddra.bench.case_validation import TestRun
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.python.layout import Layout
 
 PROTECTED_PREFIXES = ("vendor/", "tests/")
 PYTEST_TIMEOUT_S = 60.0
@@ -72,8 +73,27 @@ def _expect(problems: list[str], what: str, run: TestRun, *, passed: bool) -> No
         problems.append(f"{what}: expected {'pass' if passed else 'fail'}, got rc={run.returncode}\n{tail}")
 
 
+def _configured_problems(case: Case) -> list[str]:
+    """A case whose repo/ has .github/ddra.toml installs real packages from PyPI, so it is never run on the host:
+    its shape is checked here and its behaviour in Docker (`ddra-bench run --suite synthetic/python`)."""
+    problems: list[str] = []
+    layout = dispatch.classify_dir(case.repo_dir)
+    if not isinstance(layout, Layout) or not layout.configured:
+        problems.append(f"repo/.github/ddra.toml does not give a configured layout: {layout}")
+    if not (case.root / "base").is_dir():
+        problems.append("base/ (the bumped files as they were before the bump) is missing")
+    if not case.hidden_files or case.shallow is None:
+        problems.append("hidden tests and a shallow patch are required")
+    for label, patch in (("reference", case.reference), ("shallow", case.shallow or {})):
+        if any(not p.endswith(".py") or "/tests/" in f"/{p}" for p in patch):
+            problems.append(f"{label} patch must edit source .py files only")
+    return problems
+
+
 def validate(case: Case) -> list[str]:
     """Problems with `case`, empty if it behaves as designed. Runs pytest in temporary copies."""
+    if (case.repo_dir / ".github" / "ddra.toml").is_file():
+        return _configured_problems(case)
     problems = _static_problems(case)
     if problems:
         return problems

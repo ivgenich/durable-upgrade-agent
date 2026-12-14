@@ -63,6 +63,9 @@ class Reason(StrEnum):
     PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
     TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
     PYTHON_UNREADABLE = "python_unreadable"  # a patched .py file too big, too deep or not parseable: a human reads it
+    REPO_CONFIG_INVALID = "repo_config_invalid"  # .github/ddra.toml on the base branch cannot be used
+    REPO_CONFIG_CHANGED = "repo_config_changed"  # the PR changes ddra.toml, the test script or a file it names
+    BUMP_OUTSIDE_TEST_ENV = "bump_outside_test_env"  # a requirements/constraints file the tests do not install
 
 
 @dataclass(frozen=True)

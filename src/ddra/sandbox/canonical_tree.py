@@ -66,9 +66,16 @@ class CanonicalTree:
         self._edits: dict[str, bytes] = {}
         self.deps_snapshot = deps_snapshot
         # The ecosystem decides the write allowlist and which paths read from the install snapshot (dispatch).
-        found = dispatch.classify({p: f.content for p, f in self._base.items() if "/" not in p})
+        read = self._base_bytes
+        found = dispatch.classify({p: f.content for p, f in self._base.items() if "/" not in p}, read=read)
+        self.layout = found
         self.ecosystem = dispatch.ecosystem_of(found)
-        self.write_refusal = dispatch.write_refusal(self.ecosystem)
+        self.test_cmd = dispatch.test_cmd(self.ecosystem, found)  # the repo's own command from .github/ddra.toml
+        self.write_refusal = dispatch.write_refusal_for(found, read)
+
+    def _base_bytes(self, rel: str) -> bytes | None:
+        found = self._base.get(rel)
+        return found.content if found is not None else None  # symlinks are kept apart (_symlinks), never read
 
     @classmethod
     def from_dir(cls, root: Path) -> CanonicalTree:

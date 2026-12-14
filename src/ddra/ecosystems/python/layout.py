@@ -13,13 +13,15 @@ None means "not a Python project" (the npm path decides). The supported Python v
 like every other piece of repository configuration that could start a download.
 """
 
+import posixpath
 import re
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
+from ddra.ecosystems.python import repo_config
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.images import DEFAULT_PYTHON, PYTHON_IMAGES, SUPPORTED
 from ddra.security.reasons import Reason
@@ -43,6 +45,14 @@ class Layout:
     hashed: bool = False  # pip: every requirement line carries --hash
     extras: tuple[str, ...] = ()  # uv: --extra for each
     groups: tuple[str, ...] = ()  # uv: --group for each
+    constraint_files: tuple[str, ...] = ()  # pip, from .github/ddra.toml: -c for each (version pins only)
+    test_argv: tuple[str, ...] = ()  # from .github/ddra.toml; empty = `python -m pytest -q`
+    configured: bool = False  # read from .github/ddra.toml (base branch), not detected
+
+    @property
+    def install_inputs(self) -> tuple[str, ...]:
+        """The files the install reads: a bump anywhere else is outside the tested environment."""
+        return ("uv.lock",) if self.kind == "uv" else (*self.requirement_files, *self.constraint_files)
 
 
 @dataclass(frozen=True)
@@ -152,36 +162,45 @@ def _uv(pyproject: dict[str, Any], lock: dict[str, Any]) -> Layout | Refusal:
     return Layout("uv", python, extras=extras, groups=_declared(pyproject.get("dependency-groups")))
 
 
-def audit_requirements(files: Mapping[str, bytes], names: Iterable[str]) -> Refusal | bool:
+def audit_requirements(
+    read: Callable[[str], bytes | None], names: Iterable[str], constraints: Iterable[str] = ()
+) -> Refusal | bool:
     """Every line of every file pip would read, base and head alike (the whole file is installed, not only what
     a PR changed). Allowed: `name==version` with optional extras, markers and `--hash`, and `-r` / `-c` naming
-    another root file, which is read the same way. Anything else is refused before any install: `-e`, a URL, a
-    path or VCS requirement, and every other option (`--no-binary` in a file overrides our `--only-binary`,
-    `--find-links` / `--no-index` install from the tree, `--index-url` points elsewhere). Returns whether every
-    requirement carries a hash, or the refusal."""
-    hashed, todo, seen = True, list(names), set[str]()
+    another file of the repository (relative to the including file, as pip reads it), which is read the same
+    way. Anything else is refused before any install: `-e`, a URL, a path or VCS requirement, and every other
+    option (`--no-binary` in a file overrides our `--only-binary`, `--find-links` / `--no-index` install from the
+    tree, `--index-url` points elsewhere). Constraints files (`-c`) only limit versions, so they need no hash.
+    Returns whether every requirement (not constraint) carries a hash, or the refusal."""
+    hashed = True
+    todo = [(n, False) for n in names] + [(c, True) for c in constraints]
+    seen: set[str] = set()
     while todo:
-        name = todo.pop()
+        name, is_constraint = todo.pop()
         if name in seen:
             continue
         seen.add(name)
-        for line in reqs.parse(files[name].decode("utf-8", errors="replace")):
+        data = read(name) if repo_config.safe(name) else None
+        if data is None or len(seen) > 50:
+            return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{name}: not a file of the repository (or too many)")
+        for line in reqs.parse(data.decode("utf-8", errors="replace")):
             where = f"{name}: {line.line[:120]!r}"
             if isinstance(line, reqs.OptionLine):
-                if line.option not in reqs.INCLUDE_OPTIONS or line.value not in files or "/" in line.value:
-                    return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: only -r/-c of a root file")
-                todo.append(line.value)
+                if line.option not in reqs.INCLUDE_OPTIONS or line.value.startswith("/") or not line.value:
+                    return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: only -r/-c of a repository file")
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(name), line.value))
+                todo.append((target, is_constraint or line.option in ("-c", "--constraint")))
                 continue
             if line.direct:
                 return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{where}: a URL, path or VCS requirement")
             if line.version is None:
                 return Refusal(Reason.REQUIREMENTS_UNPINNED, f"{where} is not pinned with ==")
-            hashed = hashed and bool(line.hashes)
+            hashed = hashed and (is_constraint or bool(line.hashes))
     return hashed
 
 
 def _pip(files: Mapping[str, bytes], names: list[str], pyproject: dict[str, Any]) -> Layout | Refusal:
-    hashed = audit_requirements(files, names)
+    hashed = audit_requirements(files.get, names)
     if isinstance(hashed, Refusal):
         return hashed
     python = choose_python(_python_spec(pyproject, {}))
@@ -202,10 +221,42 @@ def _nested(paths: Iterable[str]) -> str | None:
     return None
 
 
-def detect(root_files: Mapping[str, bytes], all_paths: Iterable[str] = ()) -> Layout | Refusal | None:
-    """`root_files`: the files at the repo root (name -> bytes). `all_paths`: every repo path (subfolder check)."""
+def _configured(cfg: repo_config.RepoConfig, pyproject: dict[str, Any], read: repo_config.Reader) -> Layout | Refusal:
+    python = cfg.python or choose_python(_python_spec(pyproject, _toml(read(UV_LOCK)) if cfg.uv_lock else {}))
+    if isinstance(python, Refusal):
+        return python
+    if cfg.uv_lock:
+        if refused := _uv_sources(_toml(read(UV_LOCK))):
+            return refused
+        return Layout("uv", python, extras=cfg.extras, groups=cfg.groups, test_argv=cfg.test_argv, configured=True)
+    hashed = audit_requirements(read, cfg.requirements, cfg.constraints)
+    if isinstance(hashed, Refusal):
+        return hashed
+    return Layout(
+        "pip",
+        python,
+        requirement_files=cfg.requirements,
+        hashed=hashed,
+        constraint_files=cfg.constraints,
+        test_argv=cfg.test_argv,
+        configured=True,
+    )
+
+
+def detect(
+    root_files: Mapping[str, bytes], all_paths: Iterable[str] = (), read: repo_config.Reader | None = None
+) -> Layout | Refusal | None:
+    """`root_files`: the files at the repo root (name -> bytes). `all_paths`: every repo path (subfolder check).
+    `read(path)`: any base-tree file, for `.github/ddra.toml` and the files it names (None: no config is read)."""
     names = {n.casefold(): n for n in root_files}
     pyproject = _toml(root_files.get(names.get(PYPROJECT, ""), b""))
+    config = read(repo_config.CONFIG_PATH) if read is not None else None
+    if read is not None and config is not None and "package.json" not in names:
+        try:
+            cfg = repo_config.parse(config, read)
+        except repo_config.ConfigError as exc:
+            return Refusal(Reason.REPO_CONFIG_INVALID, f"{repo_config.CONFIG_PATH}: {exc}")
+        return _configured(cfg, pyproject, read)
     req_names = sorted(n for k, n in names.items() if is_requirements(k))
     locks = sorted(UNSUPPORTED_LOCKS[k] for k in names if k in UNSUPPORTED_LOCKS)
     has_python_deps = bool(req_names or locks or UV_LOCK in names or isinstance(pyproject.get("project"), dict))

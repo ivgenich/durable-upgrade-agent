@@ -10,11 +10,13 @@ proposal cannot show, hidden characters), then the model's refused edits. The JS
 read JS imports only and have no Python twin yet.
 """
 
+import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import pin_files, repo_config, sdists
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.layout import Layout, Refusal
 from ddra.security import attempts, py_integrity, pytest_config, python_bumps, python_lock
@@ -26,26 +28,49 @@ def _read(path: Path) -> bytes:
     return path.read_bytes() if path.is_file() else b""
 
 
+def _config_changes(base: Path, head: Path, base_layout: Layout) -> list[Finding]:
+    """The config file, the test command's files: the PR may change none of them (`repo_config_changed`)."""
+    old, new = _read(base / repo_config.CONFIG_PATH), _read(head / repo_config.CONFIG_PATH)
+    paths = [repo_config.CONFIG_PATH] if old != new else []
+    if base_layout.configured and old == new:
+        cfg = repo_config.parse(old, dispatch.dir_reader(base))
+        paths += [p for p in cfg.script_paths(dispatch.dir_reader(base)) if _read(base / p) != _read(head / p)]
+    detail = "how the tests are installed or run must be the same on both branches"
+    return [Finding(Reason.REPO_CONFIG_CHANGED, p, detail) for p in paths]
+
+
 def preflight(base: Path, head: Path, base_layout: Layout | Refusal | None) -> tuple[list[Finding], list[Bump]]:
     """Findings (any one sends the run to a human) and the bumped packages, for a base whose layout is Python."""
     if isinstance(base_layout, Refusal) or base_layout is None:
         code, detail = (base_layout.code, base_layout.detail) if base_layout else (Reason.NO_PYTHON_LOCKFILE, "")
         return [Finding(code, "", detail)], []
+    if changed_config := _config_changes(base, head, base_layout):
+        return changed_config, []
     head_layout = dispatch.classify_dir(head)
     if isinstance(head_layout, Refusal):  # e.g. the PR adds a non-PyPI source or an option to a requirements file
         return [Finding(head_layout.code, "", f"head: {head_layout.detail}")], []
-    if head_layout != base_layout:
+    # A requirement line that loses its hash is reported below as missing_integrity, not as a layout change.
+    same = head_layout is not None and dataclasses.replace(head_layout, hashed=base_layout.hashed) == base_layout
+    if not same:
         detail = f"base is {base_layout}, head is {head_layout}"
         return [Finding(Reason.LOCKFILE_UNSUPPORTED, "", f"the project layout changed in the PR: {detail}")], []
     findings = pytest_config.check(base, head)
+    inputs = set(base_layout.install_inputs)
+    changed = pin_files.changed(base, head)
+    for rel in changed:
+        if rel not in inputs:
+            detail = f"{rel} changed, but the tests install only {', '.join(sorted(inputs))}"
+            findings.append(Finding(Reason.BUMP_OUTSIDE_TEST_ENV, rel, detail))
+        if rel != "uv.lock":  # every bumped requirements line meets the same registry and hash rules
+            old, new = _read(base / rel).decode(errors="replace"), _read(head / rel).decode(errors="replace")
+            constraints = rel in base_layout.constraint_files or repo_config.is_constraints_name(Path(rel).name)
+            findings += python_lock.check_requirements(rel, old, new, constraints=constraints)
     if base_layout.kind == "uv":
         findings += python_lock.check_uv_lock(_read(base / "uv.lock"), _read(head / "uv.lock"))
         bumps = python_bumps.from_uv_lock(_read(base / "uv.lock"), _read(head / "uv.lock"))
     else:
-        pairs = [(_read(base / n), _read(head / n)) for n in base_layout.requirement_files]
-        for name, (old, new) in zip(base_layout.requirement_files, pairs, strict=True):
-            findings += python_lock.check_requirements(name, old.decode(errors="replace"), new.decode(errors="replace"))
-        bumps = python_bumps.from_requirements(pairs)
+        files = (*base_layout.requirement_files, *base_layout.constraint_files)
+        bumps = python_bumps.from_requirements([(_read(base / n), _read(head / n)) for n in files])
     return findings, bumps
 
 
@@ -56,15 +81,31 @@ def _pinned_names(repo_dir: Path) -> set[str]:
     return {py_integrity.module_name(n) for n in names}
 
 
+def allowed_sdists(base: Path, head: Path, layout: Layout) -> list[list[object]]:
+    """The sdists that may be built (unchanged from base, hashed), as recorded JSON rows."""
+    inputs = (*layout.requirement_files, "uv.lock")
+    pins = sdists.allowed(layout, {n: _read(base / n) for n in inputs}, {n: _read(head / n) for n in inputs})
+    return [p.as_list() for p in pins]
+
+
 def preflight_result(
-    layout: Layout | Refusal, findings: list[Finding], bumps: list[Bump], advisory: list[Any]
+    layout: Layout | Refusal,
+    findings: list[Finding],
+    bumps: list[Bump],
+    advisory: list[Any],
+    sdist_pins: list[list[object]] | None = None,
 ) -> dict[str, Any]:
-    """preflight_step's recorded output. `ecosystem` tells the workflow which test command and prompt to use."""
+    """preflight_step's recorded output. `ecosystem` tells the workflow which prompt to use, `test_cmd` which
+    command runs the tests (the repo's own from .github/ddra.toml, else the default), `sdists` which source
+    builds the install may do. `details` names the file of each finding (shown to the human)."""
     return {
         "findings": [str(f.code) for f in findings],
+        "details": [f"{f.path}: {f.detail}"[:300] for f in findings],
         "advisory": advisory,
         "bumps": [[b.package, b.from_version, b.to_version] for b in bumps],
         "ecosystem": layout.kind if isinstance(layout, Layout) else "python",
+        "test_cmd": dispatch.test_cmd(layout.kind if isinstance(layout, Layout) else "python", layout),
+        "sdists": sdist_pins or [],
     }
 
 

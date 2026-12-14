@@ -11,15 +11,18 @@ and head + patch (the agent may not write any file it reads).
 """
 
 import os
+import shlex
 from collections.abc import Callable, Iterable, Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ddra.ecosystems.python import layout as py_layout
 from ddra.ecosystems.python import paths as py_paths
+from ddra.ecosystems.python import repo_config
 from ddra.sandbox import path_policy
 
 Ecosystem = Literal["npm", "uv", "pip"]
+Reader = Callable[[str], bytes | None]
 PYTHON: frozenset[str] = frozenset({"uv", "pip"})
 NPM_TEST_CMD = "npm test"
 PYTHON_TEST_CMD = "python -m pytest -q"
@@ -28,14 +31,30 @@ MAX_SCAN = 20_000  # paths looked at for a project in a subfolder
 
 
 def classify(
-    root_files: Mapping[str, bytes], all_paths: Iterable[str] = ()
+    root_files: Mapping[str, bytes], all_paths: Iterable[str] = (), read: Reader | None = None
 ) -> py_layout.Layout | py_layout.Refusal | None:
-    """The Python layout of a tree, a refusal with its reason, or None for a non-Python (npm) tree."""
-    return py_layout.detect(root_files, all_paths)
+    """The Python layout of a tree, a refusal with its reason, or None for a non-Python (npm) tree. `read(path)`
+    gives any file of the tree; with it, `.github/ddra.toml` (repo_config) decides the layout when present."""
+    return py_layout.detect(root_files, all_paths, read)
 
 
 def ecosystem_of(found: py_layout.Layout | py_layout.Refusal | None) -> Ecosystem:
     return found.kind if isinstance(found, py_layout.Layout) else "npm"
+
+
+def dir_reader(root: Path) -> Reader:
+    """Read a repo-relative file under `root`: regular files only, never through a symlink, at most 20 MB."""
+
+    def read(rel: str) -> bytes | None:
+        if not repo_config.safe(rel):
+            return None
+        path = root.joinpath(*PurePosixPath(rel).parts)
+        parents = [root.joinpath(*PurePosixPath(rel).parts[:i]) for i in range(1, len(PurePosixPath(rel).parts))]
+        if any(p.is_symlink() for p in (*parents, path)) or not path.is_file() or path.stat().st_size > 20_000_000:
+            return None
+        return path.read_bytes()
+
+    return read
 
 
 def _scan(root: Path) -> tuple[dict[str, bytes], list[str]]:
@@ -57,16 +76,39 @@ def _scan(root: Path) -> tuple[dict[str, bytes], list[str]]:
 
 
 def classify_dir(root: Path) -> py_layout.Layout | py_layout.Refusal | None:
-    return classify(*_scan(root))
+    return classify(*_scan(root), read=dir_reader(root))
 
 
 def ecosystem_of_dir(root: Path) -> Ecosystem:
     files, _ = _scan(root)
-    return ecosystem_of(classify(files))
+    return ecosystem_of(classify(files, read=dir_reader(root)))
 
 
-def test_cmd(ecosystem: str) -> str:
+def test_cmd(ecosystem: str, found: py_layout.Layout | py_layout.Refusal | None = None) -> str:  # noqa: PT028
+    """The test command: the repo's own from .github/ddra.toml when the layout came from it, else the default."""
+    if isinstance(found, py_layout.Layout) and found.test_argv:
+        return shlex.join(found.test_argv)
     return PYTHON_TEST_CMD if ecosystem in PYTHON else NPM_TEST_CMD
+
+
+def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: Reader) -> Callable[[str], str | None]:
+    """The write allowlist of a tree: the ecosystem's, plus the config file and the test command's own files
+    when .github/ddra.toml decided the layout (the agent must not change what "the tests" are)."""
+    base = write_refusal(ecosystem_of(found))
+    if not (isinstance(found, py_layout.Layout) and found.configured):
+        return base
+    data = read(repo_config.CONFIG_PATH)
+    try:
+        pinned = set(repo_config.parse(data, read).pinned_paths(read)) if data is not None else set()
+    except repo_config.ConfigError:
+        pinned = {repo_config.CONFIG_PATH}
+
+    def refusal(rel: str) -> str | None:
+        if rel in pinned:
+            return f"{rel} is protected: {repo_config.CONFIG_PATH} names it as part of how the tests run"
+        return base(rel)
+
+    return refusal
 
 
 def write_refusal(ecosystem: str) -> Callable[[str], str | None]:

@@ -79,7 +79,7 @@ def real(
             package=case.package,
             old=case.old_version,
             new=case.new_version,
-            test_cmd=getattr(case, "test_cmd", dispatch.test_cmd(tree.ecosystem)),
+            test_cmd=getattr(case, "test_cmd", tree.test_cmd),
             failure=failure,
         ),
         tree=tree,

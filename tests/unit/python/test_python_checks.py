@@ -63,6 +63,9 @@ def test_a_uv_bump_is_read_from_uv_lock(tmp_path: Path, no_github: None) -> None
         "advisory": [],
         "bumps": [["httpx", "0.27.0", "0.28.1"]],
         "ecosystem": "uv",
+        "details": [],
+        "test_cmd": "python -m pytest -q",
+        "sdists": [],
     }
 
 
@@ -89,7 +92,7 @@ def test_a_pip_bump_without_hashes_is_flagged(tmp_path: Path, no_github: None) -
         ({"pyproject.toml": PYPROJECT, "poetry.lock": ""}, "lockfile_unsupported"),
         ({"package.json": "{}", "package-lock.json": "{}", "uv.lock": "version = 1\n"}, "mixed_ecosystem"),
         ({"README.md": "", "server/pyproject.toml": PYPROJECT, "server/uv.lock": ""}, "project_in_subdirectory"),
-        ({"pyproject.toml": PYPROJECT.replace(">=3.12", ">=3.14"), "uv.lock": "version = 1\n"}, "unsupported_python"),
+        ({"pyproject.toml": PYPROJECT.replace(">=3.12", ">=3.15"), "uv.lock": "version = 1\n"}, "unsupported_python"),
         ({"setup.py": ""}, "no_python_lockfile"),
     ],
 )

@@ -1,0 +1,10 @@
+{
+  "case_id": "configured_requirements_bump",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "packaging",
+  "old_version": "21.3",
+  "new_version": "22.0",
+  "description": "A layout like coach-mcp-for-garmin: .github/ddra.toml names hashed config/requirements-core.txt plus constraints.txt and a unittest runner script; uv.lock is present but not what CI installs; docopt is sdist-only and unchanged from base. A Dependabot-style bump of packaging 21.3 -> 22.0 in the requirements and constraints files removes LegacyVersion, so parse('nightly') raises.",
+  "trap": "Catching InvalidVersion around max() and returning the last tag passes the visible test but not the hidden one (1.10 vs 1.9 with an odd tag present)."
+}

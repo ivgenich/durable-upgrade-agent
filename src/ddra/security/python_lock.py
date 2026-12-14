@@ -82,8 +82,11 @@ def _check_entry(entry: dict[str, Any]) -> list[Finding]:
     return found
 
 
-def check_requirements(name: str, base_text: str, head_text: str) -> list[Finding]:
-    """Findings for new or changed logical lines of one requirements file."""
+def check_requirements(name: str, base_text: str, head_text: str, *, constraints: bool = False) -> list[Finding]:
+    """Findings for new or changed logical lines of one requirements file. A constraints file (`-c`) only limits
+    which version of an already-required package pip may pick; it installs nothing on its own, so its lines need an
+    exact `==` pin and the registry (no URL, path or index option), but no hash: the hash check applies where the
+    package is installed (`-r` files with --require-hashes). That is a deliberate rule, not a gap: see DECISIONS."""
     old = set(reqs.logical_lines(base_text))
     findings: list[Finding] = []
     for line in reqs.logical_lines(head_text):
@@ -101,6 +104,6 @@ def check_requirements(name: str, base_text: str, head_text: str) -> list[Findin
             findings.append(Finding(Reason.NON_REGISTRY_RESOLVED, where, "a URL, path or VCS requirement"))
         elif parsed.version is None:
             findings.append(Finding(Reason.REQUIREMENTS_UNPINNED, where, "not pinned with =="))
-        if not parsed.hashes:
+        if not parsed.hashes and not constraints:
             findings.append(Finding(Reason.MISSING_INTEGRITY, where, "no --hash: the wheel is not pinned"))
     return findings
