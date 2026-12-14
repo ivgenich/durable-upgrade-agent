@@ -124,7 +124,7 @@ That is 13 test cases. **Duplicates are counted from the fake GitHub's own write
 duplicate.
 
 - **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
-  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-5` with the merge-conflict, run marker and
+  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
   next-step fixes) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
@@ -156,26 +156,33 @@ Measured in the same 5-repeat run (`recovery` in `results/kill-matrix-5x-local.s
 
 | Kill point | Settled means | Recovery latency, median / P95 (s) | End-to-end, median / P95 (s) | n |
 |---|---|---|---|---|
-| `publisher:publish.after_intent` | commit ledger row `CONFIRMED` | – | 0.18 / 0.18 | 5 |
+| `publisher:publish.after_intent` | commit ledger row `CONFIRMED` | – | 0.17 / 0.19 | 5 |
 | `publisher:publish.before_write` | commit ledger row `CONFIRMED` | – | 0.17 / 0.18 | 5 |
-| `publisher:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.18 | 5 |
-| `publisher:publish.response_hang` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.17 | 5 |
-| `round:round.after_first_check` | the round's next state: turn 1's model step recorded by DBOS | 2.10 / 2.30 | 2.13 / 2.32 | 5 |
-| `round:round.before_usage_recorded` | the round's next state: turn 1's model step recorded by DBOS | 2.13 / 2.15 | 2.13 / 2.15 | 5 |
-| `round:round.after_model_call` | the round's next state: turn 1's model step recorded by DBOS | 2.09 / 2.15 | 2.09 / 2.15 | 5 |
-| `pr:pr.after_proposal_post` | proposal post reconciled (found by its marker), `post_proposal_step` recorded by DBOS | 2.74 / 2.99 | 2.74 / 2.99 | 5 |
-| `pr:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` | 2.63 / 3.02 | 2.63 / 3.02 | 5 |
-| `pr:pr.waiting_ci` | the run's next state: transition to `AWAITING_REVIEW` in `audit_events` | 2.67 / 2.79 | 2.71 / 2.82 | 5 |
-| `pr:pr.after_outcome_edit` | outcome-edit ledger row (`<run_id>:outcome`) `CONFIRMED` | 2.73 / 2.88 | 2.73 / 2.88 | 5 |
-| **All** | | 2.43 / 2.99 (n = 35) | 2.12 / 2.88 (n = 55) | |
+| `publisher:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.17 | 5 |
+| `publisher:publish.response_hang` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.19 | 5 |
+| `round:round.after_first_check` | the round's next state: turn 1's model step recorded by DBOS | 2.27 / 2.27 | 2.29 / 2.29 | 5 |
+| `round:round.before_usage_recorded` | the round's next state: turn 1's model step recorded by DBOS | 2.24 / 2.36 | 2.24 / 2.36 | 5 |
+| `round:round.after_model_call` | the round's next state: turn 1's model step recorded by DBOS | 2.28 / 2.74 | 2.28 / 2.74 | 5 |
+| `pr:pr.after_proposal_post` | proposal post reconciled (found by its marker), `post_proposal_step` recorded by DBOS | 2.90 / 3.15 | 2.90 / 3.15 | 5 |
+| `pr:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` | 2.95 / 5.62 | 2.95 / 5.60 | 5 |
+| `pr:pr.waiting_ci` | the run's next state: transition to `AWAITING_REVIEW` in `audit_events` | 2.92 / 3.55 | 2.96 / 3.58 | 5 |
+| `pr:pr.after_outcome_edit` | outcome-edit ledger row (`<run_id>:outcome`) `CONFIRMED` | 2.91 / 3.35 | 2.91 / 3.34 | 5 |
+| **All** | | 2.77 / 3.91 (n = 35) | 2.28 / 3.58 (n = 55) | |
+
+Every number here is in the summary: per kill point (`recovery.kill_points`), pooled per kind (`recovery.groups`:
+publisher, round, pr), overall, and the gap between the two measures (`recovery.settle_after_first_step_s`). The
+raw rows, one per kill test, are `results/kill-matrix-5x-local.times.jsonl`.
 
 What the numbers say: almost all of the 2 to 3 s is the restarted process starting up. The publisher restarts, which
 do not start DBOS, settle in under 0.2 s; DBOS start-up was not timed on its own, so we do not split it further. Once
-the process runs, the interrupted action settles within 0.05 s of its first new step (largest gap 0.043 s), because
-each kill point resumes at the step it interrupted. For `pr:publish.after_write_before_ledger` the ledger row is
-confirmed inside that first step, so end-to-end is a few ms below latency. The whole-PR kills are slower than the
-round kills by about 0.6 s, which we have not traced. The nightly job reports the same numbers over 25 repeats on a
-shared runner.
+the process runs, the interrupted action settles within 0.040 s of its first new step, because each kill
+point resumes at the step it interrupted. For the two whole-PR kill points that settle on a ledger row,
+`pr:publish.after_write_before_ledger` and `pr:pr.after_outcome_edit`, the row is confirmed inside that first step,
+before DBOS records the step as done, so end-to-end is a few ms below latency (by up to 0.013 s, the summary's `min`). The
+whole-PR kills are slower than the round kills by about 0.6 s, and one `pr:publish.after_write_before_ledger` restart
+took 5.6 s (it sets that point's P95); neither is traced. A candidate is the up-to-5 s wait for the killed process's
+executor slot (`TAKEOVER_GRACE_S` in `src/ddra/workflows/dbos_setup.py`), not confirmed. The nightly job reports the
+same numbers over 25 repeats on a shared runner.
 
 ## The live scratch-repo run
 
