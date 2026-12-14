@@ -9,7 +9,7 @@ from dbos import DBOS
 from ddra.agent.mock_provider import MockProvider
 from ddra.github.errors import UnclearResponseError
 from ddra.pricing import load_prices
-from ddra.workflows import checkout_steps, runtime
+from ddra.workflows import checkout_steps, durable_retry, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows import pr_workflow as wf
 from ddra.workflows.states import State
@@ -58,6 +58,28 @@ def test_green_ci_counts_only_if_it_is_still_green_after_the_settle_pause(
     assert ("sleep", 7.0) in steps
     reads[:] = [{"state": "success", "failing": []}, {"state": "success", "failing": []}]
     assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "success", "failing": []}
+
+
+def test_no_ci_after_the_settle_pause_ends_the_wait(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    """F7: a repo with no CI does not wait 6 hours; a check that registers during the pause is waited for."""
+    _head(monkeypatch, OURS)
+    reads = [{"state": "none", "failing": []}, {"state": "pending", "failing": []}]
+    monkeypatch.setattr(s, "ci_step", lambda repo, sha: reads.pop(0))
+    assert wf._ci_done("o/r", 1, OURS, PRE) is None
+    reads[:] = [{"state": "none", "failing": []}, {"state": "none", "failing": []}]
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "none", "failing": []}
+    assert steps.count(("sleep", 7.0)) == 2
+
+
+def test_auto_merge_armed_after_our_push_ends_both_waits(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]]
+) -> None:
+    """M8: the pre-push read cannot see auto-merge armed later; the CI and review waits read it on every poll."""
+    monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: {"head": OURS, "state": "open", "auto_merge": True})
+    assert wf._ci_done("o/r", 1, OURS, PRE) == {"state": "auto_merge"}
+    assert wf._reviewed("o/r", 1, OURS, PRE) == "auto_merge"
 
 
 def test_review_wait_treats_the_pre_push_head_as_not_updated_yet(
@@ -128,6 +150,33 @@ def test_ensure_checkout_retries_a_transient_error(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(checkout_steps, "_checkout", flaky)
     monkeypatch.setattr("ddra.github.retry.time.sleep", lambda _s: None)
     assert checkout_steps.ensure_checkout("o/r", "sha", "/work/head") == "/work/head"
+
+
+def test_ensure_checkout_waits_out_a_long_outage_with_plain_sleeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F3: past the short in-call retries (5 tries), the outage schedule takes over; its waits are not DBOS sleeps."""
+    failures = [UnclearResponseError("502")] * 12
+    waits: list[float] = []
+
+    def flaky(repo: str, sha: str, dest: str) -> str:
+        if failures:
+            raise failures.pop(0)
+        return dest
+
+    monkeypatch.setattr(checkout_steps, "_checkout", flaky)
+    monkeypatch.setattr("ddra.github.retry.time.sleep", lambda _s: None)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: pytest.fail("a recorded sleep outside any step"))
+    assert checkout_steps.ensure_checkout("o/r", "sha", "/work/head", sleep=waits.append) == "/work/head"
+    assert waits == [30.0, 60.0]
+
+
+def test_ensure_checkout_ends_as_github_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(repo: str, sha: str, dest: str) -> str:
+        raise UnclearResponseError("503")
+
+    monkeypatch.setattr(checkout_steps, "_checkout", down)
+    monkeypatch.setattr("ddra.github.retry.time.sleep", lambda _s: None)
+    with pytest.raises(durable_retry.GitHubUnavailableError):
+        checkout_steps.ensure_checkout("o/r", "sha", "/work/head", sleep=lambda _s: None)
 
 
 def test_publish_backs_off_durably_and_honours_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:

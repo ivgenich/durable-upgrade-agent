@@ -1,5 +1,7 @@
 """Reading the PR and its trees: load, checkout (rebuilt on replay), and the lockfile/scripts preflight."""
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +14,7 @@ from ddra.security import lockfile_diff, npmrc_check, scripts_check
 from ddra.security.bumps import bumps_from_lockfiles
 from ddra.storage import runs
 from ddra.storage.db import connect
-from ddra.workflows import runtime
+from ddra.workflows import durable_retry, runtime
 from ddra.workflows.step_trace import annotate, traced
 
 
@@ -51,10 +53,16 @@ def _checkout(repo: str, sha: str, dest: str) -> str:
     return str(checkout(lambda r, s: gh.get_bytes(f"/repos/{r}/tarball/{s}"), repo, sha, Path(dest)))
 
 
-@transient_retry
-def ensure_checkout(repo: str, sha: str, dest: str) -> str:
+def ensure_checkout(repo: str, sha: str, dest: str, *, sleep: Callable[[float], None] = time.sleep) -> str:
     """Not a step: also called on replay, so a wiped work folder is rebuilt (checkout is marker-idempotent).
-    Retried like a step, so a GitHub blip during a replay does not end the run."""
+    A GitHub outage is waited out on the same schedule as a step's (durable_retry), then ends the run as
+    `github_unavailable`. The waits are plain sleeps, not DBOS sleeps: this call is not recorded, so its waits must
+    not be either (a recorded sleep here would shift the replay's step sequence)."""
+    return durable_retry.github(lambda: _checkout_retried(repo, sha, dest), sleep=sleep)
+
+
+@transient_retry
+def _checkout_retried(repo: str, sha: str, dest: str) -> str:
     return _checkout(repo, sha, dest)
 
 

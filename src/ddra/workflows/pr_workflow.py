@@ -211,6 +211,10 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if ci["state"] == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
+        return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
+    if ci["state"] == "none":  # nothing registered for our commit after the settle pause: nothing to wait for
+        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours)
     if ci["state"] != "success":
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
@@ -222,6 +226,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if review == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
+    if review == "auto_merge":
+        return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
     return _end(run_id, State.NEEDS_HUMAN, "changes_requested" if review else "review_timeout")
 
 
@@ -280,15 +286,17 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
             return None  # our push has not shown on the PR yet
         if pull["head"] != ours:
             return {"state": "moved"}
+        if pull.get("auto_merge"):
+            return {"state": "auto_merge"}
         ci = s.ci_step(repo, ours)
-        if ci["state"] == "success":
-            # Not yet: a check that registers late would read as "all green" now. Read again after a durable
-            # pause (always taken, so the recorded step sequence does not depend on the configured length).
+        if ci["state"] in ("success", "none"):
+            # Not yet: a check that registers late would read as "all green" (or "no CI") now. Read again after a
+            # durable pause (always taken, so the recorded step sequence does not depend on the configured length).
             DBOS.sleep(runtime.current().ci_settle_s)
             ci = s.ci_step(repo, ours)
     except TRANSIENT:
         return None
-    return ci if ci["state"] in ("success", "failure") else None
+    return ci if ci["state"] in ("success", "failure", "none") else None
 
 
 def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
@@ -300,6 +308,8 @@ def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
             return None  # our push has not shown on the PR yet
         if pull["head"] != ours:
             return "moved"
+        if pull.get("auto_merge"):
+            return "auto_merge"
         state = s.review_step(repo, number, ours)
     except TRANSIENT:
         return None

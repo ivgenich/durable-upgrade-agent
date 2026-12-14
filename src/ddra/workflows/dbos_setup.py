@@ -37,7 +37,8 @@ import psycopg
 from dbos import DBOSConfig
 
 # ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
-APPLICATION_VERSION = "ddra-4"
+# ddra-5: reservation under the daily cap, settle read for "no checks", auto-merge read in the waits, outcome retry
+APPLICATION_VERSION = "ddra-5"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0

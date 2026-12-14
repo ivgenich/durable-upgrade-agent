@@ -267,7 +267,9 @@ to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 writer approves, and, when the run ends, the same comment edited to state the outcome (end state, reason code, our
 commit) and that approvals are no longer read. A run that ends before posting a proposal writes nothing to the PR;
 its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
-does not push: it ends `NEEDS_HUMAN auto_merge_enabled`.
+does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
+next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
+our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
