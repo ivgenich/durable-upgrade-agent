@@ -170,3 +170,27 @@ def test_restore_refuses_a_database_that_has_tables(conn: Conn, tmp_path: Path) 
     finally:
         with psycopg.connect(db_url(conn).rsplit("/", 1)[0] + "/postgres", autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{fresh}" WITH (FORCE)')
+
+
+def test_another_runs_step_does_not_count_for_a_run_with_an_underscore(conn: Conn) -> None:
+    """Run ids hold repo names, and `_` is a LIKE wildcard: me/my_app's stuck run must not borrow the recent step
+    of me/myXapp's workflow."""
+    _beat(conn, 1)
+    stuck = "ddra:v1:me/my_app:1:h1"
+    conn.execute(
+        "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state, terminal, updated_at)"
+        " VALUES (%s, 'me/my_app', 1, 'h1', 'b', 'REPAIRING', false, now() - interval '3 hours')",
+        (stuck,),
+    )
+    conn.execute("CREATE SCHEMA dbos")
+    conn.execute(
+        "CREATE TABLE dbos.operation_outputs (workflow_uuid text, function_id int,"
+        " started_at_epoch_ms bigint, completed_at_epoch_ms bigint)"
+    )
+    conn.execute("CREATE TABLE dbos.workflow_status (workflow_uuid text, updated_at bigint)")
+    conn.execute(
+        "INSERT INTO dbos.operation_outputs VALUES ('ddra:v1:me/myXapp:1:h1-4', 1, NULL,"
+        " (EXTRACT(EPOCH FROM now()) * 1000)::bigint)"
+    )
+    conn.commit()
+    assert [r.run_id for r in report.gather(conn).stuck] == [stuck]

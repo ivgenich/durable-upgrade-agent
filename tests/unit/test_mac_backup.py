@@ -1,5 +1,6 @@
 """Backups with pg_dump injected: file names, 14 kept, no password on argv or in errors; the notification argv."""
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -74,3 +75,36 @@ def test_the_notification_text_is_an_argument_not_script_source() -> None:
 
     assert notify.notify("hello", run=run)
     assert sent[0][0] == "osascript"
+
+
+def test_the_partial_dump_is_private_from_its_first_byte(tmp_path: Path) -> None:
+    modes: list[int] = []
+
+    def dump(argv: list[str], *, env: dict[str, str], stdin: BinaryIO | None, stdout: Any) -> tuple[int, str]:
+        modes.append(os.fstat(stdout.fileno()).st_mode & 0o777)
+        stdout.write(b"PGDMP")
+        return 0, ""
+
+    backup.backup(URL, tmp_path, run=dump)
+    assert modes == [0o600]
+
+
+def test_a_missing_pg_dump_leaves_no_partial_file(tmp_path: Path) -> None:
+    def missing(argv: list[str], *, env: dict[str, str], stdin: BinaryIO | None, stdout: Any) -> tuple[int, str]:
+        stdout.write(b"PG")
+        raise FileNotFoundError("pg_dump")
+
+    with pytest.raises(FileNotFoundError):
+        backup.backup(URL, tmp_path, run=missing)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_tools_get_no_other_secret_from_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-for-pg")
+    monkeypatch.setenv("DDRA_WEBHOOK_SECRET", "whsec")
+    dump = PgDump()
+    backup.backup(URL, tmp_path, run=dump)
+    _, env = dump.calls[0]
+    assert "ANTHROPIC_API_KEY" not in env
+    assert "DDRA_WEBHOOK_SECRET" not in env
+    assert "PATH" in env

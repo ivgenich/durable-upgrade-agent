@@ -14,9 +14,13 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
 3. A database error: is Postgres running? `brew services list`. Start it with
    `brew services start postgresql@17`.
 4. `com.ddra.serve` is "not loaded": run `uv run ddra-mac install`.
+   The log says "failed 5 times within 120 s of starting: giving up": launchd restarts the service after a
+   crash at most once a minute, and after 5 quick failures in 30 minutes it stops trying, so a bad setting
+   does not loop all day. Fix the cause above, then run `uv run ddra-mac install`.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
 
-Runs resume on their own once it is back. Nothing is lost while it is down: the first poll catches up.
+Runs resume on their own once it is back. Nothing a run waits for is lost while it is down: the first poll
+catches up. A bump PR opened over 72 hours before (`DDRA_POLL_START_MAX_AGE_H`) is not started; use `ddra-live`.
 
 ## GitHub or Anthropic is out
 

@@ -1,17 +1,26 @@
-"""`ddra-serve [--host H] [--port P] [--log-file PATH]`: run the service (webhooks, or polling with DDRA_INGEST=poll).
+"""`ddra-serve [--host H] [--port P] [--log-file PATH] [--crash-record PATH] [--launchd-log PATH]`: run the service
+(webhooks, or polling with DDRA_INGEST=poll).
 
 Settings come from DDRA_* (and ANTHROPIC_API_KEY) in the environment, then `.env`, then ~/.config/ddra/ddra.env.
 `--log-file` writes every log line to a file that rotates at 10 MB (5 kept), as the launchd agent does.
+`--crash-record` turns on the crash-loop guard (app/crash_guard.py) and `--launchd-log` rotates launchd's stderr
+file at start; the launchd agent passes both.
 """
 
 import argparse
+import logging
+import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import uvicorn
 
+from ddra.app import crash_guard
 from ddra.app.logs import rotating_config
+
+log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run) -> int:
@@ -19,9 +28,30 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--log-file", type=Path, default=None)
+    p.add_argument("--crash-record", type=Path, default=None)
+    p.add_argument("--launchd-log", type=Path, default=None)
     args = p.parse_args(argv)
+    if args.launchd_log is not None:
+        crash_guard.rotate(args.launchd_log.expanduser())
     extra: dict[str, Any] = {}
     if args.log_file is not None:
         extra["log_config"] = rotating_config(args.log_file.expanduser())
-    run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
-    return 0
+    if args.crash_record is None:
+        run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
+        return 0
+    started = time.time()
+    failed = False
+    try:
+        run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
+    except SystemExit as exc:  # uvicorn exits 3 when the app factory or its start-up fails
+        failed = exc.code not in (0, None)
+    except Exception:
+        log.exception("ddra-serve stopped with an error")
+        failed = True
+    record = args.crash_record.expanduser()
+    code = crash_guard.after_exit(record, started, failed)
+    if failed and code == crash_guard.GAVE_UP:
+        message = crash_guard.gave_up_message(record)
+        log.error(message)
+        print(message, file=sys.stderr)
+    return code

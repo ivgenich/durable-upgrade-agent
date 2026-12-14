@@ -7,17 +7,21 @@ workflow waits that out with durable sleeps (workflows/durable_retry.sandbox) an
 docker_unavailable` only if Docker stays down for about half an hour. Elsewhere (Linux, CI) nothing is started: the
 error is raised at once.
 
-A successful check is remembered for OK_TTL_S, so a run's many checks do not each pay for `docker info`.
+A successful check is remembered for OK_TTL_S, so a run's many checks do not each pay for `docker info`. If Docker
+stops inside that window, the next `docker` command fails (`docker run` exits 125). `sandbox_call` catches that
+failure, forgets the remembered success and runs `docker info` again: if the daemon is gone, the failure becomes
+DockerUnavailableError, which the workflow waits out like any other Docker outage.
 
 DDRA_SANDBOX_RUNTIME picks the OCI runtime for the containers that run repository code: `runc` (Docker's default,
 no flag) or `runsc` (gVisor, `--runtime=runsc`), which Docker must have registered (docs/OPERATIONS.md, gVisor).
 """
 
+import contextlib
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -103,3 +107,18 @@ def forget() -> None:
     global _ok_at
     with _lock:
         _ok_at = None
+
+
+@contextlib.contextmanager
+def sandbox_call(run: Command | None = None) -> Iterator[None]:
+    """Around the Docker commands of one sandbox call: a failure (`docker run` exit 125, a volume or proxy command)
+    while the daemon is down is raised as DockerUnavailableError; any other failure as it was."""
+    try:
+        yield
+    except DockerUnavailableError:
+        raise
+    except RuntimeError as exc:  # SandboxInfraError, VolumeError, EgressError
+        forget()
+        if (run or run_command)(["docker", "info"]) != 0:
+            raise DockerUnavailableError(f"Docker stopped during a sandbox call: {str(exc)[:300]}") from exc
+        raise

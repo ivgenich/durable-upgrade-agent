@@ -92,8 +92,12 @@ def mask(text: str, db: DbUrl) -> str:
     return text.replace(db.password, "***").replace(unquote(db.password), "***")
 
 
+ENV_KEEP = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
+
+
 def _env(db: DbUrl) -> dict[str, str]:
-    env = dict(os.environ)
+    """Only what the tools need: not the service's other secrets (DDRA_*, ANTHROPIC_API_KEY)."""
+    env = {k: v for k, v in os.environ.items() if k in ENV_KEEP}
     if db.password is not None:
         env["PGPASSWORD"] = unquote(db.password)  # the URL form is percent-encoded
     return env
@@ -109,13 +113,17 @@ def backup(
     target = dest / f"{PREFIX}{stamp}{SUFFIX}"
     partial = target.with_suffix(".partial")
     argv = [*tools.prefix, "pg_dump", "-Fc", "--dbname", db.for_tools(tools)]
-    with partial.open("wb") as out:
-        rc, err = run(argv, env=_env(db), stdin=None, stdout=out)
-    if rc != 0 or partial.stat().st_size == 0:
+    partial.unlink(missing_ok=True)  # an older one could carry wider permissions
+    try:
+        # 0600 from the first byte: the dump holds every secret-adjacent row (installation ids, run logs).
+        with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+            rc, err = run(argv, env=_env(db), stdin=None, stdout=out)
+        if rc != 0 or partial.stat().st_size == 0:
+            raise BackupError(f"pg_dump failed (exit {rc}): {mask(err, db).strip()[-500:]}")
+        partial.rename(target)
+    except BaseException:  # a missing pg_dump (FileNotFoundError) or Ctrl-C included: no half dump stays behind
         partial.unlink(missing_ok=True)
-        raise BackupError(f"pg_dump failed (exit {rc}): {mask(err, db).strip()[-500:]}")
-    partial.chmod(0o600)
-    partial.rename(target)
+        raise
     prune(dest, keep)
     return target
 

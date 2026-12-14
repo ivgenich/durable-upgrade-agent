@@ -10,6 +10,10 @@
         <string>${bin_dir}/ddra-serve</string>
         <string>--log-file</string>
         <string>${log_dir}/serve.log</string>
+        <string>--crash-record</string>
+        <string>${state_dir}/serve-fast-failures.json</string>
+        <string>--launchd-log</string>
+        <string>${log_dir}/serve.launchd.log</string>
     </array>
     <key>WorkingDirectory</key>
     <string>${state_dir}</string>
@@ -20,12 +24,17 @@
     </dict>
     <key>RunAtLoad</key>
     <true/>
-    <!-- Restart after a crash or a kill; at most once every 30 s. -->
+    <!-- Restart after a crash or a kill (an unsuccessful exit), at most once a minute. After 5 failures within
+         2 minutes of starting, ddra-serve exits 0 and launchd leaves it stopped (app/crash_guard.py). -->
     <key>KeepAlive</key>
-    <true/>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
     <key>ThrottleInterval</key>
-    <integer>30</integer>
-    <!-- Only what escapes the rotating log (start-up errors). The service log rotates at 10 MB, 5 files. -->
+    <integer>60</integer>
+    <!-- Only what escapes the rotating log (start-up errors); ddra-serve rotates this file at 5 MB at each start.
+         The service log rotates at 10 MB, 5 files. -->
     <key>StandardOutPath</key>
     <string>${log_dir}/serve.launchd.log</string>
     <key>StandardErrorPath</key>

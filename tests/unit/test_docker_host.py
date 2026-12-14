@@ -169,3 +169,40 @@ def test_the_durable_retry_waits_docker_out_and_only_docker() -> None:
     with pytest.raises(durable_retry.SandboxUnavailableError) as info:
         durable_retry.sandbox(never, sleep=lambda _s: None)
     assert info.value.reason == "docker_unavailable"
+
+
+def _rc125(spec: RunSpec) -> Completed:
+    raise SandboxInfraError("docker run failed (rc 125): Cannot connect to the Docker daemon")
+
+
+@pytest.mark.parametrize("info_rc", [1, 0])
+def test_a_docker_failure_inside_the_ok_window_is_rechecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info_rc: int
+) -> None:
+    """Docker quit 10 s after a passing `docker info`: the `docker run` exit 125 becomes DockerUnavailableError
+    (waited out) when the daemon is gone, and stays a plain SandboxInfraError when it is up."""
+    infos: list[list[str]] = []
+
+    def info(argv: list[str]) -> int:
+        infos.append(argv)
+        return info_rc
+
+    monkeypatch.setattr(checks, "run", _rc125)
+    monkeypatch.setattr(docker_host, "run_command", info)
+    tree = _tree(tmp_path)
+    tree.deps_snapshot = tmp_path
+    expected = DockerUnavailableError if info_rc else SandboxInfraError
+    with pytest.raises(SandboxInfraError) as caught:
+        checks.run_check(tree, run_id="r", check_no=1, image="img", command="npm test", work_bytes=256 * 1024**2)
+    assert type(caught.value) is expected
+    assert infos == [["docker", "info"]]
+
+
+def test_sandbox_call_forgets_the_cached_success() -> None:
+    host = Host(up_after=0, opened=True)
+    REAL_ENSURE(run=host.run, sleep=host.sleep, clock=host.clock)
+    with pytest.raises(DockerUnavailableError), docker_host.sandbox_call(run=lambda argv: 1):
+        raise SandboxInfraError("rc 125")
+    calls = len(host.calls)
+    REAL_ENSURE(run=host.run, sleep=host.sleep, clock=host.clock)  # within OK_TTL_S, but asked again
+    assert len(host.calls) == calls + 1

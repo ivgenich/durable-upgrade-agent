@@ -53,7 +53,8 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
     if _has_dbos(conn):
         last_step = (
             "(SELECT max(coalesce(o.completed_at_epoch_ms, o.started_at_epoch_ms)) FROM dbos.operation_outputs o"
-            " WHERE o.workflow_uuid = r.run_id OR o.workflow_uuid LIKE r.run_id || '-%%')"
+            # A child's id is `<run id>-<n>`. A prefix test, not LIKE: run ids hold `_` (repo names), a LIKE wildcard.
+            " WHERE o.workflow_uuid = r.run_id OR starts_with(o.workflow_uuid, r.run_id || '-'))"
         )
         status = "(SELECT w.updated_at FROM dbos.workflow_status w WHERE w.workflow_uuid = r.run_id)"
         last = f"greatest(r.updated_at, to_timestamp({last_step} / 1000.0), to_timestamp({status} / 1000.0))"

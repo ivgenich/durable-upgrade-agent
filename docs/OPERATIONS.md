@@ -7,7 +7,7 @@ cost. It needs no public URL. For what to do when something breaks, see [RUNBOOK
 
 | Piece | How it runs | Always on? |
 |---|---|---|
-| `ddra-serve` | launchd agent `com.ddra.serve`. Restarts after a crash. | Yes |
+| `ddra-serve` | launchd agent `com.ddra.serve`. Restarts after a crash, at most once a minute; stops after 5 failed starts. | Yes |
 | Postgres 17 | Homebrew, `brew services`. On macOS itself, not in Docker. | Yes (about 50 MB idle) |
 | Docker Desktop | Started by the service when a run needs a check (`open -a Docker`). | No. You may quit it. |
 | Nightly backup | launchd agent `com.ddra.backup`, 03:15. | Runs and exits |
@@ -65,8 +65,15 @@ Do these once. Nothing here is done for you.
    uv run ddra-mac secrets list                       # names only
    ```
 
-   Then delete the key file (`rm ~/.config/ddra/app.pem`) and remove `DDRA_GITHUB_PRIVATE_KEY_PATH` and any
-   `ANTHROPIC_API_KEY` line from your env files. The Keychain value wins over the environment.
+   The App key must come from the file, as above: typed at a terminal it is refused, because a terminal prompt
+   reads only one line. Each value is sent to `security -i` on stdin as one `b64:` line, never on the command
+   line. That tool cuts lines longer than 4095 bytes, so a value whose line would pass 4000 bytes is refused
+   and nothing is written. A GitHub App key (2048-bit RSA, about 1.7 KB) fits; a 4096-bit key does not. After
+   each write the value is read back and compared, so a cut value fails loudly instead of being stored.
+
+   Once the service runs from the Keychain (step 7: `ddra-mac status` shows a fresh heartbeat), delete the key
+   file (`rm ~/.config/ddra/app.pem`) and remove `DDRA_GITHUB_PRIVATE_KEY_PATH` and any `ANTHROPIC_API_KEY`
+   line from your env files. The Keychain value wins over the environment.
    `webhook-secret` is only needed in webhook mode.
 
 6. **Docker Desktop.** Install it. Turn on Resource Saver. Lower the VM memory to about 6 GB: a check needs
@@ -94,9 +101,10 @@ A run survives a restart. The service resumes it where it stopped.
 
 ## Catch-up after sleep
 
-At start the service polls once at once. It lists every open bump PR and every comment, review and CI result on
-the PRs it is working on. The inbox drops what it has already seen. So a Mac that slept or was off loses nothing.
-It only acts later.
+At start the service polls once at once. It lists, page by page, the open PRs and, for each PR with a run in
+flight, its comments (since the run began), its reviews and the CI results on our commits. The inbox drops what it
+has already seen. So nothing that happened to a run's PR while the Mac slept or was off is lost; it is only
+handled later. New bump PRs opened meanwhile are started too, within the age limit below.
 
 ## Poll mode, in detail
 
@@ -105,22 +113,40 @@ It only acts later.
 - Each item becomes a synthetic delivery in `webhook_inbox`, with a fixed id such as
   `poll:opened:<pr id>:<head sha>` or `poll:issue_comment:<id>:<updated_at>`. The same item polled again has the
   same id, so it is stored once. The router and the dedup are the webhook ones, unchanged.
-- Lists use ETags. An unchanged list costs no rate limit.
+- Lists are read page by page (100 a page, GitHub's `Link` header), at most 10 pages a list; past that it logs a
+  warning and uses the first 1,000 items.
+- Comments are asked for from the newest one already seen (`since`), so a long thread never hides a new
+  `/ddra approve`.
+- Lists use ETags. An unchanged page costs no rate limit.
+- If one PR's lists fail (a 404, a 5xx), that PR is skipped for this pass with a log line; the repo's other PRs
+  are still read.
 - On a 403 or 429 rate limit it skips that repo until the Retry-After time has passed.
 - An approval reaches the run within one poll interval.
+
+Old PRs are not started. A bump PR gets a run from polling only if it was opened after both of these:
+
+- `DDRA_POLL_START_MAX_AGE_H` hours ago (default 72);
+- the first time the service ran against this database (`service_heartbeat.first_started_at`, never moved).
+
+So turning poll mode on does not start a paid run on every old bump PR in the repo. A PR that already has a run
+is still followed (a new head on it is handled as usual). Start an old PR by hand with
+`uv run ddra-live owner/repo <pr>`.
 
 Limits of poll mode:
 
 - Reopening a PR on the same head does not start a new run. Webhook mode treats `reopened` as a new start; a
   poller cannot see a reopen. Use `uv run ddra-live owner/repo <pr>` for that, or wait for a new head.
-- Comments are read 100 per page, newest after the run started. A PR with more than 100 new comments in one
-  poll interval would be read in part. A run still reads GitHub itself before it acts.
+- More than 1,000 new comments (or reviews) on one PR between two polls would be read in part (10 pages). A run
+  still reads GitHub itself before it acts.
 
 ## Docker on demand
 
 Before an install or a check, the service runs `docker info`. If Docker is not running, it runs
 `open -a Docker` and waits up to `DDRA_DOCKER_START_S` (default 120 s). If Docker still does not answer, the run
 waits with durable sleeps and tries again, for about half an hour. Then it ends `FAILED docker_unavailable`.
+A passing `docker info` is trusted for 30 s. If Docker quits inside that window, the failed `docker` command is
+checked with a new `docker info`, and a stopped daemon is waited out the same way. The re-install a round makes
+when its dependency snapshot was wiped (a reboot clears `/tmp`) waits for Docker too.
 
 ## Sandbox isolation, and gVisor
 
@@ -200,4 +226,5 @@ and a service run on a restored database.
   The same alert is repeated at most every 6 hours.
 - The service writes its heartbeat every minute to the `service_heartbeat` table.
 - Logs: `~/Library/Logs/ddra/serve.log` (rotates at 10 MB, 5 kept). Start-up errors go to
-  `serve.launchd.log` in the same folder. The backup, notify and alert jobs each log one small file there.
+  `serve.launchd.log` in the same folder (rotated at 5 MB when the service starts, one old copy kept). The
+  backup, notify and alert jobs each log one small file there.

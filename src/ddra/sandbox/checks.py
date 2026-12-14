@@ -95,6 +95,15 @@ def install(
 ) -> CheckResult:
     """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
     docker_host.ensure_docker()  # starts Docker Desktop on a Mac if it is not running
+    with docker_host.sandbox_call():
+        return _install(
+            tree, run_id=run_id, image=image, snapshot_dir=snapshot_dir, command=command, timeout_s=timeout_s
+        )
+
+
+def _install(
+    tree: CanonicalTree, *, run_id: str, image: str, snapshot_dir: Path, command: str, timeout_s: int
+) -> CheckResult:
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")
@@ -147,7 +156,7 @@ def run_check(
         stdin=volumes.tree_tar(tree, with_edits=True),
         runtime=docker_host.runtime(),
     )
-    with check_limits.slot():  # process-wide: each check holds its work area in memory
+    with check_limits.slot(), docker_host.sandbox_call():  # process-wide: each check holds its work area in memory
         done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")

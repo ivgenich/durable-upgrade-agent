@@ -1,6 +1,7 @@
 """launchd agents rendered into a temp dir with launchctl injected: nothing is installed on the machine."""
 
 import io
+import json
 import os
 import plistlib
 import subprocess
@@ -10,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from ddra.app import serve
+from ddra.app import crash_guard, serve
 from ddra.app.logs import BACKUPS, MAX_BYTES
 from ddra.mac import cli, launchd, paths
 
@@ -41,10 +42,20 @@ def test_the_service_plist_keeps_the_service_alive_and_logs_to_a_rotating_file(t
     lay = _layout(tmp_path)
     plist = plistlib.loads(launchd.render(lay, "com.ddra.serve").encode())
     assert plist["Label"] == "com.ddra.serve"
-    assert plist["KeepAlive"] is True
+    assert plist["KeepAlive"] == {"SuccessfulExit": False}  # restart on a crash, not after the guard gives up
+    assert plist["ThrottleInterval"] >= 60
     assert plist["RunAtLoad"] is True
     log = str(lay.log_dir / "serve.log")
-    assert plist["ProgramArguments"] == [str(lay.bin_dir / "ddra-serve"), "--log-file", log]
+    assert plist["ProgramArguments"] == [
+        str(lay.bin_dir / "ddra-serve"),
+        "--log-file",
+        log,
+        "--crash-record",
+        str(lay.state_dir / "serve-fast-failures.json"),
+        "--launchd-log",
+        str(lay.log_dir / "serve.launchd.log"),
+    ]
+    assert plist["StandardErrorPath"] == str(lay.log_dir / "serve.launchd.log")
     assert plist["WorkingDirectory"] == str(lay.state_dir)
     assert "/usr/local/bin" in plist["EnvironmentVariables"]["PATH"]  # docker, for the on-demand start
 
@@ -126,3 +137,50 @@ def test_ddra_serve_log_file_rotates(tmp_path: Path) -> None:
     seen.clear()
     serve.main([], run=lambda *a, **k: seen.update(k))
     assert "log_config" not in seen
+
+
+def test_xml_special_characters_in_a_path_are_refused(tmp_path: Path) -> None:
+    for bad in ("a<b", "a>b", "a&b"):
+        lay = launchd.Layout(paths.templates_dir(), tmp_path, tmp_path / bad, tmp_path, tmp_path)
+        with pytest.raises(ValueError, match="XML special character"):
+            launchd.render(lay, "com.ddra.serve")
+
+
+def _startup_failure(*_a: object, **_k: object) -> None:
+    raise SystemExit(3)  # what uvicorn does when the app factory or its start-up fails
+
+
+def test_fast_start_up_failures_stop_the_restart_loop(tmp_path: Path) -> None:
+    record = tmp_path / "fast.json"
+    argv = ["--crash-record", str(record)]
+    codes = [serve.main(argv, run=_startup_failure) for _ in range(crash_guard.MAX_FAST)]
+    assert codes == [crash_guard.FAILED] * (crash_guard.MAX_FAST - 1) + [crash_guard.GAVE_UP]
+    assert crash_guard.GAVE_UP == 0  # launchd's KeepAlive SuccessfulExit=false: a 0 is not restarted
+
+
+def test_a_crash_after_a_long_run_is_restarted_and_clears_the_record(tmp_path: Path) -> None:
+    record = tmp_path / "fast.json"
+    for _ in range(crash_guard.MAX_FAST - 1):
+        assert crash_guard.after_exit(record, started=1000.0, failed=True, now=lambda: 1001.0) == crash_guard.FAILED
+    late = crash_guard.after_exit(record, started=1000.0, failed=True, now=lambda: 1000.0 + crash_guard.FAST_S + 1)
+    assert late == crash_guard.FAILED
+    assert not record.exists()
+    assert serve.main(["--crash-record", str(record)], run=lambda *a, **k: None) == 0  # a clean stop
+
+
+def test_old_fast_failures_outside_the_window_do_not_count(tmp_path: Path) -> None:
+    record = tmp_path / "fast.json"
+    record.write_text(json.dumps([float(i) for i in range(crash_guard.MAX_FAST - 1)]))  # long ago
+    later = crash_guard.WINDOW_S + 100.0
+    assert crash_guard.after_exit(record, started=later, failed=True, now=lambda: later + 1) == crash_guard.FAILED
+
+
+def test_the_launchd_log_is_rotated_at_start(tmp_path: Path) -> None:
+    log = tmp_path / "serve.launchd.log"
+    log.write_bytes(b"x" * (crash_guard.LOG_MAX_BYTES + 1))
+    serve.main(["--launchd-log", str(log)], run=lambda *a, **k: None)
+    assert not log.exists()
+    assert (tmp_path / "serve.launchd.log.1").stat().st_size == crash_guard.LOG_MAX_BYTES + 1
+    log.write_bytes(b"small")
+    serve.main(["--launchd-log", str(log)], run=lambda *a, **k: None)
+    assert log.read_bytes() == b"small"
