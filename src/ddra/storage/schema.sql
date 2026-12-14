@@ -74,6 +74,7 @@ UPDATE usage_records SET request_id = 'legacy:' || call_key WHERE request_id IS 
 ALTER TABLE usage_records ALTER COLUMN request_id SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS usage_records_paid_call ON usage_records (call_key, request_id);
 CREATE INDEX IF NOT EXISTS usage_records_run ON usage_records (run_id);
+CREATE INDEX IF NOT EXISTS usage_records_created ON usage_records (created_at);  -- the optional daily cap
 
 CREATE TABLE IF NOT EXISTS audit_events (
     id          bigserial PRIMARY KEY,

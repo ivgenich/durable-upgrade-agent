@@ -19,6 +19,7 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 Outcome = Literal["done", "refusal", "budget", "max_tokens", "error"]
 CallModel = Callable[[int, list[dict[str, Any]]], Turn]  # (turn number, messages) -> Turn
 CostOf = Callable[[Turn], float]
+ReserveUsd = Callable[[list[dict[str, Any]]], float]  # messages about to be sent -> that call's worst case in USD
 
 
 @dataclass
@@ -41,9 +42,13 @@ def run_round(
     budget: Budget,
     cost_of: CostOf,
     nonce: str | None = None,
+    reserve_usd: ReserveUsd | None = None,
 ) -> LoopResult:
     """`nonce` should be the one task_message used. Without it, one is derived from the first message, so a
-    replay builds the same messages; secrecy is not what keeps the data in its tag, escaping is."""
+    replay builds the same messages; secrecy is not what keeps the data in its tag, escaping is.
+
+    `reserve_usd` prices the next call's worst case from the messages it will send (it may raise
+    BudgetExceededError itself, e.g. for a spend cap across runs); None: the budget's fixed reservation."""
     tag_nonce = nonce or hashlib.sha256(first_message.encode()).hexdigest()[:16]
     messages: list[dict[str, Any]] = [{"role": "user", "content": first_message}]
     log: list[dict[str, Any]] = []
@@ -51,7 +56,7 @@ def run_round(
     turn_no = 0
     while True:
         try:
-            budget.reserve_llm_call()
+            budget.reserve_llm_call(None if reserve_usd is None else reserve_usd(messages))
         except BudgetExceededError as exc:
             return LoopResult("budget", str(exc), turn_no, log, refused)
         turn_no += 1

@@ -5,7 +5,7 @@ Messages are kept as plain JSON-able dicts so a turn can be stored by a durable 
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause_turn", "other"]
 
@@ -41,3 +41,15 @@ class Turn:
 
 class Provider(Protocol):
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn: ...
+
+
+@runtime_checkable
+class TokenCounter(Protocol):
+    """A provider that can count a request's input tokens before sending it (for the budget's reservation)."""
+
+    model: str
+    max_tokens: int
+
+    def count_input_tokens(
+        self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]
+    ) -> int: ...

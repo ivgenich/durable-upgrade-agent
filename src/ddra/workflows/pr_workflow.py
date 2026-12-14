@@ -16,8 +16,9 @@ from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
 from ddra.verification.verify import decide
+from ddra.workflows import durable_retry, runtime
 from ddra.workflows import pr_steps as s
-from ddra.workflows import runtime
+from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
 from ddra.workflows.states import State
@@ -46,7 +47,7 @@ def _end(run_id: str, state: State, reason: str, **data: Any) -> dict[str, Any]:
 def _superseded(run_id: str, repo: str, number: int, reason: str, **data: Any) -> dict[str, Any]:
     """End this run and give the PR's current head its own run: its webhook was consumed as a wake for this one."""
     result = _end(run_id, State.SUPERSEDED, reason, **data)
-    successor = s.successor_step(repo, number, run_id)
+    successor = durable_retry.github(lambda: s.successor_step(repo, number, run_id))
     if successor is not None:
         with SetWorkflowID(successor):
             DBOS.start_workflow(pr_run, successor)
@@ -66,9 +67,10 @@ def pr_run(run_id: str) -> dict[str, Any]:
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
             raise
-        reason = f"internal_error:{type(exc).__name__}"
+        # An outage that outlasted the durable retries has its own reason; anything else is a bug.
+        reason = exc.reason if isinstance(exc, OutageError) else f"internal_error:{type(exc).__name__}"
         # The traceback names our code, not secrets (tokens and keys never go into exception messages).
-        log.exception("run %s: unexpected %s; ending the run", run_id, type(exc).__name__)
+        log.exception("run %s: %s; ending the run", run_id, reason)
         ended = s.fail_step(run_id, reason, str(exc)[:500])
         s.cleanup_step(run_id, str(_work_dir(run_id)))
         # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
@@ -79,7 +81,7 @@ def pr_run(run_id: str) -> dict[str, Any]:
 def _pr_run(run_id: str) -> dict[str, Any]:
     bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
-    pr = s.load_pr_step(run_id)
+    pr = durable_retry.github(lambda: s.load_pr_step(run_id))
     repo, number = pr["repo"], pr["pr"]
     if pr["state"] != "open":
         return _end(run_id, State.CANCELLED, "pr_not_open")
@@ -88,12 +90,12 @@ def _pr_run(run_id: str) -> dict[str, Any]:
 
     s.transition_step(run_id, State.PREFLIGHT.value)
     work = _work_dir(run_id)
-    base_dir = s.checkout_step(repo, pr["base_sha"], str(work / "base"))
-    head_dir = s.checkout_step(repo, pr["head"], str(work / "head"))
+    base_dir = durable_retry.github(lambda: s.checkout_step(repo, pr["base_sha"], str(work / "base")))
+    head_dir = durable_retry.github(lambda: s.checkout_step(repo, pr["head"], str(work / "head")))
     if s.needs_work_folders(run_id):  # a replay after the work folder was wiped rebuilds it
         s.ensure_checkout(repo, pr["base_sha"], base_dir)
         s.ensure_checkout(repo, pr["head"], head_dir)
-    pre = s.preflight_step(repo, pr["base_ref"], base_dir, head_dir)
+    pre = durable_retry.github(lambda: s.preflight_step(repo, pr["base_ref"], base_dir, head_dir))
     if pre["findings"]:
         return _end(run_id, State.NEEDS_HUMAN, pre["findings"][0], findings=pre["findings"])
     bumps = [Bump(*b) for b in pre["bumps"]]
@@ -148,7 +150,10 @@ def _pr_run(run_id: str) -> dict[str, Any]:
 
     if s.policy_step() == "approve_first":
         s.transition_step(run_id, State.AWAITING_APPROVAL.value)
-        comment_id = s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, round_result["final_text"])
+        summary = round_result["final_text"]
+        comment_id = durable_retry.github(
+            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary)
+        )
         decided = wait_for(
             lambda: _decided(repo, number, comment_id, sha256, pr["head"]),
             poll_s=rt.wait_poll_s,
@@ -161,7 +166,7 @@ def _pr_run(run_id: str) -> dict[str, Any]:
         if decided["kind"] == "stale":
             return _stale(run_id, repo, number, decided["reason"])
 
-    if s.pr_head_step(repo, number)["state"] != "open":
+    if durable_retry.github(lambda: s.pr_head_step(repo, number))["state"] != "open":
         return _end(run_id, State.CANCELLED, "pr_closed")
     s.transition_step(run_id, State.PUBLISHING.value)
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")

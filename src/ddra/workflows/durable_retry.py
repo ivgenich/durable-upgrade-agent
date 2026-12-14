@@ -1,0 +1,68 @@
+"""Wait out an outage durably: call a step again after DBOS.sleep, for about half an hour, then give up with a
+specific reason instead of `internal_error`.
+
+Used from workflow code, never inside a step: each attempt is its own recorded step and each wait a recorded
+sleep, so a restart in the middle resumes the schedule instead of starting it over, and a replay repeats nothing.
+A failed attempt records no usage row (the model step raises before it writes one), so a retry charges nothing.
+"""
+
+from collections.abc import Callable
+
+from dbos import DBOS
+
+from ddra.github.retry import TRANSIENT
+
+# Between step attempts, after each step's own short in-step retries: 27.5 minutes of waiting in all.
+OUTAGE_DELAYS_S: tuple[float, ...] = (30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0, 300.0)
+
+
+class OutageError(RuntimeError):
+    """The outside service stayed unavailable through the whole schedule. `reason` is the run's reason code.
+    Only plain strings in args: DBOS pickles a step's or workflow's error, and unpickling re-calls __init__(*args)."""
+
+    reason = "service_unavailable"
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(detail)
+
+
+class ModelUnavailableError(OutageError):
+    """The model API kept answering 429/5xx/overloaded or could not be reached."""
+
+    reason = "model_unavailable"
+
+
+class GitHubUnavailableError(OutageError):
+    """GitHub kept answering 5xx or a rate limit, or could not be reached."""
+
+    reason = "github_unavailable"
+
+
+def durable_retry[R](
+    call: Callable[[], R],
+    *,
+    transient: tuple[type[Exception], ...],
+    unavailable: type[OutageError],
+    delays_s: tuple[float, ...] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> R:
+    sleep = sleep or DBOS.sleep
+    for delay in OUTAGE_DELAYS_S if delays_s is None else delays_s:
+        try:
+            return call()
+        except transient:
+            sleep(delay)
+    try:
+        return call()
+    except transient as exc:
+        raise unavailable(f"{type(exc).__name__}: {exc}"[:300]) from exc
+
+
+def github[R](call: Callable[[], R], *, sleep: Callable[[float], None] | None = None) -> R:
+    """A GitHub read (or marker-checked post) step, retried through a GitHub outage."""
+    return durable_retry(call, transient=TRANSIENT, unavailable=GitHubUnavailableError, sleep=sleep)
+
+
+def model[R](call: Callable[[], R], *, sleep: Callable[[float], None] | None = None) -> R:
+    """A model step (it raises ModelUnavailableError for a transient API error), retried through an outage."""
+    return durable_retry(call, transient=(ModelUnavailableError,), unavailable=ModelUnavailableError, sleep=sleep)

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ddra.agent import loop
-from ddra.agent.budget import Budget
+from ddra.agent.budget import FIXED_CALL_USD, Budget
 from ddra.agent.prompt import SYSTEM, task_message
 from ddra.agent.provider import Provider, Turn, Usage
 from ddra.agent.tool_schemas import TOOLS
@@ -75,7 +75,7 @@ def model(
     *,
     cost_of: Callable[[Turn], float],
     max_usd: float,
-    worst_case_call_usd: float = 0.4,
+    worst_case_call_usd: float = FIXED_CALL_USD,
 ) -> InjectionAgent:
     """The production agent loop with the same limits as bench.agents.real, keeping the model's final summary."""
 

@@ -41,3 +41,13 @@ def run_spent_usd(conn: Conn, run_id: str) -> float:
     row = conn.execute("SELECT coalesce(sum(usd), 0) FROM usage_records WHERE run_id = %s", (run_id,)).fetchone()
     total = row[0] if row else 0
     return float(total) if isinstance(total, (Decimal, int, float)) else 0.0
+
+
+def spent_since(conn: Conn, seconds: float) -> float:
+    """What all runs together paid in the last `seconds` (the optional daily cap)."""
+    row = conn.execute(
+        "SELECT coalesce(sum(usd), 0) FROM usage_records WHERE created_at > now() - make_interval(secs => %s)",
+        (seconds,),
+    ).fetchone()
+    total = row[0] if row else 0
+    return float(total) if isinstance(total, (Decimal, int, float)) else 0.0

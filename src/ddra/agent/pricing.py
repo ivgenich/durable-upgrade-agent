@@ -40,6 +40,15 @@ class PriceTable:
             + usage.cache_write_tokens * p["input"] * CACHE_WRITE_MULTIPLIER
         ) / 1_000_000
 
+    def worst_case_usd(self, model: str, *, input_tokens: int, max_output_tokens: int) -> float:
+        """The most one call can cost: every input token at the dearest input rate (a cache write, 1.25x) and the
+        full `max_output_tokens` (thinking included) at the output rate."""
+        if model not in self.models:
+            raise UnpricedModelError(f"no price for {model} in {self.version}")
+        p = self.models[model]
+        dearest_input = max(p["input"] * CACHE_WRITE_MULTIPLIER, p["input"], p["cache_read"])
+        return (input_tokens * dearest_input + max_output_tokens * p["output"]) / 1_000_000
+
     def turn_cost(self, turn: Turn, *, requested: str | None) -> float:
         """The one pricing rule for the workflow and the benchmark alike (see the module doc)."""
         for model in (turn.model, requested):

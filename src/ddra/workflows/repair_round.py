@@ -4,6 +4,10 @@ Kill it anywhere and DBOS resumes it: finished model turns and test runs come ba
 canonical tree is rebuilt from the same base plus the same recorded edits, and no finished turn is paid twice.
 The round rebuilds its own checkout and install snapshot if they were wiped (it may be recovered before its
 parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts.
+
+Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
+spend cap across runs. A model outage is waited out durably (durable_retry.py); a failed call is not paid and
+leaves no usage row, so a retry charges nothing twice.
 """
 
 import base64
@@ -14,12 +18,13 @@ from typing import Any
 from dbos import DBOS
 
 from ddra.agent import loop
-from ddra.agent.budget import Budget
+from ddra.agent.budget import FIXED_CALL_USD, Budget, BudgetExceededError
 from ddra.agent.prompt import task_message
 from ddra.core.failpoints import failpoint
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.workflows import turns
+from ddra.workflows import durable_retry, turns
+from ddra.workflows.reserve_steps import reserve_call_step
 from ddra.workflows.round_rebuild import check_same_tree, ensure_snapshot, ensure_source
 from ddra.workflows.round_steps import (
     begin_round_step,
@@ -48,7 +53,7 @@ class RoundSpec:
     max_usd: float | None = None  # None: the runtime's limits, recorded when the round begins
     max_llm_calls: int | None = None
     max_tool_calls: int | None = None
-    worst_case_call_usd: float = 0.4
+    unpriced_call_usd: float = FIXED_CALL_USD  # recorded for a call no price applies to (the round then stops)
 
 
 def _result(data: dict[str, Any]) -> CheckResult:
@@ -60,7 +65,7 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
         max_usd=spec.max_usd if spec.max_usd is not None else begun["max_usd"],
         max_llm_calls=spec.max_llm_calls if spec.max_llm_calls is not None else begun["max_llm_calls"],
         max_tool_calls=spec.max_tool_calls if spec.max_tool_calls is not None else begun["max_tool_calls"],
-        worst_case_call_usd=spec.worst_case_call_usd,
+        worst_case_call_usd=spec.unpriced_call_usd,  # unused: every call reserves its own worst case
         spent_usd=begun["spent_usd"],  # earlier rounds of this run count against the same cap
     )
 
@@ -91,8 +96,17 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     budget = _budget(spec, begun)
     run_total = {"usd": budget.spent_usd}
 
+    def reserve_usd(messages: list[dict[str, Any]]) -> float:
+        reserved = durable_retry.model(lambda: reserve_call_step(messages))
+        cap, day_spent = reserved["day_cap"], reserved["day_spent"]
+        if cap is not None and day_spent + reserved["usd"] > cap:
+            raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of all runs in 24 hours")
+        return float(reserved["usd"])
+
     def call_model(turn_no: int, messages: list[dict[str, Any]]) -> Any:
-        recorded = model_turn_step(spec.run_id, spec.round_no, turn_no, messages, spec.worst_case_call_usd)
+        recorded = durable_retry.model(
+            lambda: model_turn_step(spec.run_id, spec.round_no, turn_no, messages, spec.unpriced_call_usd)
+        )
         if not recorded["priced"]:
             budget.stop(f"no price for model {recorded['turn']['model']!r}: stopped before spending more")
         # Charge what the run's usage rows say, not this turn's price: a call paid twice across a crash counts twice.
@@ -114,6 +128,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         budget=budget,
         cost_of=lambda _turn: run_total["usd"] - budget.spent_usd,
         nonce=begun["nonce"],
+        reserve_usd=reserve_usd,
     )
     outcome, final_text = result.outcome, result.final_text
     if budget.stopped is not None:  # an unpriced call ends the round as over budget, even on a final turn

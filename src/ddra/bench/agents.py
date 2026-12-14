@@ -13,7 +13,7 @@ import anthropic
 
 from ddra.agent import loop
 from ddra.agent.anthropic_provider import AnthropicProvider
-from ddra.agent.budget import Budget
+from ddra.agent.budget import FIXED_CALL_USD, Budget
 from ddra.agent.pricing import PriceTable
 from ddra.agent.prompt import SYSTEM, task_message
 from ddra.agent.provider import Turn, Usage
@@ -72,7 +72,7 @@ def real(
         totals["cw"] += u.cache_write_tokens
         return turn
 
-    budget = Budget(max_usd=max_usd, max_llm_calls=25, max_tool_calls=60, worst_case_call_usd=0.4)
+    budget = Budget(max_usd=max_usd, max_llm_calls=25, max_tool_calls=60, worst_case_call_usd=FIXED_CALL_USD)
     result = run_round(
         first_message=task_message(
             package=case.package,

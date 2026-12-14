@@ -31,6 +31,17 @@ class AnthropicProvider:
     effort: str = "medium"
     max_tokens: int = 16000
 
+    def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
+        """The API's count for exactly this request (free; the API calls it an estimate, so callers add a margin)."""
+        resp = self.client.beta.messages.count_tokens(
+            model=self.model,
+            system=system,
+            tools=cast(Any, tools),
+            messages=cast(Any, messages),
+            betas=[FALLBACK_BETA],
+        )
+        return int(resp.input_tokens)
+
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
         resp = self.client.beta.messages.create(
             model=self.model,

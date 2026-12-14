@@ -47,3 +47,21 @@ def test_a_stopped_budget_refuses_every_further_call() -> None:
         b.reserve_llm_call()
     with pytest.raises(BudgetExceededError, match="no price"):
         b.reserve_tool_call()
+
+
+def test_the_worst_case_with_opus_covers_max_output_plus_the_counted_input() -> None:
+    """F9: derived from the price file, the model, max_tokens and the input count, never a constant."""
+    from ddra.pricing import load_prices
+    from ddra.workflows.reserve_steps import input_bound, worst_case_usd
+
+    prices = load_prices()
+    opus = prices.models["claude-opus-5-5"]
+    reserved = worst_case_usd(prices, "claude-opus-5-5", counted_input=100_000, max_tokens=16_000)
+    max_output = 16_000 * opus["output"] / 1e6  # $0.32
+    input_as_cache_write = 100_000 * opus["input"] * 1.25 / 1e6  # $0.50
+    assert reserved >= max_output + input_as_cache_write
+    assert reserved == pytest.approx((input_bound(100_000) * opus["input"] * 1.25 + 16_000 * opus["output"]) / 1e6)
+    # any real reply within those token counts costs no more than the reservation
+    usage = Usage(input_tokens=1_000, output_tokens=16_000, cache_read_tokens=50_000, cache_write_tokens=49_000)
+    assert prices.cost_usd("claude-opus-5-5", usage) <= reserved
+    assert reserved > 0.4  # the old constant did not cover one opus call

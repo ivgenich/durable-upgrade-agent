@@ -23,7 +23,7 @@ from ddra.publish.ledger import Conn
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.workflows import model_retry, round_rebuild, runtime
+from ddra.workflows import durable_retry, model_retry, round_rebuild, runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.usage import record_usage
@@ -126,6 +126,25 @@ def _priced(turn: Turn, usd: float) -> Turn:
     return replace(turn, model="claude-sonnet-5-5", usage=Usage(int(usd * 500_000), 0))
 
 
+@dataclass
+class Counting:
+    """A scripted model that requests sonnet and counts tokens like the API: each call's worst case is about $0.40
+    (40,000 max output tokens x $10/M, plus the counted input with its margin at the cache-write rate)."""
+
+    inner: MockProvider
+    model: str = "claude-sonnet-5-5"
+    max_tokens: int = 40_000
+    counted: int = 0
+    counts: list[int] = field(default_factory=list)
+
+    def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
+        self.counts.append(len(messages))
+        return self.counted
+
+    def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        return self.inner.complete(system=system, tools=tools, messages=messages)
+
+
 def test_mock_round_repairs_and_records_one_row_per_call(env: Env) -> None:
     env.configure(MockProvider(list(SCRIPT)))
     result = _run(env.spec())
@@ -168,9 +187,9 @@ def test_budget_charges_the_runs_usage_rows_including_earlier_spend(env: Env) ->
         pricing_version=PRICES.version,
     )
     mock = MockProvider([_priced(t, 0.3) for t in SCRIPT])
-    env.configure(mock, budget_usd_per_run=1.0)  # no max_usd in the spec: the runtime's limit applies
+    env.configure(Counting(mock), budget_usd_per_run=1.0)  # no max_usd in the spec: the runtime's limit applies
     result = _run(env.spec())
-    # $0.50 spent + $0.40 worst case <= $1.00: one call ($0.30) is made; $0.80 + $0.40 > $1.00 stops the next.
+    # $0.50 spent + ~$0.40 worst case <= $1.00: one call ($0.30) is made; $0.80 + $0.40 > $1.00 stops the next.
     assert result["outcome"] == "budget"
     assert len(mock.calls) == 1
     assert result["usd"] == pytest.approx(0.8)
@@ -227,3 +246,53 @@ def test_transient_provider_errors_are_retried_inside_the_step(env: Env) -> None
     env.configure(Overloaded(MockProvider(list(SCRIPT))))
     assert _run(env.spec())["outcome"] == "done"
     assert len(env.usage()) == 4  # failed attempts are not billed and leave no rows
+
+
+def test_the_reservation_counts_the_input_so_a_big_context_stops_the_round(env: Env) -> None:
+    """F9: the per-call reservation is the counted input + max output at the model's prices, not a constant."""
+    counting = Counting(MockProvider([_priced(t, 0.01) for t in SCRIPT]), max_tokens=16_000, counted=150_000)
+    env.configure(counting, budget_usd_per_run=0.5)
+    # 16k x $10/M = $0.16 output, plus ~158.5k input x $2.50/M = ~$0.40: $0.56 > $0.50 before the first call.
+    result = _run(env.spec())
+    assert result["outcome"] == "budget"
+    assert counting.inner.calls == []
+    assert env.usage() == []
+
+
+def test_a_long_model_outage_is_waited_out_durably_and_charged_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F3: more failures than the in-step retries allow: the round sleeps through DBOS and calls the step again."""
+    monkeypatch.setattr(durable_retry, "OUTAGE_DELAYS_S", (0.01, 0.01, 0.01))
+    env.configure(Overloaded(MockProvider(list(SCRIPT)), failures=model_retry.MAX_ATTEMPTS * 2 + 1))
+    assert _run(env.spec(), "round-outage")["outcome"] == "done"
+    assert len(env.usage()) == 4  # failed attempts are not billed: one row per answered call, none twice
+    names = [st["function_name"] for st in DBOS.list_workflow_steps("round-outage")]
+    assert names.count("DBOS.sleep") == 2
+    assert len([n for n in names if n.endswith("model_turn_step")]) == 4 + 2
+
+
+def test_an_outage_longer_than_the_schedule_ends_with_its_own_reason(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(durable_retry, "OUTAGE_DELAYS_S", (0.01,))
+    env.configure(Overloaded(MockProvider(list(SCRIPT)), failures=10_000))
+    with pytest.raises(durable_retry.ModelUnavailableError) as info:
+        _run(env.spec(), "round-down")
+    assert info.value.reason == "model_unavailable"
+    assert env.usage() == []
+
+
+def test_the_spend_cap_across_runs_stops_a_round_before_the_call(env: Env) -> None:
+    """M6: another run already spent today's cap; this round makes no call."""
+    record_usage(
+        env.conn,
+        call_key="other:1:1",
+        request_id="req_other",
+        run_id=RUN_ID,
+        turn=_priced(SCRIPT[0], 0.95),
+        usd=0.95,
+        pricing_version=PRICES.version,
+    )
+    counting = Counting(MockProvider([_priced(t, 0.01) for t in SCRIPT]), max_tokens=16_000)
+    env.configure(counting, budget_usd_per_run=5.0, budget_usd_per_day=1.0)
+    result = _run(env.spec(), "round-capped")
+    assert result["outcome"] == "budget"
+    assert "spend cap of all runs" in result["final_text"]
+    assert counting.inner.calls == []

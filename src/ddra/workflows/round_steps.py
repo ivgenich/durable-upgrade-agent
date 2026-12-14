@@ -20,7 +20,8 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime, turns
-from ddra.workflows.model_retry import call_with_retry
+from ddra.workflows.durable_retry import ModelUnavailableError
+from ddra.workflows.model_retry import TRANSIENT_MODEL_ERRORS, call_with_retry
 from ddra.workflows.step_trace import annotate, traced
 from ddra.workflows.usage import record_usage, run_spent_usd
 
@@ -77,7 +78,10 @@ def model_turn_step(
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
     `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending."""
     rt = runtime.current()
-    turn = call_with_retry(lambda: rt.provider.complete(system=SYSTEM, tools=TOOLS, messages=messages))
+    try:
+        turn = call_with_retry(lambda: rt.provider.complete(system=SYSTEM, tools=TOOLS, messages=messages))
+    except TRANSIENT_MODEL_ERRORS as exc:  # unpaid; the round waits durably and calls this step again
+        raise ModelUnavailableError(type(exc).__name__) from None
     failpoint("round.before_usage_recorded")  # paid, no row yet: the replay pays again and only that call is counted
     requested = getattr(rt.provider, "model", None)
     try:
