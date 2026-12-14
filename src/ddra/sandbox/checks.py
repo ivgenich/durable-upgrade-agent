@@ -1,10 +1,11 @@
 """Install dependencies once per run and run the project's checks offline, each in a fresh work area.
 
-install: deps volume <- canonical base tree without any .npmrc, .yarnrc or .yarnrc.yml; then `npm ci
+install: deps volume <- canonical base tree without any .npmrc, .yarnrc, .yarnrc.yml or .yarnclean; then `npm ci
 --ignore-scripts`, or for a yarn v1 project `yarn install --frozen-lockfile --ignore-scripts` (sandbox.installers:
 which one, and how each is kept to the registry's defaults). The install container sits on the run's internal
 network; its only way out is the allowlisting proxy (sandbox.egress_proxy), which tunnels to the npm registry on 443
-and nothing else, and whose log comes back as `CheckResult.egress`.
+and nothing else, and whose log comes back as `CheckResult.egress`. After it, sandbox.install_record fails the
+install on a node_modules symlink out of the volume, or on anything installed that the lockfile does not hold.
 node_modules exported to a host snapshot the agent can read. run_check: a fresh size-capped tmpfs work area <- tree
 + edits (a tar on stdin) + node_modules (copied from the deps volume, mounted read-only); `--network none`. Nothing
 a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
@@ -15,7 +16,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import check_limits, egress_proxy, installers, volumes
+from ddra.sandbox import check_limits, egress_proxy, install_record, installers, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -32,8 +33,9 @@ from ddra.sandbox.docker_runner import (
 from ddra.sandbox.egress.records import EgressRecord
 
 # A repo's .npmrc or .yarnrc could point installs at another registry, add auth headers or set options such as
-# script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn.
-INSTALL_SKIP = frozenset({volumes.NPMRC, ".yarnrc", ".yarnrc.yml"})
+# script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn. A .yarnclean makes yarn delete files
+# from node_modules during the install.
+INSTALL_SKIP = frozenset({volumes.NPMRC, ".yarnrc", ".yarnrc.yml", ".yarnclean"})
 INSTALL_TIMEOUT_S = 600
 CHECK_TIMEOUT_S = 300
 SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
@@ -107,7 +109,7 @@ def install(
             name=name,
             image=image,
             mounts=(Mount(volume, VOLUME_MOUNT),),
-            script=_script(command or installer.command, 2000),
+            script=_script(f"({command or installer.command}) && {install_record.LINK_CHECK}", 2000),
             timeout_s=timeout_s,
             network=egress.network,
             run_id=run_id,
@@ -117,6 +119,9 @@ def install(
         log = egress.records()
     result = CheckResult(done.exit_code, done.output[-2000:], done.duration_s, done.timed_out, egress=log)
     if result.passed:
+        record = install_record.read_record(volume, install_record.record_path(installer.kind), run_id=run_id)
+        if problem := install_record.verify(installer.kind, tree, record):
+            return CheckResult(install_record.EXIT_RECORD, f"ddra: {problem}", done.duration_s, False, egress=log)
         tree.deps_snapshot = volumes.export_node_modules(volume, snapshot_dir, run_id=run_id)
     return result
 

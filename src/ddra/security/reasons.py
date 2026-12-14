@@ -29,6 +29,9 @@ class Reason(StrEnum):
     NON_REGISTRY_RESOLVED = "non_registry_resolved"
     INSTALL_SCRIPT = "install_script"
     MISSING_INTEGRITY = "missing_integrity"
+    NON_REGISTRY_DEPENDENCY = "non_registry_dependency"  # a package.json range of link:, file:, git, a URL...
+    DEPENDENCY_NOT_LOCKED = "dependency_not_locked"  # a workspace range yarn would resolve at install time
+    YARNCLEAN_CHANGED = "yarnclean_changed"  # .yarnclean deletes files from node_modules during the install
     # package.json: what "the tests" mean must not move under us.
     PACKAGE_JSON_MALFORMED = "package_json_malformed"
     SCRIPTS_CHANGED = "scripts_changed"

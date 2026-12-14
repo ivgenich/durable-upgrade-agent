@@ -2,13 +2,14 @@
 
 npm reads package-lock.json (lockfile_diff, bumps); yarn v1 reads yarn.lock (yarn_lock, yarn_bumps). Anything
 lockfile_kind calls unsupported, and a PR that changes which installer the project uses, is one
-`lockfile_unsupported` finding: the install would read a lockfile no gate has checked.
+`lockfile_unsupported` finding: the install would read a lockfile no gate has checked. declared_deps then checks
+that every package.json range (the root's and each workspace's) installs from the registry through the lockfile.
 """
 
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ddra.security import lockfile_diff, yarn_lock
+from ddra.security import declared_deps, lockfile_diff, yarn_lock
 from ddra.security.bumps import bumps_from_lockfiles
 from ddra.security.lockfile_kind import PACKAGE_LOCK, Detected, Kind, detect_dir
 from ddra.security.reasons import Finding, Reason
@@ -57,7 +58,13 @@ def preflight(base: Path, head: Path) -> Preflight:
     findings = diff(head_kind, base_lock, head_lock)
     if head_kind.kind == "yarn":
         bumps = bumps_from_yarn(base_lock, head_lock, _manifest_pairs(base, head))
+        try:
+            entries: dict[str, yarn_lock.YarnEntry] | None = yarn_lock.parse(head_lock)
+        except yarn_lock.YarnLockError:
+            entries = None  # already a lockfile_malformed finding; the range-kind rule still runs
+        findings += declared_deps.check(head, entries)
     else:
+        findings += declared_deps.check(head, None)
         findings += lockfile_diff.check_variants(head)
         bumps = bumps_from_lockfiles(base_lock, head_lock)
     return Preflight(head_kind.kind, findings, bumps)
