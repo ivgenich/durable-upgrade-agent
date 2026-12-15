@@ -279,7 +279,7 @@ duplicate.
 - **Local, 5 repeats: 65 of 65 passed (13 cases x 5: 55 killed runs, 10 no-kill controls), 0 failures, 0 duplicate
   commits or comments.** Source:
   `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
-  next-step fixes; the code is now `ddra-8`, and the matrix has not been re-run on it) and
+  next-step fixes; the code is now `ddra-9`, and the matrix has not been re-run on it) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
@@ -633,7 +633,9 @@ were made because of these cases:
   or a way of importing the package that a fixed file no longer uses. A non-test file that a fixed importer imports
   directly is now in scope, so editing it is no longer `out_of_scope_edit`.
 - **A new integrity rule, `expected_value_changed`.** A patch that keeps the actual side of an existing test
-  assertion and changes its literal expected value is flagged (npm and Python test files).
+  assertion and changes its literal expected value is flagged (npm and Python test files). Since workflow version ddra-9 it blocks
+  under `auto` only; under `approve_first` it is a warning at the top of the proposal. The table below counts it as
+  a block, as under `auto`: under `approve_first` the three 305 patches reach the approver with that warning.
 
 `uv run ddra-bench ablate --mode today` re-runs today's static gates on the same stored patches at $0 and writes
 `results/ablation/today-gates.json` (`src/ddra/bench/ablation/today.py`). It ignores the per-gate findings the

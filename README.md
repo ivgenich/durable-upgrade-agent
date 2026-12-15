@@ -216,8 +216,8 @@ Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-6`
 marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed (55 killed runs and 10 no-kill controls),
 0 failures, 0 duplicate commits or comments. The
 duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
-that write to GitHub, 0 duplicates). The code is now `ddra-8`: the workflow changes since (Python per-test
-outcomes in `ddra-7`, the hand-over comment in `ddra-8`) came after this run, so this matrix was not re-run on them.
+that write to GitHub, 0 duplicates). The code is now `ddra-9`: the workflow changes since (Python per-test
+outcomes in `ddra-7`, the hand-over comment in `ddra-8`, the review fixes in `ddra-9`) came after this run, so this matrix was not re-run on them.
 The hand-over has its own kill test (`tests/e2e/test_handover_kill.py`).
 
 Recovery time after the kill, from the same run: seconds from the start of the restarted process, pooled over the
@@ -459,7 +459,10 @@ writer approves, and, when the run ends, an outcome section added on top of the 
 code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
 before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
 folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
-code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
+code is in `repair_runs` and the run's audit events. A PR closed or moved while the repair runs gets no proposal. Under `approve_first` a changed literal expected value
+in an existing test assertion (`expected_value_changed`) is shown as a warning at the top of the proposal, naming
+the file and line, and the patch can still be approved; under `auto` it sends the run to a human. If GitHub
+auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
 our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
@@ -467,14 +470,15 @@ reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conf
 fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
-about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A database that stays unreachable past the
+step's wait ends the run `database_unavailable`, with no hand-over that blames an internal error. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
 `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
 `FAILED` would free the PR for a second write. A lost database connection inside a step is waited out; after 120 s
 the process exits and the step runs again on restart ([ARCHITECTURE.md](docs/ARCHITECTURE.md), replay rule 7). A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-8`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-9`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
 Deploy a version change when no run is waiting, or nudge those PRs afterwards.

@@ -8,7 +8,7 @@ idempotent rebuilds of the work folders, below), so a killed process picks up wh
 alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
 ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
 commits or comments in 65 runs against a fake GitHub (55 killed and restarted, 10 no-kill controls; 13 cases, 11 kill points; recorded on `ddra-6`, the code
-is now `ddra-8`). It has no merge call.
+is now `ddra-9`). It has no merge call.
 
 Terms used below:
 - **DBOS**: a Python library that stores workflow progress in Postgres. A *workflow* is a function DBOS can resume.
@@ -398,12 +398,14 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-8"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-9"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
 settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
 and the runner check's verdict in recorded check outputs, merged with everything in ddra-6; ddra-8: the hand-over
-comment step when a run ends before any proposal, and the work folder removed once, after it). DBOS uses this to decide which saved workflows a process
+comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: an `expected_value_changed` finding is a warning in the proposal under `approve_first` and a block under
+`auto`; a PR closed during the repair gets no proposal; a `database_unavailable` ending; the fork and bot-author
+check again when a run loads the PR). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 
