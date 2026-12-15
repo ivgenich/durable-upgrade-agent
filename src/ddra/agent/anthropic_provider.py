@@ -22,6 +22,33 @@ def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropi
 
 
 _KNOWN_STOPS = {"end_turn", "tool_use", "max_tokens", "refusal", "pause_turn"}
+_BILLED_ITERATIONS = {"message", "fallback_message"}
+
+
+def billed_usage(u: Any) -> Usage:
+    """The call's usage, every attempt included. With the server-side fallback, top-level `usage` covers only the
+    attempt that produced the reply; `usage.iterations` lists each attempt (a declined one as a `message` entry,
+    the one that served it as `fallback_message`). When iterations are present their sum is taken, field by field
+    never below the top-level figure, so a declined attempt is charged too (R3-07)."""
+    top = Usage(
+        input_tokens=u.input_tokens,
+        output_tokens=u.output_tokens,
+        cache_read_tokens=u.cache_read_input_tokens or 0,
+        cache_write_tokens=u.cache_creation_input_tokens or 0,
+    )
+    items = [i for i in (getattr(u, "iterations", None) or []) if getattr(i, "type", None) in _BILLED_ITERATIONS]
+    if not items:
+        return top
+
+    def total(name: str) -> int:
+        return sum(int(getattr(i, name, 0) or 0) for i in items)
+
+    return Usage(
+        input_tokens=max(top.input_tokens, total("input_tokens")),
+        output_tokens=max(top.output_tokens, total("output_tokens")),
+        cache_read_tokens=max(top.cache_read_tokens, total("cache_read_input_tokens")),
+        cache_write_tokens=max(top.cache_write_tokens, total("cache_creation_input_tokens")),
+    )
 
 
 @dataclass
@@ -43,8 +70,7 @@ class AnthropicProvider:
         return int(resp.input_tokens)
 
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
-        """Usage is read from the top-level `usage` only. When the server-side fallback answers a turn, the attempt
-        that declined it (an entry in `usage.iterations`) is not added; whether it is billed was not checked."""
+        """Usage counts every attempt the API lists, a declined fallback attempt included (billed_usage)."""
         resp = self.client.beta.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
@@ -61,18 +87,12 @@ class AnthropicProvider:
         text = "\n".join(b.text for b in resp.content if b.type == "text")
         stop = resp.stop_reason if resp.stop_reason in _KNOWN_STOPS else "other"
         details = getattr(resp, "stop_details", None)
-        u = resp.usage
         return Turn(
             stop_reason=cast(StopReason, stop),
             content=content,
             tool_calls=calls,
             text=text,
-            usage=Usage(
-                input_tokens=u.input_tokens,
-                output_tokens=u.output_tokens,
-                cache_read_tokens=u.cache_read_input_tokens or 0,
-                cache_write_tokens=u.cache_creation_input_tokens or 0,
-            ),
+            usage=billed_usage(resp.usage),
             model=resp.model,
             request_id=resp._request_id,
             refusal_category=getattr(details, "category", None) if details else None,
