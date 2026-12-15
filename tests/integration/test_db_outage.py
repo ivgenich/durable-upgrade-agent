@@ -192,3 +192,25 @@ def test_a_connection_lost_after_the_usage_insert_leaves_exactly_one_row(
     assert state != "FAILED", reason
     assert usage_rows == provider.calls  # the retried block wrote the same request id: no second row
     assert call_keys == provider.calls
+
+
+def test_an_evidence_write_waits_out_a_cut_instead_of_dropping_the_record(conn: Conn, tmp_path: Path) -> None:
+    from ddra.workflows import verify_steps
+
+    conn.execute(
+        "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state)"
+        " VALUES (%s, 'o/r', 1, 'h1', 'b1', 'VERIFYING')",
+        (RUN_ID,),
+    )
+    conn.commit()
+    proxy = PgProxy(conn.info.host, conn.info.port)
+    try:
+        runtime.configure(runtime.Runtime(MockProvider([]), PRICES, _url(conn, port=proxy.port), work_dir=tmp_path))
+        proxy.cut(2.0)
+        verify_steps._evidence(RUN_ID, "check_output", "patched", {"exit_code": 0})
+    finally:
+        proxy.close()
+    row = conn.execute("SELECT content FROM evidence WHERE run_id = %s AND label = 'patched'", (RUN_ID,)).fetchone()
+    conn.commit()
+    assert row is not None
+    assert row[0] == {"exit_code": 0}
