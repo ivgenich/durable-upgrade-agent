@@ -5,8 +5,11 @@ Only `CONNECT <allowed host>:443` is tunnelled. By default that is registry.npmj
 those). The host can pass other host names as arguments instead (`python -c <source> pypi.org
 files.pythonhosted.org` for a Python install). Exact host, port 443, no IP literals, no other method (a plain HTTP
 request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
-tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host reads
-with `docker logs`; the first line is {"event": "ready"}.
+tunnel towards the Docker host or a private network. Inside the tunnel, the client's first TLS message (the
+ClientHello) must name the same host in its SNI field, or the tunnel is closed before a byte goes upstream: another
+site served from the registry's CDN addresses cannot be reached by naming it there (a Host header inside the
+encrypted stream is not seen). One JSON line per request goes to stdout, which the host reads with `docker logs`;
+the first line is {"event": "ready"}.
 """
 
 import asyncio
@@ -33,6 +36,13 @@ CONNECTS_IN_FLIGHT = 16
 IDLE_TIMEOUT_S = 30  # no byte in either direction for this long ends a tunnel (npm keeps idle sockets open)
 MAX_TUNNEL_S = 900  # a tunnel never outlives this, busy or not (the install itself is capped at 600 s)
 CHUNK = 65536
+MAX_HELLO_BYTES = 65536  # a ClientHello larger than this (several records) is refused
+TLS_HANDSHAKE = 0x16
+TLS_CLIENT_HELLO = 0x01
+SNI_EXTENSION = 0x0000
+SNI_HOST_NAME = 0x00
+TUNNEL_REFUSED = -1  # _tunnel: the host resolved to no global address
+TUNNEL_SNI = -2  # _tunnel: the ClientHello named another server, or none
 _TARGET_RE = re.compile(r"^([A-Za-z0-9.-]{1,253}):([0-9]{1,5})$")
 
 
@@ -177,6 +187,79 @@ async def _pipe(
         writer.close()
 
 
+class _Cursor:
+    def __init__(self, data: bytes) -> None:
+        self.data, self.at = data, 0
+
+    def take(self, n: int) -> bytes:
+        if n < 0 or self.at + n > len(self.data):
+            raise ValueError("truncated")
+        chunk = self.data[self.at : self.at + n]
+        self.at += n
+        return chunk
+
+    def num(self, n: int) -> int:
+        return int.from_bytes(self.take(n), "big")
+
+    def vector(self, len_bytes: int) -> bytes:
+        return self.take(self.num(len_bytes))
+
+
+def server_name(records: bytes) -> str | None:
+    """The host name in the SNI extension of a TLS ClientHello (one or more handshake records), or None when the
+    bytes are not a ClientHello or it names no host. Pure, so every shape is unit-tested."""
+    try:
+        cur, handshake = _Cursor(records), b""
+        while cur.at < len(records):
+            if cur.num(1) != TLS_HANDSHAKE:
+                return None
+            cur.take(2)  # record version
+            handshake += cur.vector(2)
+        hs = _Cursor(handshake)
+        if hs.num(1) != TLS_CLIENT_HELLO:
+            return None
+        body = _Cursor(hs.take(hs.num(3)))
+        body.take(2 + 32)  # client version, random
+        body.vector(1)  # session id
+        body.vector(2)  # cipher suites
+        body.vector(1)  # compression methods
+        extensions = _Cursor(body.vector(2))
+        while extensions.at < len(extensions.data):
+            kind, data = extensions.num(2), extensions.vector(2)
+            if kind != SNI_EXTENSION:
+                continue
+            names = _Cursor(_Cursor(data).vector(2))
+            while names.at < len(names.data):
+                name_type, name = names.num(1), names.vector(2)
+                if name_type == SNI_HOST_NAME:
+                    return name.decode("ascii").lower().rstrip(".")
+            return None
+    except ValueError, UnicodeDecodeError:
+        return None
+    return None
+
+
+async def _read_client_hello(reader: asyncio.StreamReader) -> bytes:
+    """The client's handshake records up to the end of its first handshake message (the ClientHello), as read."""
+    raw = b""
+    need: int | None = None  # handshake bytes the ClientHello needs (4-byte header + its length), once known
+    got = 0
+    while need is None or got < need:
+        header = await reader.readexactly(5)
+        size = int.from_bytes(header[3:5], "big")
+        if header[0] != TLS_HANDSHAKE or len(raw) + 5 + size > MAX_HELLO_BYTES:
+            return raw + header  # not TLS, or too large: server_name() refuses it
+        payload = await reader.readexactly(size)
+        raw += header + payload
+        if need is None and got + size >= 4:
+            first = (raw[5:] if got == 0 else b"")[:4]
+            if len(first) < 4:
+                return raw  # a header split over records: refused (no client we serve does this)
+            need = 4 + int.from_bytes(first[1:4], "big")
+        got += size
+    return raw
+
+
 async def _tunnel(
     client_r: asyncio.StreamReader,
     client_w: asyncio.StreamWriter,
@@ -184,15 +267,22 @@ async def _tunnel(
     port: int,
     connecting: asyncio.Semaphore,
 ) -> int:
-    """Connect upstream, answer 200, copy both ways. Returns bytes moved; -1 when upstream was refused."""
+    """Connect upstream, answer 200, check the ClientHello names `host`, copy both ways. Returns bytes moved;
+    TUNNEL_REFUSED when upstream has no global address, TUNNEL_SNI when the ClientHello names another server."""
     addresses = await _global_addresses(host, port)
     if not addresses:
-        return -1
+        return TUNNEL_REFUSED
     up_r, up_w = await _connect(addresses, port, connecting)
     up, down = [0], [0]
     try:
         client_w.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
         await client_w.drain()
+        hello = await asyncio.wait_for(_read_client_hello(client_r), HEADER_TIMEOUT_S)
+        if server_name(hello) != host:
+            return TUNNEL_SNI
+        up_w.write(hello)
+        await up_w.drain()
+        up[0] += len(hello)
         activity = Activity()
         pipes = asyncio.gather(_pipe(client_r, up_w, up, activity), _pipe(up_r, client_w, down, activity))
         with contextlib.suppress(TimeoutError):  # the overall cap: wait_for cancels both pipes, which close
@@ -239,6 +329,9 @@ class Proxy:
                 moved = await _tunnel(reader, writer, upstream, ALLOWED_PORT, self.connecting)
             finally:
                 self.slots.release()
+            if moved == TUNNEL_SNI:  # the 200 is already sent: closing the tunnel is the refusal
+                record["reason"] = "sni"
+                return
             if moved < 0:
                 record["reason"] = "upstream-address"
                 writer.write(_status(403))
