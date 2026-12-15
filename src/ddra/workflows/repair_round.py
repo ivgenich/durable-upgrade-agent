@@ -24,7 +24,7 @@ from ddra.agent import loop
 from ddra.agent.budget import FIXED_CALL_USD, Budget, BudgetExceededError
 from ddra.agent.prompt import task_message
 from ddra.core.failpoints import failpoint
-from ddra.ecosystems.python.sandbox import NEEDS_BUILD_MARK
+from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.workflows import durable_retry, turns
@@ -89,7 +89,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         lambda: install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir, spec.sdists)
     )
     if installed["exit_code"] != 0 or installed["snapshot"] is None:
-        # A Python package with no wheel is refused, not built (ecosystems.python.sandbox): its own reason.
+        # A Python package with no wheel is refused, not built (sandbox.python_sandbox): its own reason.
         reason = "needs_build" if NEEDS_BUILD_MARK in installed["output_tail"] else None
         return {"outcome": "install_failed", "detail": installed["output_tail"], "reason": reason}
     ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"], sdists=spec.sdists)

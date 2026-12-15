@@ -8,13 +8,12 @@ from typing import Any
 from dbos import DBOS
 
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python import checks as python_checks
 from ddra.ecosystems.python.layout import Layout
 from ddra.github import observe
 from ddra.github.checkout import checkout
 from ddra.github.event_router import refusal_code
 from ddra.github.retry import transient_retry
-from ddra.security import lockfiles, npmrc_check, scripts_check
+from ddra.security import lockfiles, npmrc_check, python_checks, scripts_check
 from ddra.security.reasons import Finding
 from ddra.storage import runs
 from ddra.workflows import durable_retry, runtime

@@ -188,7 +188,7 @@ def build(pt: PythonTask, root: Path) -> RealCase:
 
 def validate(case: RealCase, *, work: Path) -> Validation:
     """Install head in the sandbox, then head + hidden must fail and head + fix + hidden must pass."""
-    out = Validation(case.case_id, case.image, "ecosystems.python.sandbox.install_command")
+    out = Validation(case.case_id, case.image, "sandbox.python_sandbox.install_command")
     run_id = f"realpy-{slugify(case.case_id)[:24]}-{secrets.token_hex(3)}"
     scratch = work / run_id
     try:
