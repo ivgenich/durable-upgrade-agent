@@ -2,12 +2,15 @@
 
 Parallel runs each reserve their next call's worst case here before calling the model. The check (paid in the last
 24 h + open reservations + this call <= cap) and the insert happen in one transaction under a Postgres advisory
-lock, so two runs can never both take the last room. The model step deletes the reservation when it records the
-call's usage row. A reservation left by a crashed or failed call stops counting after RESERVATION_TTL_S.
+lock, so two runs can never both take the last room. Just before the call, the call's intent takes the room over
+(storage/call_intents.py; it deletes the reservation), and "paid" includes what intents hold: calls in flight and
+calls killed before their usage row, at their worst case. A reservation left by a crashed or failed call stops
+counting after RESERVATION_TTL_S.
 """
 
 from decimal import Decimal
 
+from ddra.storage import call_intents
 from ddra.storage.db import Conn
 
 DAY_S = 24 * 3600.0
@@ -30,6 +33,7 @@ def reserve(conn: Conn, *, call_key: str, run_id: str, usd: float, cap: float) -
                 (DAY_S,),
             ).fetchone()
         )
+        paid += call_intents.held_since(conn, DAY_S)
         held = _float(
             conn.execute(
                 "SELECT coalesce(sum(usd), 0) FROM spend_reservations"

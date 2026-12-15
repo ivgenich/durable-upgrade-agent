@@ -28,7 +28,8 @@ from pathlib import Path
 
 from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
-from ddra.sandbox import check_limits, docker_host, egress_proxy, volumes
+from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
+from ddra.sandbox import check_limits, docker_host, egress_proxy, python_images, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.check_result import CHECK_TIMEOUT_S, INSTALL_TIMEOUT_S, SETUP_FAILED, CheckResult, deps_volume
 from ddra.sandbox.docker_runner import (
@@ -51,7 +52,6 @@ from ddra.verification import outcomes, runner_guard
 INDEX_URL = "https://pypi.org/simple"
 VENV = f"{VOLUME_MOUNT}/venv"
 _DEPS_MOUNT = "/deps"
-NEEDS_BUILD_MARK = "ddra: needs_build"
 # uv: "... can't be installed because it is marked as `--no-build` but has no binary distribution";
 # pip with --only-binary=:all:: "Could not find a version that satisfies the requirement x==1 (from versions: none)".
 _NEEDS_BUILD = re.compile(
@@ -142,7 +142,7 @@ def _layout(tree: CanonicalTree) -> Layout:
 
 
 def image_for(tree: CanonicalTree) -> str:
-    return images.ensure(_layout(tree).python)
+    return python_images.ensure(_layout(tree).python)
 
 
 def install(
@@ -156,7 +156,7 @@ def install(
     """Install from the base tree into the run's deps volume and attach the site-packages snapshot. `pins`: the
     sdists the preflight allows to be built (unchanged from base, hashed); with none, nothing is ever built."""
     layout = _layout(tree)
-    image = images.ensure(layout.python)
+    image = python_images.ensure(layout.python)
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")

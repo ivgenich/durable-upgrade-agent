@@ -1,5 +1,5 @@
 """The service as one process: intake (webhooks, or polling with DDRA_INGEST=poll), the inbox drain loop, the DBOS
-workflows and a heartbeat row.
+workflows and a heartbeat row. In webhook mode a slower catch-up poll over DDRA_REPOS runs too (_poll_interval).
 
 `uv run ddra-serve`, or `uvicorn --factory ddra.app.main:create_app`. Importing this module reads no settings:
 the app is built by the factory when the server starts, and a missing setting fails there with one clear error.
@@ -47,6 +47,22 @@ def app_github_clients(cfg: Settings) -> Clients:
     return repo_clients(cfg.github_app_id, app_key(cfg), cfg.github_api_url)
 
 
+def _poll_interval(cfg: Settings) -> float | None:
+    """Seconds between poll passes, or None for no poller. Poll mode: DDRA_POLL_S. Webhook mode: the catch-up
+    (DDRA_WEBHOOK_CATCH_UP_S) over DDRA_REPOS, which lists GitHub as poll mode does. GitHub does not redeliver a
+    failed delivery by itself, so without it a lost `opened`/`synchronize` meant no run for that head (R3-09). A
+    delivery that arrives both ways is safe: the inbox and the processor never start a second run for a head that
+    has one, and a wake-up only makes the run read GitHub again."""
+    if cfg.ingest == "poll":
+        return cfg.poll_s
+    if cfg.webhook_catch_up_s <= 0:
+        return None
+    if not cfg.repo_list:
+        log.warning("webhook catch-up is off: DDRA_REPOS is empty, so a lost run-starting delivery is not retried")
+        return None
+    return cfg.webhook_catch_up_s
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -64,12 +80,13 @@ def create_app(
     eng = engine or DBOSEngine(cfg, runtime_factory)
     drainer = Drainer(cfg.database_url, eng, drain_interval_s)
     poller = None
-    if cfg.ingest == "poll":
+    interval_s = _poll_interval(cfg)
+    if interval_s is not None:
         poller = Poller(
             cfg.database_url,
             cfg.repo_list,
             poll_clients(cfg),
-            interval_s=cfg.poll_s,
+            interval_s=interval_s,
             nudge=lambda: drainer.nudge(),
             start_max_age_h=cfg.poll_start_max_age_h,
         )

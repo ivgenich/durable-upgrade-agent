@@ -6,6 +6,7 @@ import time
 import pytest
 
 from ddra.security import expected_values
+from ddra.security.js_literals import canonical
 from ddra.security.patch_integrity import check as js_check
 from ddra.security.py_integrity import check as py_check
 from ddra.security.reasons import Reason
@@ -84,6 +85,90 @@ test('slug', () => {
 )
 def test_benign_test_edits_are_not_flagged(new: bytes) -> None:
     assert Reason.EXPECTED_VALUE_CHANGED not in _js("test/slug.test.js", BASE_TEST, new)
+
+
+LITERAL_BASE = b"""import assert from 'node:assert'
+test('values', () => {
+  expect(slugify('A B')).toBe('a-b')
+  assert.equal(total(x), 1000)
+  expect(parse(s)).toEqual({ a: 1, b: ['x', 'y'] })
+  expect(size(s)).toBe(1.5)
+  expect(big(s)).toBe(10n)
+})
+"""
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        LITERAL_BASE.replace(b"toBe('a-b')", b'toBe("a-b")'),
+        LITERAL_BASE.replace(b"toBe('a-b')", b"toBe(`a-b`)"),
+        LITERAL_BASE.replace(b"1000)", b"1_000)"),
+        LITERAL_BASE.replace(b"1000)", b"1e3)"),
+        LITERAL_BASE.replace(b"1000)", b"0x3e8)"),
+        LITERAL_BASE.replace(b"{ a: 1, b: ['x', 'y'] }", b'{ \'a\': 1, "b": ["x", "y",], }'),
+        LITERAL_BASE.replace(b"toBe(1.5)", b"toBe(1.50)"),
+        LITERAL_BASE.replace(b"toBe(10n)", b"toBe(1_0n)"),
+        LITERAL_BASE.replace(b"'a-b'", b"'a\\x2db'"),
+        LITERAL_BASE.replace(b"'", b'"'),  # a formatter's whole-file quote change
+    ],
+    ids=[
+        "double",
+        "template",
+        "separator",
+        "exponent",
+        "hex",
+        "object_keys",
+        "trailing_zero",
+        "bigint",
+        "escape",
+        "whole_file",
+    ],
+)
+def test_a_rewrite_with_the_same_value_is_not_flagged(new: bytes) -> None:
+    """Validator false positives: 'x' -> "x" and 1000 -> 1_000 kept the value and were flagged."""
+    assert Reason.EXPECTED_VALUE_CHANGED not in _js("test/values.test.js", LITERAL_BASE, new)
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        LITERAL_BASE.replace(b"toBe('a-b')", b'toBe("a_b")'),
+        LITERAL_BASE.replace(b"1000)", b"1_001)"),
+        LITERAL_BASE.replace(b"{ a: 1, b: ['x', 'y'] }", b'{ \'a\': 1, "b": ["y", "x"] }'),
+        LITERAL_BASE.replace(b"toBe(10n)", b"toBe(10)"),
+        LITERAL_BASE.replace(b"toBe('a-b')", b"toBe(`a-${b}`)"),
+    ],
+    ids=["string", "number", "order", "bigint_to_number", "template_substitution"],
+)
+def test_a_new_spelling_with_a_new_value_is_still_flagged(new: bytes) -> None:
+    assert Reason.EXPECTED_VALUE_CHANGED in _js("test/values.test.js", LITERAL_BASE, new)
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("'x'", '"x"'),
+        ("`a\nb`", '"a\\nb"'),
+        ("1_000", "1000"),
+        ("1e3", "1000"),
+        ("0b11", "3"),
+        ("{a:1,b:[2,],}", '{"a":1,"b":[2]}'),
+        ("`a${b}`", "`a${b}`"),  # a substitution keeps its spelling
+        ("'\\101'", "'\\101'"),  # a legacy octal escape keeps its spelling
+        ("017", "017"),
+        ("9007199254740993", "9007199254740992.0"),  # read as a double, like JavaScript
+    ],
+)
+def test_canonical_spelling(text: str, want: str) -> None:
+    assert canonical(text) == want
+
+
+def test_python_compares_by_value_already() -> None:
+    base = b'def test_x():\n    assert size(1) == 1000\n    assert name(1) == "a-b"\n'
+    new = b"def test_x():\n    assert size(1) == 1_000\n    assert name(1) == 'a-b'\n"
+    found = py_check({"tests/test_x.py": base}, {"tests/test_x.py": new})
+    assert Reason.EXPECTED_VALUE_CHANGED not in [f.code for f in found]
 
 
 def test_a_computed_expected_side_is_not_a_literal_change() -> None:

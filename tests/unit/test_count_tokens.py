@@ -27,8 +27,11 @@ class _Client:
 
 def test_the_count_sends_no_beta() -> None:
     client = _Client()
-    provider = AnthropicProvider(client, model="claude-sonnet-5-5")  # type: ignore[arg-type]
+    provider = AnthropicProvider(client, model="claude-sonnet-5-5", fallback=False)  # type: ignore[arg-type]
     assert provider.count_input_tokens(system="s", tools=[], messages=[{"role": "user", "content": "x"}]) == 42
+    both = AnthropicProvider(client, model="claude-sonnet-5-5")  # type: ignore[arg-type]
+    # With the refusal fallback a call can bill two attempts: twice the input, plus one more slack.
+    assert both.count_input_tokens(system="s", tools=[], messages=[{"role": "user", "content": "x"}]) == 2 * 42 + 1_000
     assert "betas" not in client.messages.kwargs
     assert client.messages.kwargs["model"] == "claude-sonnet-5-5"
 

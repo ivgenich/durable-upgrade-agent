@@ -6,6 +6,7 @@ from typing import Any, Literal
 UPDATE_BOTS = frozenset({"dependabot[bot]", "renovate[bot]"})
 
 Action = Literal["start_run", "wake_run", "ignore"]
+FORK = "head branch is in a fork"
 
 
 @dataclass(frozen=True)
@@ -50,8 +51,16 @@ def refusal(repo: str, pr: dict[str, Any]) -> str | None:
     if author not in UPDATE_BOTS:
         return f"author {author} is not an update bot"
     if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != repo:
-        return "head branch is in a fork"
+        return FORK
     return None
+
+
+def refusal_code(repo: str, pr: dict[str, Any]) -> str | None:
+    """`refusal` as a run reason code: `fork_pr`, `not_a_bump_pr`, or None."""
+    why = refusal(repo, pr)
+    if why is None:
+        return None
+    return "fork_pr" if why == FORK else "not_a_bump_pr"
 
 
 def _pull_request(repo: str, payload: dict[str, Any], is_our_commit: bool) -> Decision:

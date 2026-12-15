@@ -23,12 +23,12 @@ from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python import checks as python_checks
 from ddra.ecosystems.python.layout import Layout
 from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
+from ddra.security import python_checks
 from ddra.security.risk_rules import Bump
 from ddra.verification import outcomes
 

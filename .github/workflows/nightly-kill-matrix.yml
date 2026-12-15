@@ -16,9 +16,10 @@ permissions:
 jobs:
   kill-matrix:
     runs-on: ubuntu-24.04
-    # 325 tests. Locally 5 repeats (65 tests) take ~6 min, so ~30 min here at that pace; a shared runner can be 2-3x
-    # slower, so the cap leaves room for that without letting a hung run burn the 6-hour default.
-    timeout-minutes: 120
+    # 350 tests. Locally 5 repeats (70 tests) took 15.0 min (results/kill-matrix-5x-local.xml), so ~75 min here at
+    # that pace; a shared runner can be 2-3x slower, so the cap leaves room for that without letting a hung run burn
+    # the 6-hour default.
+    timeout-minutes: 180
     services:
       postgres:
         image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e

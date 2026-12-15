@@ -16,10 +16,10 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from ddra.core import path_policy
 from ddra.ecosystems.python import layout as py_layout
 from ddra.ecosystems.python import paths as py_paths
 from ddra.ecosystems.python import repo_config
-from ddra.sandbox import path_policy
 
 Ecosystem = Literal["npm", "uv", "pip"]
 Reader = Callable[[str], bytes | None]

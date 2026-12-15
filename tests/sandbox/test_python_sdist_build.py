@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.ecosystems.python import sandbox as py_sandbox
+from ddra.ecosystems.python import sdists
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 
@@ -53,4 +53,4 @@ def test_without_the_pin_the_install_stops_as_needs_build(tmp_path: Path, run_id
     tree = _tree(tmp_path, uv=False)
     done = checks.install(tree, run_id=run_id, image="unused", snapshot_dir=tmp_path / "deps")
     assert not done.passed
-    assert py_sandbox.NEEDS_BUILD_MARK in done.output_tail
+    assert sdists.NEEDS_BUILD_MARK in done.output_tail

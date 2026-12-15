@@ -14,10 +14,16 @@ from typing import Any, cast
 
 import pytest
 
+from ddra.agent.pricing import PriceTable
+from ddra.agent.provider import Turn, Usage
 from ddra.core.images import NODE_IMAGE
+from ddra.storage import call_intents
 from ddra.storage.db import Conn
+from ddra.storage.spend import DAY_S
+from ddra.workflows.usage import run_spent_usd, spent_since
+from tests.faults.priced_script import MODEL
 from tests.faults.recovery import Recorder, Restart
-from tests.helpers import require_docker
+from tests.helpers import PRICE_FILE, require_docker
 
 pytestmark = pytest.mark.integration
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "rename_api"
@@ -51,8 +57,10 @@ def _spec(tmp_path: Path, run_id: str) -> dict[str, Any]:
     }
 
 
-def _worker(conn: Conn, spec: dict[str, Any], failpoint: str | None) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if k != "DDRA_FAILPOINT"}
+def _worker(
+    conn: Conn, spec: dict[str, Any], failpoint: str | None, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "DDRA_FAILPOINT"} | (extra_env or {})
     if failpoint:
         env["DDRA_FAILPOINT"] = failpoint
     argv = [sys.executable, "-m", "tests.faults.round_worker", _db_url(conn), f"wf-{spec['run_id']}", json.dumps(spec)]
@@ -71,8 +79,8 @@ def _seed_run(conn: Conn, run_id: str) -> None:
 # Rows expected per failpoint. The script has 4 turns; a kill fires during turn 1's step.
 #   None / after_first_check: no model call was in flight, so 4 calls are paid and 4 rows written.
 #   before_usage_recorded: turn 1 was paid, then killed before its row committed; the restart pays turn 1 again.
-#     5 calls were paid but only 4 rows exist: the one gap no in-process bookkeeping can close (the API bills
-#     even if we die before writing anything); bounded by one call per crash.
+#     5 calls were paid but only 4 rows exist; the first call stays on the books through its call intent, at its
+#     worst case (test_a_call_killed_before_its_usage_row_stays_on_both_caps).
 #   after_model_call: turn 1 was paid AND its row committed, then killed before DBOS recorded the step; the
 #     restart pays turn 1 again under a new request id, so 5 paid calls -> 5 rows, two of them for turn 1.
 EXPECTED_ROWS = {None: 4, "round.after_first_check": 4, "round.before_usage_recorded": 4, "round.after_model_call": 5}
@@ -109,3 +117,38 @@ def test_round_survives_kill(conn: Conn, tmp_path: Path, failpoint: str | None, 
 def _volumes(run_id: str) -> list[str]:
     out = subprocess.run(["docker", "volume", "ls", "-q", "--filter", "label=ddra=1"], capture_output=True, text=True)
     return [v for v in out.stdout.split() if run_id in v]
+
+
+def test_a_call_killed_before_its_usage_row_stays_on_both_caps(conn: Conn, tmp_path: Path) -> None:
+    """The kill gap: turn 1 is paid, the process dies before its usage row. The replay pays again. Both the run's
+    cap and the daily cap must see both calls, and the books must hold at least what was really spent."""
+    require_docker()
+    run_id = "killgap"
+    _seed_run(conn, run_id)
+    spec = _spec(tmp_path, run_id)
+    calls = tmp_path / "calls.log"
+    env = {"DDRA_PRICED_CALL_LOG": str(calls), "DDRA_TEST_DAY_CAP": "10"}
+    try:
+        killed = _worker(conn, spec, "round.before_usage_recorded", env)
+        assert killed.returncode == -signal.SIGKILL, killed.stderr[-2000:]
+        done = _worker(conn, spec, None, env)
+        assert done.returncode == 0, done.stderr[-3000:]
+    finally:
+        subprocess.run(["docker", "volume", "rm", "-f", *_volumes(run_id)], capture_output=True)
+    assert json.loads(done.stdout.strip().splitlines()[-1])["outcome"] == "done"
+
+    turns_called = calls.read_text().split()
+    assert turns_called == ["1", "1", "2", "3", "4"]  # the API received turn 1 twice
+    prices = PriceTable.load(PRICE_FILE)
+    one_call = prices.turn_cost(Turn("tool_use", [], usage=Usage(100, 20), model=MODEL), requested=MODEL)
+    real = one_call * len(turns_called)
+
+    rows = conn.execute("SELECT count(*) FROM usage_records WHERE run_id = %s", (run_id,)).fetchone()
+    assert rows == (4,)  # the killed call has no usage row ...
+    assert call_intents.orphaned_calls(conn, run_id) == 1  # ... and is on the books as an orphaned call
+    run_books = run_spent_usd(conn, run_id)
+    day_books = spent_since(conn, DAY_S)
+    conn.commit()
+    assert run_books >= real, (run_books, real)  # the run's cap sees both turn-1 calls
+    assert day_books >= real, (day_books, real)  # and so does the daily cap
+    assert run_books - 4 * one_call >= one_call  # the orphan counts at least one call's price (its worst case)

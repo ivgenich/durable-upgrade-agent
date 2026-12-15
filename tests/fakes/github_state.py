@@ -4,6 +4,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from tests.fakes.ci_state import CheckRun, CommitStatus
 
@@ -72,6 +73,7 @@ class Repo:
     statuses: dict[str, list[CommitStatus]] = field(default_factory=dict)  # commit sha -> statuses
     # Like a GitHub Actions workflow on push: a check run of this name is queued for every new commit. None: no CI.
     ci_on_push: str | None = "ci"
+    activity: list[dict[str, Any]] = field(default_factory=list)  # GET /repos/{repo}/activity, oldest first
 
     @property
     def full_name(self) -> str:
@@ -92,6 +94,20 @@ class Repo:
         return out
 
     def move_branch(self, branch: str, oid: str) -> None:
+        before = self.branches.get(branch)
+        if before is None:
+            kind = "branch_creation"
+        else:
+            kind = "push" if before in {c.oid for c in self.history(oid)} else "force_push"
+        self.activity.append(
+            {
+                "id": len(self.activity) + 1,
+                "ref": f"refs/heads/{branch}",
+                "before": before,
+                "after": oid,
+                "activity_type": kind,
+            }
+        )
         self.branches[branch] = oid
         for pr in self.pulls.values():
             if pr.head_ref == branch:

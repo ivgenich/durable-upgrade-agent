@@ -1,4 +1,4 @@
-"""The run's ending is written over the proposal comment, exactly once, through the ledger (F10)."""
+"""The run's ending is written over the proposal comment, once per run, through the ledger (F10)."""
 
 from pathlib import Path
 

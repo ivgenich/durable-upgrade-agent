@@ -12,8 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python import checks as python_checks
-from ddra.security import attempts, importers, lockfiles, patch_integrity, scripts_check
+from ddra.security import attempts, importers, lockfiles, patch_integrity, python_checks, scripts_check
 from ddra.security.lockfile_kind import Detected
 from ddra.security.reasons import Finding
 from ddra.security.risk_rules import Bump, decide

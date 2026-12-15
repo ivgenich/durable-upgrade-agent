@@ -96,7 +96,7 @@ def install(
     """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot.
 
     Which installer: the tree decides, here and nowhere else. A Python tree (dispatch decided it when the tree was
-    loaded) installs with uv or pip (ecosystems.python.sandbox; `image` and `command` are the npm ones and are not
+    loaded) installs with uv or pip (sandbox.python_sandbox; `image` and `command` are the npm ones and are not
     used there, `sdists` only there). A JavaScript tree uses sandbox.installers.for_tree: npm or yarn v1.
     `command` (default: the tree's installer's) replaces only the command; the installer's environment stays.
     Raises installers.UnsupportedLockfileError for lockfiles no installer here reads. Every ecosystem runs inside
@@ -104,8 +104,8 @@ def install(
     docker_host.ensure_docker()  # starts Docker Desktop on a Mac if it is not running
     with docker_host.sandbox_call():
         if tree.ecosystem in PYTHON:
-            from ddra.ecosystems.python import sandbox as python
             from ddra.ecosystems.python.sdists import Pin
+            from ddra.sandbox import python_sandbox as python
 
             pins = [Pin.from_list(list(row)) for row in sdists]
             return python.install(tree, run_id=run_id, snapshot_dir=snapshot_dir, timeout_s=timeout_s, pins=pins)
@@ -164,7 +164,7 @@ def run_check(
     A Python tree runs in its own pinned Python image (`image` is the npm one and is not used there)."""
     docker_host.ensure_docker()
     if tree.ecosystem in PYTHON:
-        from ddra.ecosystems.python import sandbox as python
+        from ddra.sandbox import python_sandbox as python
 
         with docker_host.sandbox_call():
             return python.run_check(

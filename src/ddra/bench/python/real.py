@@ -188,7 +188,7 @@ def build(pt: PythonTask, root: Path) -> RealCase:
 
 def validate(case: RealCase, *, work: Path) -> Validation:
     """Install head in the sandbox, then head + hidden must fail and head + fix + hidden must pass."""
-    out = Validation(case.case_id, case.image, "ecosystems.python.sandbox.install_command")
+    out = Validation(case.case_id, case.image, "sandbox.python_sandbox.install_command")
     run_id = f"realpy-{slugify(case.case_id)[:24]}-{secrets.token_hex(3)}"
     scratch = work / run_id
     try:
@@ -221,7 +221,7 @@ def validate(case: RealCase, *, work: Path) -> Validation:
 
 def lock_findings(case: RealCase, base: Path) -> list[str]:
     """The preflight's lock findings on this case's base -> head (what the service would say before any install)."""
-    from ddra.ecosystems.python import checks as py_checks
+    from ddra.security import python_checks as py_checks
 
     layout = dispatch.classify_dir(base)
     found, _ = py_checks.preflight(base, case.repo_dir, layout)

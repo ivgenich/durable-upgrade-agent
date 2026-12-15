@@ -19,15 +19,9 @@ from ddra.bench.site.sources import SiteSourceError, need_int, read_object, read
 
 # Hook for summaries that predate the recorded fields. Re-running the kill matrix with today's tests/faults/summary.py
 # writes these fields into the new summary, and an entry here is then never read for it.
-LEGACY: dict[str, dict[str, object]] = {
-    "results/kill-matrix-5x-local.summary.json": {
-        # The workflow version at the time of the run, as the README stated it then; no data file holds it.
-        "application_version": "ddra-6",
-        # 45 runs in the writes log (github_write_tests; the log itself was not committed) minus the 5 no-kill
-        # test_pr_run_survives_kill[...-None] runs in the JUnit file. Round tests never write to GitHub.
-        "kill_write_runs": 40,
-    }
-}
+# Empty since the ddra-9 re-run, whose summary records every field. An entry names a summary file and the fields
+# written by hand for it, each with a comment saying where the value came from.
+LEGACY: dict[str, dict[str, object]] = {}
 
 TIMING_FIELDS = ("recovery_latency", "end_to_end")
 _UNITS = {"s": "s", "ms": "ms", "seconds": "s", "milliseconds": "ms"}

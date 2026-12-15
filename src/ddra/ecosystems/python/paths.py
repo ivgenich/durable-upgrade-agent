@@ -1,6 +1,6 @@
 """The agent's write allowlist in a Python project: `.py` / `.pyi` source and test files only.
 
-The same shape as sandbox.path_policy (an allowlist, not a denylist), with the Python harness and configuration
+The same shape as core.path_policy (an allowlist, not a denylist), with the Python harness and configuration
 refused by name: pytest's `conftest.py`, packaging and tool config (`pyproject.toml`, `setup.py`, `setup.cfg`,
 `tox.ini`, `noxfile.py`, `pytest.ini`), the lockfiles and requirements, `.python-version`, `pip.conf`, `uv.toml`, and
 the files the interpreter runs on its own at start-up (`sitecustomize.py`, `usercustomize.py`, `*.pth`). The installed
@@ -10,7 +10,7 @@ the npm policy's, so CI, hooks and git files stay off-limits here too.
 
 from pathlib import PurePosixPath
 
-from ddra.sandbox import path_policy
+from ddra.core import path_policy
 
 WRITABLE_SUFFIXES = frozenset({".py", ".pyi"})
 DEPS_DIR = "site-packages"  # where read_file finds the installed packages (the post-install snapshot)

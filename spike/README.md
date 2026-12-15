@@ -11,6 +11,6 @@ The App-push part of check D was later measured with the service itself (`ddra-l
 | D. Live GitHub: `createCommitOnBranch` semantics (D.1) | `src/spike/github/` | `uv run python -m spike.github <owner/repo>` (uses the `gh` CLI login; needs write access to a scratch repo) |
 
 Prerequisites: Docker running; Postgres for check A:
-`docker run -d --name ddra-spike-pg -e POSTGRES_PASSWORD=spike -p 127.0.0.1:55432:5432 postgres:19`.
+`docker run -d --name ddra-spike-pg -e POSTGRES_PASSWORD=spike -p 127.0.0.1:55432:5432 postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`.
 DepBench tasks are downloaded with `uv run ddra-bench cases fetch` (pinned revision, SHA-256 checked before
 extracting) into `../.cache/depbench/`, which is git-ignored. Source and licence: [../docs/DEPBENCH.md](../docs/DEPBENCH.md).

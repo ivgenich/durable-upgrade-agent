@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.layout import Layout
 
+NEEDS_BUILD_MARK = "ddra: needs_build"  # in an install's output: a package needed a build that was not allowed
 FILES_PREFIX = "https://files.pythonhosted.org/packages/"
 SDIST_DIR = "/sandbox/.ddra-sdists"
 REQ_DIR = "/sandbox/.ddra-req"  # requirements files without the lines of the packages built from source

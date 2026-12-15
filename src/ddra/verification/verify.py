@@ -8,12 +8,23 @@ Then every security finding blocks. A timeout anywhere is never read as a pass.
 """
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
-from ddra.sandbox.checks import CheckResult
 from ddra.verification import outcomes
 
 Verdict = Literal["accept", "needs_human", "not_applicable", "reject"]
+
+
+class CheckResult(Protocol):
+    """What a test run reports (sandbox.checks.CheckResult). A protocol, so verification needs nothing from the
+    sandbox, which uses verification.outcomes to instrument its runs."""
+
+    @property
+    def exit_code(self) -> int: ...
+    @property
+    def timed_out(self) -> bool: ...
+    @property
+    def outcomes(self) -> dict[str, str] | None: ...
 
 
 @dataclass(frozen=True)

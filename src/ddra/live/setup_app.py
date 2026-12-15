@@ -32,8 +32,12 @@ from ddra.core.config import CONFIG_DIR, SETUP_ENV_FILE
 
 PERMISSIONS = {
     "contents": "write",  # one commit on the PR branch
+    # The proposal, hand-over and outcome comments: POST /issues/{pr}/comments and PATCH /issues/comments/{id}.
+    # GitHub lists both under "Pull requests" (write) as well as "Issues" (permissions-required-for-github-apps).
     "pull_requests": "write",
-    "issues": "write",  # the proposal comment
+    # Read only: GitHub sends issue_comment (the approval) only to an App with at least Issues read. No code path
+    # writes an issue, so write would only let a stolen token edit, close or lock the repo's issues (R1-07).
+    "issues": "read",
     "checks": "read",
     "statuses": "read",
     "metadata": "read",

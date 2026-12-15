@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.sandbox.path_policy import (
+from ddra.core.path_policy import (
     PolicyError,
     check_writable,
     is_node_modules,

@@ -1,4 +1,5 @@
-"""Tell the PR how the run ended: edit our proposal comment, exactly once across crashes, through the ledger.
+"""Tell the PR how the run ended: edit our proposal comment: at most one edit per op key,
+reconciled against GitHub's state.
 
 The edit puts the outcome section on top and keeps the whole proposal (diff and hash) below it, so the PR still
 shows what was proposed and approved. Only a proposal too long for GitHub's comment limit loses its tail.

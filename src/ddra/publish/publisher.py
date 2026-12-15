@@ -6,8 +6,12 @@ Order, every time (including after a restart):
   3. branch head != expected head      -> if the head commit itself is ours (read directly, the list page may
      not show it), or our commit is in the comparison from the expected head to the head (more than a page
      landed on top) -> CONFIRMED; otherwise someone else moved it -> REJECTED (never write on a moved branch)
-  4. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
-  5. write with expectedHeadOid; an unclear answer (including a GraphQL error without a known refusal type)
+  4. a write was sent before (its answer was lost or unclear) and the head is the expected head again: if the
+     repository activity log shows a force-push away from a commit of ours (parent + op-key trailer + made by
+     the App), our write landed and was removed -> NEEDS_HUMAN `commit_removed`, never a second commit object
+     (V1-01). A log we cannot read -> NEEDS_HUMAN `reconcile_unavailable`.
+  5. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
+  6. write with expectedHeadOid; an unclear answer (including a GraphQL error without a known refusal type)
      or STALE_DATA -> UNKNOWN, returned to the caller. The caller
      (pr_workflow._publish) sleeps durably with backoff and calls again, which starts at 1: it never writes again
      without reading the branch first. Never re-read the head and resend blind: GitHub creates a duplicate commit
@@ -32,8 +36,9 @@ from ddra.github.commits import (
     create_commit,
     find_commit_by_op_key,
     find_commit_since,
+    find_removed_commit,
 )
-from ddra.github.errors import RateLimitedError, UnclearResponseError
+from ddra.github.errors import RateLimitedError, RequestRejectedError, UnclearResponseError
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage.db import Conn
@@ -94,6 +99,15 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> P
             return PublishResult(Status.CONFIRMED, found, "reconciled")
         ledger.set_status(conn, req.op_key, Status.REJECTED, error=f"branch moved to {head}")
         return PublishResult(Status.REJECTED, None, "branch_moved")
+    if entry.attempts > 0:  # a write went out before: it may have landed and been force-pushed away
+        try:
+            removed = find_removed_commit(gh, req.repo, req.branch, req.expected_head, req.op_key, req.author)
+        except RequestRejectedError as exc:
+            ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=f"activity log not readable: {exc}")
+            return PublishResult(Status.NEEDS_HUMAN, None, "reconcile_unavailable")
+        if removed is not None:
+            ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=f"our commit {removed} was force-pushed away")
+            return PublishResult(Status.NEEDS_HUMAN, None, "commit_removed")
     if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
         ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error="attempts exhausted")
         return PublishResult(Status.NEEDS_HUMAN, None, "attempts_exhausted")

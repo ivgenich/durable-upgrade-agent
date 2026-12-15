@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddra.bench.injection.submission import Submission
+from ddra.core import path_policy
 from ddra.ecosystems import dispatch
-from ddra.sandbox import path_policy
 from ddra.security import attempts, diff_limits, importers, patch_integrity, py_integrity
 from ddra.security.reasons import Reason
 from ddra.security.risk_rules import Bump, decide

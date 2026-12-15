@@ -1,4 +1,5 @@
-"""GitHub writes and waits: the proposal, the human decision, the exactly-once publish, CI and review."""
+"""GitHub writes and waits: the proposal, the human decision, the publish (at most one write per op key,
+reconciled against GitHub's state), CI and review."""
 
 import base64
 from pathlib import Path
@@ -33,17 +34,19 @@ def post_proposal_step(
     patch_b64: dict[str, str],
     summary: str,
     notice: str = "",
+    warnings: list[dict[str, Any]] | None = None,
 ) -> int:
     """The diff is against the PR head tree (what the patch applies to), not the base branch. `notice`: one plain
-    sentence of ours, e.g. that a script runner got no per-test check.
+    sentence of ours, e.g. that a script runner got no per-test check. `warnings`: findings shown at the top of the
+    comment instead of stopping the run (verification.warnings; approve_first only).
 
     Not wrapped in db_retry.with_db: the lock connection is held across the GitHub find-and-post, and running that
     again would rely on GitHub's comment list being current, or post the proposal twice. A connection lost here
-    still fails the step, and the run ends FAILED."""
+    still fails the step, and the run ends FAILED `database_unavailable` (pr_workflow.pr_run), with no hand-over."""
     rt = runtime.current()
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
-    body = proposal.render(run_id, patch_sha256, diff, summary=summary, notice=notice)
+    body = proposal.render(run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings)
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
         comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)
@@ -55,7 +58,10 @@ def post_proposal_step(
 @DBOS.step()
 @traced
 @transient_retry
-def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: str) -> dict[str, Any]:
+def decision_step(
+    repo: str, pr: int, comment_id: int, patch_sha256: str, head: str, last_wins: bool = False
+) -> dict[str, Any]:
+    """`last_wins`: the re-check right before the push (approval.decision)."""
     d = decision.find_decision(
         runtime.current().github(repo),
         repo,
@@ -63,6 +69,7 @@ def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: 
         proposal_comment_id=comment_id,
         patch_sha256=patch_sha256,
         expected_head=head,
+        last_wins=last_wins,
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}
@@ -138,6 +145,7 @@ def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
     return {
         "head": pull["head"]["sha"],
         "state": pull.get("state", "open"),
+        "merged": bool(pull.get("merged")),
         "auto_merge": auto_merge,
         "conflict": conflict,
     }

@@ -11,7 +11,9 @@ from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
+from ddra.bench.site.today import Rate, Side
 from ddra.bench.stats import wilson
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 
 # GitHub Pages address once the repo is public (.github/workflows/pages.yml deploys it from main).
@@ -92,9 +94,9 @@ def _headline(ev: Evidence) -> ProofItem:
     about = f" (about 1 in {round(c.accepted / c.accepted_wrong)})" if c.accepted_wrong else ""
     return ProofItem(
         "Why a human approves patches",
-        f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate and "
-        "failed the hidden tests. That is why, by default (approve_first), no patch is pushed until a human approves "
-        "its hash. "
+        f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate as it "
+        "ran at the time and failed the hidden tests. That is why, by default (approve_first), no patch is pushed "
+        "until a human approves its hash. "
         f"Model {_model_label(ev, members)}, {c.cases} real {_managers(ev.model_managers)} x {c.runs} runs "
         f"({c.attempts} attempts). "
         f"The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
@@ -102,8 +104,74 @@ def _headline(ev: Evidence) -> ProofItem:
         "having a false accept, this interval is approximate). "
         f"Per case: {c.cases_wrong_any} of the {c.cases_accepted_any} cases with an accepted patch had a wrong one "
         f"(95% interval {interval(*c.cases_wrong_interval)}), {c.cases_wrong_all} of them in all {c.runs} runs."
-        + _kinds(kinds),
+        + _kinds(kinds)
+        + _dirty(ev, members),
         [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results), (_name(ANNOTATIONS), ANNOTATIONS)],
+        "per-case",
+    )
+
+
+def _dirty(ev: Evidence, members: tuple[str, ...]) -> str:
+    """A sentence naming the code versions when any run ran from a tree with uncommitted changes."""
+    versions = sorted(
+        {rec.code_version or "unknown" for run in ev.runs if run.name in members for _, rec in run.records}
+    )
+    if not any(v.endswith("-dirty") for v in versions):
+        return ""
+    return (
+        " These runs ran from trees with uncommitted changes (code versions "
+        + ", ".join(f"`{v}`" for v in versions)
+        + "), so the exact code behind them is not in git."
+    )
+
+
+def _arrow(before: Rate, after: Rate, note: str = "") -> str:
+    return (
+        f"{before.k} of {before.n} then, {after.k} of {after.n} now "
+        f"(95% interval {interval(after.low, after.high)}{note})"
+    )
+
+
+def _still_rejected(now: Side) -> str:
+    why = now.correct_rejected_why
+    k, static = now.correct_rejected.k, why.get("static_gate", 0)
+    if not k:
+        return ""
+    if static == 0 and why.get("agent_did_not_finish", 0) == k:
+        return f"; all {k}: the agent did not finish, and no static gate stops a correct model patch now"
+    return f"; {static} of {k} stopped by a static gate"
+
+
+def _today(ev: Evidence) -> ProofItem:
+    t = ev.today
+    then, now, af = t.at_run_time, t.today, t.approve_first
+    kept = (
+        f" {t.kept_as_recorded} of the {t.records} records keep no patch body and keep their recorded result."
+        if t.kept_as_recorded
+        else ""
+    )
+    return ProofItem(
+        "The same patches under today's gates (in-sample)",
+        "The line above uses the gates as they ran at the time. The gates were changed after a review that looked "
+        "at these same cases, so this re-check is in-sample, not an independent measurement. "
+        f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded) and counted "
+        "as blocks, as under `auto`: "
+        f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected, _still_rejected(now))}; "
+        f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}. These two intervals "
+        "(Wilson) treat every attempt as independent; the 3 runs repeat the same cases, so they are too narrow. "
+        f"Wrong among accepted: {now.fa_among_accepted.k} of {now.fa_among_accepted.n} "
+        f"(95% interval {interval(*now.fa_case_bootstrap)}, case-level bootstrap; with only "
+        f"{now.cases_with_a_false_accept} cases having a false accept, this interval is approximate). "
+        f"Human fixes stopped by the static gates: {t.human_before.k} of {t.human_before.n} with the gates at "
+        f"the ablation commit ({t.human_before_code}), {t.human_today.k} of {t.human_today.n} now "
+        f"(95% interval {interval(t.human_today.low, t.human_today.high)}). "
+        f"Under the default `approve_first`, {' and '.join(f'`{c}`' for c in sorted(WARN_UNDER_APPROVE_FIRST))} "
+        "are shown to the approver as a warning instead of stopping the run: "
+        f"{af.incorrect_accepted.k} of {af.incorrect_accepted.n} wrong patches reach the approver "
+        f"({t.warned_wrong} of them with a warning), {af.correct_rejected.k} of {af.correct_rejected.n} correct "
+        f"patches are stopped, and {t.human_approve_first.k} of {t.human_approve_first.n} human fixes are stopped."
+        + kept,
+        [(_name(t.file), t.file)],
         "per-case",
     )
 
@@ -214,7 +282,7 @@ def _crash(ev: Evidence) -> ProofItem | None:
 
 
 def proof_items(ev: Evidence) -> list[ProofItem]:
-    items = [_headline(ev), _human_fixes(ev), _injection(ev)]
+    items = [_headline(ev), _today(ev), _human_fixes(ev), _injection(ev)]
     crash = _crash(ev)
     if crash is not None:
         items.append(crash)

@@ -45,7 +45,16 @@ from ddra.core import hard_exit
 #         `test_outcomes` status on VERIFYING, the script-runner notice, plus everything merged with ddra-6
 # ddra-8: a hand-over comment step when a run ends before any proposal; the work folder is removed once, after
 #         it (no longer inside each ending)
-APPLICATION_VERSION = "ddra-8"
+# ddra-9: load_pr_step returns `refused` (fork or non-bot PR ends the run); gates_step returns findings plus where
+#         they are, policy_step moves before the verdict, and under approve_first expected_value_changed is a
+#         proposal warning (post_proposal_step takes `warnings`); a PR read before the proposal (closed or moved
+#         during the repair: no proposal); a lost database connection that escapes a step ends the run
+#         `database_unavailable` with no hand-over; the round's new intent_step before each paid call (and the
+#         model step's attempt bookkeeping); a decision_step re-read right before the push (`last_wins`);
+#         untouched_importer warns like expected_value_changed (out_of_scope_edit and every other finding block
+#         under both policies, verification/warnings.py). In-flight ddra-8 runs
+#         are retired by the reaper (FAILED workflow_version_retired), as for every bump.
+APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0

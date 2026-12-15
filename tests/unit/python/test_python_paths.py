@@ -8,10 +8,10 @@ from ddra.agent import code_search, tool_executor
 from ddra.agent.budget import Budget
 from ddra.agent.provider import ToolCall
 from ddra.agent.tool_batch import run_tool_batch
+from ddra.core.path_policy import PolicyError
 from ddra.ecosystems.python.paths import write_refusal
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.sandbox.path_policy import PolicyError
 
 UV = {"pyproject.toml": b'[project]\nname = "app"\n', "uv.lock": b"version = 1\n"}
 

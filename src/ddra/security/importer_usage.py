@@ -1,13 +1,20 @@
 """What a patch stopped using from the bumped package, so the partial-migration check can ask the right question.
 
 The rule (importers.check): a file that imports the bumped package and that the patch left alone needs a human look
-only if it still uses something the patch removed from the importers it did fix: an identifier that no longer
-appears anywhere in a fixed file, or a way of importing the package that a fixed file no longer uses. An edit that
-only adds (a new option, one more call) or changes arguments in place gives no such evidence about the other files.
+only if it still uses something the patch removed from the importers it did fix:
+- a name of the package's API that no longer appears anywhere in a fixed file: a member read on the package's
+  binding (`fmt.oldFormat`, `fmt['oldFormat']`) or a name imported from it (`{ oldFn as f }`, `const { a } =
+  require(...)`). Other identifiers (a local variable the fix dropped) are not evidence about other files;
+- a way of importing the package that a fixed file no longer uses. The form includes the specifier (`fmt` moved to
+  `fmt/legacy`) and a member read straight off `require(...)` (`require('fmt')` became `require('fmt').default`).
+An edit that only adds (a new option, one more call) or changes arguments in place gives no such evidence. Not
+compared, because the text cannot tell: argument order (a swap and two different calls look alike without types),
+and a call that became `await`ed (an untouched file that chains `.then`, returns the promise or passes it to
+`Promise.all` is right as it is, and `return await` is often style only; a rule for it flagged those).
 
-Both sides are read on code with comments and strings removed (js_source.code_only), except the import forms,
-which need the specifier string. Every scan is linear: one regex pass per file, and the import form is read from
-a bounded window before each specifier.
+Names are read on code with comments and strings removed (js_source.code_only), except the import forms and the
+bracketed members, which need the string. Every scan is linear: a fixed number of regex passes per file, and the
+import form is read from a bounded window before each specifier.
 """
 
 import re
@@ -90,31 +97,100 @@ _KEYWORDS = frozenset(
 _SPECIFIER = re.compile(r"""(?:require\(\s*|import\(\s*|\bfrom\s+|^[ \t]*import\s+)(['"])([^'"\n]+)\1""", re.MULTILINE)
 _WINDOW = 400  # characters before a specifier that may hold its import clause
 _REQUIRE_TARGET = re.compile(r"\b(?:const|let|var)\s+(\{[^{}]*\}|[\w$]+)\s*=\s*(?:await\s+)?$")
+_REQUIRE_MEMBER = re.compile(r"\s*\)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)")  # `require('x').default`
+_NAME = r"[A-Za-z_$][\w$]*"
+_BRACKET = re.compile(rf"""(?<![\w$.])({_NAME})\s*\[\s*(['"])({_NAME})\2\s*\]""")
 Matches = Callable[[str], bool]  # does a specifier import the package (importers._imports for one package)
 
 
 @dataclass(frozen=True)
 class Removed:
-    names: frozenset[str]  # identifiers a fixed importer no longer contains anywhere
-    forms: frozenset[str]  # import forms of the package a fixed importer no longer uses
+    names: frozenset[str]  # API names a fixed importer no longer contains anywhere
+    forms: frozenset[str]  # import forms (with the specifier) a fixed importer no longer uses
 
     def __bool__(self) -> bool:
         return bool(self.names or self.forms)
 
 
 def identifiers(text: str) -> set[str]:
-    return {m.group() for m in _IDENT.finditer(js_source.code_only(text))} - _KEYWORDS
+    """Every identifier in code, plus the names read with a quoted bracket (`x['name']`)."""
+    return {m.group() for m in _IDENT.finditer(js_source.code_only(text))} - _KEYWORDS | {
+        m.group(3) for m in _BRACKET.finditer(text)
+    }
+
+
+@dataclass(frozen=True)
+class Bindings:
+    objects: frozenset[str]  # local names bound to the package itself (default, namespace, `const x = require()`)
+    named: dict[str, str]  # local name -> the name the package exports (named imports, destructured require)
+
+
+def _named(clause: str, *, require: bool) -> dict[str, str]:
+    """`{ a, b as c }` (import) or `{ a, b: c }` (require) -> {local: exported}."""
+    out: dict[str, str] = {}
+    inner = clause[clause.find("{") + 1 : clause.rfind("}")] if "{" in clause else ""
+    for part in inner.split(","):
+        bits = part.replace("type ", "").split(":" if require else " as ")
+        exported, local = bits[0].strip(), bits[-1].strip().split("=")[0].strip()
+        if re.fullmatch(_NAME, exported) and re.fullmatch(_NAME, local):
+            out[local] = exported
+    return out
+
+
+def bindings(text: str, matches: Matches) -> Bindings:
+    """The local names each import of the package binds."""
+    objects: set[str] = set()
+    named: dict[str, str] = {}
+    for m in _SPECIFIER.finditer(text):
+        if not matches(m.group(2)):
+            continue
+        head = m.group(0).lstrip()
+        before = text[max(0, m.start() - _WINDOW) : m.start()]
+        if head.startswith("require"):
+            t = _REQUIRE_TARGET.search(before[-200:])
+            if t is None:
+                continue
+            if t.group(1).startswith("{"):
+                named |= _named(t.group(1), require=True)
+            else:
+                objects.add(t.group(1))
+        elif head.startswith("from"):
+            at = before.rfind("import")
+            clause = before[at + len("import") :].strip().removesuffix("from").strip() if at >= 0 else ""
+            if any(c in clause for c in ";'\""):
+                continue
+            clause = clause.removeprefix("type ").strip()
+            if clause.startswith("*"):
+                objects.add(clause.split()[-1])
+                continue
+            default = clause.split("{")[0].strip().rstrip(",").strip()
+            if re.fullmatch(_NAME, default):
+                objects.add(default)
+            named |= _named(clause, require=False)
+    return Bindings(frozenset(objects), named)
+
+
+def api_names(text: str, matches: Matches) -> set[str]:
+    """The package's names this file uses: members read on a package object, and the names it imports."""
+    b = bindings(text, matches)
+    found = set(b.named.values())
+    if b.objects:
+        member = re.compile(rf"(?<![\w$.])(?:{'|'.join(map(re.escape, sorted(b.objects)))})\s*(?:\?\.|\.)\s*({_NAME})")
+        found |= {m.group(1) for m in member.finditer(js_source.code_only(text))}
+        found |= {m.group(3) for m in _BRACKET.finditer(text) if m.group(1) in b.objects}
+    return found - _KEYWORDS
 
 
 def _form(before: str, kind: str) -> str:
     """The shape of one import of the package: default, named, namespace, type, side-effect, require-*, dynamic."""
     if kind == "dynamic":
         return "dynamic"
-    if kind == "require":
+    if kind.startswith("require"):
+        read = kind.removeprefix("require")  # ` .default` when a member is read straight off require()
         m = _REQUIRE_TARGET.search(before[-200:])
         if m is None:
-            return "require-expression"
-        return "require-destructured" if m.group(1).startswith("{") else "require-default"
+            return f"require-expression{read}"
+        return ("require-destructured" if m.group(1).startswith("{") else "require-default") + read
     at = before.rfind("import")
     clause = before[at + len("import") :].strip() if at >= 0 else ""
     if any(c in clause for c in ";'\""):
@@ -138,22 +214,26 @@ def import_forms(text: str, matches: Matches) -> set[str]:
         if not matches(m.group(2)):
             continue
         head = m.group(0).lstrip()
+        spec = m.group(2).removesuffix(".js")
         if head.startswith("require"):
             kind, before = "require", text[max(0, m.start() - _WINDOW) : m.start()]
+            read = _REQUIRE_MEMBER.match(text, m.end())
+            if read is not None:
+                kind = f"require .{read.group(1)}"
         elif head.startswith("import("):
             kind, before = "dynamic", ""
         elif head.startswith("from"):
             kind, before = "static", text[max(0, m.start() - _WINDOW) : m.start()]
         else:
             kind, before = "static", ""  # `import 'pkg'`: a side-effect import
-        forms.add(_form(before, kind))
+        forms.add(f"{_form(before, kind)} {spec}")
     return forms
 
 
 def removed(base: str, new: str, matches: Matches) -> Removed:
-    """What the edit of one importer took away: identifiers gone from the whole file, and import forms gone."""
+    """What the edit of one importer took away: API names gone from the whole file, and import forms gone."""
     return Removed(
-        frozenset(identifiers(base) - identifiers(new)),
+        frozenset(api_names(base, matches) - identifiers(new)),
         frozenset(import_forms(base, matches) - import_forms(new, matches)),
     )
 

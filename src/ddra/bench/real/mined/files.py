@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from ddra.bench.real.scope import MANIFEST_NAMES, inside, strip
-from ddra.sandbox.path_policy import write_refusal
+from ddra.core.path_policy import write_refusal
 
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "specs", "__snapshots__", "__fixtures__"})
 GENERATED_DIRS = frozenset({"dist", "dst", "build", "out", "coverage", "node_modules"})

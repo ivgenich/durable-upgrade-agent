@@ -29,10 +29,11 @@ def flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     monkeypatch.setattr(s, "load_pr_step", lambda run_id: PR)
     monkeypatch.setattr(s, "checkout_step", lambda repo, sha, dest: dest)
     monkeypatch.setattr(s, "needs_work_folders", lambda run_id: False)
+    monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
     monkeypatch.setattr(s, "transition_step", lambda run_id, state, *a: seen.update(ended=(state, *a)))
     monkeypatch.setattr(s, "cleanup_step", lambda *a: None)
     monkeypatch.setattr(s, "verify_check_step", lambda key, d, patch, cmd, *a: seen["verify"].append(cmd) or CHECK)
-    monkeypatch.setattr(s, "gates_step", lambda *a: ["test_skip_added"])
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": ["test_skip_added"], "where": []})
     return seen
 
 
@@ -131,6 +132,7 @@ def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPa
             raise StopError
 
     runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))
+    monkeypatch.setattr(round_steps, "with_db", lambda url, block, **k: None)  # the call intent's bookkeeping
     step = round_steps.model_turn_step.__wrapped__ if hasattr(round_steps.model_turn_step, "__wrapped__") else None
     fn = step or round_steps.model_turn_step
     with pytest.raises(StopError):

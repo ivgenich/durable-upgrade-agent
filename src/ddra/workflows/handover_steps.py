@@ -1,4 +1,5 @@
-"""Post the hand-over comment (approval/handover.py) exactly once across crashes, through the ledger.
+"""Post the hand-over comment (approval/handover.py) at most once per run: a ledger row per
+op key, reconciled against our marker on GitHub.
 
 Order, every time (including after a restart): the ledger row says CONFIRMED -> done. Otherwise, under a Postgres
 advisory lock on the run, look for our comment by its marker and our bot login: found (a post whose ledger update

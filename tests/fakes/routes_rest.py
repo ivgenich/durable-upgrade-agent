@@ -64,6 +64,20 @@ def compare(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Respon
     return json_response(200, {"status": "ahead" if span else "identical", "ahead_by": len(span), "commits": commits})
 
 
+def list_activity(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    """GitHub's repository activity log (pushes, force-pushes, branch creation), newest first, filtered by `ref`
+    (refs/heads/x or x) and `activity_type`."""
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    ref, kind = request.url.params.get("ref"), request.url.params.get("activity_type")
+    full = None if ref is None else ref if ref.startswith("refs/") else f"refs/heads/{ref}"
+    events = [
+        e for e in reversed(repo.activity) if (full is None or e["ref"] == full) and kind in (None, e["activity_type"])
+    ]
+    return json_response(200, page_of(request, events))
+
+
 def get_pull(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
     repo = _repo(ctx, p)
     pr = repo.pulls.get(int(p["number"])) if repo else None
@@ -170,6 +184,7 @@ ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("POST", "rest.create_ref", re.compile(rf"{_REPO}/git/refs"), create_ref),
     ("GET", "rest.list_commits", re.compile(rf"{_REPO}/commits"), list_commits),
     ("GET", "rest.get_commit", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)"), get_commit),
+    ("GET", "rest.list_activity", re.compile(rf"{_REPO}/activity"), list_activity),
     ("GET", "rest.compare", re.compile(rf"{_REPO}/compare/(?P<base>[^/.]+)\.\.\.(?P<head>[^/]+)"), compare),
     ("GET", "rest.get_pull", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)"), get_pull),
     ("GET", "rest.list_comments", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), list_comments),

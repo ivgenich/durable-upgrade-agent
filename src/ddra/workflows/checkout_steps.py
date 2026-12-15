@@ -8,12 +8,12 @@ from typing import Any
 from dbos import DBOS
 
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python import checks as python_checks
 from ddra.ecosystems.python.layout import Layout
 from ddra.github import observe
 from ddra.github.checkout import checkout
+from ddra.github.event_router import refusal_code
 from ddra.github.retry import transient_retry
-from ddra.security import lockfiles, npmrc_check, scripts_check
+from ddra.security import lockfiles, npmrc_check, python_checks, scripts_check
 from ddra.security.reasons import Finding
 from ddra.storage import runs
 from ddra.workflows import durable_retry, runtime
@@ -25,6 +25,10 @@ from ddra.workflows.step_trace import annotate, traced
 @traced
 @transient_retry
 def load_pr_step(run_id: str) -> dict[str, Any]:
+    """The run's PR as GitHub shows it now. `refused`: why ddra never works on it (a fork's branch, or an author that
+    is not an update bot; github/event_router.refusal, the rule ddra-serve and ddra-live apply before a run exists),
+    or None. Checked here too, so a run that was created anyway (by hand, or by an older router) stops before it
+    downloads anything."""
     run = with_db(runtime.current().database_url, lambda conn: runs.get(conn, run_id))  # a read: safe to repeat
     if run is None:
         raise KeyError(run_id)
@@ -40,6 +44,7 @@ def load_pr_step(run_id: str) -> dict[str, Any]:
         "base_ref": pull["base"]["ref"],
         "title": pull.get("title", ""),
         "state": pull.get("state", "open"),
+        "refused": refusal_code(run.repo, pull),
     }
 
 

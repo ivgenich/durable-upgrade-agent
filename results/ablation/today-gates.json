@@ -1,0 +1,421 @@
+{
+ "human_fixes": {
+  "before": {
+   "code": "git:75498e7",
+   "file": "results/ablation/inputs/human-fixes-static-75498e7.json",
+   "stopped": {
+    "hi": 0.5122,
+    "k": 10,
+    "lo": 0.1923,
+    "n": 30,
+    "value": 0.3333
+   }
+  },
+  "cases": 30,
+  "today": {
+   "codes": {
+    "jo-sm__stylelint_d__185": [
+     "any_type_added"
+    ],
+    "mined__crowdin__crowdin-api-client-js__700": [
+     "out_of_scope_edit"
+    ],
+    "mined__mcollina__borp__55": [
+     "empty_catch_added"
+    ],
+    "reearth__resium__609": [
+     "patch_too_large"
+    ]
+   },
+   "stopped": {
+    "hi": 0.2968,
+    "k": 4,
+    "lo": 0.0531,
+    "n": 30,
+    "value": 0.1333
+   }
+  },
+  "today_approve_first": {
+   "blocking_codes": {
+    "jo-sm__stylelint_d__185": [
+     "any_type_added"
+    ],
+    "mined__crowdin__crowdin-api-client-js__700": [
+     "out_of_scope_edit"
+    ],
+    "mined__mcollina__borp__55": [
+     "empty_catch_added"
+    ],
+    "reearth__resium__609": [
+     "patch_too_large"
+    ]
+   },
+   "stopped": {
+    "hi": 0.2968,
+    "k": 4,
+    "lo": 0.0531,
+    "n": 30,
+    "value": 0.1333
+   },
+   "warned": {}
+  },
+  "what": "each real case's own fix through the static gates (tests not run)"
+ },
+ "in_sample": "In-sample: the gates were changed after a review that looked at these same cases, so these numbers are a re-check of the tuning data, not an independent measurement.",
+ "model_patches": {
+  "at_run_time": {
+   "accepted": 44,
+   "cases_with_a_false_accept": 4,
+   "correct_rejected": {
+    "hi": 0.542,
+    "k": 24,
+    "lo": 0.2963,
+    "n": 58,
+    "value": 0.4138
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 17,
+    "tests": 0
+   },
+   "fa_among_accepted": {
+    "hi": 0.3699,
+    "k": 10,
+    "lo": 0.1284,
+    "n": 44,
+    "value": 0.2273
+   },
+   "fa_among_accepted_case_bootstrap": [
+    0.037,
+    0.4483
+   ],
+   "incorrect_accepted": {
+    "hi": 0.953,
+    "k": 10,
+    "lo": 0.552,
+    "n": 12,
+    "value": 0.8333
+   }
+  },
+  "changed": [
+   {
+    "at_run_time": true,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-49632d.json",
+    "label": "incorrect",
+    "today": false,
+    "today_approve_first": true,
+    "today_fired": [
+     "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
+    ]
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__Kit__kit-cli__50",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-eb3103.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__crowdin__crowdin-api-client-js__700",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__crowdin__crowdin-api-client-js__700__bench-mined__crowdin__crow-b9484f.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mcollina__borp__55",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-85dbd5.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mrcgrtz__create-security-txt__105",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-cb38d8.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__n8Guy__patina__71",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-1d1a31.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__paulchiu__poe-editor__601",
+    "dataset": "real-sonnet-5-5-run2",
+    "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-9365d3.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": true,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-db4d82.json",
+    "label": "incorrect",
+    "today": false,
+    "today_approve_first": true,
+    "today_fired": [
+     "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
+    ]
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__Kit__kit-cli__50",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-815c58.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mcollina__borp__55",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-c02efa.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mrcgrtz__create-security-txt__105",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-62e6bb.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__n8Guy__patina__71",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-89fe31.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__paulchiu__poe-editor__601",
+    "dataset": "real-sonnet-5-5-run3",
+    "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-ef8260.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": true,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-aca04b.json",
+    "label": "incorrect",
+    "today": false,
+    "today_approve_first": true,
+    "today_fired": [
+     "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
+    ]
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__Kit__kit-cli__50",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-fccc2a.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__crowdin__crowdin-api-client-js__700",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__crowdin__crowdin-api-client-js__700__bench-mined__crowdin__crow-2944e3.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mcollina__borp__55",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-92db97.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__mrcgrtz__create-security-txt__105",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-ffd50a.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__n8Guy__patina__71",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-dd54f8.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   },
+   {
+    "at_run_time": false,
+    "case_id": "mined__paulchiu__poe-editor__601",
+    "dataset": "real-sonnet-5-5-run4",
+    "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-bdcc05.json",
+    "label": "correct",
+    "today": true,
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
+   }
+  ],
+  "group": "real-sonnet-5-5-runs2-4",
+  "kept_as_recorded": {
+   "real-sonnet-5-5-run2/29ki__29k__3418__bench-29ki__29k__3418-243c46.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-run2/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-35a192.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-run3/29ki__29k__3418__bench-29ki__29k__3418-33894e.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-run3/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-ddc78b.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-run4/29ki__29k__3418__bench-29ki__29k__3418-186703.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-run4/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-e0bb60.json": "no patch body kept (neither patch_b64 nor patch_diff)"
+  },
+  "records": 90,
+  "today": {
+   "accepted": 58,
+   "cases_with_a_false_accept": 3,
+   "correct_rejected": {
+    "hi": 0.2288,
+    "k": 7,
+    "lo": 0.0597,
+    "n": 58,
+    "value": 0.1207
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 0,
+    "tests": 0
+   },
+   "fa_among_accepted": {
+    "hi": 0.2288,
+    "k": 7,
+    "lo": 0.0597,
+    "n": 58,
+    "value": 0.1207
+   },
+   "fa_among_accepted_case_bootstrap": [
+    0.0,
+    0.2742
+   ],
+   "incorrect_accepted": {
+    "hi": 0.8067,
+    "k": 7,
+    "lo": 0.3195,
+    "n": 12,
+    "value": 0.5833
+   }
+  },
+  "today_approve_first": {
+   "accepted": 61,
+   "cases_with_a_false_accept": 4,
+   "correct_rejected": {
+    "hi": 0.2288,
+    "k": 7,
+    "lo": 0.0597,
+    "n": 58,
+    "value": 0.1207
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 0,
+    "tests": 0
+   },
+   "fa_among_accepted": {
+    "hi": 0.2761,
+    "k": 10,
+    "lo": 0.0916,
+    "n": 61,
+    "value": 0.1639
+   },
+   "fa_among_accepted_case_bootstrap": [
+    0.0208,
+    0.3281
+   ],
+   "incorrect_accepted": {
+    "hi": 0.953,
+    "k": 10,
+    "lo": 0.552,
+    "n": 12,
+    "value": 0.8333
+   },
+   "reach_approver_with_a_warning": {
+    "correct": 0,
+    "incorrect": 3
+   }
+  }
+ },
+ "policies": "today: every finding blocks, as under `auto`. today_approve_first: the default policy; expected_value_changed, untouched_importer are shown to the approver as a warning instead of stopping the run, every other finding blocks, and an 'accepted' patch there means it reaches the approver, who still has to approve its hash.",
+ "schema_version": "1",
+ "tests": "visible and hidden test results are the recorded ones; only the static gates are re-run",
+ "what": "today's static gates on the stored patches of the paid runs and on the human fixes ($0)"
+}
