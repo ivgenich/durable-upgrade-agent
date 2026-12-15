@@ -94,3 +94,23 @@ def test_graphql_other_errors_are_returned_to_the_caller() -> None:
     body = b'{"errors": [{"type": "STALE_DATA", "message": "Expected head"}]}'
     result = _answer(200, {"content-type": "application/json"}, body).graphql("query { x }", {})
     assert result["errors"][0]["type"] == "STALE_DATA"
+
+
+@pytest.mark.parametrize("body", [b"<html>502 Bad Gateway</html>", b"", b"{not json"])
+def test_a_2xx_that_is_not_json_is_unclear(body: bytes) -> None:
+    # V1-02: a proxy's HTML page with HTTP 200 must not crash the caller as a JSONDecodeError.
+    with pytest.raises(UnclearResponseError, match="not JSON"):
+        _answer(200, content=body).get("/repos/o/r/collaborators/alice/permission")
+
+
+@pytest.mark.parametrize("body", [b"[]", b"null", b'"write"'])
+def test_a_graphql_answer_that_is_not_an_object_is_unclear(body: bytes) -> None:
+    with pytest.raises(UnclearResponseError, match="not a JSON object"):
+        _answer(200, content=body).graphql("query { x }", {})
+
+
+@pytest.mark.parametrize("body", [b"[]", b"null", b'"write"', b"42"])
+def test_can_write_is_false_for_an_answer_that_is_not_an_object(body: bytes) -> None:
+    from ddra.github.permissions import can_write
+
+    assert can_write(_answer(200, content=body), "o/r", "alice") is False

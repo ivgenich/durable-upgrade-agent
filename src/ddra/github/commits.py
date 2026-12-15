@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ddra.github.client import GitHubClient
+from ddra.github.errors import RequestRejectedError
 
 OP_TRAILER = "Ddra-Op"
 MUTATION = """
@@ -28,9 +29,15 @@ class CommitRequest:
         return f"{OP_TRAILER}: {self.op_key}"
 
 
+# GraphQL error types that mean GitHub refused the write: nothing was committed, and asking again gets the same.
+REFUSALS = frozenset({"FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE", "INSUFFICIENT_SCOPES"})
+
+
 @dataclass(frozen=True)
 class CommitOutcome:
-    kind: Literal["created", "stale", "error"]
+    # unclear: an error without a known refusal type (GitHub's own timeout message has none), or an answer with
+    # neither errors nor a commit. The write may have landed, so the caller reconciles before anything else.
+    kind: Literal["created", "stale", "error", "unclear"]
     oid: str | None = None
     message: str = ""
 
@@ -53,12 +60,24 @@ def create_commit(gh: GitHubClient, req: CommitRequest) -> CommitOutcome:
     )
     errors = result.get("errors") or []
     if errors:
-        kind = errors[0].get("type", "")
-        message = str(errors[0].get("message", ""))
+        first = errors[0] if isinstance(errors, list) and isinstance(errors[0], dict) else {}
+        kind = str(first.get("type") or "")
+        message = str(first.get("message", ""))[:500]
         if kind == "STALE_DATA":
             return CommitOutcome("stale", message=message)
-        return CommitOutcome("error", message=f"{kind}: {message}")
-    return CommitOutcome("created", oid=result["data"]["createCommitOnBranch"]["commit"]["oid"])
+        if kind in REFUSALS:
+            return CommitOutcome("error", message=f"{kind}: {message}")
+        return CommitOutcome("unclear", message=f"{kind or 'untyped'}: {message}")
+    oid = _created_oid(result)
+    if oid is None:
+        return CommitOutcome("unclear", message="no error and no commit in the answer")
+    return CommitOutcome("created", oid=oid)
+
+
+def _created_oid(result: dict[str, Any]) -> str | None:
+    commit = ((result.get("data") or {}).get("createCommitOnBranch") or {}).get("commit") or {}
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    return oid if isinstance(oid, str) and oid else None
 
 
 def branch_head(gh: GitHubClient, repo: str, branch: str) -> str:
@@ -91,6 +110,26 @@ def find_commit_by_op_key(
 ) -> str | None:
     for commit in gh.get(f"/repos/{repo}/commits", sha=branch, per_page=30):
         if _is_ours(commit, parent, op_key, author):
+            return str(commit["sha"])
+    return None
+
+
+COMPARE_PAGE = 100
+
+
+def find_commit_since(
+    gh: GitHubClient, repo: str, parent: str, head: str, op_key: str, author: str | None = None
+) -> str | None:
+    """Our commit among the commits from `parent` to `head` (oldest first), when more than the newest 30 landed on
+    top of it. Our commit's parent is `parent`, so it is among the first commits of the comparison. A `parent`
+    GitHub no longer knows (force-pushed away) means it is not there."""
+    try:
+        body = gh.get(f"/repos/{repo}/compare/{parent}...{head}", per_page=COMPARE_PAGE)
+    except RequestRejectedError:
+        return None
+    commits = body.get("commits") if isinstance(body, dict) else None
+    for commit in commits if isinstance(commits, list) else []:
+        if isinstance(commit, dict) and _is_ours(commit, parent, op_key, author):
             return str(commit["sha"])
     return None
 

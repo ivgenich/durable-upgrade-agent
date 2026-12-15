@@ -42,16 +42,25 @@ def _number(obj: dict[str, Any]) -> int | None:
     return number if isinstance(number, int) else None
 
 
+def refusal(repo: str, pr: dict[str, Any]) -> str | None:
+    """Why we never work on this pull request (a webhook's `pull_request` or the REST pull object), or None.
+    Only update-bot PRs whose head branch is in the repository itself: a fork PR's branch name would otherwise
+    name a same-named branch of the base repository as the push target."""
+    author = (pr.get("user") or {}).get("login", "")
+    if author not in UPDATE_BOTS:
+        return f"author {author} is not an update bot"
+    if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != repo:
+        return "head branch is in a fork"
+    return None
+
+
 def _pull_request(repo: str, payload: dict[str, Any], is_our_commit: bool) -> Decision:
     pr = payload.get("pull_request", {})
     number = pr.get("number")
     head = pr.get("head", {}).get("sha")
-    author = pr.get("user", {}).get("login", "")
     action = payload.get("action")
-    if author not in UPDATE_BOTS:
-        return Decision("ignore", f"author {author} is not an update bot", repo, number, head)
-    if pr.get("head", {}).get("repo", {}).get("full_name") != repo:
-        return Decision("ignore", "head branch is in a fork", repo, number, head)
+    if (why := refusal(repo, pr)) is not None:
+        return Decision("ignore", why, repo, number, head)
     # auto_merge_enabled wakes the run so it reads the PR now and hands over (`auto_merge_enabled`), rather than at
     # its next poll (up to 15 minutes under ddra-serve) while GitHub may merge on green.
     if action in ("closed", "edited", "labeled", "auto_merge_enabled"):

@@ -1,12 +1,14 @@
-"""Publish exactly one commit per op key, whatever crashes or lost responses happen in between.
+"""Publish at most one commit on the branch per op key, whatever crashes or lost responses happen in between.
 
 Order, every time (including after a restart):
   1. ledger says CONFIRMED            -> done, return the recorded sha
   2. reconcile: our trailer on a commit whose parent is the expected head -> CONFIRMED
   3. branch head != expected head      -> if the head commit itself is ours (read directly, the list page may
-     not show it) -> CONFIRMED; otherwise someone else moved it -> REJECTED (never write on a moved branch)
+     not show it), or our commit is in the comparison from the expected head to the head (more than a page
+     landed on top) -> CONFIRMED; otherwise someone else moved it -> REJECTED (never write on a moved branch)
   4. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
-  5. write with expectedHeadOid; an unclear answer or STALE_DATA -> UNKNOWN, returned to the caller. The caller
+  5. write with expectedHeadOid; an unclear answer (including a GraphQL error without a known refusal type)
+     or STALE_DATA -> UNKNOWN, returned to the caller. The caller
      (pr_workflow._publish) sleeps durably with backoff and calls again, which starts at 1: it never writes again
      without reading the branch first. Never re-read the head and resend blind: GitHub creates a duplicate commit
      for identical content on a new head (spike D.1).
@@ -23,7 +25,14 @@ from dataclasses import dataclass
 
 from ddra.core.failpoints import failpoint
 from ddra.github.client import GitHubClient
-from ddra.github.commits import CommitRequest, branch_head, commit_is_ours, create_commit, find_commit_by_op_key
+from ddra.github.commits import (
+    CommitRequest,
+    branch_head,
+    commit_is_ours,
+    create_commit,
+    find_commit_by_op_key,
+    find_commit_since,
+)
 from ddra.github.errors import RateLimitedError, UnclearResponseError
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
@@ -78,6 +87,11 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> P
         ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=head)
         return PublishResult(Status.CONFIRMED, head, "reconciled")
     if head != req.expected_head:
+        # More than a page of commits may have landed on top of ours: look through the whole span before refusing.
+        found = find_commit_since(gh, req.repo, req.expected_head, head, req.op_key, req.author)
+        if found is not None:
+            ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=found)
+            return PublishResult(Status.CONFIRMED, found, "reconciled")
         ledger.set_status(conn, req.op_key, Status.REJECTED, error=f"branch moved to {head}")
         return PublishResult(Status.REJECTED, None, "branch_moved")
     if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
@@ -97,6 +111,10 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> P
         case "created":
             ledger.set_status(conn, req.op_key, Status.CONFIRMED, result_sha=outcome.oid)
             return PublishResult(Status.CONFIRMED, outcome.oid, "created")
+        case "unclear":
+            # A GraphQL error without a known refusal type: like a timeout, the write may have landed.
+            ledger.set_status(conn, req.op_key, Status.UNKNOWN, error=outcome.message)
+            return PublishResult(Status.UNKNOWN, None, "write_unclear")
         case "stale":
             # Maybe our own earlier write landed and the ref read lags: back off, then reconcile decides.
             ledger.set_status(conn, req.op_key, Status.UNKNOWN, error=outcome.message)
