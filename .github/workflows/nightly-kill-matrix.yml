@@ -1,6 +1,6 @@
 name: nightly kill matrix
 
-# Every kill case (12 tests over 8 distinct kill points, plus clean runs and a hung response) x 25 repetitions, each
+# Every kill case (13 tests: 11 kill points, one of them a hung response, plus 2 clean runs) x 25 repetitions, each
 # on a fresh database and fake GitHub. $0: the model is scripted. kill-matrix-summary.json (cases, repeats, passed,
 # failed, duplicate GitHub writes counted by the fake) is the number the README quotes. Its `recovery` section has
 # the recovery times (median, P95, n per kill point and overall) from kill-matrix-writes.times.jsonl, which the
@@ -16,7 +16,7 @@ permissions:
 jobs:
   kill-matrix:
     runs-on: ubuntu-24.04
-    # 300 tests. Locally 5 repeats (60 tests) take ~6 min, so ~30 min here at that pace; a shared runner can be 2-3x
+    # 325 tests. Locally 5 repeats (65 tests) take ~6 min, so ~30 min here at that pace; a shared runner can be 2-3x
     # slower, so the cap leaves room for that without letting a hung run burn the 6-hour default.
     timeout-minutes: 120
     services:

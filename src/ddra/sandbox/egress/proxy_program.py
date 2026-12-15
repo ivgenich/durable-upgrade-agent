@@ -91,11 +91,28 @@ class ConnectTimeoutError(TimeoutError):
 
 
 async def _global_addresses(host: str, port: int) -> list[str]:
-    """The host's global addresses, shuffled so tunnels spread over them; empty if it resolves only privately."""
+    """The host's global addresses, shuffled so tunnels spread over them; empty if it resolves only privately.
+
+    IPv4 and IPv6 alternate (each family shuffled on its own), so the first CONNECT_TRIES always hold both families
+    when the host has both. A plain shuffle could put three IPv6 addresses first, and on a host with no IPv6 route
+    (a GitHub-hosted Ubuntu runner) every one of them fails: pypi.org has four of each, so ~1 connect in 14 failed."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     found = list(dict.fromkeys(str(i[4][0]) for i in infos if ipaddress.ip_address(str(i[4][0])).is_global))
-    random.shuffle(found)
-    return found
+    return _interleaved_families(found)
+
+
+def _interleaved_families(addresses: list[str]) -> list[str]:
+    v4 = [a for a in addresses if ipaddress.ip_address(a).version == 4]
+    v6 = [a for a in addresses if ipaddress.ip_address(a).version == 6]
+    random.shuffle(v4)
+    random.shuffle(v6)
+    families = [v4, v6]
+    random.shuffle(families)  # neither family always first
+    first, second = families
+    out: list[str] = []
+    for i in range(max(len(first), len(second))):
+        out += first[i : i + 1] + second[i : i + 1]
+    return out
 
 
 async def _global_address(host: str, port: int) -> str | None:

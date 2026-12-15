@@ -4,8 +4,11 @@ How the service works, in one page. Short version: one Python process takes GitH
 Postgres, and runs one durable workflow per pull request. Each workflow checks out the PR, lets a model fix the code
 inside throw-away Docker containers, checks the fix again without the model, asks a human to approve, then writes
 one commit. Almost every call that touches the outside world is a recorded step in Postgres (the exceptions are
-idempotent rebuilds of the work folders, below), so a killed process picks up where it
-stopped and does not write to GitHub twice. It never merges.
+idempotent rebuilds of the work folders, below), so a killed process picks up where it stopped. Durable steps
+alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
+ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
+writes in 65 kill-and-restart runs against a fake GitHub (13 cases, 11 kill points; recorded on `ddra-6`, the code
+is now `ddra-8`). It has no merge call.
 
 Terms used below:
 - **DBOS**: a Python library that stores workflow progress in Postgres. A *workflow* is a function DBOS can resume.
@@ -106,7 +109,7 @@ out and before any proposal or push posts one comment of its own (`approval/hand
 `workflows/handover_steps.py`): marker `<!-- ddra:handover run=<run_id> -->`, the state, the reason, its next step,
 the script-runner notice when it applies, and the patch (when the run made one) as a fenced diff folded in
 `<details>` under "not pushed: ddra will not push this; review it yourself". No hash, no `/ddra approve` line, no
-model summary. Exactly once like the outcome edit: a ledger `COMMENT` row `<run_id>:handover`, then, under an
+model summary. At most one, like the outcome edit: a ledger `COMMENT` row `<run_id>:handover`, then, under an
 advisory lock on the run, a search for our marker by our bot login before posting (kill case
 `pr.after_handover_post`, `tests/e2e/test_handover_kill.py`). Endings before checkout and outage endings post
 nothing (DECISIONS.md, "Hand-over comment"). The work folder is removed after this step, since it reads the head
@@ -149,7 +152,7 @@ the work-folder rebuilds in replay rule 3:
 | `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
-| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. They also have their own exactly-once protection (below). |
+| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicates in 65 kills. |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
 | `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
 
@@ -222,7 +225,7 @@ with hidden characters escaped, cut at 1,500 characters and labelled "model-writ
 patch to a human if its diff would not fit in the comment, a line is over 300 characters, or it is over 100,000
 bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown.
 
-**Exactly one proposal comment** (`approval/proposal.py`). The comment's first line is a marker,
+**At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates in 65 kills). The comment's first line is a marker,
 `<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
 for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run
 inside a Postgres advisory lock keyed on the run id (`pg_advisory_xact_lock`), so two processes cannot both find

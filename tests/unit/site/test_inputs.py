@@ -104,7 +104,16 @@ def test_annotation_kind_reaches_the_page(repo: Path) -> None:
 
 
 def test_timing_absent_says_not_measured(repo: Path) -> None:
+    _edit_json(repo / KILLS, lambda d: d.pop("recovery", None))
     assert _page(repo).count("not measured yet") >= 2
+
+
+def test_committed_recovery_times_are_shown(repo: Path) -> None:
+    overall = json.loads((repo / KILLS).read_text(encoding="utf-8"))["recovery"]["overall"]
+    page = _page(repo)
+    e2e = overall["end_to_end"]
+    assert f"median {e2e['median_s']:g} s, p95 {e2e['p95_s']:g} s (n={e2e['n']})" in page
+    assert "not measured yet" not in page
 
 
 def test_timing_present_is_shown(repo: Path) -> None:

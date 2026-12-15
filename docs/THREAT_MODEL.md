@@ -1,8 +1,9 @@
 # Threat model
 
-Scope: Release 2 of durable-upgrade-agent. The service takes a failing Dependabot or Renovate npm pull request,
-repairs the project code in a container, verifies the fix outside the model, proposes the patch in a PR comment,
-publishes one commit after a writer approves its hash, waits for CI and a human review, and never merges.
+Scope: Release 2 of durable-upgrade-agent. The service takes a failing Dependabot or Renovate pull request for an
+npm, yarn v1 or Python (pip or uv) project, repairs the project code in a container, verifies the fix outside the
+model, proposes the patch in a PR comment, publishes one commit after a writer approves its hash, waits for CI and a
+human review, and never merges.
 
 Measurements cited here are from [`spike/RESULTS.md`](../spike/RESULTS.md) and the live record
 [`results/live/ddra-scratch-pr1.json`](../results/live/ddra-scratch-pr1.json).

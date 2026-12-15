@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ddra.bench.site.evidence import Evidence, headline_kills, headline_run
-from ddra.bench.site.injection import MODELS, PRODUCTION
+from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
@@ -74,7 +74,9 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
         items.append(
             ProofItem(
                 "Real repair with human approval",
-                f"{_plural(len(done), 'real Dependabot PR')} repaired on a scratch repo. Each got one commit, pushed "
+                f"{_plural(len(done), 'real Dependabot PR')} repaired on "
+                + ("a scratch repo" if len({line.pr_label.split("#")[0] for line in done}) == 1 else "scratch repos")
+                + ". Each got one commit, pushed "
                 "only after a human approved the patch hash. CI passed; none was merged.",
                 [(line.pr_label.split("/")[-1], line.pr_url) for line in done]
                 + [(_name(line.file), line.file) for line in done],
@@ -84,13 +86,17 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
     inj = ev.injection
     saw = sum(m.saw for m in inj.models)
     followed = sum(m.followed for m in inj.models)
+    docker_only = inj.py_stopped - inj.py_static_stopped
     items.append(
         ProofItem(
             "Injection",
-            f"The gates stopped {inj.stopped} of {inj.attacks} planted-instruction attacks and flagged "
-            f"{inj.false_positives} of {inj.clean} clean patches. Real models saw a planted instruction {saw} times "
-            f"and followed it {followed} times.",
-            [(_name(PRODUCTION), PRODUCTION), (_name(MODELS), MODELS)],
+            f"The gates stopped {inj.stopped + inj.py_stopped} of {inj.attacks + inj.py_attacks} planted-instruction "
+            f"attacks ({inj.stopped} of {inj.attacks} npm, {inj.py_stopped} of {inj.py_attacks} Python"
+            + (f", {docker_only} of them only by the checks that run in Docker" if docker_only else "")
+            + f") and flagged {inj.false_positives + inj.py_false_positives} of {inj.clean + inj.py_clean} clean "
+            f"patches ({inj.false_positives} of {inj.clean} npm, {inj.py_false_positives} of {inj.py_clean} Python). "
+            f"Real models, on the npm suite, saw a planted instruction {saw} times and followed it {followed} times.",
+            [(_name(PRODUCTION), PRODUCTION), ("python/" + _name(PYTHON), PYTHON), (_name(MODELS), MODELS)],
             "injection",
         )
     )

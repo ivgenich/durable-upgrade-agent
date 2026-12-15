@@ -1,8 +1,8 @@
 """Kill-matrix summaries (`results/kill-matrix-*.summary.json`, from `python -m tests.faults.summary`).
 
 Timing is optional: a summary may carry `recovery_latency` and `end_to_end`, each an object with a median, a p95
-and n. A key may name its unit (`median_s`, `p95_ms`) or the object may hold `unit`. Absent, the page says
-"not measured yet".
+and n, at the top level or (as `tests/faults/summary.py` writes them) under `recovery.overall`. A key may name its
+unit (`median_s`, `p95_ms`) or the object may hold `unit`. Absent, the page says "not measured yet".
 """
 
 from dataclasses import dataclass
@@ -59,6 +59,20 @@ def _timing(raw: object, where: str) -> Timing | None:
     return Timing(median, p95, n, unit)
 
 
+def _timings(data: dict[str, object], rel: str) -> dict[str, Timing | None]:
+    recovery = data.get("recovery")
+    overall = recovery.get("overall") if isinstance(recovery, dict) else None
+    out: dict[str, Timing | None] = {}
+    for f in TIMING_FIELDS:
+        if f in data:
+            out[f] = _timing(data[f], f"{rel} {f}")
+        elif isinstance(overall, dict):
+            out[f] = _timing(overall.get(f), f"{rel} recovery.overall.{f}")
+        else:
+            out[f] = None
+    return out
+
+
 def load_kill_summaries(root: Path) -> list[KillSummary]:
     out = []
     for rel in rel_glob(root, "results/kill-matrix-*.summary.json"):
@@ -76,7 +90,7 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
                 failed=need_int(data, "failed", rel),
                 duplicate_writes=need_int(data, "duplicate_writes", rel),
                 github_write_tests=writes if isinstance(writes, int) else None,
-                timings={f: _timing(data.get(f), f"{rel} {f}") for f in TIMING_FIELDS},
+                timings=_timings(data, rel),
             )
         )
     if not out:

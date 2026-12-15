@@ -243,3 +243,19 @@ def test_connect_tries_the_next_address_on_any_connect_error(monkeypatch: pytest
     got = asyncio.run(connect())
     assert got is ok
     assert tried == ["203.0.113.1", "203.0.113.2", "203.0.113.3"]
+
+
+def test_addresses_alternate_families_so_the_first_tries_hold_both() -> None:
+    v4 = [f"151.101.{i}.223" for i in range(4)]
+    v6 = [f"2a04:4e42:{i}::223" for i in range(4)]
+    for _ in range(200):
+        got = proxy_program._interleaved_families(v6 + v4)
+        assert sorted(got) == sorted(v4 + v6)
+        first = got[: proxy_program.CONNECT_TRIES]
+        assert any(":" in a for a in first)
+        assert any(":" not in a for a in first)
+
+
+def test_addresses_of_one_family_are_all_kept() -> None:
+    v4 = ["203.0.113.1", "203.0.113.2", "203.0.113.3"]
+    assert sorted(proxy_program._interleaved_families(v4)) == v4
