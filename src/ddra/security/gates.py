@@ -57,6 +57,6 @@ def evaluate(
     risk = decide(findings, base_tree, patch, bumps)
     return [
         *risk.reasons,
-        *importers.check(repo_dir, set(patch), [b.package for b in bumps]),
+        *importers.check(repo_dir, set(patch), [b.package for b in bumps], contents=patch, base=base_tree),
         *attempts.findings_for_attempts(list(refused_edits)),
     ]
