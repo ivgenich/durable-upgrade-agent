@@ -1,0 +1,31 @@
+{
+ "pr": "https://github.com/ivgenich/ddra-scratch-python/pull/1",
+ "captured": "2026-12-15",
+ "code": "main d8567cd (ddra-8); ddra-live, model claude-sonnet-5-5, approve_first",
+ "bump": "packaging 21.3 -> 26.4 (Dependabot); CI failed with InvalidVersion: 'nightly'",
+ "runs": [
+  {
+   "code": "main 8735cf0 (ddra-7)",
+   "final_state": "NEEDS_HUMAN",
+   "reason": "empty_catch_added",
+   "note": "Correct fix (except InvalidVersion: pass) stopped by the Python empty-catch gate; no PR comment was posted. Both led to ddra-8 changes (named exceptions allowed; hand-over comment)."
+  },
+  {
+   "code": "main d8567cd (ddra-8)",
+   "final_state": "APPROVED_AWAITING_HUMAN_MERGE",
+   "reason": "review_approved",
+   "commit": "e2dd3646a13ec01320ba4df14b46e95c4f7dcf7d",
+   "patch_sha256": "db469dda6900e9b5190b8310c6711ab685f8973ea01f3ff448faddd65b26c5a4",
+   "model_usd": 0.0186,
+   "ci_on_our_commit": "test: SUCCESS",
+   "merged": false,
+   "approval": "/ddra approve posted from the repo owner's account at the owner's request; review approved the same way",
+   "test_outcomes": "not_available_script_runner (proposal said so)"
+  }
+ ],
+ "behaviour_finding": "The pushed patch returns the normalised version string (a tag 'v1.0' comes back as '1.0'), while the old code returned the tag as written. The repo's tests do not cover this, so every check passed. The model's own summary mentioned it. Counted as a behaviour change that tests missed; motivation for the planned edge-input gate.",
+ "branch_commits_from_github": [
+  "9766faa dependabot[bot]",
+  "e2dd364 ddra-scratch-6ac64e[bot]"
+ ]
+}
