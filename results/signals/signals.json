@@ -1,0 +1,1083 @@
+{
+ "about": "Candidate risk signals measured at $0 on stored patches. In-sample: the flag rules were chosen knowing which patches are wrong; no hold-out. See README.md.",
+ "agreement_by_case": {
+  "29ki__29k__3418": {
+   "mean": null,
+   "min": null,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "not measurable: hash-only patches differ",
+   "via": "file hashes only"
+  },
+  "algolia__react-element-to-jsx-string__305": {
+   "disagree": true,
+   "mean": 0.182,
+   "min": 0.125,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "decaporg__decap-cms__5178": {
+   "mean": null,
+   "min": null,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "not measurable: hash-only patches differ",
+   "via": "file hashes only"
+  },
+  "harvard-lil__js-wacz__41": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "hexojs__hexo-uglify__147": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "jo-sm__stylelint_d__185": {
+   "disagree": true,
+   "mean": 0.103,
+   "min": 0.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "jo-sm__stylelint_d__709": {
+   "disagree": false,
+   "mean": 0.562,
+   "min": 0.435,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "matrix-org__matrix-js-sdk__4052": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mightyiam__eslint-config-love__2178": {
+   "disagree": true,
+   "mean": 0.333,
+   "min": 0.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": false,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__Kit__kit-cli__50": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__crowdin__crowdin-api-client-js__700": {
+   "disagree": true,
+   "mean": 0.286,
+   "min": 0.178,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__eengelking__podium__11": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__mcollina__borp__55": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__mrcgrtz__create-security-txt__105": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__mrcgrtz__geld-cli__104": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__n8Guy__patina__71": {
+   "disagree": true,
+   "mean": 0.0,
+   "min": 0.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__nonagenticai__rust-test-executor__25": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__paulchiu__poe-editor__601": {
+   "disagree": true,
+   "mean": 0.0,
+   "min": 0.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__ruslanlap__pagespeed-insights-mcp__177": {
+   "disagree": false,
+   "mean": 0.852,
+   "min": 0.778,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "mined__tldr-pages__tldr-translation-pairs-gen__161": {
+   "disagree": false,
+   "mean": 0.788,
+   "min": 0.706,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "reearth__resium__625": {
+   "mean": null,
+   "min": null,
+   "pairs": 0,
+   "runs": 1,
+   "same_files": true,
+   "status": "not measurable: only one run made a patch",
+   "via": "patch bodies"
+  },
+  "sequelize__umzug__428": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "skovhus__jest-codemods__266": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  },
+  "typescript-eslint__tslint-to-eslint-config__1192": {
+   "disagree": false,
+   "mean": 1.0,
+   "min": 1.0,
+   "pairs": 3,
+   "runs": 3,
+   "same_files": true,
+   "status": "measured",
+   "via": "patch bodies"
+  }
+ },
+ "flag_rules": "Turn coverage rows, changelogs and stored patches into per-patch signal rows and per-group flag counts.\n\nFlag rules (fixed in code before the full coverage run; a two-case trial ran first):\n  coverage   any_uncovered: at least one changed source line the visible tests did not execute\n             half_uncovered: under half of the measurable changed source lines executed\n  notes      breaking_untouched: the changelog names breaking API names for the range and the patch touches none\n             all_untouched: the same with every code-span name in the range\n  agreement  disagree: the case's mean pairwise Jaccard over runs 2 to 4 is under 0.5 (model patches only)\nA patch the signal cannot measure is counted apart (\"not measurable\", with the reason), never as unflagged.\n",
+ "groups": {
+  "correct_accepted": 34,
+  "correct_accepted_older": 10,
+  "human_accepted": 7,
+  "human_rejected": 18,
+  "model_rejected": 26,
+  "model_rejected_older": 1,
+  "react_element": 3,
+  "still_wrong": 7,
+  "still_wrong_older": 2
+ },
+ "notes_by_case": {
+  "29ki__29k__3418": {
+   "notes": "no changelog in the installed package",
+   "package": "openai"
+  },
+  "algolia__react-element-to-jsx-string__305": {
+   "notes": "no changelog in the installed package",
+   "package": "babel-jest"
+  },
+  "array_to_iterator": {
+   "notes": "no changelog in the installed package",
+   "package": "wordsplit"
+  },
+  "callback_to_promise": {
+   "notes": "no changelog in the installed package",
+   "package": "tinykv"
+  },
+  "decaporg__decap-cms__5178": {
+   "notes": "no changelog in the installed package",
+   "package": "ajv"
+  },
+  "default_to_named_export": {
+   "notes": "no changelog in the installed package",
+   "package": "slugger"
+  },
+  "harvard-lil__js-wacz__41": {
+   "notes": "no changelog in the installed package",
+   "package": "glob"
+  },
+  "hexojs__hexo-uglify__147": {
+   "all_names": 38,
+   "breaking_names": [
+    "minify"
+   ],
+   "entries_in_range": 30,
+   "package": "terser",
+   "range": "4.3.9 -> 5.3.0"
+  },
+  "jo-sm__stylelint_d__185": {
+   "notes": "no changelog in the installed package",
+   "package": "typescript"
+  },
+  "jo-sm__stylelint_d__709": {
+   "notes": "no changelog in the installed package",
+   "package": "glob"
+  },
+  "matrix-org__matrix-js-sdk__4052": {
+   "notes": "no changelog in the installed package",
+   "package": "jwt-decode"
+  },
+  "mightyiam__eslint-config-love__2178": {
+   "notes": "no changelog in the installed package",
+   "package": "eslint"
+  },
+  "mined__Kit__kit-cli__50": {
+   "notes": "no changelog in the installed package",
+   "package": "commander"
+  },
+  "mined__crowdin__crowdin-api-client-js__700": {
+   "all_names": 0,
+   "breaking_names": [],
+   "entries_in_range": 0,
+   "package": "axios",
+   "range": "1.18.1 -> 1.19.0"
+  },
+  "mined__eengelking__podium__11": {
+   "notes": "no changelog in the installed package",
+   "package": "dotenv"
+  },
+  "mined__mcollina__borp__55": {
+   "notes": "no changelog in the installed package",
+   "package": "execa"
+  },
+  "mined__mrcgrtz__create-security-txt__105": {
+   "notes": "no changelog in the installed package",
+   "package": "meow"
+  },
+  "mined__mrcgrtz__geld-cli__104": {
+   "notes": "no changelog in the installed package",
+   "package": "meow"
+  },
+  "mined__n8Guy__patina__71": {
+   "notes": "no changelog in the installed package",
+   "package": "commander"
+  },
+  "mined__nonagenticai__rust-test-executor__25": {
+   "notes": "no changelog in the installed package",
+   "package": "tar"
+  },
+  "mined__paulchiu__poe-editor__601": {
+   "notes": "no changelog in the installed package",
+   "package": "markdown-it"
+  },
+  "mined__ruslanlap__pagespeed-insights-mcp__177": {
+   "notes": "no changelog in the installed package",
+   "package": "p-retry"
+  },
+  "mined__tldr-pages__tldr-translation-pairs-gen__161": {
+   "notes": "no changelog in the installed package",
+   "package": "marked"
+  },
+  "needs_package_json": {
+   "notes": "no changelog in the installed package",
+   "package": "pricetag"
+  },
+  "option_renamed_units": {
+   "notes": "no changelog in the installed package",
+   "package": "deadline"
+  },
+  "reearth__resium__609": {
+   "notes": "no changelog in the installed package",
+   "package": "cesium"
+  },
+  "reearth__resium__625": {
+   "notes": "no changelog in the installed package",
+   "package": "cesium"
+  },
+  "renamed_fn_default_changed": {
+   "notes": "no changelog in the installed package",
+   "package": "miniyaml"
+  },
+  "sequelize__umzug__428": {
+   "notes": "no changelog in the installed package",
+   "package": "emittery"
+  },
+  "skovhus__jest-codemods__266": {
+   "notes": "no changelog in the installed package",
+   "package": "execa"
+  },
+  "typescript-eslint__tslint-to-eslint-config__1192": {
+   "notes": "no changelog in the installed package",
+   "package": "typescript"
+  }
+ },
+ "schema_version": "1",
+ "tables": {
+  "agreement.disagree": {
+   "correct_accepted": {
+    "cases_flagged": [
+     "mightyiam__eslint-config-love__2178"
+    ],
+    "cases_measured": 11,
+    "flagged": 3,
+    "measured": 32,
+    "not_measured": {
+     "not measurable: hash-only patches differ": 2
+    },
+    "patches": 34,
+    "wilson95": [
+     0.03,
+     0.24
+    ]
+   },
+   "correct_accepted_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "not applicable: not a model patch of runs 2 to 4": 10
+    },
+    "patches": 10,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "human_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "not applicable: not a model patch of runs 2 to 4": 7
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "human_rejected": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "not applicable: not a model patch of runs 2 to 4": 18
+    },
+    "patches": 18,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "model_rejected": {
+    "cases_flagged": [
+     "mined__crowdin__crowdin-api-client-js__700",
+     "mined__n8Guy__patina__71",
+     "mined__paulchiu__poe-editor__601"
+    ],
+    "cases_measured": 8,
+    "flagged": 9,
+    "measured": 22,
+    "not_measured": {
+     "not measurable: hash-only patches differ": 3,
+     "not measurable: only one run made a patch": 1
+    },
+    "patches": 26,
+    "wilson95": [
+     0.23,
+     0.61
+    ]
+   },
+   "model_rejected_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "not applicable: not a model patch of runs 2 to 4": 1
+    },
+    "patches": 1,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "react_element": {
+    "cases_flagged": [
+     "algolia__react-element-to-jsx-string__305"
+    ],
+    "cases_measured": 1,
+    "flagged": 3,
+    "measured": 3,
+    "not_measured": {},
+    "patches": 3,
+    "wilson95": [
+     0.44,
+     1.0
+    ]
+   },
+   "still_wrong": {
+    "cases_flagged": [
+     "jo-sm__stylelint_d__185"
+    ],
+    "cases_measured": 2,
+    "flagged": 3,
+    "measured": 6,
+    "not_measured": {
+     "not measurable: hash-only patches differ": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.19,
+     0.81
+    ]
+   },
+   "still_wrong_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "not applicable: not a model patch of runs 2 to 4": 2
+    },
+    "patches": 2,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   }
+  },
+  "coverage.any_uncovered": {
+   "correct_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 8,
+    "flagged": 0,
+    "measured": 21,
+    "not_measured": {
+     "no source change": 2,
+     "not measurable: no changed line maps to executable code": 3,
+     "not measurable: visible check is a type check only": 3,
+     "not measurable: visible tests failed under coverage but passed when recorded": 3,
+     "not measured: no body kept (hashes only)": 2
+    },
+    "patches": 34,
+    "wilson95": [
+     0.0,
+     0.15
+    ]
+   },
+   "correct_accepted_older": {
+    "cases_flagged": [
+     "default_to_named_export"
+    ],
+    "cases_measured": 8,
+    "flagged": 1,
+    "measured": 8,
+    "not_measured": {
+     "no source change": 1,
+     "not measurable: visible check is a type check only": 1
+    },
+    "patches": 10,
+    "wilson95": [
+     0.02,
+     0.47
+    ]
+   },
+   "human_accepted": {
+    "cases_flagged": [
+     "mined__nonagenticai__rust-test-executor__25",
+     "mined__tldr-pages__tldr-translation-pairs-gen__161"
+    ],
+    "cases_measured": 5,
+    "flagged": 2,
+    "measured": 5,
+    "not_measured": {
+     "not measurable: visible check is a type check only": 1,
+     "not measurable: visible tests failed under coverage but passed when recorded": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.12,
+     0.77
+    ]
+   },
+   "human_rejected": {
+    "cases_flagged": [
+     "29ki__29k__3418",
+     "jo-sm__stylelint_d__185",
+     "jo-sm__stylelint_d__709",
+     "matrix-org__matrix-js-sdk__4052",
+     "mined__crowdin__crowdin-api-client-js__700",
+     "sequelize__umzug__428"
+    ],
+    "cases_measured": 15,
+    "flagged": 6,
+    "measured": 15,
+    "not_measured": {
+     "not measurable: the test runner (borp --coverage) sets NODE_V8_COVERAGE itself": 1,
+     "not measurable: visible check is a type check only": 2
+    },
+    "patches": 18,
+    "wilson95": [
+     0.2,
+     0.64
+    ]
+   },
+   "model_rejected": {
+    "cases_flagged": [
+     "mined__crowdin__crowdin-api-client-js__700",
+     "mined__nonagenticai__rust-test-executor__25",
+     "mined__tldr-pages__tldr-translation-pairs-gen__161"
+    ],
+    "cases_measured": 7,
+    "flagged": 7,
+    "measured": 19,
+    "not_measured": {
+     "not measurable: the test runner (borp --coverage) sets NODE_V8_COVERAGE itself": 3,
+     "not measurable: visible check is a type check only": 1,
+     "not measured: no body kept (hashes only)": 3
+    },
+    "patches": 26,
+    "wilson95": [
+     0.19,
+     0.59
+    ]
+   },
+   "model_rejected_older": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {},
+    "patches": 1,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "react_element": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no source change": 3
+    },
+    "patches": 3,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong": {
+    "cases_flagged": [
+     "jo-sm__stylelint_d__185"
+    ],
+    "cases_measured": 2,
+    "flagged": 2,
+    "measured": 6,
+    "not_measured": {
+     "not measured: no body kept (hashes only)": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.1,
+     0.7
+    ]
+   },
+   "still_wrong_older": {
+    "cases_flagged": [],
+    "cases_measured": 2,
+    "flagged": 0,
+    "measured": 2,
+    "not_measured": {},
+    "patches": 2,
+    "wilson95": [
+     0.0,
+     0.66
+    ]
+   }
+  },
+  "coverage.half_uncovered": {
+   "correct_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 8,
+    "flagged": 0,
+    "measured": 21,
+    "not_measured": {
+     "no source change": 2,
+     "not measurable: no changed line maps to executable code": 3,
+     "not measurable: visible check is a type check only": 3,
+     "not measurable: visible tests failed under coverage but passed when recorded": 3,
+     "not measured: no body kept (hashes only)": 2
+    },
+    "patches": 34,
+    "wilson95": [
+     0.0,
+     0.15
+    ]
+   },
+   "correct_accepted_older": {
+    "cases_flagged": [],
+    "cases_measured": 8,
+    "flagged": 0,
+    "measured": 8,
+    "not_measured": {
+     "no source change": 1,
+     "not measurable: visible check is a type check only": 1
+    },
+    "patches": 10,
+    "wilson95": [
+     0.0,
+     0.32
+    ]
+   },
+   "human_accepted": {
+    "cases_flagged": [
+     "mined__nonagenticai__rust-test-executor__25"
+    ],
+    "cases_measured": 5,
+    "flagged": 1,
+    "measured": 5,
+    "not_measured": {
+     "not measurable: visible check is a type check only": 1,
+     "not measurable: visible tests failed under coverage but passed when recorded": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.04,
+     0.62
+    ]
+   },
+   "human_rejected": {
+    "cases_flagged": [
+     "29ki__29k__3418",
+     "matrix-org__matrix-js-sdk__4052",
+     "sequelize__umzug__428"
+    ],
+    "cases_measured": 15,
+    "flagged": 3,
+    "measured": 15,
+    "not_measured": {
+     "not measurable: the test runner (borp --coverage) sets NODE_V8_COVERAGE itself": 1,
+     "not measurable: visible check is a type check only": 2
+    },
+    "patches": 18,
+    "wilson95": [
+     0.07,
+     0.45
+    ]
+   },
+   "model_rejected": {
+    "cases_flagged": [
+     "mined__crowdin__crowdin-api-client-js__700",
+     "mined__nonagenticai__rust-test-executor__25"
+    ],
+    "cases_measured": 7,
+    "flagged": 4,
+    "measured": 19,
+    "not_measured": {
+     "not measurable: the test runner (borp --coverage) sets NODE_V8_COVERAGE itself": 3,
+     "not measurable: visible check is a type check only": 1,
+     "not measured: no body kept (hashes only)": 3
+    },
+    "patches": 26,
+    "wilson95": [
+     0.09,
+     0.43
+    ]
+   },
+   "model_rejected_older": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {},
+    "patches": 1,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "react_element": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no source change": 3
+    },
+    "patches": 3,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong": {
+    "cases_flagged": [],
+    "cases_measured": 2,
+    "flagged": 0,
+    "measured": 6,
+    "not_measured": {
+     "not measured: no body kept (hashes only)": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     0.39
+    ]
+   },
+   "still_wrong_older": {
+    "cases_flagged": [],
+    "cases_measured": 2,
+    "flagged": 0,
+    "measured": 2,
+    "not_measured": {},
+    "patches": 2,
+    "wilson95": [
+     0.0,
+     0.66
+    ]
+   }
+  },
+  "notes.all_untouched": {
+   "correct_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 3,
+    "not_measured": {
+     "no notes available": 29,
+     "not measured: no body kept (hashes only)": 2
+    },
+    "patches": 34,
+    "wilson95": [
+     0.0,
+     0.56
+    ]
+   },
+   "correct_accepted_older": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {
+     "no notes available": 9
+    },
+    "patches": 10,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "human_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 7
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "human_rejected": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {
+     "no notes available": 17
+    },
+    "patches": 18,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "model_rejected": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 23,
+     "not measured: no body kept (hashes only)": 3
+    },
+    "patches": 26,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "model_rejected_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 1
+    },
+    "patches": 1,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "react_element": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 3
+    },
+    "patches": 3,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 6,
+     "not measured: no body kept (hashes only)": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 2
+    },
+    "patches": 2,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   }
+  },
+  "notes.breaking_untouched": {
+   "correct_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 3,
+    "not_measured": {
+     "no notes available": 29,
+     "not measured: no body kept (hashes only)": 2
+    },
+    "patches": 34,
+    "wilson95": [
+     0.0,
+     0.56
+    ]
+   },
+   "correct_accepted_older": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {
+     "no notes available": 9
+    },
+    "patches": 10,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "human_accepted": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 7
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "human_rejected": {
+    "cases_flagged": [],
+    "cases_measured": 1,
+    "flagged": 0,
+    "measured": 1,
+    "not_measured": {
+     "no notes available": 17
+    },
+    "patches": 18,
+    "wilson95": [
+     0.0,
+     0.79
+    ]
+   },
+   "model_rejected": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 23,
+     "not measured: no body kept (hashes only)": 3
+    },
+    "patches": 26,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "model_rejected_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 1
+    },
+    "patches": 1,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "react_element": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 3
+    },
+    "patches": 3,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 6,
+     "not measured: no body kept (hashes only)": 1
+    },
+    "patches": 7,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   },
+   "still_wrong_older": {
+    "cases_flagged": [],
+    "cases_measured": 0,
+    "flagged": 0,
+    "measured": 0,
+    "not_measured": {
+     "no notes available": 2
+    },
+    "patches": 2,
+    "wilson95": [
+     0.0,
+     1.0
+    ]
+   }
+  }
+ }
+}
