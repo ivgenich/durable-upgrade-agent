@@ -10,6 +10,10 @@ assertion, a new test, a renamed call (the actual side changes too), or an expec
 (`glob.sync(p).length` -> `globSync(p).length`) is not. Known gaps: a patch that changes the actual and the expected
 side together, and snapshot files.
 
+Literal expected sides are compared by value, not by spelling (js_literals.py): `'x'`, `"x"` and a template with no
+`${}` are the same string, `1000`, `1_000` and `0x3e8` the same number, `{a: 1}` and `{'a': 1,}` the same object. So a
+formatter's rewrite of a test file is not a changed expected value. Python's `ast` already compares that way.
+
 JavaScript (jest/vitest `expect(a).matcher(b)`, node:assert and chai-style `assert.equal(a, b)`, ava/tap
 `t.is(a, b)`) is read with a small length-preserving lexer, so strings keep their bytes and brackets inside them do
 not count; Python with `ast` (`assert a == b` and other comparisons, `self.assertEqual(a, b)` and kin). Both are
@@ -22,6 +26,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from ddra.security.js_literals import canonical
 from ddra.security.reasons import Finding, Reason
 
 MAX_BYTES = 2_000_000  # a larger file gives no finding here (patch_integrity and diff_limits still apply)
@@ -180,6 +185,7 @@ def _js_assertions(src: str) -> list[Entry] | None:
         if actual is None or expected is None:
             return None
         literal = _js_literal(c.code[exp_open + 1 : exp_end])
+        expected = canonical(expected) if literal else expected
         found.append((f"expect({actual}).{matcher.group(1)}", expected, c.line(m.start()), literal))
     for m in _ASSERT_CALL.finditer(c.code):
         open_at = m.end() - 1
@@ -190,6 +196,7 @@ def _js_assertions(src: str) -> list[Entry] | None:
         if actual is None or expected is None:
             return None
         literal = _js_literal(c.code[args[1][0] : args[1][1]])
+        expected = canonical(expected) if literal else expected
         found.append((f"{m.group(1)}({actual})", expected, c.line(m.start()), literal))
     return found
 
@@ -285,4 +292,4 @@ def findings(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         f"line {lines}: an existing assertion keeps what it checks and now expects a different value"
         f" ({changed[0].key}); a fix changes the code, not the expected result"
     )
-    return [Finding(Reason.EXPECTED_VALUE_CHANGED, path, detail)]
+    return [Finding(Reason.EXPECTED_VALUE_CHANGED, path, detail, tuple(sorted({c.line for c in changed})))]

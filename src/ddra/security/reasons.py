@@ -78,8 +78,10 @@ class Reason(StrEnum):
 
 @dataclass(frozen=True)
 class Finding:
-    """One reason a human must look. `path` is the file or lockfile key it is about ("" if none)."""
+    """One reason a human must look. `path` is the file or lockfile key it is about ("" if none); `lines`, when a
+    gate knows them, the 1-based lines of `path` it is about (the proposal warning names them)."""
 
     code: Reason
     path: str
     detail: str
+    lines: tuple[int, ...] = ()
