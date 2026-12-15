@@ -12,8 +12,13 @@ long PR thread never hides a new `/ddra approve`. A rate limit (403/429) backs t
 time. Any other error on one PR's lists is logged and that PR skipped for this pass; the repo's other PRs go on.
 
 Old PRs: a bump PR opened more than DDRA_POLL_START_MAX_AGE_H hours ago (default 72), or before the service first
-ran against this database, never gets a run from polling. Switching poll mode on must not start a paid run on
-every old bump PR. A PR that already has a run is still followed. Start an old one by hand with `ddra-live`.
+ran against this database, gets no run from polling. Switching poll mode on must not start a paid run on every old
+bump PR. A PR that has ever had a run, active or ended, is still followed: a new head on it (Dependabot rebased it)
+starts a run, as a webhook would; the same head never starts a second one. Start an old one by hand with
+`ddra-live`.
+
+One event the inbox cannot store (or any other error on it) is logged and skipped: the pass goes on with the rest
+of that repo and with the other repos.
 
 The first pass runs at once when the service starts (the catch-up): a Mac that slept or rebooted loses nothing,
 because everything still open on GitHub is listed again and the inbox drops what it has already seen.
@@ -98,9 +103,7 @@ class Poller:
         try:
             for event in self._events(conn, repo):
                 result.seen += 1
-                result.stored += inbox.store(
-                    conn, delivery_id=event.delivery_id, event=event.event, payload=event.payload
-                )
+                result.stored += self._store(conn, repo, event)
         except RateLimitedError as exc:
             self.backoff_until[repo] = self._clock() + exc.retry_after_s
             log.warning("poll %s: rate limited, backing off %.0fs", repo, exc.retry_after_s)
@@ -109,14 +112,27 @@ class Poller:
             log.warning("poll %s: %s; trying again next pass", repo, exc)
             result.skipped.append(repo)
 
+    @staticmethod
+    def _store(conn: Conn, repo: str, event: PollEvent) -> bool:
+        """One event; an error on it is logged and skipped, never the rest of the pass (inbox.store runs in its own
+        transaction, so the connection is usable after)."""
+        try:
+            return inbox.store(conn, delivery_id=event.delivery_id, event=event.event, payload=event.payload)
+        except Exception:
+            if conn.closed or conn.broken:
+                raise  # the database is gone: the whole pass fails and the loop tries again
+            log.exception("poll %s: event %s not stored; skipped", repo, event.delivery_id)
+            return False
+
     def _events(self, conn: Conn, repo: str) -> Iterator[PollEvent]:
         """Yielded list by list and stored as they come: a rate limit half-way keeps what was already stored."""
         gh = self._clients(repo)
         watched = poll_targets.active(conn, repo)
         not_before = self.not_before(conn)
         pulls = self.cache.get_all(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)
-        numbers = frozenset(run.pr_number for run in watched)
-        yield from poll_events.from_open_pulls(repo, pulls, not_before=not_before, watched=numbers)
+        known = poll_targets.known_prs(conn, repo)  # active or ended: a new head on any of them may start a run
+        conn.commit()
+        yield from poll_events.from_open_pulls(repo, pulls, not_before=not_before, watched=known)
         open_numbers = {int(p["number"]) for p in pulls}
         for run in watched:
             try:

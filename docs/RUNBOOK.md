@@ -11,16 +11,21 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
 1. Read the end of `~/Library/Logs/ddra/serve.launchd.log` and `serve.log` in the same folder.
 2. "missing settings": a setting or Keychain secret is missing. The message names it. Fix it, then
    `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
-3. A database error: is Postgres running? `brew services list`. Start it with
-   `brew services start postgresql@17`.
+3. A database error, or the alert "database not reachable": is Postgres running? `brew services list`. Start it
+   with `brew services start postgresql@17`. While Postgres is only down, the service waits for it ("waiting for
+   Postgres" in `serve.log`) and goes on by itself when it is back. A wrong password, database name or role in
+   `DDRA_DATABASE_URL` is not waited for: the service fails at once.
 4. `com.ddra.serve` is "not loaded": run `uv run ddra-mac install`.
    The log says "failed 5 times within 120 s of starting: giving up": launchd restarts the service after a
    crash at most once a minute, and after 5 quick failures in 30 minutes it stops trying, so a bad setting
-   does not loop all day. Fix the cause above, then run `uv run ddra-mac install`.
+   does not loop all day. "had to exit 5 times within 30 min" is the same stop for exits while running (a lost
+   executor slot, or a database that stayed unreachable for 2 minutes inside a step). Fix the cause above, then
+   run `uv run ddra-mac install`.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
 
 Runs resume on their own once it is back. Nothing a run waits for is lost while it is down: the first poll
-catches up. A bump PR opened over 72 hours before (`DDRA_POLL_START_MAX_AGE_H`) is not started; use `ddra-live`.
+catches up. A bump PR opened over 72 hours before (`DDRA_POLL_START_MAX_AGE_H`) that has never had a run is not
+started; use `ddra-live`. A PR that has had a run gets a new one when Dependabot pushes a new head to it.
 
 ## GitHub or Anthropic is out
 
