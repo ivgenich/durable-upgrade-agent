@@ -158,6 +158,8 @@ def test_committed_manifest_shape() -> None:
 @pytest.mark.skipif(not (dataset_dir() / "task_summary.json").is_file(), reason="DepBench dataset not downloaded")
 def test_manifest_matches_the_dataset_and_is_in_scope() -> None:
     for entry in load_manifest(SUITE).cases:
+        if entry.source == "mined":  # mined cases have no DepBench task; test_mined_build covers them
+            continue
         task = load_task(entry.task_id)
         assert check_entry(entry, task) == [], entry.task_id
         assert problems(task) == [], entry.task_id
