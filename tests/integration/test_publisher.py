@@ -326,3 +326,32 @@ def test_an_unreadable_activity_log_stops_a_retry(conn: Conn, fake: FakeGitHub) 
     result = publish(conn, gh, "run-1", req)
     assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "reconcile_unavailable")
     assert _commits(fake) == 1
+
+
+def _old_force_push(fake: FakeGitHub, branch: str, sha: str) -> None:
+    """A force-push in the log whose `before` commit GitHub no longer has (garbage-collected long ago)."""
+    fake.repo(REPO).activity.insert(
+        0, {"id": 0, "ref": f"refs/heads/{branch}", "before": sha, "after": "0" * 40, "activity_type": "force_push"}
+    )
+
+
+def test_a_gone_commit_in_the_log_is_not_ours(conn: Conn, fake: FakeGitHub) -> None:
+    """An old force-push whose `before` is gone (GitHub answers 422/404 for it) is skipped, not a hand-over."""
+    gh, req = _setup(conn, fake)
+    fake.faults.fail_before_apply("graphql.*", status=502)
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    _old_force_push(fake, req.branch, "f" * 40)
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason) == (Status.CONFIRMED, "created")
+    assert _commits(fake) == 1
+
+
+def test_a_gone_commit_does_not_hide_ours(conn: Conn, fake: FakeGitHub) -> None:
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    _old_force_push(fake, req.branch, "f" * 40)
+    fake.repo(REPO).move_branch(req.branch, req.expected_head)
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "commit_removed")
+    assert _commits(fake) == 1

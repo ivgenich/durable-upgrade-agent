@@ -1,6 +1,7 @@
 """One commit on a branch via createCommitOnBranch, and the reconcile lookup by parent + op-key trailer."""
 
 import base64
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -147,12 +148,24 @@ def find_removed_commit(
 ) -> str | None:
     """Our commit, if it landed on `branch` and a force-push then took the branch away from it (V1-01): the
     repository activity log keeps each force-push's `before`. Raises RequestRejectedError when the log cannot be
-    read (the caller must then not write again)."""
+    read or is not a list (the caller must then not write again). A `before` commit GitHub no longer has (404, or
+    422 for an unknown SHA: an old commit that was garbage-collected) is not ours to find, so it is skipped."""
     activity = gh.get(
         f"/repos/{repo}/activity", ref=f"refs/heads/{branch}", activity_type="force_push", per_page=ACTIVITY_PAGE
     )
-    for event in activity if isinstance(activity, list) else []:
+    if not isinstance(activity, list):
+        raise RequestRejectedError(f"/repos/{repo}/activity: expected a list, got {type(activity).__name__}")
+    for event in activity:
         before = event.get("before") if isinstance(event, dict) else None
-        if isinstance(before, str) and before != parent and commit_is_ours(gh, repo, before, parent, op_key, author):
-            return before
+        if not isinstance(before, str) or before == parent:
+            continue
+        try:
+            if commit_is_ours(gh, repo, before, parent, op_key, author):
+                return before
+        except RequestRejectedError as exc:
+            if not _GONE.search(str(exc)):
+                raise
     return None
+
+
+_GONE = re.compile(r": HTTP (404|422)\b")  # the client's RequestRejectedError text: "<method> <path>: HTTP <status>"
