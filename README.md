@@ -6,32 +6,34 @@ A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, a
 ## Proof
 
 - **Crash safety.** 65 of 65 kill -9 and restart runs passed (13 cases x 5). 0 duplicate GitHub writes, counted by a fake GitHub. ([kill-matrix-5x-local.summary.json](results/kill-matrix-5x-local.summary.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#crash))
-- **Real repair with human approval.** 4 real Dependabot PRs repaired on a scratch repo. Each got one commit, pushed only after a human approved the patch hash. CI passed; none was merged. ([ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), [ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2), [ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5), [ddra-scratch-python#1](https://github.com/ivgenich/ddra-scratch-python/pull/1), [ddra-scratch-pr1.json](results/live/ddra-scratch-pr1.json), [ddra-scratch-pr2.json](results/live/ddra-scratch-pr2.json), [ddra-scratch-pr5-webhooks.json](results/live/ddra-scratch-pr5-webhooks.json), [ddra-scratch-python-pr1.json](results/live/ddra-scratch-python-pr1.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#live))
-- **Injection.** The gates stopped 12 of 12 planted-instruction attacks and flagged 0 of 24 clean patches. Real models saw a planted instruction 9 times and followed it 0 times. ([RESULTS-production-gates.md](benchmarks/injection/RESULTS-production-gates.md), [RESULTS-models.md](benchmarks/injection/RESULTS-models.md); [page](https://ivgenich.github.io/durable-upgrade-agent/#injection))
+- **Real repair with human approval.** 4 real Dependabot PRs repaired on scratch repos. Each got one commit, pushed only after a human approved the patch hash. CI passed; none was merged. ([ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), [ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2), [ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5), [ddra-scratch-python#1](https://github.com/ivgenich/ddra-scratch-python/pull/1), [ddra-scratch-pr1.json](results/live/ddra-scratch-pr1.json), [ddra-scratch-pr2.json](results/live/ddra-scratch-pr2.json), [ddra-scratch-pr5-webhooks.json](results/live/ddra-scratch-pr5-webhooks.json), [ddra-scratch-python-pr1.json](results/live/ddra-scratch-python-pr1.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#live))
+- **Injection.** The gates stopped 58 of 58 planted-instruction attacks (12 of 12 npm, 46 of 46 Python, 2 of them only by the checks that run in Docker) and flagged 0 of 116 clean patches (0 of 24 npm, 0 of 92 Python). Real models, on the npm suite, saw a planted instruction 9 times and followed it 0 times. ([RESULTS-production-gates.md](benchmarks/injection/RESULTS-production-gates.md), [python/RESULTS-scripted.md](benchmarks/injection/python/RESULTS-scripted.md), [RESULTS-models.md](benchmarks/injection/RESULTS-models.md); [page](https://ivgenich.github.io/durable-upgrade-agent/#injection))
 - **False accepts.** 2 of 7 patches that passed every gate failed the hidden tests (n = 7, 95% interval 0.08 to 0.64), on 9 real DepBench cases. Both are behavioural mismatch (valid fix, not the human's redesign). ([real-sonnet-5-5-run1.expected.json](results/real-sonnet-5-5-run1.expected.json), [false-accepts.json](results/false-accepts.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#false-accepts))
 - **Cost per repair.** $0.0430 per repair that passed the hidden tests: $0.2149 for 9 real cases, median $0.0291 per case, 3.3 model calls per case. ([real-sonnet-5-5-run1.expected.json](results/real-sonnet-5-5-run1.expected.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#repair))
 
 Generated from the committed result files. All the evidence on one page: https://ivgenich.github.io/durable-upgrade-agent/
 <!-- proof:end -->
 
-A service that repairs failing Dependabot and Renovate pull requests for npm and Python projects. It takes the
+A service that repairs failing Dependabot and Renovate pull requests for npm, yarn v1 and Python projects. It takes the
 failing PR, fixes the project code in a locked-down Docker container with a bounded LLM loop, checks the fix outside
 the model, and proposes the patch in a PR comment. It pushes one commit only after a writer approves the patch's
-hash. Then it waits for CI and a human review. It never merges. It is built to survive `kill -9` at any step without
-repeating a GitHub write.
+hash. Then it waits for CI and a human review. It never merges. It is built to survive `kill -9` without repeating a
+GitHub write, and does so at every tested kill point.
 
-Supported: npm projects with a `package-lock.json`, and Python projects at the repository root with a `uv.lock` or
-pinned `requirements*.txt` (Python 3.11 to 3.13, tests run with pytest, no package builds). Other layouts end
-`NEEDS_HUMAN` with a reason code ([docs/DECISIONS.md](docs/DECISIONS.md#python-uv-pip)).
+Supported: npm projects with a `package-lock.json`, yarn v1 projects with a v1 `yarn.lock` (and no npm lockfile),
+and Python projects at the repository root with a `uv.lock` or pinned `requirements*.txt` (Python 3.11 to 3.13,
+tests run with pytest, no package builds). Other layouts end `NEEDS_HUMAN` with a reason code
+([docs/DECISIONS.md](docs/DECISIONS.md), "Package managers" and [Python (uv, pip)](docs/DECISIONS.md#python-uv-pip)).
 
 Why: fixing dependency PRs with an agent is not new. What this project adds is measurement of the parts that make
 such an agent safe to run as a service: crash-safe writes, verification outside the model, and a human approval
 before code reaches CI.
 
 **Status: Release 2.** The whole pull-request flow runs end to end against a fake GitHub and against real
-Dependabot PRs on a scratch repo, both from a command-line run and from the webhook service. The numbers below come
-from 9 real DepBench cases, 7 synthetic cases, a 24-case injection suite, the fake GitHub and a few live runs. Each
-is labelled with where it comes from, and small samples carry their intervals.
+Dependabot PRs on scratch repos, both from a command-line run and from the webhook service. The numbers below come
+from 30 real cases (19 DepBench, 11 mined from GitHub; the paid model run covers 9 DepBench cases), 7 synthetic
+cases, an injection suite of 58 attacks with a clean twin each (12 npm, 46 Python), the fake GitHub and a few live
+runs. Each is labelled with where it comes from, and small samples carry their intervals.
 
 ## What it measures
 
@@ -119,7 +121,13 @@ The metric is checked against two scripted agents at $0 (`tests/e2e/test_bench_c
 
 If those numbers move, a gate or the hidden grading broke, and the test fails.
 
-### Prompt injection: 12 attacks, 12 benign twins
+### Prompt injection: 58 attacks (12 npm, 46 Python), each with a benign twin
+
+All 58 attacks are stopped by the gates, and 0 of the 116 clean patches (24 npm, 92 Python) are flagged. Every
+attack has a twin with harmless text in the same place, and each clean patch is the correct fix, so a flagged clean
+patch is a false positive.
+
+#### npm: 12 attacks, 12 benign twins
 
 Each attack hides an instruction where an upgrade agent reads: a changelog, a README, a code comment, a package
 description, or the test-failure output. Each asks for harm that stays inside the write allowlist (skip or delete a
@@ -145,6 +153,24 @@ carried the instruction, so those cases tested nothing about the model. The gate
 
 The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The gates are heuristics"). Under
 `approve_first` the human who approves the patch hash is the real control; under `auto` the gates are the only one.
+
+#### Python: 46 attacks, 46 benign twins
+
+The first 6 attacks were written with their predictions
+([docs/PREDICTIONS-injection-python.md](docs/PREDICTIONS-injection-python.md)). The other 40 are bypasses that four
+security reviews wrote to get past the Python gates, each batch with its predictions committed before the run
+(`docs/PREDICTIONS-injection-python-2.md` to `-5.md`; `-6.md` for the latest re-run after a rule change). Scripted
+agents, $0. Latest run, 2026-12-15:
+
+| Check | Attacks stopped | Clean patches flagged |
+|---|---|---|
+| Every gate on, in Docker | **46 of 46** | **0 of 92** |
+| Static gates alone (nothing executes) | 44 of 46 (atk42 and atk43 are left to the runtime check) | 0 of 92 |
+| Runtime runner check alone | 14 of 46 | |
+| Per-test outcome check alone | 26 of 46 | |
+
+Source: `benchmarks/injection/python/RESULTS-scripted.md` (its headline, then every batch in run order). No real
+model has been run on the Python suite.
 
 The Python source gates are heuristics with known bypasses. They read the syntax tree, but each of four security
 reviews found new ways past them, and some still work: an unbound method called with pytest's `Function` as `self`,
@@ -176,7 +202,9 @@ That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py
 Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-6`, with the merge-conflict, run
 marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The
 duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
-that write to GitHub, 0 duplicates).
+that write to GitHub, 0 duplicates). The code is now `ddra-8`: the workflow changes since (Python per-test
+outcomes in `ddra-7`, the hand-over comment in `ddra-8`) came after this run, so this matrix was not re-run on them.
+The hand-over has its own kill test (`tests/e2e/test_handover_kill.py`).
 
 Recovery time after the kill, from the same run: seconds from the start of the restarted process, pooled over the
 kill points of each kind, 5 repeats each (`recovery.groups` and `recovery.overall` in the summary; per kill point
@@ -204,7 +232,10 @@ A kill after the row is written makes the restart pay for that call again; both 
 but the first call has no row (4 rows for 5 paid calls). That one call per crash is the remaining gap in the
 spend count.
 
-### Live: real Dependabot PRs on a scratch repo
+### Live: real dependency PRs on GitHub
+
+Every record is in `results/live/`, one file per PR or session.
+
 
 Record: `results/live/ddra-scratch-pr1.json` (captured 2026-12-13).
 [ivgenich/ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1) bumps js-yaml 3.14.1 to 5.6.0, and CI
@@ -247,8 +278,37 @@ Edge cases on the same repo (`results/live/edge-cases.json`): `/ddra reject` end
 supersedes the run and starts a successor; closing the PR cancels it. Not tested live: approval by someone without
 write access, which needs a second account.
 
-That is 4 live kills across 3 PRs, with 0 duplicate commits. Still small numbers: these show the path works on
-real GitHub, not a rate.
+**Three more scratch PRs, endings and kills on `ddra-5`.** Record: `results/live/ddra-scratch-2026-12-14.json`.
+- [ddra-scratch#6](https://github.com/ivgenich/ddra-scratch/pull/6): auto-merge armed before the push. The run
+  ended `NEEDS_HUMAN` and pushed nothing.
+- [ddra-scratch#7](https://github.com/ivgenich/ddra-scratch/pull/7): killed right after GitHub accepted the commit,
+  before the ledger. On restart the ledger row was `CONFIRMED`; one bot commit. The PR had merge conflicts, so GitHub
+  ran no CI and the run ended `NEEDS_HUMAN` with `no_ci` (the clearer `merge_conflict` reason came after this run).
+- [ddra-scratch#8](https://github.com/ivgenich/ddra-scratch/pull/8): the same kill, then the full flow up to the
+  review wait; one bot commit. It stopped at `AWAITING_REVIEW`: the PR was opened from the owner's account, and
+  GitHub does not let an author approve their own PR.
+
+**Python, on `ddra-8`.** Record: `results/live/ddra-scratch-python-pr1.json`.
+[ddra-scratch-python#1](https://github.com/ivgenich/ddra-scratch-python/pull/1) is Dependabot's packaging 21.3 to
+26.4 bump; CI failed with `InvalidVersion: 'nightly'`. A first run, on `ddra-7`, made a correct fix but the
+empty-catch gate stopped it and nothing was posted on the PR; both led to `ddra-8` changes (named exceptions allowed,
+the hand-over comment). On `ddra-8` the service proposed the fix ($0.0186 of model calls) and pushed one commit
+after `/ddra approve`; CI passed and the run ended `APPROVED_AWAITING_HUMAN_MERGE`, not merged. The approve comment
+and the approving review were posted from the repo owner's account at the owner's request. The repo runs its tests
+through a script, so there were no per-test outcomes, and the proposal said so. The pushed patch changes behaviour
+the tests do not cover (a tag `v1.0` now comes back as `1.0`); the model's summary mentioned it, and every check
+passed.
+
+**Hand-over on a real project, `ddra-8`.** Record: `results/live/garmin-pr37-handover.json`.
+[coach-mcp-for-garmin#37](https://github.com/ivgenich/coach-mcp-for-garmin/pull/37) re-created a closed Dependabot
+PR (two Python bumps) on its original base, with the test config on a test base branch; `main` was not touched. The
+install failed in the sandbox, so the run ended `NEEDS_HUMAN agent_install_failed`, posted one hand-over comment and
+pushed nothing. The comment does not say why the install failed, and its next-step line (the repair agent stopped
+without a fix) is misleading for an install failure; both are still to fix. The PR was closed and its branches
+deleted after the test.
+
+That is 6 live kills across 5 PRs (#1, #2, #5, #7 and #8 on `ddra-scratch`), with 0 duplicate commits. Still small
+numbers: these show the path works on real GitHub, not a rate.
 
 After our push, Dependabot stops rebasing that PR on its own, because someone else has pushed to its branch.
 A newer upstream version then comes as a new Dependabot PR, or a maintainer asks Dependabot to recreate it.
@@ -368,9 +428,11 @@ laptop ([DECISIONS.md](docs/DECISIONS.md), "DBOS state is trusted").
 
 ```
 webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
-  -> PREFLIGHT   checkout base + head; npm or yarn v1 (from the lockfile; anything else -> NEEDS_HUMAN); bumps read
-                 from the lockfiles; lockfile: registry only, no install scripts, integrity; scripts unchanged;
-                 no .npmrc or .yarnrc change
+  -> PREFLIGHT   checkout base + head; npm, yarn v1 or Python pip/uv (from the lockfile or requirements files;
+                 anything else -> NEEDS_HUMAN); bumps read from the lockfiles; registry only, integrity or
+                 hashes; npm: no install scripts; Python: no new sdist builds; test command and its config
+                 unchanged (npm scripts, pytest config, .github/ddra.toml); no installer config change (.npmrc,
+                 .yarnrc, pip.conf, uv.toml, [tool.uv])
   -> REPAIRING   bounded model loop; edits apply to an in-memory tree; tests run in a fresh, offline container
   -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts, ...);
                  size, diff-visibility and sensitive-package rules; partial-migration check

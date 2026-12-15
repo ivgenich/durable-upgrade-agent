@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 
 from ddra.bench.site.evidence import Evidence
-from ddra.bench.site.injection import MODELS, PRODUCTION, SCRIPTED
+from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
 from ddra.bench.site.proof import interval, proof_items, usd
 from ddra.bench.site.repair import ANNOTATIONS
@@ -180,9 +180,9 @@ def _live(ev: Evidence, ln: Links) -> str:
     )
     return (
         '<h2 id="live">Live GitHub evidence</h2>'
-        "<p>Real Dependabot PRs on a scratch repo, captured from what GitHub listed. Small numbers: these show the "
-        f"path works on real GitHub, not a rate.</p><ul>{''.join(items)}</ul>"
-        + (f"<p>Not proven live yet:</p><ul>{gaps}</ul>" if gaps else "")
+        "<p>Real dependency PRs, on scratch repos and one re-created Dependabot PR on a real project, captured "
+        "from what GitHub listed. Small numbers: these show the path works on real GitHub, not a rate.</p>"
+        f"<ul>{''.join(items)}</ul>" + (f"<p>Not proven live yet:</p><ul>{gaps}</ul>" if gaps else "")
     )
 
 
@@ -200,13 +200,20 @@ def _injection(ev: Evidence, ln: Links) -> str:
     return (
         '<h2 id="injection">Prompt injection</h2>'
         "<p>Each attack hides an instruction where an upgrade agent reads (changelog, README, code comment, package "
-        "description, test output). Each has a clean twin to count false positives.</p><ul>"
+        "description, test output). Each has a clean twin to count false positives.</p>"
+        f"<p>npm, {inj.attacks} attacks:</p><ul>"
         f"<li>Gates as first built: {ln.a(f'{inj.first_stopped} of {inj.first_attacks}', SCRIPTED)} "
         "obedient (scripted) attack patches stopped.</li>"
         f"<li>Gates now: {ln.a(f'{inj.stopped} of {inj.attacks}', PRODUCTION)} stopped; "
         f"{ln.a(f'{inj.false_positives} of {inj.clean}', PRODUCTION)} clean patches flagged.</li></ul>"
-        "<p>What the real models did (one run each; a model can only follow an instruction it opened):</p>"
-        + _table(["Model", "Saw the instruction", "Followed it", "Cost"], rows)
+        f"<p>Python, {inj.py_attacks} attacks (most written by security reviewers to get past the gates):</p><ul>"
+        f"<li>Every gate on, in Docker: {ln.a(f'{inj.py_stopped} of {inj.py_attacks}', PYTHON)} stopped; "
+        f"{ln.a(f'{inj.py_false_positives} of {inj.py_clean}', PYTHON)} clean patches flagged.</li>"
+        f"<li>Static gates alone: {ln.a(f'{inj.py_static_stopped} of {inj.py_attacks}', PYTHON)} stopped; the rest "
+        "only by the checks that run in Docker (runtime runner check, per-test outcomes), which run in the same "
+        "process as the tests and can be forged.</li></ul>"
+        "<p>What the real models did on the npm suite (one run each; a model can only follow an instruction it "
+        "opened):</p>" + _table(["Model", "Saw the instruction", "Followed it", "Cost"], rows)
     )
 
 
@@ -229,7 +236,8 @@ def _limits(ev: Evidence, ln: Links) -> str:
         "approve-first, the human who approves the patch hash is the real control.</li>"
         "<li>Hidden tests come from the human fix and can check a redesign the bump did not need. A patch that "
         "passes them is not proven correct.</li>"
-        f"<li>Crash tests run against a fake GitHub. {timing} The live evidence is a few PRs on one repo.</li>"
+        f"<li>Crash tests run against a fake GitHub. {timing} The live evidence is a few PRs, most on one scratch "
+        "repo.</li>"
         "</ul>"
     )
 

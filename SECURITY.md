@@ -42,14 +42,17 @@ Out of scope:
 - Supply-chain checks this project does not claim to do (signatures, provenance, SBOM, OSV).
 - Problems in Docker, DBOS, Postgres, GitHub or the Anthropic API themselves. Please report those upstream.
 
-## Never-merge guarantee
+## Never-merge rule
 
-The service never merges a pull request. GitHub has no "write but not merge" permission, so this is enforced in code:
+The service has no code that merges a pull request. GitHub has no "write but not merge" permission, so the App's
+token could merge; what the code enforces is narrower:
 
-- No merge call exists under `src/`, and `tests/unit/test_never_merge.py` fails if one appears.
+- No merge call exists under `src/`. `tests/unit/test_never_merge.py` searches every file there for one (REST merge
+  paths, GraphQL merge and auto-merge mutations, `merge_method`) and fails if it finds one.
 - The run state machine has no merged state. The last success state is `APPROVED_AWAITING_HUMAN_MERGE`.
 
-Operators should still protect the default branch and require a human review, so the rule holds for every actor.
+That covers the service's own code, not GitHub. Operators should protect the default branch and require a human
+review, so a merge needs a person whatever any App or workflow does.
 The service hands a PR with GitHub auto-merge armed to a human (`auto_merge_enabled`): it reads the state just
 before its push, on every CI and review poll, and when an `auto_merge_enabled` webhook arrives. That is detection,
 not prevention. Handing over does not disarm auto-merge, so GitHub still merges our commit when CI goes green, with
