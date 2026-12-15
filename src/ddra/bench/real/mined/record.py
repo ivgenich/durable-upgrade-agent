@@ -18,6 +18,7 @@ class Candidate(BaseModel):
     key: str  # owner/name#number
     status: Literal["picked", "skipped"]
     reason: str  # why it was skipped, or what made it a pick
+    reason_code: str = ""  # set by the yield screens (yield_screens.py) only; "" for every other reason
     stage: Literal["search", "repo"]  # the screen that decided
     repo: str
     pr: int

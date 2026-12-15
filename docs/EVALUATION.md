@@ -131,6 +131,10 @@ one npm or yarn lockfile in the bump; a `test` script with no browser, database,
 at most 2 cases per repo. The sandbox validation then decides: every case must fail on the bump and pass with the
 human fix, twice each (`ddra-bench cases validate --suite real --repeat 2`), and every valid case's diff was read
 by hand to check that the failure comes from the bump.
+Yield screens (added 2026-12-15, before the hold-out mining resumed; `mined/yield_screens.py`, code in
+`reason_code` in candidates.jsonl): `fix_whitespace_only` (the fix only reformats), `bump_failure_not_test` (only
+lint/format/typecheck check runs failed on the bump; kept when check runs are unavailable or a name is ambiguous, e.g.
+`build`), `test_script_typecheck_only` (`npm test` only runs tsc, vue-tsc or svelte-check).
 
 **Selection bias, said plainly.** These are cases where a human fixed the break in source, in the same PR. Bumps
 that needed manifest edits (a peer dependency, an `overrides` entry, a config change) are excluded, as are fixes

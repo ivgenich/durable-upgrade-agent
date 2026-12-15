@@ -118,11 +118,26 @@ def test_mine_picks_screens_and_resumes(tmp_path: Path) -> None:
     assert good.node == "engines.node >=18"
     assert good.image.startswith("node:18-bullseye@sha256:")
     assert good.task_id == "mined__example__good__1"
+    assert good.reason_code == ""
+    assert f"repos/example/good/commits/{'b' * 40}/check-runs?per_page=100" in gh.asked  # 404 here: kept
     assert (stats.seen, stats.screened, stats.picked) == (1, 1, 1)
     again = recorded()
     assert mine(again, out, packages=("got",), bots=("dependabot[bot]",), log=lambda _: None).seen == 0
     assert "graphql" not in again.asked  # nothing new to read: resumed from the file
     assert record.load(out) == cands
+
+
+def test_mine_yield_screens_write_reason_codes(tmp_path: Path) -> None:
+    out = tmp_path / "candidates.jsonl"
+    gh = recorded()
+    gh.responses[f"repos/example/good/commits/{'b' * 40}/check-runs?per_page=100"] = {
+        "check_runs": [{"name": "lint", "conclusion": "failure"}, {"name": "test", "conclusion": "success"}]
+    }
+    mine(gh, out, packages=("got",), bots=("dependabot[bot]",), log=lambda _: None)
+    (cand,) = record.load(out)
+    assert (cand.status, cand.reason_code) == ("skipped", "bump_failure_not_test")
+    assert cand.reason.startswith("bump_failure_not_test: only non-test checks failed on the bump: ['lint']")
+    assert cand.package == "got"  # the facts gathered so far are kept
 
 
 def test_mine_caps_picks_per_repo(tmp_path: Path) -> None:

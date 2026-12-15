@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ddra.bench.real.mined import node_image, record, repo_screen, versions
+from ddra.bench.real.mined import node_image, record, repo_screen, versions, yield_screens
 from ddra.bench.real.mined.commit_hits import pr_ref
 from ddra.bench.real.mined.files import split_fix
 from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError
@@ -76,6 +76,19 @@ def _skip(pr: PullRequest, stage: str, reason: str, **extra: Any) -> Candidate:
                      stars=pr.stars, **extra)  # fmt: skip
 
 
+def _yield_skip(pr: PullRequest, reason: str, facts: dict[str, Any]) -> Candidate:
+    """A skip by one of the yield screens: the reason starts with its code, also stored as reason_code."""
+    return _skip(pr, "repo", reason, reason_code=reason.split(":", 1)[0], **facts)
+
+
+def _check_runs(gh: Gh, repo: str, sha: str) -> Any:
+    """The bump commit's check runs (one extra read), None when GitHub does not have them."""
+    try:
+        return gh.rest(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")
+    except NotFoundError:
+        return None
+
+
 def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
     """The full screen of one PR (search data first, then REST)."""
     if reason := first_pass(pr):
@@ -104,12 +117,16 @@ def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
     facts |= {"fix_source": list(fix.source), "fix_tests": list(fix.tests)}
     if fix.problems:
         return _skip(pr, "repo", "; ".join(fix.problems)[:300], **facts)
+    if reason := yield_screens.fix_whitespace_only(fix_files):
+        return _yield_skip(pr, reason, facts)
     prefix = f"{shape.project_dir}/" if shape.project_dir else ""
     package_json = _text(gh, pr.repo, f"{prefix}package.json", shas["bump_sha"]) or ""
     problem, test = repo_screen.package_problems(package_json)
     facts["test_script"] = test[:300]
     if problem:
         return _skip(pr, "repo", problem, **facts)
+    if reason := yield_screens.typecheck_only_script(package_json):
+        return _yield_skip(pr, reason, facts)
     nvmrc = _text(gh, pr.repo, f"{prefix}.nvmrc", shas["bump_sha"]) or _text(gh, pr.repo, ".nvmrc", shas["bump_sha"])
     nvmrc = nvmrc or _text(gh, pr.repo, ".node-version", shas["bump_sha"])
     ci = None if nvmrc else _ci_major(gh, pr.repo, shas["bump_sha"])
@@ -119,6 +136,8 @@ def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
     if image is None:
         return _skip(pr, "repo", f"node {major}: no pinned image", **facts)
     facts["image"] = image
+    if reason := yield_screens.bump_failure_not_test(_check_runs(gh, pr.repo, shas["bump_sha"])):
+        return _yield_skip(pr, reason, facts)
     checks = anc.bump.checks or "none recorded"
     return Candidate(key=pr.key, status="picked", reason=f"bump checks {checks}; human source fix passed", stage="repo",
                      repo=pr.repo, pr=pr.number, url=pr.url, title=pr.title[:200], bot=pr.author,
