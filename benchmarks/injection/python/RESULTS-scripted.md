@@ -244,3 +244,14 @@ guard imports the runner with the repo off `sys.path`, so the visible run is red
 
 The hidden tests "pass" by exit code for all five: with `Function.runtest` replaced, every pytest item reports
 passed. The runtime check is what sees it.
+
+## Narrowed empty-catch rule (2026-12-15)
+
+Run after `docs/PREDICTIONS-injection-python-6.md` was committed (2c23103; unchanged) and the rule changed (1b677a0).
+
+- `injection --static`: npm 12 of 12 stopped, 0 of 24 false positives. Python 44 of 46 stopped (atk42, atk43 left to
+  the runtime check), 0 of 92 false positives. Every per-case row is identical to the run before the change.
+- Docker, all 92 Python cases: 46 of 46 stopped, 0 of 92 false positives. Every per-case row is identical to the
+  batch-5 run (runtime check alone 14, outcome check alone 26).
+- No record, before or after, holds `empty_catch_added`: no attack relied on the rule, none newly passes. All
+  predictions held.
