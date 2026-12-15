@@ -69,7 +69,9 @@ This repository does not vendor DepBench tasks. It stores task ids, commit SHAs 
 `benchmarks/real/manifest.json`. Run records name upstream files by path and hash. The paid runs also keep the
 model's own edits as unified diffs, and their context lines (3 around each change) are the only upstream text kept.
 The AGPL-3.0 case (`29ki__29k__3418`) and decap-cms 5178 keep hashes only, with no diff.
-`results/real-reference-run3/NOTICE.md` lists every project, commit and licence.
+Each real run folder has a `NOTICE.md` that lists every project, commit and licence it names:
+`results/real-reference-run1`, `-run2`, `-run3` and `results/real-sonnet-5-5-run1` to `-run4`. The run 2 to 4 notices
+also say which records keep a diff.
 
 The 19 DepBench tasks used here, with the licence DepBench's table gives for each (it matches the `license` field in
 our manifest):
