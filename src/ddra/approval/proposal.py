@@ -6,7 +6,7 @@ from typing import Any
 import psycopg
 
 from ddra.approval import summary_scope
-from ddra.approval.diff import MAX_CHARS, cap, visible
+from ddra.core.diff import MAX_CHARS, cap, visible
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
 

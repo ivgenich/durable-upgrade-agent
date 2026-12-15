@@ -52,8 +52,9 @@ def from_open_pulls(
 ) -> list[PollEvent]:
     """Events for the open PRs an update bot opened: one per head, plus one when auto-merge is armed.
 
-    A PR opened before `not_before` gives no event unless it already has a run in flight (`watched`): turning poll
-    mode on must not start a paid run on every old bump PR in the repo. A PR with no creation time counts as old."""
+    A PR opened before `not_before` gives no event unless it has already had a run, active or ended (`watched`):
+    turning poll mode on must not start a paid run on every old bump PR in the repo. A PR with no creation time
+    counts as old."""
     out: list[PollEvent] = []
     for pr in pulls:
         if (pr.get("user") or {}).get("login") not in UPDATE_BOTS:

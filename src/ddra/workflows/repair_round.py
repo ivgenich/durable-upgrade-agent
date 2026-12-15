@@ -3,11 +3,14 @@
 Kill it anywhere and DBOS resumes it: finished model turns and test runs come back from the record, the
 canonical tree is rebuilt from the same base plus the same recorded edits, and no finished turn is paid twice.
 The round rebuilds its own checkout and install snapshot if they were wiped (it may be recovered before its
-parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts.
+parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts. Not
+counted: a call that was paid but killed before its usage row was written. Its replay pays again and only that
+second call has a row: one uncounted call per kill, not one in total.
 
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
-spend cap across runs. A model outage is waited out durably (durable_retry.py); a failed call is not paid and
-leaves no usage row, so a retry charges nothing twice.
+spend cap across runs. A model outage is waited out durably (durable_retry.py); a failed call is taken as unpaid
+and leaves no usage row, so a retry charges nothing twice. That includes a request the client gave up on after
+its timeout: if the API billed it anyway, it is not counted (model_retry.py).
 """
 
 import base64

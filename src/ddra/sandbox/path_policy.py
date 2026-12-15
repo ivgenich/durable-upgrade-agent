@@ -13,7 +13,7 @@ import itertools
 import re
 from pathlib import Path, PurePosixPath
 
-from ddra.approval import hidden_chars
+from ddra.core import hidden_chars
 
 CONTAINER_REPO = "/sandbox/repo"
 MAX_PATH_LEN = 1024

@@ -8,8 +8,8 @@ import psycopg
 from dbos import DBOS
 
 from ddra.approval import decision, proposal
-from ddra.approval.diff import unified_diff
 from ddra.core import failpoints
+from ddra.core.diff import unified_diff
 from ddra.github import observe
 from ddra.github.commits import CommitRequest
 from ddra.github.errors import RateLimitedError
@@ -35,7 +35,11 @@ def post_proposal_step(
     notice: str = "",
 ) -> int:
     """The diff is against the PR head tree (what the patch applies to), not the base branch. `notice`: one plain
-    sentence of ours, e.g. that a script runner got no per-test check."""
+    sentence of ours, e.g. that a script runner got no per-test check.
+
+    Not wrapped in db_retry.with_db: the lock connection is held across the GitHub find-and-post, and running that
+    again would rely on GitHub's comment list being current, or post the proposal twice. A connection lost here
+    still fails the step, and the run ends FAILED."""
     rt = runtime.current()
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff

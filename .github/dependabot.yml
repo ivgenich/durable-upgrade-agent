@@ -1,0 +1,12 @@
+# Weekly update PRs for the pinned GitHub Actions and the uv lockfile. Actions are pinned by commit SHA with the
+# version in a comment; Dependabot updates both.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly

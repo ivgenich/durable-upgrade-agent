@@ -8,7 +8,7 @@ import difflib
 import re
 from collections.abc import Mapping
 
-from ddra.approval import hidden_chars
+from ddra.core import hidden_chars
 
 MAX_CHARS = 60_000
 MAX_NOTE_CHARS = 2_000  # the truncation note, including the list of files not shown in full

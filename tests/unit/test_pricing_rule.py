@@ -64,3 +64,18 @@ def test_the_worst_case_with_opus_covers_max_output_plus_the_counted_input() -> 
     usage = Usage(input_tokens=1_000, output_tokens=16_000, cache_read_tokens=50_000, cache_write_tokens=49_000)
     assert prices.cost_usd("claude-opus-5-5", usage) <= reserved
     assert reserved > 0.4  # the old constant did not cover one opus call
+
+
+def test_a_long_haiku_prompt_is_priced_on_its_long_card() -> None:
+    short = PRICES.cost_usd("claude-haiku-5-5", Usage(100_000, 1_000_000))
+    assert short == pytest.approx((100_000 * 0.1 + 1_000_000 * 0.5) / 1e6)
+    long = PRICES.cost_usd("claude-haiku-5-5", Usage(60_000, 1_000_000, cache_read_tokens=40_001))
+    assert long == pytest.approx((60_000 * 0.5 + 1_000_000 * 2.5 + 40_001 * 0.05) / 1e6)
+    worst = PRICES.worst_case_usd("claude-haiku-5-5", input_tokens=200_000, max_output_tokens=1_000)
+    assert worst == pytest.approx((200_000 * 0.5 * 1.25 + 1_000 * 2.5) / 1e6)
+
+
+def test_models_without_a_long_card_keep_one_price() -> None:
+    small = PRICES.cost_usd("claude-sonnet-5-5", Usage(1_000_000, 0)) / 1_000_000
+    big = PRICES.cost_usd("claude-sonnet-5-5", Usage(2_000_000, 0)) / 2_000_000
+    assert small == pytest.approx(big)

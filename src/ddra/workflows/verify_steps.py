@@ -17,9 +17,9 @@ from ddra.security.gates import Manifests
 from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
 from ddra.storage import evidence
-from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
 log = logging.getLogger(__name__)
@@ -131,9 +131,10 @@ def gates_step(
 
 
 def _evidence(run_id: str, kind: str, label: str, content: dict[str, Any]) -> None:
-    """Best effort: the verdict comes from the step's recorded output, so a database blip here only loses the copy."""
+    """A lost connection is waited out (db_retry.with_db; the write is an upsert, safe to repeat), so a Postgres
+    restart does not lose the record. Any other database error only loses this copy: the verdict comes from the
+    step's recorded output."""
     try:
-        with connect(runtime.current().database_url) as conn:
-            evidence.record(conn, run_id, kind, label, content)
+        with_db(runtime.current().database_url, lambda conn: evidence.record(conn, run_id, kind, label, content))
     except psycopg.Error as exc:
         log.warning("run %s: %s/%s evidence not written: %s", run_id, kind, label, exc)

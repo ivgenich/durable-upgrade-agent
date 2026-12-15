@@ -17,8 +17,9 @@ from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import runs, spend
-from ddra.storage.db import connect
+from ddra.storage.db import Conn
 from ddra.workflows import runtime, turns
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.durable_retry import ModelUnavailableError
 from ddra.workflows.model_retry import TRANSIENT_MODEL_ERRORS, call_with_retry
 from ddra.workflows.step_trace import annotate, traced
@@ -31,9 +32,7 @@ def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dic
     """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
     the runtime's budget limits, and what the run had already spent when this round began."""
     rt = runtime.current()
-    with connect(rt.database_url) as conn:
-        run = runs.get(conn, run_id)
-        spent = run_spent_usd(conn, run_id)
+    run, spent = with_db(rt.database_url, lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id)))
     if repo is None and run is not None:
         repo = run.repo
     if head_sha is None and run is not None:
@@ -96,17 +95,18 @@ def model_turn_step(
         usd, priced, version = rt.prices.turn_cost(turn, requested=requested), True, rt.prices.version
     except UnpricedModelError:
         usd, priced, version = unpriced_usd, False, f"{rt.prices.version}:unpriced"
-    with connect(rt.database_url) as conn:
+    call_key = f"{run_id}:{round_no}:{turn_no}"
+    # Fixed before the retried block: a commit whose answer was lost, then a retry, must write the same row.
+    request_id = turn.request_id or f"local:{uuid.uuid4().hex}"
+
+    def write(conn: Conn) -> None:
         record_usage(
-            conn,
-            call_key=f"{run_id}:{round_no}:{turn_no}",
-            request_id=turn.request_id or f"local:{uuid.uuid4().hex}",
-            run_id=run_id,
-            turn=turn,
-            usd=usd,
-            pricing_version=version,
+            conn, call_key=call_key, request_id=request_id, run_id=run_id, turn=turn, usd=usd, pricing_version=version
         )
-        spend.settle(conn, f"{run_id}:{round_no}:{turn_no}")  # its usage row now counts toward the daily cap
+        spend.settle(conn, call_key)  # its usage row now counts toward the daily cap
+
+    # No time limit here: an exit would leave this step unrecorded, and its replay would pay for the call again.
+    with_db(rt.database_url, write, wait_s=None)
     failpoint("round.after_model_call")  # paid and counted, step not recorded: the replay pays and counts again
     u = turn.usage
     annotate(
@@ -127,8 +127,7 @@ def model_turn_step(
 @traced
 def spent_step(run_id: str) -> float:
     """The run's total spend from its usage rows: this, not the recorded turns, is what the budget charges."""
-    with connect(runtime.current().database_url) as conn:
-        return run_spent_usd(conn, run_id)
+    return with_db(runtime.current().database_url, lambda conn: run_spent_usd(conn, run_id))
 
 
 @DBOS.step()

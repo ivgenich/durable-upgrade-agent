@@ -3,8 +3,16 @@ restarted all day.
 
 launchd restarts ddra-serve only after an unsuccessful exit (KeepAlive SuccessfulExit=false). Each exit within
 FAST_S of the start is recorded in a small JSON file. After MAX_FAST fast failures within WINDOW_S the service exits
-0, so launchd leaves it stopped: a missing setting or a dead database needs a person, and the 30-minute heartbeat
-alert tells them. A run that lasted longer than FAST_S clears the record. `ddra-mac install` starts it again.
+0, so launchd leaves it stopped: a missing setting or a wrong database URL needs a person, and the 5-minute alert
+agent tells them (no heartbeat, or the database not reachable). A run that lasted longer than FAST_S clears the
+record. `ddra-mac install` starts it again.
+
+A database that is only down does not count: the service waits for it at start (app/db_wait.py).
+
+Hard exits (core/hard_exit.py: a lost executor slot, or a database that stayed unreachable inside a step) skip the
+normal exit path, so they stamp the same record themselves, however long the service had run (after_hard_exit).
+MAX_FAST of them within WINDOW_S also stop the service: a fault that keeps ending it mid-run cannot restart it, and
+replay its steps, all day.
 
 The launchd log (stderr, start-up tracebacks) is also rotated here, once at each start: launchd never rotates it.
 """
@@ -19,6 +27,7 @@ WINDOW_S = 1800.0
 MAX_FAST = 5
 GAVE_UP = 0  # a successful exit: launchd does not restart it
 FAILED = 1
+HARD_EXIT = 70  # core/hard_exit.HARD_EXIT_CODE: unsuccessful, so launchd restarts it
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -51,8 +60,22 @@ def after_exit(record: Path, started: float, failed: bool, *, now: Callable[[], 
     return GAVE_UP if len(fast) >= MAX_FAST else FAILED
 
 
-def gave_up_message(record: Path) -> str:
+def after_hard_exit(record: Path, *, now: Callable[[], float] = time.time) -> int:
+    """The exit code for a hard exit (os._exit): stamped like a fast failure, whatever the uptime."""
+    t = now()
+    stamps = [*_recent(record, t), t]
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(stamps))
+    return GAVE_UP if len(stamps) >= MAX_FAST else HARD_EXIT
+
+
+def gave_up_message(record: Path, *, hard: bool = False) -> str:
+    how = (
+        f"had to exit {MAX_FAST} times within {WINDOW_S / 60:.0f} min"
+        if hard
+        else (f"failed {MAX_FAST} times within {FAST_S:.0f} s of starting")
+    )
     return (
-        f"ddra-serve failed {MAX_FAST} times within {FAST_S:.0f} s of starting: giving up so launchd stops "
-        f"restarting it. Fix the error above, then run `ddra-mac install` (record: {record})."
+        f"ddra-serve {how}: giving up so launchd stops restarting it. Fix the error above, then run "
+        f"`ddra-mac install` (record: {record})."
     )

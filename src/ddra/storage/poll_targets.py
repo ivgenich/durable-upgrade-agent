@@ -1,4 +1,5 @@
-"""What the poller must watch in a repo: the PRs with an active run, and the commits we pushed for them."""
+"""What the poller must watch in a repo: the PRs with an active run, and the commits we pushed for them; and every
+PR that has ever had a run, whose new heads are never too old to start one."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,3 +30,9 @@ def active(conn: Conn, repo: str) -> list[Watched]:
         assert isinstance(shas, list)
         out.append(Watched(str(run_id), number, created, tuple(str(s) for s in shas)))
     return out
+
+
+def known_prs(conn: Conn, repo: str) -> frozenset[int]:
+    """Every PR in the repo that has had a run, active or ended."""
+    rows = conn.execute("SELECT DISTINCT pr_number FROM repair_runs WHERE repo = %s", (repo,)).fetchall()
+    return frozenset(int(str(n)) for (n,) in rows)

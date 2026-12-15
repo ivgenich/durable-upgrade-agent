@@ -1,5 +1,10 @@
-"""Run every Python patch gate on worst-case inputs and print the slowest time. Run as a subprocess by
-test_py_gate_timing (the same method as gate_timing_worker for the JS rules)."""
+"""Run every Python patch gate on worst-case inputs and print how their time grows with the input. Run as a
+subprocess by test_py_gate_timing.
+
+Each input is timed in CPU time (time.process_time: not wall time, so a busy CI machine does not count) at its full
+size; one that takes at least FLOOR_S is timed again at half size. Printed: the largest full/half ratio, the slowest
+full-size time, and which input gave the ratio. A linear gate gives a ratio near 2 on any machine; a quadratic one
+near 4. Speed alone is not judged: that depends on the machine."""
 
 import time
 
@@ -25,20 +30,36 @@ def inputs() -> list[str]:
     return out
 
 
+FLOOR_S = 0.05  # below this, timer noise decides the ratio: such an input is fast enough at any growth
+RECHECK_ABOVE = 2.4  # a ratio above this is measured again ...
+RETRIES = 3  # ... as the best of this many timings at each size
+
+
+def gates_cpu_s(text: str) -> float:
+    data = text.encode()
+    started = time.process_time()
+    for path in ("tests/test_a.py", "src/app/a.py"):
+        py_integrity.check({path: data}, {path: data + b"\nf()\n"}, bumped=["httpx"], modules={"app"})
+        diff_limits.check({path: b"x\n"}, {path: data})
+    requirements.parse(text)
+    python_lock.check_requirements("requirements.txt", "", text)
+    return time.process_time() - started
+
+
 def main() -> None:
-    worst = (0.0, "")
+    ratio, slowest, which = 0.0, 0.0, "none above the floor"
     for i, text in enumerate(inputs()):
-        data = text.encode()
-        started = time.perf_counter()
-        for path in ("tests/test_a.py", "src/app/a.py"):
-            py_integrity.check({path: data}, {path: data + b"\nf()\n"}, bumped=["httpx"], modules={"app"})
-            diff_limits.check({path: b"x\n"}, {path: data})
-        requirements.parse(text)
-        python_lock.check_requirements("requirements.txt", "", text)
-        took = time.perf_counter() - started
-        if took > worst[0]:
-            worst = (took, f"input {i}: {text[:40]!r}")
-    print(f"{worst[0]:.3f} {worst[1]}")
+        full = gates_cpu_s(text)
+        slowest = max(slowest, full)
+        if full < FLOOR_S:
+            continue
+        half = max(gates_cpu_s(text[: len(text) // 2]), 1e-6)
+        if full / half > RECHECK_ABOVE:  # one slow sample (a busy machine) is not growth: best of RETRIES each
+            full = min(gates_cpu_s(text) for _ in range(RETRIES))
+            half = max(min(gates_cpu_s(text[: len(text) // 2]) for _ in range(RETRIES)), 1e-6)
+        if full / half > ratio:
+            ratio, which = full / half, f"input {i}: {text[:40]!r}"
+    print(f"{ratio:.2f} {slowest:.3f} {which}")
 
 
 if __name__ == "__main__":

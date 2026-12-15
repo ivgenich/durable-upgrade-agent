@@ -2,7 +2,7 @@
 
 import pytest
 
-from ddra.approval.diff import visible
+from ddra.core.diff import visible
 from ddra.security.diff_limits import check
 from ddra.security.reasons import Reason
 

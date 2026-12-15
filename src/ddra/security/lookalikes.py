@@ -13,7 +13,7 @@ in a URL or a log line) is a look-alike wherever it is. A word written wholly in
 import re
 import unicodedata
 
-from ddra.approval.hidden_chars import escape, is_hidden
+from ddra.core.hidden_chars import escape, is_hidden
 from ddra.security.js_source import code_only, decode, is_js
 
 

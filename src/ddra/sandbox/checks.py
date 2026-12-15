@@ -14,11 +14,10 @@ Postgres shares.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from ddra.ecosystems.dispatch import PYTHON
-from ddra.sandbox import check_limits, docker_host, egress_proxy, install_record, installers, volumes
+from ddra.sandbox import check_limits, check_result, docker_host, egress_proxy, install_record, installers, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -32,34 +31,19 @@ from ddra.sandbox.docker_runner import (
     resource_name,
     run,
 )
-from ddra.sandbox.egress.records import EgressRecord
 
 # A repo's .npmrc or .yarnrc could point installs at another registry, add auth headers or set options such as
 # script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn. A .yarnclean makes yarn delete files
 # from node_modules during the install.
 INSTALL_SKIP = frozenset({volumes.NPMRC, ".yarnrc", ".yarnrc.yml", ".yarnclean"})
-INSTALL_TIMEOUT_S = 600
-CHECK_TIMEOUT_S = 300
-SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
+
+# Defined in check_result (the Python installer uses them without importing this module); callers import them here.
+CheckResult = check_result.CheckResult
+deps_volume = check_result.deps_volume
+INSTALL_TIMEOUT_S = check_result.INSTALL_TIMEOUT_S
+CHECK_TIMEOUT_S = check_result.CHECK_TIMEOUT_S
+SETUP_FAILED = check_result.SETUP_FAILED
 _DEPS_MOUNT = "/deps"
-
-
-@dataclass(frozen=True)
-class CheckResult:
-    exit_code: int
-    output_tail: str
-    duration_s: float
-    timed_out: bool
-    egress: tuple[EgressRecord, ...] = ()  # install only: every request the proxy saw
-    outcomes: dict[str, str] | None = None  # Python checks with a reporter: test id -> outcome (verification.outcomes)
-
-    @property
-    def passed(self) -> bool:
-        return self.exit_code == 0 and not self.timed_out
-
-
-def deps_volume(run_id: str) -> str:
-    return resource_name(run_id, "deps")
 
 
 def _script(command: str, limit: int) -> str:

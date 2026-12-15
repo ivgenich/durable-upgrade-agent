@@ -16,8 +16,8 @@ from ddra.github.retry import transient_retry
 from ddra.security import lockfiles, npmrc_check, scripts_check
 from ddra.security.reasons import Finding
 from ddra.storage import runs
-from ddra.storage.db import connect
 from ddra.workflows import durable_retry, runtime
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
 
@@ -25,8 +25,7 @@ from ddra.workflows.step_trace import annotate, traced
 @traced
 @transient_retry
 def load_pr_step(run_id: str) -> dict[str, Any]:
-    with connect(runtime.current().database_url) as conn:
-        run = runs.get(conn, run_id)
+    run = with_db(runtime.current().database_url, lambda conn: runs.get(conn, run_id))  # a read: safe to repeat
     if run is None:
         raise KeyError(run_id)
     pull = runtime.current().github(run.repo).get(f"/repos/{run.repo}/pulls/{run.pr_number}")

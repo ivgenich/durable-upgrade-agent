@@ -5,7 +5,7 @@ from pathlib import Path
 
 SANDBOX_UID = "10001:10001"
 LABEL = "ddra.spike=1"
-COPY_IMAGE = "alpine:3.23"
+COPY_IMAGE = "alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"  # by digest
 # The volume is mounted one level above the repo so tests that write to ../ still work
 # while the image's root filesystem stays read-only.
 VOLUME_MOUNT = "/sandbox"

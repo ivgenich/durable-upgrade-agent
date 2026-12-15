@@ -14,13 +14,14 @@ from typing import Any, cast
 
 import pytest
 
+from ddra.core.images import NODE_IMAGE
 from ddra.storage.db import Conn
 from tests.faults.recovery import Recorder, Restart
 from tests.helpers import require_docker
 
 pytestmark = pytest.mark.integration
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "rename_api"
-IMAGE = "node:24-bookworm-slim"
+IMAGE = NODE_IMAGE  # pinned by digest, as every image that runs repository code
 
 
 def _docker_ok() -> bool:

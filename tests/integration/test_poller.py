@@ -6,13 +6,16 @@ on our commit wake the run, conditional requests come back 304, and a rate limit
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
+import psycopg
 import pytest
 
 from ddra.app.drainer import Drainer
 from ddra.app.poller import Poller
+from ddra.core.states import State
 from ddra.github.client import GitHubClient
-from ddra.storage import heartbeat
+from ddra.storage import heartbeat, inbox, runs
 from ddra.storage.db import Conn
 from tests.fakes import FakeGitHub, github_state
 from tests.helpers import db_url
@@ -259,3 +262,58 @@ def test_an_old_pr_that_already_has_a_run_is_still_followed(setup: Setup) -> Non
     setup.gh.push_external(pr.head_ref)  # Dependabot rebases: a new head on the old PR
     setup.cycle()
     assert run_id in setup.engine.woken  # the run hears of the new head and hands over to its successor
+
+
+def _old_pr_whose_run_ended(setup: Setup, conn: Conn) -> github_state.PullRequest:
+    setup.cycle()
+    runs.transition(conn, setup.engine.started[0], State.FAILED, reason="github_unavailable")
+    conn.commit()
+    pr = setup.gh.repo(REPO).pulls[7]
+    pr.created_at = _iso(datetime.now(UTC) - timedelta(hours=73))  # now older than the 72 h cut-off
+    return pr
+
+
+def test_a_new_head_on_an_old_pr_whose_run_ended_starts_a_run(setup: Setup, conn: Conn) -> None:
+    pr = _old_pr_whose_run_ended(setup, conn)
+    setup.gh.push_external(pr.head_ref)  # Dependabot rebases the old PR
+    assert setup.cycle() == 1
+    assert len(setup.engine.started) == 2
+    assert setup.engine.started[1].endswith(pr.head_sha)
+
+
+def test_the_same_head_on_an_old_pr_whose_run_ended_starts_nothing(setup: Setup, conn: Conn) -> None:
+    _old_pr_whose_run_ended(setup, conn)
+    conn.execute("DELETE FROM webhook_inbox")  # as after the 14-day sweep: the same head is listed again
+    conn.commit()
+    setup.cycle()
+    assert len(setup.engine.started) == 1
+
+
+def test_an_event_that_cannot_be_stored_does_not_stop_the_pass(setup: Setup, conn: Conn) -> None:
+    other = "acme/zeta"
+    setup.gh.seed_pr(other, number=3, branch="dependabot/npm_and_yarn/x-2.0.0")
+    setup.poller = Poller(db_url(conn), (REPO, other), lambda _r: GitHubClient(setup.gh.client()), interval_s=180)
+    setup.cycle()
+    assert len(setup.engine.started) == 2
+    setup.gh.add_comment(7, "hi \u0000 there", user="anyone")  # a NUL: Postgres cannot store it in jsonb
+    setup.gh.add_comment(3, "/ddra approve abc", user="maintainer", repo=other)
+    setup.cycle()  # no exception: the NUL is dropped, and the other repo's comment is stored
+    bodies = conn.execute("SELECT payload->'comment'->>'body' FROM webhook_inbox WHERE event = 'issue_comment'")
+    assert sorted(str(b[0]) for b in bodies.fetchall()) == ["/ddra approve abc", "hi  there"]
+    conn.commit()
+
+
+def test_one_event_that_fails_to_store_is_skipped(setup: Setup, conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = inbox.store
+
+    def store(c: Conn, *, delivery_id: str, event: str, payload: dict[str, Any]) -> bool:
+        if event == "issue_comment" and "poison" in str(payload["comment"]["body"]):
+            raise psycopg.errors.UntranslatableCharacter("unsupported Unicode escape sequence")
+        return real(c, delivery_id=delivery_id, event=event, payload=payload)
+
+    monkeypatch.setattr(inbox, "store", store)
+    setup.cycle()
+    setup.gh.add_comment(7, "poison", user="anyone")
+    setup.gh.add_comment(7, "/ddra approve abc", user="maintainer")
+    assert setup.cycle() == 1
+    assert setup.engine.woken == setup.engine.started
