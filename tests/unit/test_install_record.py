@@ -5,6 +5,7 @@ import json
 import pytest
 
 from ddra.sandbox import install_record
+from ddra.sandbox.bounded_capture import Captured
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.install_record import verify_npm, verify_yarn
 
@@ -163,3 +164,21 @@ def test_npm_bundled_packages_are_checked_against_their_inbundle_entries() -> No
     assert install_record.verify_installed("npm", tree, shipped) is None
     other = {**shipped, "node_modules/p/node_modules/b/package.json": pkg("b", "2.0.1")}
     assert install_record.verify_installed("npm", tree, other) is not None
+
+
+def test_reading_manifests_is_bounded_and_fails_past_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    # R2-01 (install_record): the host never holds more than about MAX_MANIFESTS_BYTES of manifests.
+    seen: dict[str, object] = {}
+
+    def fake_capture(argv: list[str], **kw: object) -> Captured:
+        seen.update(kw, argv=argv)
+        return Captured(-9, b"", b"", install_record.MAX_MANIFESTS_BYTES + 1, 1.0, False, True)
+
+    monkeypatch.setattr(install_record, "capture", fake_capture)
+    with pytest.raises(RuntimeError, match="over"):
+        install_record.read_installed("ddra-vol", run_id="r1")
+    assert seen["max_bytes"] == install_record.MAX_MANIFESTS_BYTES
+    argv = seen["argv"]
+    assert isinstance(argv, list)
+    assert argv[argv.index("--log-driver") + 1] == "none"
+    assert argv[argv.index("--name") + 1].startswith("ddra-r1-manifests-")

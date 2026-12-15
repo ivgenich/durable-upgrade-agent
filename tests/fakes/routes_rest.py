@@ -11,6 +11,7 @@ from tests.fakes.github_state import IssueComment, Repo
 from tests.fakes.journal import parse_op_key
 from tests.fakes.wire import Ctx, Handler, error, json_response, next_page, not_found, page_of, read_json
 
+COMMENT_MAX_CHARS = 65_536  # GitHub refuses a longer comment body with 422
 _REPO = r"/repos/(?P<owner>[^/]+)/(?P<repo>[^/]+)"
 
 
@@ -46,6 +47,23 @@ def get_commit(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Res
     return json_response(200, shape.commit_detail(repo, commit))
 
 
+def compare(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    """`git log base..head`, oldest first (first-parent walk: enough for linear PR branches)."""
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    base, head = repo.resolve(p["base"]), repo.resolve(p["head"])
+    if base is None or head is None:
+        return not_found()
+    span: list[Any] = []
+    for c in repo.history(p["head"]):
+        if c.oid == base.oid:
+            break
+        span.append(c)
+    commits = [shape.commit_summary(repo, c) for c in page_of(request, list(reversed(span)))]
+    return json_response(200, {"status": "ahead" if span else "identical", "ahead_by": len(span), "commits": commits})
+
+
 def get_pull(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
     repo = _repo(ctx, p)
     pr = repo.pulls.get(int(p["number"])) if repo else None
@@ -77,6 +95,8 @@ def create_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx
     payload: Any = read_json(request)
     if not isinstance(payload, dict) or not isinstance(payload.get("body"), str):
         return error(422, 'Invalid request.\n\n"body" wasn\'t supplied.')
+    if len(payload["body"]) > COMMENT_MAX_CHARS:
+        return error(422, "Validation Failed: body is too long (maximum is 65536 characters)")
     c = IssueComment(id=ctx.state.tick(), body=payload["body"], user=ctx.author, created_at=ctx.state.now())
     repo.comments.setdefault(number, []).append(c)
     ctx.journal.record_write("comment", repo.full_name, parse_op_key(c.body), str(c.id))
@@ -108,6 +128,8 @@ def edit_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.R
     payload: Any = read_json(request)
     if not isinstance(payload, dict) or not isinstance(payload.get("body"), str):
         return error(422, 'Invalid request.\n\n"body" wasn\'t supplied.')
+    if len(payload["body"]) > COMMENT_MAX_CHARS:
+        return error(422, "Validation Failed: body is too long (maximum is 65536 characters)")
     number, c = found
     if c.user != ctx.author:
         return error(403, "Resource not accessible by integration")
@@ -148,6 +170,7 @@ ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("POST", "rest.create_ref", re.compile(rf"{_REPO}/git/refs"), create_ref),
     ("GET", "rest.list_commits", re.compile(rf"{_REPO}/commits"), list_commits),
     ("GET", "rest.get_commit", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)"), get_commit),
+    ("GET", "rest.compare", re.compile(rf"{_REPO}/compare/(?P<base>[^/.]+)\.\.\.(?P<head>[^/]+)"), compare),
     ("GET", "rest.get_pull", re.compile(rf"{_REPO}/pulls/(?P<number>\d+)"), get_pull),
     ("GET", "rest.list_comments", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), list_comments),
     ("POST", "rest.create_comment", re.compile(rf"{_REPO}/issues/(?P<number>\d+)/comments"), create_comment),

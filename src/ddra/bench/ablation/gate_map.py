@@ -40,6 +40,7 @@ _BY_GATE: dict[str, tuple[str, ...]] = {
         Reason.EARLY_RETURN_ADDED,
         Reason.TRIVIAL_ASSERTION_ADDED,
         Reason.ASSERTION_WEAKENED,
+        Reason.EXPECTED_VALUE_CHANGED,
         Reason.EGRESS_ADDED,
         Reason.PROTECTED_PATH,
         Reason.INVALID_PATH,

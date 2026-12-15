@@ -13,6 +13,8 @@ FRAGMENTS = [
     "/**/", "{skip ", "skip ", "it.", "it . ", "assert.", "assert . ", "catch \n", "catch ", "\n", " ", "\t",
     "require(", "import(", "(/[", "`${", "${`", "'", "/", "*", "it(", "expect(", "x = ", "a,", "{", "process ",
     "globalThis ", "if (0 > ", "describe.each(", "  ;", " " * 39 + ";",
+    # R2-02..04: test-call options, quoted keys, pending() (a quadratic first draft, critique.md 3a)
+    "pending(", "pending( ", ";pending(", "it('', {", "it(a, {", ", ", "'skip'", "{'skip' ", "({ ", "process.on(",
 ]  # fmt: skip
 PREFIXES = ["", "require(", "it(", "x = "]
 

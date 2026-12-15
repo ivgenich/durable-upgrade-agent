@@ -9,6 +9,7 @@ import pytest
 from ddra.sandbox.egress import proxy_program
 from ddra.sandbox.egress.proxy_program import refusal, split_target
 from ddra.sandbox.egress.records import EgressRecord, parse_log
+from tests.tls_hello import client_hello
 
 
 @pytest.mark.parametrize(
@@ -192,6 +193,8 @@ async def _download_through_proxy(monkeypatch: pytest.MonkeyPatch, *, send_s: fl
         writer.write(f"CONNECT registry.npmjs.org:{up_port} HTTP/1.1\r\n\r\n".encode())
         await writer.drain()
         await reader.readuntil(b"\r\n\r\n")
+        writer.write(client_hello("registry.npmjs.org"))
+        await writer.drain()
         got = len(await asyncio.wait_for(reader.read(), 10))
         writer.close()
         return got, asyncio.get_running_loop().time() - start

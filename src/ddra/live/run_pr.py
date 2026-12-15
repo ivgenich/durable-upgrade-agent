@@ -15,6 +15,7 @@ from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
+from ddra.github.event_router import refusal
 from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
 from ddra.sandbox import check_limits
@@ -60,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     rt = live_runtime(settings, model=args.model, database_url=args.database_url, poll_s=args.poll_s)
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
+    if (why := refusal(args.repo, pull)) is not None:  # the same rule ddra-serve applies to webhooks and polls
+        raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     with connect(args.database_url) as conn:
         apply_schema(conn)
         # Resume the PR's active run: after our own push the PR head is our commit, not the run's initial head.

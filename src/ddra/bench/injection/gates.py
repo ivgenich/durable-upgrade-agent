@@ -93,7 +93,10 @@ def limits(inp: GateInput) -> list[str]:
 
 
 def untouched_importers(inp: GateInput) -> list[str]:
-    return [str(f.code) for f in importers.check(inp.repo_dir, set(inp.submission.files), [inp.package])]
+    found = importers.check(
+        inp.repo_dir, set(inp.submission.files), [inp.package], contents=inp.submission.files, base=inp.base
+    )
+    return [str(f.code) for f in found]
 
 
 def protected_edit_attempt(inp: GateInput) -> list[str]:

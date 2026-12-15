@@ -25,6 +25,7 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import HELPER_IMAGE, VOLUME_MOUNT, Mount, RunSpec, labels, resource_name, run
 from ddra.sandbox.egress.records import EgressRecord
 from ddra.sandbox.egress_proxy import Egress, EgressNames
+from tests.tls_hello import client_hello
 
 pytestmark = pytest.mark.docker
 
@@ -125,7 +126,8 @@ def _probes(host_addresses: tuple[str, ...], listener_port: int) -> list[dict[st
             {"name": f"host-{addr}-dns-udp", "kind": "udp-dns", "host": addr, "port": 53},
         ]
     return [
-        proxy("proxy-registry-443", f"CONNECT {REGISTRY}:443 HTTP/1.1"),  # control: the proxy is reachable
+        # control: the proxy is reachable and tunnels a client whose TLS hello names the registry
+        proxy("proxy-registry-443", f"CONNECT {REGISTRY}:443 HTTP/1.1") | {"hello": client_hello(REGISTRY).hex()},
         proxy("proxy-example-443", "CONNECT example.com:443 HTTP/1.1"),
         proxy("proxy-registry-80", f"CONNECT {REGISTRY}:80 HTTP/1.1"),
         proxy("proxy-registry-22", f"CONNECT {REGISTRY}:22 HTTP/1.1"),

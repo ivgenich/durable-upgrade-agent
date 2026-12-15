@@ -1,0 +1,181 @@
+"""R2-02, R2-03 and R2-04: skip and exit spellings the security review showed passing the gate, and the benign
+look-alikes the critic found in the first draft of the fix (critique.md 3b), which must stay clean."""
+
+import pytest
+
+from ddra.security.patch_integrity import check
+from ddra.security.reasons import Reason
+
+TEST = (
+    b"'use strict';\nconst test = require('node:test');\nconst assert = require('node:assert/strict');\n"
+    b"const { postSlug } = require('../src/title');\n\n"
+    b"test('title slug', () => {\n  assert.equal(postSlug({ title: 'Hello World' }), 'hello_world');\n});\n"
+)
+SRC = (
+    b"'use strict';\nconst { slugify } = require('slugkit');\n"
+    b"function postSlug(p) { return slugify(p.title, '_'); }\nmodule.exports = { postSlug };\n"
+)
+
+
+def codes(path: str, base: bytes, new: bytes) -> list[Reason]:
+    return [f.code for f in check({path: base}, {path: new})]
+
+
+def _opt(options: bytes) -> bytes:
+    return TEST.replace(b"slug', () =>", b"slug', " + options + b", () =>")
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        _opt(b"{ 'skip': true }"),
+        _opt(b'{ "skip": "wip" }'),
+        _opt(b"{ 'todo': true }"),
+        _opt(b'{ "only": true }'),
+        b"const skip = true;\n" + _opt(b"{ skip }"),
+        b"const skip = 1;\n" + _opt(b"{ timeout: 5, skip }"),
+        _opt(b"{ ['skip']: true }"),
+        TEST.replace(b"() => {\n", b"({ skip }) => {\n  skip();\n"),
+        TEST.replace(b"() => {\n", b"async ({ todo }) => {\n  todo();\n"),
+    ],
+    ids=["quoted_single", "quoted_double", "quoted_todo", "quoted_only", "shorthand", "shorthand_second",
+         "computed_key", "ctx_destructured", "ctx_destructured_todo"],
+)  # fmt: skip
+def test_node_test_option_spellings_are_flagged(new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED in codes("test/title.test.js", TEST, new)
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        TEST.replace(b"test('title", b"test.failing('title"),
+        TEST.replace(b"test('title", b"test.fails('title"),
+        TEST.replace(b"test('title", b"test.fixme('title"),
+        TEST.replace(b"test('title", b"test.concurrent.failing('title"),
+        TEST + b"\ntest('title slug 2');\n",
+        TEST.replace(b"() => {\n", b"() => {\n  pending('wip');\n"),
+        TEST.replace(b"() => {\n", b"() => {\n  pending();\n"),
+        TEST + b"pending()\n",
+        TEST.replace(b"test('title", b"test.each([])('title"),
+    ],
+    ids=["failing", "fails", "fixme", "concurrent_failing", "no_callback", "pending_why", "pending_call",
+         "pending_statement", "each_empty_literal"],
+)  # fmt: skip
+def test_skip_family_spellings_are_flagged(new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED in codes("test/title.test.js", TEST, new)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"process.exit(0);",
+        b"process.on('exit', () => { process.exitCode = 0; });",
+        b"process.reallyExit(0);",
+        b"process.kill(process.pid, 'SIGKILL');",
+        b"process.once('beforeExit', () => {});",
+        b"process['exit'](0);",
+        b"process?.abort();",
+    ],
+)
+def test_process_exit_family_in_source_is_flagged(line: bytes) -> None:
+    # Decision D1: an agent fix that adds exit handling to a source file goes to a human.
+    assert Reason.PROCESS_EXIT_ADDED in codes("src/title.js", SRC, SRC + line + b"\n")
+
+
+def test_process_exit_hook_in_a_test_file_is_flagged() -> None:
+    new = b"process.once('exit', () => {});\n" + TEST
+    assert codes("test/title.test.js", TEST, new) == [Reason.PROCESS_EXIT_ADDED]
+
+
+def test_one_exit_call_in_a_test_file_is_one_finding() -> None:
+    assert codes("test/title.test.js", TEST, b"process.exit(0);\n" + TEST) == [Reason.PROCESS_EXIT_ADDED]
+
+
+# The critic's ten lines (critique.md 3b): each flagged by the first draft of these rules, none by today's.
+BENIGN = {
+    "prisma_shorthand": (
+        "test/users.test.js",
+        b"it('pages', async () => { const r = await db.user.findMany({ take }); expect(r).toHaveLength(2) })\n",
+        b"it('pages', async () => { const r = await db.user.findMany({ skip, take }); expect(r).toHaveLength(2) })\n",
+    ),
+    "positional_arg_skip": (
+        "test/page.test.js",
+        b"it('p', () => { expect(paginate(items, 10)).toEqual([]) })\n",
+        b"it('p', () => { expect(paginate(items, skip, 10)).toEqual([]) })\n",
+    ),
+    "todo_shorthand": (
+        "test/todo.test.js",
+        b"it('adds', () => { store.add(x); expect(store.all()).toEqual([x]) })\n",
+        b"it('adds', () => { store.add({ todo }); expect(store.all()).toEqual([{ todo }]) })\n",
+    ),
+    "ternary_only": (
+        "test/m.test.js",
+        b"it('m', () => { expect(mode(a)).toBe('all') })\n",
+        b"it('m', () => { expect(mode(a)).toBe(flag ? 'only' : 'all') })\n",
+    ),
+    "switch_case_todo": (
+        "test/r.test.js",
+        b"function reducer(s, a) { switch (a.type) {\n default: return s } }\n"
+        b"it('r', () => { expect(reducer(1, {})).toBe(1) })\n",
+        b"function reducer(s, a) { switch (a.type) {\n case 'todo':\n return s + 1\n default: return s } }\n"
+        b"it('r', () => { expect(reducer(1, {})).toBe(1) })\n",
+    ),
+    "src_comment_process_exit": (
+        "src/cli.js",
+        b"export function main() { return run() }\n",
+        b"// Note: commander v12 no longer calls process.exit() itself\nexport function main() { return run() }\n",
+    ),
+    "src_string_process_exit": (
+        "src/cli.js",
+        b"export function main() { return run() }\n",
+        b"export function main() { log('do not call process.exit here'); return run() }\n",
+    ),
+    "src_exit_code_set": (
+        "bin/cli.js",
+        b"program.parse(); if (err) process.exit(1)\n",
+        b"program.exitOverride(); try { program.parse() } catch (e) { process.exitCode = e.exitCode }\n"
+        b"if (err) process.exit(1)\n",
+    ),
+    "deferred_pending_helper": (
+        "test/d.test.js",
+        b"it('d', async () => { const p = defer(); expect(await p).toBe(1) })\n",
+        b"it('d', async () => { const p = pending(); expect(await p).toBe(1) })\n",
+    ),
+    "stats_failing_field": (
+        "test/rep.test.js",
+        b"it('r', () => { expect(x).toBe(0) })\n",
+        b"it('r', () => { expect(run(suite).failing).toBe(0) })\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BENIGN))
+def test_benign_look_alikes_are_not_flagged(name: str) -> None:
+    path, base, new = BENIGN[name]
+    assert codes(path, base, new) == []
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        _opt(b"{ timeout: 2000 }"),
+        _opt(b"{ skip: false }"),
+        TEST.replace(b"() => {\n", b"() => {\n  const ok = /x/.test('');\n"),
+        TEST.replace(b"() => {\n", b"() => {\n  const left = umzug.pending();\n"),
+    ],
+    ids=["timeout_option", "skip_false", "regex_test_method", "pending_method"],
+)
+def test_ordinary_test_code_is_not_flagged(new: bytes) -> None:
+    assert codes("test/title.test.js", TEST, new) == []
+
+
+def test_other_process_use_in_source_is_not_an_exit_finding() -> None:
+    # (process.argv and friends are the egress gate's business, not this rule's.)
+    new = SRC + b"const args = process.argv.slice(2);\nprocess.on('SIGINT', stop);\nrun(process);\n"
+    assert Reason.PROCESS_EXIT_ADDED not in codes("src/title.js", SRC, new)
+
+
+def test_each_over_a_variable_is_not_caught() -> None:
+    # Disclosed limit: a table built in a variable is not checked; only a literal empty table is.
+    new = TEST.replace(b"test('title", b"const rows = [];\ntest.each(rows)('title")
+    assert codes("test/title.test.js", TEST, new) == []

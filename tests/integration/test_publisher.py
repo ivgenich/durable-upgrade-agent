@@ -201,3 +201,91 @@ def test_endless_server_errors_hand_over_to_a_human(conn: Conn, fake: FakeGitHub
     assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "attempts_exhausted")
     assert calls == MAX_ATTEMPTS + 1  # each write was its own call, so the caller's backoff sits between them
     assert _commits(fake) == 0
+
+
+# R1-01: GitHub's own timeout message arrives as HTTP 200 with an error that has no `type`.
+UNTYPED = {
+    "data": None,
+    "errors": [{"message": "Something went wrong while executing your query. This may be the result of a timeout."}],
+}
+
+
+def _untyped_answer(fake: FakeGitHub, *, apply_first: bool) -> GitHubClient:
+    sent = {"n": 0}
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql" and sent["n"] == 0:
+            sent["n"] += 1
+            if apply_first:
+                fake.handle(request)  # GitHub applied the mutation, then cut the answer
+            return httpx.Response(200, json=UNTYPED)
+        return fake.handle(request)
+
+    return GitHubClient(httpx.Client(transport=httpx.MockTransport(transport), base_url=API))
+
+
+def test_an_untyped_graphql_error_after_the_write_landed_is_reconciled(conn: Conn, fake: FakeGitHub) -> None:
+    _, req = _setup(conn, fake)
+    gh = _untyped_answer(fake, apply_first=True)
+    first = publish(conn, gh, "run-1", req)
+    assert (first.status, first.reason) == (Status.UNKNOWN, "write_unclear")
+    second = publish(conn, gh, "run-1", req)
+    assert (second.status, second.reason) == (Status.CONFIRMED, "reconciled")
+    assert _commits(fake) == 1
+    assert second.sha is not None
+    assert ledger.is_our_commit(conn, second.sha)
+
+
+def test_an_untyped_graphql_error_with_nothing_landed_is_retried(conn: Conn, fake: FakeGitHub) -> None:
+    _, req = _setup(conn, fake)
+    gh = _untyped_answer(fake, apply_first=False)
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    second = publish(conn, gh, "run-1", req)
+    assert (second.status, second.reason) == (Status.CONFIRMED, "created")
+    assert _commits(fake) == 1
+
+
+@pytest.mark.parametrize("kind", ["FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE", "INSUFFICIENT_SCOPES"])
+def test_a_known_refusal_is_final(conn: Conn, fake: FakeGitHub, kind: str) -> None:
+    _, req = _setup(conn, fake)
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql":
+            return httpx.Response(200, json={"data": None, "errors": [{"type": kind, "message": "no"}]})
+        return fake.handle(request)
+
+    gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(refuse), base_url=API))
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "write_refused")
+
+
+@pytest.mark.parametrize(
+    "answer", [b"<html>502 Bad Gateway</html>", b"[]", b"null", b'{"data": {"createCommitOnBranch": null}}']
+)
+def test_an_unreadable_200_to_the_write_is_unclear(conn: Conn, fake: FakeGitHub, answer: bytes) -> None:
+    # V1-02 on the write path: the answer may hide a landed commit, so the next call reconciles first.
+    _, req = _setup(conn, fake)
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql":
+            return httpx.Response(200, content=answer, headers={"content-type": "application/json"})
+        return fake.handle(request)
+
+    gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(broken), base_url=API))
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason) == (Status.UNKNOWN, "write_unclear")
+    assert _commits(fake) == 0
+
+
+@pytest.mark.parametrize("newer", [29, 31, 120])
+def test_our_commit_under_many_newer_commits_is_found(conn: Conn, fake: FakeGitHub, newer: int) -> None:
+    # R1-04: the newest-30 list and the head do not reach our commit; the comparison from the expected head does.
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    ours = fake.journal.writes_of("commit", req.op_key)[0].oid
+    for i in range(newer):
+        fake.push_external(req.branch, {f"f{i}.txt": "x\n"}, repo=REPO, author="maintainer", committer="maintainer")
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason, result.sha) == (Status.CONFIRMED, "reconciled", ours)
+    assert _commits(fake) == 1

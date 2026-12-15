@@ -30,3 +30,16 @@ def test_the_destructured_skip_rule_is_linear() -> None:
     for rule in RULES:
         rule.pattern.findall(text)
     assert time.perf_counter() - started < 0.5
+
+
+def test_the_pending_rule_is_linear_on_blank_runs() -> None:
+    # critique.md 3a: `pending\s*\(\s*(?:''|""|``)?\s*\)` split a run of blanks every way (40k blanks: 1.7 s).
+    import time
+
+    from ddra.security.js_rules import RULES
+
+    for text in ("pending(" + " " * 80_000 + "x", ";pending(" + "\n" * 80_000 + "x", "it(" + " " * 80_000):
+        started = time.perf_counter()
+        for rule in RULES:
+            rule.pattern.findall(text)
+        assert time.perf_counter() - started < 0.5

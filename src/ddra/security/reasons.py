@@ -19,6 +19,7 @@ class Reason(StrEnum):
     EARLY_RETURN_ADDED = "early_return_added"
     TRIVIAL_ASSERTION_ADDED = "trivial_assertion_added"
     ASSERTION_WEAKENED = "assertion_weakened"
+    EXPECTED_VALUE_CHANGED = "expected_value_changed"  # an existing assertion now expects something else
     # Source behaviour: what non-test code may newly do (network, processes, eval, the environment).
     EGRESS_ADDED = "egress_added"
     PROTECTED_PATH = "protected_path"

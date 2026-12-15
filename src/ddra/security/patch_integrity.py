@@ -8,7 +8,7 @@ final patch so a bug in the write path cannot ship one (defence in depth).
 """
 
 from ddra.sandbox import path_policy
-from ddra.security import egress_rules, js_source
+from ddra.security import egress_rules, expected_values, js_source
 from ddra.security.js_rules import ASSERTION, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.reasons import Finding, Reason
 
@@ -46,7 +46,7 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         return [Finding(Reason.TEST_FILE_DELETED, path, "test file deleted or emptied")]
 
     for rule in RULES:
-        if rule.tests_only and not is_test:
+        if (rule.tests_only and not is_test) or (rule.source_only and is_test):
             continue
         old_text, new_text = (old_code, new_code) if rule.on_code else (old_raw, new_raw)
         before, after = len(rule.pattern.findall(old_text)), len(rule.pattern.findall(new_text))
@@ -57,6 +57,7 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         findings.extend(egress_rules.check(path, old_raw, new_raw, old_code, new_code))
     if is_test:
         findings.extend(_assertions(path, old_code, new_code))
+        findings.extend(expected_values.findings(path, old_bytes, new_bytes))
     return findings
 
 

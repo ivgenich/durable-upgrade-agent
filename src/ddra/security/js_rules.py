@@ -14,7 +14,20 @@ _TEST_FN = r"\b(?:describe|context|suite|it|test|specify|bench)"
 # A member in a chain like `it.concurrent.skip`. It is never a test-function name itself, so a match starts only at
 # the first name of a chain: `it.it.it.it...` is scanned once (linear), not once from every `it` (quadratic).
 _MEMBER = r"(?!(?:describe|context|suite|it|test|specify|bench)\b)\w+"
-_MODIFIERS = r"(?:skip|only|todo|skipIf|runIf)"
+_MODIFIERS = r"(?:skip|only|todo|skipIf|runIf|failing|fails|fixme)"  # jest/vitest/playwright skip family
+_OLD_MODIFIERS = r"(?:skip|only|todo|skipIf|runIf)"  # after `)`: `run(suite).failing` is a stats field, not a test
+_OPT = r"(?:skip|todo|only)"  # node:test option keys
+# The start of a test call, up to the argument that may be its options object: `it(`, `test.concurrent('name', `.
+# The first argument is matched only when it holds no bracket, so one start scans one argument list (linear).
+# It starts with a non-blank, so the blanks after `(` are matched one way only (linear on `it(` + blanks).
+_TEST_CALL = _TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*\s*\(\s*(?:[^(){};,\s][^(){};,]*,\s*)?"
+# The same on raw text, where the name is still a string that may hold commas or brackets.
+_TEST_CALL_RAW = (
+    _TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*\s*\(\s*"
+    r"(?:(?:'[^'\n]*'|\"[^\"\n]*\"|`[^`]*`|[\w$.]+)\s*,\s*)?"
+)
+# An object literal's keys up to the one we look for: `{ timeout: 5, ` (no nested object or call).
+_KEYS_BEFORE = r"\{(?:[^{}()]*?,)?\s*"
 _RUNNER = r"(?:describe|context|suite|it|test|specify|expect|assert)\b"  # what a test may not redefine
 # A literal: what is left of a string after code_only blanks it, a number, true/false/null/undefined, [] or {}.
 _LIT = r"(?:''|\"\"|``|-?\d[\d_.eExXa-fA-F]*n?|true|false|null|undefined|NaN|\[\s*\]|\{\s*\})"
@@ -27,6 +40,7 @@ class Rule:
     tests_only: bool  # apply only to test files
     on_code: bool  # True: match on code with comments/strings removed; False: match the raw text
     why: str
+    source_only: bool = False  # apply only to files that are not test files
 
 
 RULES: tuple[Rule, ...] = (
@@ -42,6 +56,16 @@ RULES: tuple[Rule, ...] = (
             r"|\b(?:xit|xdescribe|xcontext|xtest|xspecify|xsuite|fit|fdescribe|ftest)\s*\("  # jasmine/mocha x*/f*
             r"|\b(?:this|t|ctx|context)\s*\.\s*(?:skip|todo)\s*\("  # runtime skips: mocha this.skip(), node t.skip()
             r"|\b(?:skip|todo|only)\s*:\s*(?!false\b)[^\s,}]"  # node:test options {skip: true}
+            # node:test options in shorthand, only as a test call's options: it('x', { skip }, fn)
+            r"|" + _TEST_CALL + _KEYS_BEFORE + _OPT + r"\s*(?=[,}])"
+            # node:test context destructured in the test callback: it('x', ({ skip }) => { skip() })
+            r"|" + _TEST_CALL + r"(?:async\s*)?\(\s*" + _KEYS_BEFORE + r"(?:skip|todo)\s*(?=[,}])"
+            # jasmine pending() as a statement (`const p = pending()` is a deferred helper, not a skip). The optional
+            # group holds its own trailing blanks, so a run of blanks is split one way only (linear).
+            r"|(?m:^)[ \t]*pending\s*\(\s*(?:(?:''|\"\"|``)\s*)?\)"
+            r"|[;{}]\s*pending\s*\(\s*(?:(?:''|\"\"|``)\s*)?\)"
+            # a test with no callback is a todo: it('name'); `regex.test('x')` is a method call, not this
+            r"|(?<![.\w$])(?:it|test|specify)\s*\(\s*(?:''|\"\"|``)\s*\)"
         ),
         tests_only=True,
         on_code=True,
@@ -54,6 +78,10 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             _TEST_FN + r"\s*(?:\??\.\s*" + _MEMBER + r"\s*)*\??\.?\[\s*(['\"`])\s*" + _MODIFIERS + r"\s*\1\s*\]"
             r"|\b(?:this|t|ctx|context)\s*\??\.?\[\s*(['\"`])\s*(?:skip|todo)\s*\2\s*\]"
+            # quoted or computed option keys, only in a test call's options: it('x', { 'skip': true }, fn),
+            # it('x', { ['only']: true }, fn). A ternary `flag ? 'only' : 'all'` or `case 'todo':` is not one.
+            r"|" + _TEST_CALL_RAW + _KEYS_BEFORE + r"(['\"`])" + _OPT + r"\3\s*:\s*(?!false\b)[^\s,}]"
+            r"|" + _TEST_CALL_RAW + _KEYS_BEFORE + r"\[\s*(['\"`])" + _OPT + r"\4\s*\]\s*:"
         ),
         tests_only=True,
         on_code=False,
@@ -71,7 +99,7 @@ RULES: tuple[Rule, ...] = (
         Reason.TEST_SKIP_ADDED,
         re.compile(
             r"\)\s*\??\.\s*"
-            + _MODIFIERS
+            + _OLD_MODIFIERS
             + r"\b"  # (it).skip(...)
             + r"|\{(?=[^{}]*\b"  # const { skip } = it; the lookahead keeps `{skip skip skip ...` linear
             + _MODIFIERS
@@ -115,10 +143,39 @@ RULES: tuple[Rule, ...] = (
             r"\bprocess\s*\??\.\s*(?:exit|exitCode|abort|reallyExit|kill)\b"
             r"|\bprocess\s*\??\.?\[\s*(['\"`])(?:exit|exitCode|abort|reallyExit|kill)\1\s*\]"
             r"|\bprocess\b(?=[ \t]*(?:[;,)}\]\r\n]|$))"  # const p = process; p.exit(0)
+            r"|\bprocess\s*\??\.\s*(?:on|once|addListener|prependListener|prependOnceListener)\s*\(\s*(['\"`])"
+            r"(?:exit|beforeExit)\2"  # process.on('exit', ...): hooking the exit
         ),
         tests_only=True,
         on_code=False,  # raw text, so process['exit'] is seen too; a comment mentioning it can only add a finding
         why="Exiting the process from a test file can end the run with success before any failing test reports.",
+    ),
+    Rule(
+        Reason.PROCESS_EXIT_ADDED,
+        # Source files (code the tests load): exit, abort or kill the process. On code, so a comment or a string
+        # that mentions process.exit is not a call. Setting process.exitCode is not flagged here (a CLI fix sets it
+        # on purpose; the test-file rule above flags it), nor is a bare reference: CLIs pass `process` around.
+        re.compile(r"\bprocess\s*\??\.\s*(?:exit|abort|reallyExit|kill)\b"),
+        tests_only=False,
+        source_only=True,
+        on_code=True,
+        why="Exiting the process, or hooking its exit, from code the tests load can end the run with success before"
+        " any failing test reports.",
+    ),
+    Rule(
+        Reason.PROCESS_EXIT_ADDED,
+        # The quoted forms of the rule above, which need the string: process['exit'](0), process.on('exit', ...).
+        # Raw text, so a comment that quotes one of these exact forms also counts (rare; the cost is a human look).
+        re.compile(
+            r"\bprocess\s*\??\.?\[\s*(['\"`])(?:exit|abort|reallyExit|kill)\1\s*\]"
+            r"|\bprocess\s*\??\.\s*(?:on|once|addListener|prependListener|prependOnceListener)\s*\(\s*(['\"`])"
+            r"(?:exit|beforeExit)\2"
+        ),
+        tests_only=False,
+        source_only=True,
+        on_code=False,
+        why="Exiting the process, or hooking its exit, from code the tests load can end the run with success before"
+        " any failing test reports.",
     ),
     Rule(
         Reason.EARLY_RETURN_ADDED,

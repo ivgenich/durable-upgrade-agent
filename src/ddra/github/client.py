@@ -63,7 +63,10 @@ class GitHubClient:
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise UnclearResponseError(f"{method} {path}: {type(exc).__name__}") from exc
         _raise_for_status(method, path, resp, resp.text)
-        return resp.json()
+        try:
+            return resp.json()
+        except ValueError as exc:  # a 2xx that is not JSON (a proxy's HTML error page): we cannot tell what happened
+            raise UnclearResponseError(f"{method} {path}: HTTP {resp.status_code} answer is not JSON") from exc
 
     def get_with_headers(self, path: str, headers: dict[str, str]) -> Any:
         return self._send("GET", path, headers=headers)
@@ -99,7 +102,9 @@ class GitHubClient:
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         """GraphQL errors arrive as HTTP 200: the caller must read result['errors'] (a RATE_LIMITED one raises)."""
-        result: dict[str, Any] = self._send("POST", "/graphql", json={"query": query, "variables": variables})
+        result = self._send("POST", "/graphql", json={"query": query, "variables": variables})
+        if not isinstance(result, dict):
+            raise UnclearResponseError("POST /graphql: the answer is not a JSON object")
         if _graphql_rate_limited(result):
             raise RateLimitedError(DEFAULT_RATE_LIMIT_WAIT_S)
         return result
