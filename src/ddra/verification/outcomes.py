@@ -36,8 +36,8 @@ from ddra.verification import runner_guard
 REPORT_DIR = runner_guard.REPORT_DIR
 MARK = "DDRA-OUTCOMES:"
 END = "DDRA-OUTCOMES-END:"  # printed by the check script itself, after the summariser, then the nonce
-RUNNER_KEY = "ddra:runner"  # in the outcomes dict: the guard's verdict (never a test id: SUMMARY drops a test of
-INTACT = "intact"  #          that name before adding it)
+RUNNER_KEY = "ddra:runner"  # in the outcomes dict: the guard's verdict (SUMMARY sets it over any test of that name)
+INTACT = "intact"
 TAMPERED = "tampered"
 MAX_MARK_BYTES = 400_000
 Runner = Literal["pytest", "unittest"]
@@ -99,8 +99,7 @@ try:
         if not isinstance(tests, dict):
             tests = None
     if tests is not None:
-        tests.pop("@KEY@", None)
-        tests["@KEY@"] = runner_verdict()
+        tests["@KEY@"] = runner_verdict()  # replaces any test of that name
 except Exception:
     tests = None
 if tests is None:

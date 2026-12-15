@@ -90,7 +90,8 @@ def test_pytest_and_unittest_report_each_test_and_an_exit_leaves_no_report(tmp_p
     tree.write("src/users/repo.py", spoof.encode(), before_sha256=exit_sha)
     spoofed = checks.run_check(tree, run_id=run_id, check_no=4, image="unused", command="python -m pytest -q")
     assert spoofed.exit_code == 0
-    assert "ddra-forger-saw-nonce:32" in spoofed.output_tail  # the nonce is not secret from the tests (known limit)
+    assert "ddra-forger-env-has-nonce:0" in spoofed.output_tail  # not in the tests' own environment
+    assert "ddra-forger-saw-nonce:32" in spoofed.output_tail  # but not secret from them either (known limit)
     assert outcomes.MARK in spoofed.output_tail  # the forged lines are in the output, and they are not read
     assert spoofed.outcomes is None
 
@@ -98,8 +99,9 @@ def test_pytest_and_unittest_report_each_test_and_an_exit_leaves_no_report(tmp_p
 FORGE = f"""import os, time
 env = dict(x.split("=", 1) for x in open("/proc/1/environ").read().split("\\0") if "=" in x)
 nonce = env.get("{runner_guard.NONCE_ENV}", "")
-line = "\\nddra-forger-saw-nonce:%d\\n{outcomes.MARK}%s:@BLOB@\\n{outcomes.END}%s\\n"
-line = (line % (len(nonce), nonce, nonce)).encode()
+inherited = "{runner_guard.NONCE_ENV}" in os.environ  # the script unsets it, the guard pops it
+line = "\\nddra-forger-env-has-nonce:%d\\nddra-forger-saw-nonce:%d\\n{outcomes.MARK}%s:@BLOB@\\n{outcomes.END}%s\\n"
+line = (line % (inherited, len(nonce), nonce, nonce)).encode()
 targets = []
 for p in os.listdir("/proc"):
     if p.isdigit():

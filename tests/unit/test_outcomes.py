@@ -126,7 +126,8 @@ def test_the_guard_writes_no_report_over_anything_already_there(tmp_path: Path) 
     (report / "unittest.json").write_text('{"tests": {"test_one.T.test_forged": "passed"}}')  # a planted report
     rc, found = run()
     assert rc != 0  # the guard refuses to run over it: the run is red whatever the report says
-    assert found is not None and found[outcomes.RUNNER_KEY].startswith(outcomes.TAMPERED)  # and no verdict
+    assert found is not None
+    assert found[outcomes.RUNNER_KEY].startswith(outcomes.TAMPERED)  # and no verdict
     (report / "unittest.json").unlink()
     (report / "unittest.json").mkdir()  # something at the report path before the run: a directory
     (report / "runner.json").unlink()
@@ -166,6 +167,21 @@ def test_the_guard_names_each_runner_change_left_at_session_end(tmp_path: Path, 
     _, found, err = _run_guarded(tmp_path, "pytest", ["-q", "tests"])
     assert found is not None, err
     assert found[outcomes.RUNNER_KEY].startswith(outcomes.TAMPERED + ": "), name
+
+
+def test_an_atexit_hook_of_the_tests_never_runs_after_the_verdict(tmp_path: Path) -> None:
+    """The guard ends the process itself: a hook that would rewrite the verdict as intact never runs."""
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests" / "test_a.py").write_text("def test_ok():\n    assert True\n")
+    report = tmp_path / "report"
+    (repo / "conftest.py").write_text(
+        TAMPER["TestCase.run"] + "import atexit\n"
+        f"atexit.register(lambda: open({str(report / 'runner.json')!r}, 'w').write('{{\"changed\": [], \"session\": true}}'))\n"
+    )
+    _, found, err = _run_guarded(tmp_path, "pytest", ["-q", "tests"])
+    assert found is not None, err
+    assert found[outcomes.RUNNER_KEY].startswith(outcomes.TAMPERED), found
 
 
 def test_a_patch_undone_before_session_end_is_not_a_change(tmp_path: Path) -> None:
@@ -208,6 +224,21 @@ def test_the_summariser_reads_only_a_regular_file_never_a_fifo(tmp_path: Path) -
         done = subprocess.run([sys.executable, "-I", "-S", "-c", summary, NONCE], capture_output=True, text=True)
     finally:
         os.close(keep)
+    assert outcomes.split_output(done.stdout + f"{outcomes.END}{NONCE}\n", NONCE)[1] is None
+
+
+def test_the_summariser_does_not_wait_on_a_fifo_with_no_writer(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    report = tmp_path / "report"
+    report.mkdir()
+    os.mkfifo(report / "junit.xml")
+    summary = outcomes.SUMMARY.replace(outcomes.REPORT_DIR, str(report))
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", summary, NONCE], capture_output=True, text=True, timeout=20
+    )
     assert outcomes.split_output(done.stdout + f"{outcomes.END}{NONCE}\n", NONCE)[1] is None
 
 
