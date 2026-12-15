@@ -1,10 +1,13 @@
 """Retry a model call on the provider's transient errors, with backoff; anything else fails at once.
 
 Used inside the model-turn step, so a retry is invisible to the workflow record: only the reply that
-finally came back is recorded. A failed attempt is taken as not billed, so retries add no usage rows. For an error
-the API returned (429, 5xx) that holds. A request the client gave up on (REQUEST_TIMEOUT_S, 300 s) is assumed
-unbilled too, which is not known: if the API billed it, it is not counted. With the workflow's own outage retries,
-one turn can make up to MAX_ATTEMPTS x 9 = 54 attempts.
+finally came back is recorded. An error the API request itself raised (429, 5xx, a lost connection) is taken as
+not billed, so these retries add no usage rows (round_steps releases the call intent only for such errors). With the
+workflow's own outage retries, one turn can make up to MAX_ATTEMPTS x 9 = 54 attempts of this kind.
+
+A request the client gave up on (REQUEST_TIMEOUT_S, 300 s) never reaches this retry: the provider
+(agent/anthropic_provider.py) turns it into a turn charged at its reserved worst case, and the round reserves again
+and retries it once; a second timeout ends the round for a human (agent/loop.py).
 """
 
 import random

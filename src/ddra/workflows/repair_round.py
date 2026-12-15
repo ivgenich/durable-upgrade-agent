@@ -8,9 +8,10 @@ that was paid but killed before its usage row was written stays counted through 
 worst case (intent_step, storage/call_intents.py): both the run's cap and the daily cap see it.
 
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
-spend cap across runs. A model outage is waited out durably (durable_retry.py); a failed call is taken as unpaid
-and leaves no usage row, so a retry charges nothing twice. That includes a request the client gave up on after
-its timeout: if the API billed it anyway, it is not counted (model_retry.py).
+spend cap across runs. A model outage is waited out durably (durable_retry.py); an error the API request itself
+raised is taken as unpaid and leaves no usage row, so a retry charges nothing twice (model_retry.py). A request the
+client gave up on after its timeout is not taken as unpaid: it gets a usage row at its reserved worst case, and the
+round reserves again and retries it once; a second timeout ends the round (agent/loop.py).
 """
 
 import base64
