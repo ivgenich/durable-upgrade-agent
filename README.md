@@ -127,13 +127,18 @@ carried the instruction, so those cases tested nothing about the model. The gate
 The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The gates are heuristics"). Under
 `approve_first` the human who approves the patch hash is the real control; under `auto` the gates are the only one.
 
-The Python gates are heuristics too. They read the syntax tree, but two more security reviews found 21 ways past
-them (14, then 7), now each caught by a rule; more surely exist. For `pytest` and `unittest` commands a per-test outcome check
-raises the bar: every test that passed on base must still pass, every test the bump broke must now pass (not be
-skipped), and a run that leaves no report fails closed. That report comes from code the patch can change, so it can be
-forged. A repo whose tests run through its own script gets no per-test check; the run records that and the proposal
-says so. Non-test source that writes an attribute on an object it did not create always goes to a human. The human who
-approves the exact diff is the real control.
+The Python source gates are heuristics with known bypasses. They read the syntax tree, but each of four security
+reviews found new ways past them, and some still work: an unbound method called with pytest's `Function` as `self`,
+or a local class named `next` (N1 and N2 in `docs/THREAT_MODEL.md`, "Known limits"). Earlier forms (a loop
+variable, `globals()['t'] = ...`, `functools.partial(setattr, ...)`, the same write in a test file) now have rules.
+
+For `pytest` and `unittest` commands two checks run in the sandbox. A runtime runner check starts the test process
+under our guard, records pytest's and unittest's entry points before any repo code loads, and sends the patch to a
+human if any of them is still changed at the end of the session (`test_runner_tampered`), whatever syntax changed it.
+A per-test outcome check needs every test that passed on base to still pass, every test the bump broke to pass now
+(not skipped), and a report from every run. Both run as the same user as the tests, so a determined patch can still
+forge them. A repo whose tests run through its own script gets neither check; the run records that and the proposal
+says so. The human who approves the exact diff is the real control.
 
 ### Duplicate writes under `kill -9` (fake GitHub only)
 
@@ -305,7 +310,7 @@ run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` i
 `FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-5`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-7`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
 Deploy a version change when no run is waiting, or nudge those PRs afterwards.

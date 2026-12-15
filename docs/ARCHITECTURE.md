@@ -283,8 +283,9 @@ The choice is made once per run and travels with it:
   rules and refused-edit findings).
 - `sandbox.checks.install` and `run_check` hand a Python tree to `ecosystems/python/sandbox.py`.
 
-The step sequence of the workflows did not change, so `APPLICATION_VERSION` stays `ddra-5`. A preflight recorded
-before this change has no `ecosystem` key; the workflow reads that as npm.
+The Python support itself did not change the step sequence. The per-test outcomes later did (recorded check outputs
+gain `outcomes`, VERIFYING records `test_outcomes`), so `APPLICATION_VERSION` is `ddra-7` (main was on `ddra-6`). A
+preflight recorded before this change has no `ecosystem` key; the workflow reads that as npm.
 
 ### Python sandbox
 
@@ -345,9 +346,10 @@ before this change has no `ecosystem` key; the workflow reads that as npm.
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-5"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-7"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
-settle read for "no checks", the auto-merge read in the waits, the outcome edit retried). DBOS uses this to decide which saved workflows a process
+settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6 on main; ddra-7: the
+Python per-test outcomes and the runner check's verdict in recorded check outputs). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 

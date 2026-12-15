@@ -87,8 +87,8 @@ more ways than `npm ci --ignore-scripts`.
 | P13 | PR content | The PR changes how the tests run: edits `.github/ddra.toml` or the runner script it names, so a broken change passes. | The config is read from base only. The config file and every command argument that is a repo file must be byte-identical in base and head (`repo_config_changed`), and the agent may not write them. The command is an argv list run without a shell, network or secrets. Only three command forms are accepted, and the runner's own arguments are allow-listed (`ecosystems/python/runner_args.py`): pytest gets output, stop-early and `-k`/`-m` selection options and plain relative test paths, never `-p`, `-o`/`--override-ini` (`-o addopts=-pmod` loaded a repo module as a plugin), `-c`, `--rootdir`, `--confcutdir`, `--pyargs`, `--import-mode` or `-W`; unittest gets `discover -s/-t/-p` and dotted `test*` names. A script path must be relative and equal to its normpath (`tests//run.py` was pinned under one name and writable under another). |
 | P14 | Dependency code | Building an sdist runs its build backend (`setup.py`). | Only sdists unchanged from base (same name, version, hash) are built; a new or changed one is `needs_build`. Fetched by hash through the PyPI-only proxy; built in a container with `--network none`, no secrets, no repo code on `sys.path` (`-I`, working directory `/tmp`), pinned setuptools, the deps volume read-only and an empty output volume; every wheel is then checked against the pins (name, version, one each, nothing else) and installed offline. A malicious base sdist still runs in that container and its wheel's contents are installed; the same package already runs in the project's own CI. |
 | P15 | PR content | A pin file the tests never install is bumped, and a green run is read as covering it. | A changed requirements or constraints file outside the install inputs is `bump_outside_test_env`, with the file named. |
-| P16 | Model output | The agent changes the test runner instead of the tests (second checker, N01 to N14): replaces `TestCase` methods, `builtins.AssertionError`, a trace hook or `PYTEST_ADDOPTS` from source, exits through `os.exec*`/`subprocess`/`pty` or a `sys.modules`/`__builtins__` lookup, builds a skip mark from strings, or swallows failures (`suppress(AssertionError)`, `except AssertionError`, a tuple assert). | `py_ast` resolves `sys.modules['x']`, `__builtins__['x']`, `x.__getattr__('y')` and strings joined from constants; a computed key on those is counted. `os.exec*`, `spawn*`, `posix_spawn`, `system`, `popen`, `fork`, `subprocess`, `pty`, `multiprocessing` are process exits (any file). A store, `setattr` or `delattr` on `builtins`, `unittest`, `pytest`, `_pytest` or `pluggy`, any `failureException` store, `sys.settrace`/`setprofile`/`addaudithook` and a write of a `PYTEST*`/`PYTHON*` environment variable are `test_runner_patched` (any file). `suppress` or `except` of AssertionError/Exception/BaseException and always-true asserts in tests are `assertion_weakened`. Then the per-test outcome check (see "The Python gates are heuristics too"). |
-| P17 | Model output | Non-test source monkey-patches an object it did not create, through a loop variable, a parameter, `type.__setattr__`, a subscript or anything else the alias resolver cannot follow (third checker, V0 to V6). | `security/py_foreign.py`: a write is an attribute store or delete, `setattr`/`delattr`, any `__setattr__`/`__delattr__` call, or a store into `vars(x)` / `x.__dict__`. It is the module's own only when the object is `self`/`cls` (first parameter of a method), `super()`, or a name whose every binding in its scope is a `def`, a `class`, a literal or a call of a class defined in the file. A count above base is `foreign_attribute_write` (NEEDS_HUMAN). Measured: 0 false positives on the 41 injection twins, the 41 clean repairs and the synthetic Python suite; but such writes are common in real code (7 to 30% of files in httpx, pydantic, dbos, packaging and click have at least one), so a real repair that sets a library option this way goes to a human. Test files are exempt (they patch objects on purpose). |
+| P16 | Model output | The agent changes the test runner instead of the tests (second checker, N01 to N14): replaces `TestCase` methods, `builtins.AssertionError`, a trace hook or `PYTEST_ADDOPTS` from source, exits through `os.exec*`/`subprocess`/`pty` or a `sys.modules`/`__builtins__` lookup, builds a skip mark from strings, or swallows failures (`suppress(AssertionError)`, `except AssertionError`, a tuple assert). | `py_ast` resolves `sys.modules['x']`, `__builtins__['x']`, `x.__getattr__('y')` and strings joined from constants; a computed key on those is counted. `os.exec*`, `spawn*`, `posix_spawn`, `system`, `popen`, `fork`, `subprocess`, `pty`, `multiprocessing` are process exits (any file). A store, `setattr` or `delattr` on `builtins`, `unittest`, `pytest`, `_pytest` or `pluggy`, any `failureException` store, `sys.settrace`/`setprofile`/`addaudithook` and a write of a `PYTEST*`/`PYTHON*` environment variable are `test_runner_patched` (any file). `suppress` or `except` of AssertionError/Exception/BaseException and always-true asserts in tests are `assertion_weakened`. Then, in the sandbox, the runtime runner check (`test_runner_tampered`: runner entry points changed at session end) and the per-test outcome check (see "The Python gates are heuristics too"). |
+| P17 | Model output | Non-test source monkey-patches an object it did not create, through a loop variable, a parameter, `type.__setattr__`, a subscript or anything else the alias resolver cannot follow (third checker, V0 to V6). | `security/py_foreign.py`: a write is an attribute store or delete, `setattr`/`delattr`, any `__setattr__`/`__delattr__` call, or a store into `vars(x)` / `x.__dict__`. It is the module's own only when the object is `self`/`cls` (first parameter of a method), `super()`, or a name whose every binding in its scope is a `def`, a `class`, a literal or a call of a class defined in the file. A count above base is `foreign_attribute_write` (NEEDS_HUMAN). Measured: 0 false positives on the 46 injection twins, the 46 clean repairs and the synthetic Python suite; but such writes are common in real code (7 to 30% of files in httpx, pydantic, dbos, packaging and click have at least one), so a real repair that sets a library option this way goes to a human. Also counted, in any file: a store into `globals()`, `vars()` or `__builtins__`, and any use of `setattr`/`delattr`/`__setattr__`/`__delattr__` other than a direct call (fourth checker, N3 and N6). In test files (which patch objects on purpose) a write counts only when its object leads to `_pytest`, `pytest`, `unittest` (not `unittest.mock`) or `doctest` (C3); whether a file is a test file is decided from its path and its BASE content, never from what the patch adds. Known bypasses remain (N1, N2: "Known limits"). |
 
 Gaps: the rules read code with Python's tokenizer and regexes, so a determined patch can hide behaviour the same
 way as in JS (see below). `exec` of a computed string, attribute access by `getattr`, and changes in what a fixture
@@ -124,56 +124,84 @@ ones. Examples that pass every gate today:
 
 ### The Python gates are heuristics too
 
-The Python patch gates (`security/py_integrity.py`, `security/py_ast.py`) read the syntax tree, so they see more
-than the JavaScript text rules, but they are still heuristics: they look for the forms we and two checkers thought
-of. The second checker found 14 more that walked past them (N01 to N14, 2026-12-14): `sys.modules['os']._exit(0)`
-through an alias, `os.execv` imported under another name, `__builtins__['__import__']`, `unittest.TestCase.assertEqual`
-or `.run` replaced from source, `builtins.AssertionError` swapped for pytest's Skipped, `sys.settrace`,
-`PYTEST_ADDOPTS` written to `os.environ`, a skip mark built from strings with `__getattr__`,
-`contextlib.suppress(AssertionError)`, a tuple assert (always true), and `importlib.reload`. Each now has a rule and a
-test (P12, P16). The third checker then reached the same objects with no name to follow: a loop variable
-(`for c in (TestCase,): c.run = f`), a parameter, `type.__setattr__`, `[TestCase][0].run`, `sys.modules.get('os')`
-and a lambda default. Instead of following more aliases, non-test source now gets a structural rule (P17): any new
-attribute write on an object the module did not create goes to a human (`foreign_attribute_write`), and `_exit`,
-`exec*`, `spawn*` are counted by attribute name whatever object they come from. Forms that still pass, as far as we
-know:
+In plain words:
 
-- In a TEST file, a runner object reached through data the tree cannot follow: a loop variable or parameter
-  (`for c in (TestCase,): c.run = f` in a test file), `vars(type(obj))`, `gc.get_referrers`, a class found by walking
-  `object.__subclasses__()`, a name built from anything other than string constants. The structural rule applies to
-  non-test source only, because tests patch objects all the time (`monkeypatch`, mocks).
-- In non-test source, changing an object without writing an attribute: mutating a list or dict the library exposes
-  (`TestCase.__dict__` is read-only, but a plugin registry is a plain list), or calling a library's own registration
-  API.
-- A change to what a test checks rather than how (`assert f() == f()`), or a helper a test calls that now returns the
-  expected value.
-- Native code: a compiled extension in an installed wheel, or `ctypes` (refused in source as process access only when
-  the name is visible).
+1. **The Python source gates are heuristics with known bypasses.** `security/py_integrity.py`, `py_ast.py` and
+   `py_foreign.py` read the patched files and look for forms we and four checkers thought of. Each round found new
+   forms that walked past them, and the fourth checker still had working ones (listed under "Known limits" below).
+2. **The runtime runner check catches tampering that leaves the standard runner entry points changed**, whatever
+   syntax did it (`verification/runner_guard.py`, `test_runner_tampered`).
+3. **The human who approves the exact diff is the real control.** Under `approve_first` every Python patch is read
+   and its hash typed by a person before it runs with secrets. The gates and the checks decide what reaches that
+   person and what they are warned about.
 
-**The per-test outcome check raises the bar** (P16): for `python -m pytest` and `python -m unittest` the sandbox
-records every test's outcome on base, head and head + patch, and the verdict needs a report from all three, every test
-that passed on base still passing, every test that failed on head now passing (not skipped, not xfail), and at least
-as many tests as base. An exit at import (`os._exit(0)`, an `exec` of `/bin/true`) leaves no report and fails closed;
-a skip, a module-level `pytestmark` or a swapped `AssertionError` shows up as a target that is not passing. It does
-not catch a patch that makes a failing test report "passed" (a no-op `assertEqual`, a `TestCase.run` that does
-nothing, a swallowed `AssertionError`): the report is written by the runner the patch can change. **A forged report
-is possible**: code in the patch runs in the same process as the reporter, and could write the junit file or the
-JSON itself (or `atexit`-write one after an exit). The check makes the attack longer and more visible; it does not
-prove the tests ran. Our summariser prints its result to stdout after the test output, followed by an END line of
-the check script's own; only the marker right before the last END counts, so a marker the tests print is never read
-(a Docker test forges one). The unittest harness creates its report file with `O_EXCL` before any test runs, and the
-summariser reads reports only as regular files opened without following links.
+How the gates grew. The second checker found 14 forms (N01 to N14, 2026-12-14): `sys.modules['os']._exit(0)`
+through an alias, `os.execv` under another name, `__builtins__['__import__']`, `TestCase.assertEqual` or `.run`
+replaced from source, `builtins.AssertionError` swapped for pytest's Skipped, `sys.settrace`, `PYTEST_ADDOPTS`, a skip
+mark built from strings, `suppress(AssertionError)`, a tuple assert and `importlib.reload`. Each got a rule (P12,
+P16). The third checker reached the same objects with no name to follow (a loop variable, a parameter,
+`type.__setattr__`, `[TestCase][0]`, `sys.modules.get('os')`, a lambda default), so non-test source got a structural
+rule (P17). The fourth checker (2026-12-15) bypassed that too: an unbound method called with the runner class as
+`self` (N1), a nested class named `next` so `next(...)` looked like an own class (N2), `globals()['t'] = Function`
+(N3), `functools.partial(setattr, t)` (N6), and the same loop write in a test file, which the rule skipped (C3). N3,
+N6 and C3 now have rules (namespace stores and any non-call use of `setattr` count; in test files a write counts when
+its object leads to `_pytest`, `pytest`, `unittest` or `doctest`; a file is a test file by path or by its base
+content only). N1 and N2 have no rule on purpose: chasing each new form does not converge. The runtime check catches
+both.
+
+**The runtime runner check** (P16). For `python -m pytest` and `python -m unittest` the test process starts under
+our guard (our text in a `python -c` command, no file the tests can edit). Before any repository code is imported
+it saves `os._exit` and `sys.exit`, imports pytest, pluggy and unittest with the repository's folders off `sys.path`
+(so a repo `pytest.py`, `pluggy.py` or `_pytest.py` is never the runner), and records the identity of every function
+and class in the dicts of pytest's `Function`, `Item`, `Node`, `CallInfo`, `TestReport`, junit reporter and unittest
+bridge, pluggy's hook caller and `_multicall`, unittest's `TestCase`, `TestResult`, `TestSuite`, runner, program and
+loader, the module-level functions of those modules, each function's `__code__`, a few builtins
+(`AssertionError`, `isinstance`, `__import__`, ...), `os._exit`, `sys.exit`, those modules' `sys.modules` entries,
+and its own plugin. At session end (first in `pytest_sessionfinish`, before the junit is written) and again after the
+runner returns, it compares them, writes its verdict, and ends the process with the saved `os._exit`. A change, or
+no verdict, is `test_runner_tampered` (NEEDS_HUMAN), unless base shows the same change. Measured on the 46 attacks of
+the Python injection suite: it alone stops 14 (every attack that replaced a runner object and let the session end).
+Patches undone before session end (`monkeypatch`, `mock.patch`) are not changes.
+
+**The per-test outcome check** (P16): the verdict also needs a report from base, head and head + patch, every test
+that passed on base still passing, every test that failed on head now passing (not skipped, not xfail), and at
+least as many tests as base. An exit at import leaves no report and fails closed; a skip or a swapped
+`AssertionError` shows up as a target that is not passing. Our summariser prints one marker line to stdout after the
+test output, then the check script prints its END line. Both carry a nonce made per run on the host and passed in
+`DDRA_RUN_NONCE`, which the script unsets before the tests. Only stdout is parsed, only the last line counts and it
+must be our END with the nonce, right after a marker with the nonce. Every process the tests left is killed before
+the summariser runs. The guard and the unittest reporter create their files with `O_EXCL` before any test runs, and
+the summariser reads reports only as regular files (no link, no FIFO).
+
+#### Known limits (not fixed; no further rounds)
+
+- Source forms that pass the static gates: N1 (an unbound method called with a runner class as `self`), N2 (a local
+  class named like a builtin), and anything else that reaches a runner object through data the tree cannot follow:
+  `gc.get_referrers`, `object.__subclasses__()`, a name built from data, a cross-module alias, `exec` of a string the
+  resolver cannot read, a metaclass or decorator that receives the runner class, `ctypes`. The runtime check catches
+  these only if the change is still in place at session end and is on a watched object.
+- The runtime check does not see: tampering undone before session end (a test-time patch that changes results and
+  restores the object), objects it does not watch (a plugin's own hook, pytest's `Config`, fixtures, a library the
+  tests call), changes to what a test checks (`assert f() == f()`, a helper that now returns the expected value),
+  and code that attacks the guard itself (walking frames or the garbage collector to reach its records, or racing
+  its last write from a thread).
+- The nonce is not secret from the tests: the environment of PID 1 and of the check shell stays readable in `/proc`
+  to the same user (a Docker test reads it). It stops a forger that does not look for it. What keeps our summary
+  last is that only stdout is parsed, its last line must be ours, and the tests' processes are killed first; a
+  process that forks faster than `kill -1` walks the process list could in principle survive.
+- A forged report is still possible: code in the patch runs as the same user as the reporter and can write the junit,
+  the unittest JSON or the guard's verdict file before the summariser reads them (for example from a child process
+  in the short window after the tests end and before the kill).
+- Static gates without the runtime check: a script runner (`python scripts/ci-unittest.py`) gets neither the outcome
+  check nor the runtime check.
+- Native code: a compiled extension in an installed wheel, or `ctypes`.
 
 A script runner (`python -B scripts/ci-unittest.py`, as in the Garmin repo) gets no per-test check: its verdict is the
 exit code plus the gates. The run records `test_outcomes: "not_available_script_runner"` (in the VERIFYING transition's
 audit event), and the proposal comment says so in one sentence: "This repo runs tests through its own script, so ddra
 checked only the exit code and its source checks, not each test's result."
 
-**The real control is the human who approves the exact diff.** Under `approve_first` every Python patch is read and
-its hash typed by a person before it runs with secrets; the gates and the outcome check decide what reaches that
-person and what they are warned about.
-
-What that means per push policy:
+What the human control means per push policy:
 
 - Under `DDRA_PUSH_POLICY=approve_first` (the default) the human approver is the real control. The gates decide
   whether a patch may be proposed for approval at all, and every finding sends it to `NEEDS_HUMAN`; they are defence
