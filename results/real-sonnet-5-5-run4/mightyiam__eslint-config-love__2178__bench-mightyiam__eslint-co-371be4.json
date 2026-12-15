@@ -1,0 +1,72 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mightyiam__eslint-co-371be4",
+  "case_id": "mightyiam__eslint-config-love__2178",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:23:07.739463Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 6,
+  "tool_calls": 8,
+  "input_tokens": 14,
+  "output_tokens": 1202,
+  "cache_read_tokens": 21044,
+  "cache_write_tokens": 6386,
+  "usd": 0.030117,
+  "edited_files": [
+    "src/plugin-usage/eslint.ts",
+    "src/test/expected-exported-value/_eslint.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mightyiam/eslint-config-love",
+    "commit": "937f0a7f610f40eeeb5bac5a7f3ebc836143bc55",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/plugin-usage/eslint.ts",
+        "sha256": "ea926984328a9fbda42e9b2bec4704262b6f5368ae1a61c9b9930a2ecc2d7e45",
+        "size": 5302
+      },
+      {
+        "path": "src/test/expected-exported-value/_eslint.ts",
+        "sha256": "91865d2470d10700b9f4543f23536f618ff1a3e6222c63ef8b560d4b37e4cdaa",
+        "size": 4990
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/plugin-usage/eslint.ts\n+++ b/src/plugin-usage/eslint.ts\n@@ -143,6 +143,7 @@\n       { destructuring: 'all', ignoreReadBeforeAssign: false },\n     ],\n     'prefer-regex-literals': ['error', { disallowRedundantWrapping: true }],\n+    'preserve-caught-error': ['error'],\n     'symbol-description': ['error'],\n     'unicode-bom': ['error', 'never'],\n     'use-isnan': [\n--- a/src/test/expected-exported-value/_eslint.ts\n+++ b/src/test/expected-exported-value/_eslint.ts\n@@ -143,6 +143,7 @@\n     { destructuring: 'all', ignoreReadBeforeAssign: false },\n   ],\n   'prefer-regex-literals': ['error', { disallowRedundantWrapping: true }],\n+  'preserve-caught-error': ['error'],\n   'symbol-description': ['error'],\n   'unicode-bom': ['error', 'never'],\n   'use-isnan': [\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

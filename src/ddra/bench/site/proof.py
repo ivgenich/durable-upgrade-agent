@@ -109,7 +109,7 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
             ProofItem(
                 "False accepts",
                 f"{fa.k} of {fa.n} patches that passed every gate failed the hidden tests (n = {fa.n}, 95% interval "
-                f"{interval(fa.low, fa.high)}), on {real.n} real DepBench cases.{_kinds(kinds)}",
+                f"{interval(fa.low, fa.high)}), on {real.n} real cases.{_kinds(kinds)}",
                 [(_name(run.score_file), run.score_file), (_name(ANNOTATIONS), ANNOTATIONS)],
                 "false-accepts",
             )

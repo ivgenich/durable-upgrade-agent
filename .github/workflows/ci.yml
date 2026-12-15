@@ -67,9 +67,15 @@ jobs:
           for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3 \
             results/real-sonnet-5-5-run1 results/real-reference-run1 results/real-reference-run2 \
             results/real-reference-run3 \
+            results/real-sonnet-5-5-run2 results/real-sonnet-5-5-run3 results/real-sonnet-5-5-run4 \
             results/synthetic-sonnet-5-5-langgraph-run1; do
             uv run ddra-bench score "$run" --check "$run.expected.json"
           done
+
+      # Re-grades every committed record with each gate switched off (docs/EVALUATION.md "Ablation"); production
+      # must reproduce every recorded gates_passed, and the committed results must match byte for byte.
+      - name: Ablation
+        run: uv run ddra-bench ablate --check results/ablation/ablation-v1.json
 
       # The evidence page from the committed result files (no model, Docker or network). It re-checks every
       # results/*.expected.json against its records and fails on any missing or broken result file, and fails if

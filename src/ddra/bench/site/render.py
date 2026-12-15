@@ -3,6 +3,7 @@
 from html import escape
 from pathlib import Path
 
+from ddra.bench.site.ablation import Cell
 from ddra.bench.site.evidence import Evidence
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
@@ -136,6 +137,53 @@ def _false_accepts(ev: Evidence, ln: Links) -> str:
     )
 
 
+def _cell(c: Cell | None, file: str, ln: Links) -> str:
+    if c is None:
+        return '<span class="muted">n/a</span>'
+    return ln.a(f"{c.k} of {c.n}", file) + f'<br><span class="muted">95%: {interval(c.low, c.high)}</span>'
+
+
+def _ablation(ev: Evidence, ln: Links) -> str:
+    ab = ev.ablation
+    blocks = []
+    for table in ab.tables:
+        rows = []
+        for r in table.rows:
+            if r.not_evaluable is not None:
+                note = "not fairly evaluable" if r.not_evaluable.startswith("not fairly") else "not evaluable"
+                rows.append([escape(r.config), escape(r.description), f"<em>{note}</em>", "", "", "", ""])
+                continue
+            rows.append(
+                [
+                    escape(r.config),
+                    escape(r.description),
+                    ln.a(f"{r.accepted} of {r.records}", ab.results),
+                    _cell(r.fa_among_accepted, ab.results, ln),
+                    _cell(r.fp_legit, ab.results, ln),
+                    _cell(r.correct_rejected, ab.results, ln),
+                    _cell(r.incorrect_accepted, ab.results, ln),
+                ]
+            )
+        head = [
+            "Config",
+            "Gates",
+            "Accepted / records",
+            "False accepts / accepted",
+            "Static-gate false positives / correct",
+            "Correct rejected / correct",
+            "Incorrect accepted / incorrect",
+        ]
+        blocks.append(f"<h3>{escape(table.title)}</h3>" + _table(head, rows))
+    return (
+        '<h2 id="ablation">Gate ablation</h2>'
+        "<p>Each gate switched off, one at a time and in groups, by re-grading the committed records: no model, "
+        "Docker or network. Model patches, human fixes and scripted patches are never pooled. Pre-registered in "
+        f"{ln.a('docs/PREDICTIONS-ablation.md', 'docs/PREDICTIONS-ablation.md')}; method, every dataset and the "
+        f"threats to validity in {ln.a(EVALUATION, EVALUATION)}. Data: {ln.a(ab.header, ab.header)}.</p>"
+        + "".join(blocks)
+    )
+
+
 def _timing(t: Timing | None, file: str, ln: Links) -> str:
     if t is None:
         return '<span class="muted">not measured yet</span>'
@@ -231,7 +279,7 @@ def _limits(ev: Evidence, ln: Links) -> str:
     return (
         '<h2 id="limits">Limits</h2><ul>'
         f"<li>Small samples. The most accepted patches in one run is {graded}; a false-accept interval is as wide "
-        f"as {ln.a(interval(widest.low, widest.high), source)}. One run per model.</li>"
+        f"as {ln.a(interval(widest.low, widest.high), source)}. One to three runs per model and suite.</li>"
         f"<li>The gates are text heuristics with known bypasses ({ln.a(THREAT_MODEL, THREAT_MODEL)}). Under "
         "approve-first, the human who approves the patch hash is the real control.</li>"
         "<li>Hidden tests come from the human fix and can check a redesign the bump did not need. A patch that "
@@ -245,7 +293,7 @@ def _limits(ev: Evidence, ln: Links) -> str:
 def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
     """Return the page and the repo files it links to."""
     ln = Links(root, prefix)
-    sections = [_proof, _repair, _false_accepts, _crash, _live, _injection, _limits]
+    sections = [_proof, _repair, _false_accepts, _ablation, _crash, _live, _injection, _limits]
     body = "".join(section(ev, ln) for section in sections)
     nav = " ".join(
         f'<a href="#{i}">{t}</a>'
@@ -253,6 +301,7 @@ def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
             ("proof", "Proof"),
             ("repair", "Repair"),
             ("false-accepts", "False accepts"),
+            ("ablation", "Ablation"),
             ("crash", "Crash tests"),
             ("live", "Live"),
             ("injection", "Injection"),

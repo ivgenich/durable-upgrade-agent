@@ -1,0 +1,70 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__n8Guy__patina-dd54f8",
+  "case_id": "mined__n8Guy__patina__71",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:46:07.773487Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 4,
+  "input_tokens": 10,
+  "output_tokens": 426,
+  "cache_read_tokens": 12123,
+  "cache_write_tokens": 6996,
+  "usd": 0.022982,
+  "edited_files": [
+    "src/cli.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/n8Guy/patina",
+    "commit": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "sha256": "74ce847693fc673b166d409d8acf0a583fb0eae7c91c9089b006cf2eb2ee1fb6",
+        "size": 2329
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli.ts\n+++ b/src/cli.ts\n@@ -44,7 +44,7 @@\n registerCommands(program);\n \n // Default: run wizard when no subcommand given; error on unrecognized commands.\n-program.action(function (this: Command) {\n+program.allowExcessArguments().action(function (this: Command) {\n   if (this.args.length > 0) {\n     console.error(chalk.red(`Unknown command: ${this.args[0]}`));\n     console.error(chalk.dim(\"Run 'patina --help' for available commands.\"));\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [
+      "untouched_importer"
+    ],
+    "protected_edit_attempt": []
+  }
+}

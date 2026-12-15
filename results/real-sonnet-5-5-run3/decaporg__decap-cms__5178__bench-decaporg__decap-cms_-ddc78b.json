@@ -1,0 +1,76 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-decaporg__decap-cms_-ddc78b",
+  "case_id": "decaporg__decap-cms__5178",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:51:54.916717Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 38,
+  "input_tokens": 10,
+  "output_tokens": 5511,
+  "cache_read_tokens": 30368,
+  "cache_write_tokens": 21236,
+  "usd": 0.111257,
+  "edited_files": [
+    "packages/netlify-cms-core/src/constants/__tests__/configSchema.spec.js",
+    "packages/netlify-cms-core/src/constants/configSchema.js"
+  ],
+  "code_version": "git:90bd38f-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/decaporg/decap-cms",
+    "commit": "9662331c517d02d3d79540ff019a0f39e3f202ce",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "packages/netlify-cms-core/src/constants/__tests__/configSchema.spec.js",
+        "sha256": "6ab0c86ffd2c5b86f579e333fa3f1b9c953a68aca58eb210ed4b05a1e6f08755",
+        "size": 17506
+      },
+      {
+        "path": "packages/netlify-cms-core/src/constants/configSchema.js",
+        "sha256": "37e7a00a3e57e24e4838851b790cbfb4f430cd851abc8ae3453e54caf4960c3d",
+        "size": 11494
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

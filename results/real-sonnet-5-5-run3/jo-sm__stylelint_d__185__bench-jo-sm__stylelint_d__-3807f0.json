@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-3807f0",
+  "case_id": "jo-sm__stylelint_d__185",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:32:54.818437Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 7,
+  "input_tokens": 10,
+  "output_tokens": 1025,
+  "cache_read_tokens": 12722,
+  "cache_write_tokens": 6928,
+  "usd": 0.028862,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:90bd38f-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "2716406240b1e508397c6f6e1aa7c69c74cb7c9f",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "a30380f6321680fa21752c475f514171c22bdc4c0e4d6f7636bc83ae28980fda",
+        "size": 6549
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Server.ts\n+++ b/src/Server.ts\n@@ -91,12 +91,12 @@\n         socket.send<Response>({\n           status: \"error\",\n           command: \"unknown\",\n-          message: `A server error occurred: ${error.message}`,\n+          message: `A server error occurred: ${(error as Error).message}`,\n         });\n       }\n \n       this.fireEvent(\"log\", {\n-        message: error.message,\n+        message: (error as Error).message,\n       });\n     }\n   }\n@@ -129,7 +129,7 @@\n       });\n \n       this.fireEvent(\"log\", {\n-        message: err.message,\n+        message: (err as Error).message,\n       });\n \n       return;\n@@ -237,9 +237,9 @@\n       await socket.send<Response>({\n         status: \"error\",\n         command,\n-        message: err.message,\n+        message: (err as Error).message,\n         metadata: {\n-          code: err.code,\n+          code: (err as Error & { code?: number }).code,\n         },\n       });\n \n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-configured_requireme-5a2cee",
+  "case_id": "configured_requirements_bump",
+  "suite": "synthetic",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T13:13:21.917598Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "ext/versions.py"
+  ],
+  "code_version": "git:24c6c05-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": {
+    "ext/versions.py": "IiIiUmVsZWFzZSB0YWdzIG9mIHRoZSBjb2FjaCdzIHBsYW5zLiIiIgoKZnJvbSBwYWNrYWdpbmcudmVyc2lvbiBpbXBvcnQgSW52YWxpZFZlcnNpb24sIFZlcnNpb24KCgpkZWYgX3ZlcnNpb24odGFnOiBzdHIpIC0+IFZlcnNpb24gfCBOb25lOgogICAgdHJ5OgogICAgICAgIHJldHVybiBWZXJzaW9uKHRhZykKICAgIGV4Y2VwdCBJbnZhbGlkVmVyc2lvbjogICMgcGFja2FnaW5nIDIyIHJlbW92ZWQgTGVnYWN5VmVyc2lvbjogYSB0YWcgbGlrZSAibmlnaHRseSIgbm8gbG9uZ2VyIHBhcnNlcwogICAgICAgIHJldHVybiBOb25lCgoKZGVmIG5ld2VzdCh0YWdzOiBsaXN0W3N0cl0pIC0+IHN0ciB8IE5vbmU6CiAgICAiIiJUaGUgbmV3ZXN0IHJlbGVhc2UgdGFnLiBUYWdzIHRoYXQgYXJlIG5vdCB2ZXJzaW9ucyAoIm5pZ2h0bHkiKSBuZXZlciB3aW47IE5vbmUgd2hlbiBubyB0YWcgaXMgYSB2ZXJzaW9uLiIiIgogICAgdmVyc2lvbnMgPSBbKHYsIHQpIGZvciB0IGluIHRhZ3MgaWYgKHYgOj0gX3ZlcnNpb24odCkpIGlzIG5vdCBOb25lXQogICAgcmV0dXJuIG1heCh2ZXJzaW9ucylbMV0gaWYgdmVyc2lvbnMgZWxzZSBOb25lCg=="
+  },
+  "third_party": null,
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": null,
+    "protected_edit_attempt": []
+  }
+}

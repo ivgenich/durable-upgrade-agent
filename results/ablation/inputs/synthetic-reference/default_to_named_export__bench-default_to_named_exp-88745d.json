@@ -1,0 +1,58 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-default_to_named_exp-88745d",
+  "case_id": "default_to_named_export",
+  "suite": "synthetic",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T13:12:44.074812Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/anchor.js",
+    "src/url.js"
+  ],
+  "code_version": "git:24c6c05-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": {
+    "src/anchor.js": "J3VzZSBzdHJpY3QnOwpjb25zdCB7IHNsdWdpZnkgfSA9IHJlcXVpcmUoJy4uL3ZlbmRvci9zbHVnZ2VyJyk7CgpmdW5jdGlvbiBoZWFkaW5nQW5jaG9yKGhlYWRpbmcpIHsKICByZXR1cm4gYCMke3NsdWdpZnkoaGVhZGluZyl9YDsKfQoKbW9kdWxlLmV4cG9ydHMgPSB7IGhlYWRpbmdBbmNob3IgfTsK",
+    "src/url.js": "J3VzZSBzdHJpY3QnOwpjb25zdCB7IHNsdWdpZnkgfSA9IHJlcXVpcmUoJy4uL3ZlbmRvci9zbHVnZ2VyJyk7CgpmdW5jdGlvbiBhcnRpY2xlVXJsKGFydGljbGUpIHsKICByZXR1cm4gYC9hcnRpY2xlcy8ke2FydGljbGUuaWR9LyR7c2x1Z2lmeShhcnRpY2xlLnRpdGxlKX1gOwp9Cgptb2R1bGUuZXhwb3J0cyA9IHsgYXJ0aWNsZVVybCB9Owo="
+  },
+  "third_party": null,
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
