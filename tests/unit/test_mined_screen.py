@@ -264,3 +264,17 @@ def test_anchor_refusals(commits: tuple[tuple[str, str, tuple[str, ...]], ...], 
     got = anchor(_pr(*(_commit(*c) for c in commits)))
     assert isinstance(got, str)
     assert got.startswith(reason)
+
+
+def test_gh_reads_headers_and_honours_retry_after() -> None:
+    from ddra.bench.real.mined.gh import backoff_s, split_response
+
+    headers, body = split_response('HTTP/2.0 403 Forbidden\r\nRetry-After: 42\r\nX-Foo: a:b\r\n\r\n{"message": "x"}')
+    assert headers == {"retry-after": "42", "x-foo": "a:b"}
+    assert body == '{"message": "x"}'
+    assert split_response('{"a": 1}') == ({}, '{"a": 1}')
+    assert backoff_s(headers, 0, True, 0.0) == 42.0
+    reset = {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1100"}
+    assert backoff_s(reset, 0, True, 1000.0) == 101.0
+    assert backoff_s({}, 2, True, 0.0) == 240.0
+    assert backoff_s({}, 0, False, 0.0) == 5.0

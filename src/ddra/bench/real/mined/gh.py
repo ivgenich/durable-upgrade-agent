@@ -38,6 +38,32 @@ def cache_key(kind: str, request: str, variables: dict[str, Any] | None = None) 
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+_HEAD_END = re.compile(r"\r?\n\r?\n")
+
+
+def split_response(stdout: str) -> tuple[dict[str, str], str]:
+    """`gh api --include` output -> (lower-cased headers, body)."""
+    if not stdout.startswith("HTTP/"):
+        return {}, stdout
+    parts = _HEAD_END.split(stdout, maxsplit=1)
+    head, body = parts[0], parts[1] if len(parts) > 1 else ""
+    headers = {}
+    for line in head.splitlines()[1:]:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return headers, body
+
+
+def backoff_s(headers: dict[str, str], attempt: int, rate_limited: bool, now: float) -> float:
+    """How long to wait before a retry: GitHub's Retry-After, else its rate-limit reset time when the remaining
+    allowance is 0, else 60 s doubling per attempt for a secondary rate limit, else 5 s (a 5xx)."""
+    if (after := headers.get("retry-after", "")).isdigit():
+        return float(after)
+    if headers.get("x-ratelimit-remaining") == "0" and headers.get("x-ratelimit-reset", "").isdigit():
+        return max(1.0, float(headers["x-ratelimit-reset"]) - now + 1)
+    return 60.0 * 2**attempt if rate_limited else 5.0
+
+
 def _partial_graphql(stdout: str) -> bool:
     """GraphQL answered with data and per-field errors (e.g. one PR of a batch does not exist): keep the data."""
     try:
@@ -83,14 +109,15 @@ class Gh:
             self._pace(argv)
             self.calls += 1
             proc = subprocess.run(  # noqa: S603 - argv list, no shell
-                [gh, *argv], capture_output=True, text=True, timeout=GH_TIMEOUT_S
+                [gh, argv[0], "--include", *argv[1:]], capture_output=True, text=True, timeout=GH_TIMEOUT_S
             )
-            if proc.returncode == 0 or _partial_graphql(proc.stdout):
-                return proc.stdout
-            last = (proc.stderr or proc.stdout).strip()[-500:]
+            headers, body = split_response(proc.stdout)
+            if proc.returncode == 0 or _partial_graphql(body):
+                return body
+            last = (proc.stderr or body).strip()[-500:]
             if "HTTP 404" in last or "HTTP 422" in last:
                 raise NotFoundError(last)
-            wait = 120 * (attempt + 1) if "rate limit" in last.lower() else 5
+            wait = backoff_s(headers, attempt, "rate limit" in last.lower(), time.time())
             what = next((a for a in argv[1:] if "/" in a), argv[1])[:60]
             print(f"gh {what}: {last[:120]!r}; retry in {wait}s", file=sys.stderr, flush=True)
             time.sleep(wait)
