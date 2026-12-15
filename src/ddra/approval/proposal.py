@@ -1,4 +1,4 @@
-"""The proposal comment: the patch as a diff plus its hash, posted exactly once per (run, patch)."""
+"""The proposal comment: the patch as a diff plus its hash, found or posted once per (run, patch), never blind."""
 
 import re
 from typing import Any
@@ -18,6 +18,8 @@ def marker(run_id: str, patch_sha256: str) -> str:
 
 
 MAX_SUMMARY_CHARS = 1_500
+COMMENT_MAX_CHARS = 65_536  # GitHub rejects a longer comment body
+_CUT = "\n... (cut to fit GitHub's comment limit)"
 
 
 def _fence(text: str) -> str:
@@ -51,7 +53,8 @@ def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "",
         "",
         f"    /ddra approve {short}",
         "",
-        "Reply `/ddra reject` to stop this run. An approval counts only for this hash and the current PR head.",
+        "Reply `/ddra reject` to stop this run before it is approved."
+        " An approval counts only for this hash and the current PR head.",
         "",
         *([f"**Note:** {notice}", ""] if notice else []),  # our own text (verification.outcomes), never the model's
         "#### Patch (exactly what would be pushed)",
@@ -59,13 +62,22 @@ def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "",
         *fenced_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again
     ]
     if summary.strip():
-        lines += [
-            "",
-            "#### The agent's own summary (model-written, unverified; the patch above is what counts)",
-            "",
-            *fenced_block(_summary(summary) + visible(summary_scope.note(summary, diff_text)), "text"),
-        ]
+        head = ["", "#### The agent's own summary (model-written, unverified; the patch above is what counts)", ""]
+        text = _summary(summary) + visible(summary_scope.note(summary, diff_text))
+        room = COMMENT_MAX_CHARS - len("\n".join(lines + head)) - 2  # the joining newline and the final one
+        lines += head + _fitted_block(text, "text", room)
     return "\n".join(lines) + "\n"
+
+
+def _fitted_block(text: str, info: str, room: int) -> list[str]:
+    """fenced_block(text), with the text cut so the block takes at most `room` characters (R1-05: a long list of
+    changed files in the summary note could push the body past GitHub's limit, and the post would fail)."""
+    block = fenced_block(text, info)
+    over = len("\n".join(block)) - room
+    if over <= 0:
+        return block
+    keep = max(0, len(text) - over - len(_CUT) - 16)  # 16: room for a longer fence on each side
+    return fenced_block(text[:keep] + _CUT, info)
 
 
 def find_proposal(
