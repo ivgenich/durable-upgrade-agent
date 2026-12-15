@@ -2,8 +2,8 @@
 
 Scope: Release 2 of durable-upgrade-agent. The service takes a failing Dependabot or Renovate pull request for an
 npm, yarn v1 or Python (pip or uv) project, repairs the project code in a container, verifies the fix outside the
-model, proposes the patch in a PR comment, pushes at most one commit on the branch per approval after a writer
-approves its hash, waits for CI and a human review, and never merges.
+model, proposes the patch in a PR comment, by default (`approve_first`) pushes at most one commit on the branch per
+approval after a writer approves its hash (the opt-in `auto` policy pushes without an approval), waits for CI and a human review, and never merges.
 
 Measurements cited here are from [`spike/RESULTS.md`](../spike/RESULTS.md) and the live record
 [`results/live/ddra-scratch-pr1.json`](../results/live/ddra-scratch-pr1.json).

@@ -1,7 +1,7 @@
 [project]
 name = "durable-upgrade-agent"
 version = "0.1.0"
-description = "Repairs failing dependency-upgrade pull requests in a sandbox, pushes at most one commit per approval after a human approves the patch hash, never merges."
+description = "Repairs failing dependency-upgrade pull requests in a sandbox, by default pushes at most one commit per approval after a human approves the patch hash (the auto policy pushes without approval), never merges."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"

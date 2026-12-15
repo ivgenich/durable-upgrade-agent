@@ -42,12 +42,18 @@
  "model_patches": {
   "at_run_time": {
    "accepted": 44,
+   "cases_with_a_false_accept": 4,
    "correct_rejected": {
     "hi": 0.542,
     "k": 24,
     "lo": 0.2963,
     "n": 58,
     "value": 0.4138
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 17,
+    "tests": 0
    },
    "fa_among_accepted": {
     "hi": 0.3699,
@@ -268,12 +274,18 @@
   "records": 90,
   "today": {
    "accepted": 58,
+   "cases_with_a_false_accept": 3,
    "correct_rejected": {
     "hi": 0.2288,
     "k": 7,
     "lo": 0.0597,
     "n": 58,
     "value": 0.1207
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 0,
+    "tests": 0
    },
    "fa_among_accepted": {
     "hi": 0.2288,

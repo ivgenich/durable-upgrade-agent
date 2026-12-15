@@ -24,7 +24,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.bench.ablation import recheck
+from ddra.bench.ablation import gate_map, recheck
 from ddra.bench.ablation.cases import Attempt, case_level
 from ddra.bench.ablation.configs import BY_ID, C0
 from ddra.bench.ablation.datasets import BY_NAME, GROUPS
@@ -79,6 +79,24 @@ def _metrics(items: list[Item]) -> dict[str, object]:
     cl = case_level(Attempt(i.case_id, accepted(i, enabled) is True, i.label == "incorrect") for i in items if i.patch)
     out["accepted"] = sum(1 for i in items if accepted(i, enabled) is True)
     out["fa_among_accepted_case_bootstrap"] = [round(cl.ratio_interval[0], 4), round(cl.ratio_interval[1], 4)]
+    out["cases_with_a_false_accept"] = cl.cases_wrong_any
+    out["correct_rejected_why"] = _why_rejected([i for i in items if i.label == "correct"], enabled)
+    return out
+
+
+def _why_rejected(correct: list[Item], enabled: frozenset[str]) -> dict[str, int]:
+    """Why each correct patch is rejected: a static gate fired, else the tests, else the agent did not finish."""
+    out = {"static_gate": 0, "tests": 0, "agent_did_not_finish": 0}
+    for i in correct:
+        if accepted(i, enabled) is True:
+            continue
+        fired = set(fired_gates(i)) & enabled
+        if fired & gate_map.STATIC_GATES:
+            out["static_gate"] += 1
+        elif fired & gate_map.TEST_GATES:
+            out["tests"] += 1
+        else:
+            out["agent_did_not_finish"] += 1
     return out
 
 

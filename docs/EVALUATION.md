@@ -777,7 +777,10 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
   model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
-- **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`
-  (real-reference-run1, real-reference-run3, the synthetic LangGraph run, and the injection model runs 2), so the
-  exact code that produced them is not in git. Synthetic Sonnet runs 1 and 2 record no code version.
+- **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`, so the exact
+  code that produced them is not in git. This includes the paid runs behind the headline: real Sonnet run 2
+  (`git:72efad4-dirty`), run 3 (26 records `git:90bd38f-dirty`, 4 records `git:258ee47-dirty`) and run 4
+  (`git:258ee47-dirty`). Also real-reference-run1, real-reference-run3, the synthetic LangGraph run and the
+  injection model runs 2. Real Sonnet run 1 is clean (`git:ebe3b91`). Synthetic Sonnet runs 1 and 2 record no code
+  version, and synthetic run 3 records only a hash of the tree (`sha256:53a69b1089e7432a`), not a commit.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

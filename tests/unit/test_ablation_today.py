@@ -24,6 +24,10 @@ def test_committed_file_says_in_sample_and_keeps_run_time_numbers() -> None:
     assert (now["correct_rejected"]["k"], now["correct_rejected"]["n"]) == (7, 58)
     assert (now["incorrect_accepted"]["k"], now["incorrect_accepted"]["n"]) == (7, 12)
     assert (now["fa_among_accepted"]["k"], now["fa_among_accepted"]["n"]) == (7, 58)
+    # No static gate stops a correct model patch today: the 7 left are runs where the agent did not finish.
+    assert now["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 0, "tests": 0}
+    assert then["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 17, "tests": 0}
+    assert (then["cases_with_a_false_accept"], now["cases_with_a_false_accept"]) == (4, 3)
     # Every record that changed is listed, and the list adds up to the change in accepted patches.
     gained = sum(1 for c in m["changed"] if c["today"] and not c["at_run_time"])
     lost = sum(1 for c in m["changed"] if c["at_run_time"] and not c["today"])

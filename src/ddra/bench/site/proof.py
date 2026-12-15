@@ -11,7 +11,7 @@ from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
-from ddra.bench.site.today import Rate
+from ddra.bench.site.today import Rate, Side
 from ddra.bench.stats import wilson
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 
@@ -103,14 +103,42 @@ def _headline(ev: Evidence) -> ProofItem:
         "having a false accept, this interval is approximate). "
         f"Per case: {c.cases_wrong_any} of the {c.cases_accepted_any} cases with an accepted patch had a wrong one "
         f"(95% interval {interval(*c.cases_wrong_interval)}), {c.cases_wrong_all} of them in all {c.runs} runs."
-        + _kinds(kinds),
+        + _kinds(kinds)
+        + _dirty(ev, members),
         [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results), (_name(ANNOTATIONS), ANNOTATIONS)],
         "per-case",
     )
 
 
-def _arrow(before: Rate, after: Rate) -> str:
-    return f"{before.k} of {before.n} then, {after.k} of {after.n} now (95% interval {interval(after.low, after.high)})"
+def _dirty(ev: Evidence, members: tuple[str, ...]) -> str:
+    """A sentence naming the code versions when any run ran from a tree with uncommitted changes."""
+    versions = sorted(
+        {rec.code_version or "unknown" for run in ev.runs if run.name in members for _, rec in run.records}
+    )
+    if not any(v.endswith("-dirty") for v in versions):
+        return ""
+    return (
+        " These runs ran from trees with uncommitted changes (code versions "
+        + ", ".join(f"`{v}`" for v in versions)
+        + "), so the exact code behind them is not in git."
+    )
+
+
+def _arrow(before: Rate, after: Rate, note: str = "") -> str:
+    return (
+        f"{before.k} of {before.n} then, {after.k} of {after.n} now "
+        f"(95% interval {interval(after.low, after.high)}{note})"
+    )
+
+
+def _still_rejected(now: Side) -> str:
+    why = now.correct_rejected_why
+    k, static = now.correct_rejected.k, why.get("static_gate", 0)
+    if not k:
+        return ""
+    if static == 0 and why.get("agent_did_not_finish", 0) == k:
+        return f"; all {k}: the agent did not finish, and no static gate stops a correct model patch now"
+    return f"; {static} of {k} stopped by a static gate"
 
 
 def _today(ev: Evidence) -> ProofItem:
@@ -126,10 +154,12 @@ def _today(ev: Evidence) -> ProofItem:
         "The line above uses the gates as they ran at the time. The gates were changed after a review that looked "
         "at these same cases, so this re-check is in-sample, not an independent measurement. "
         f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded): "
-        f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected)}; "
-        f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}; "
-        f"wrong among accepted {now.fa_among_accepted.k} of {now.fa_among_accepted.n} "
-        f"(95% interval {interval(*now.fa_case_bootstrap)}, case-level bootstrap). "
+        f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected, _still_rejected(now))}; "
+        f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}. These two intervals "
+        "(Wilson) treat every attempt as independent; the 3 runs repeat the same cases, so they are too narrow. "
+        f"Wrong among accepted: {now.fa_among_accepted.k} of {now.fa_among_accepted.n} "
+        f"(95% interval {interval(*now.fa_case_bootstrap)}, case-level bootstrap; with only "
+        f"{now.cases_with_a_false_accept} cases having a false accept, this interval is approximate). "
         f"Human fixes stopped by the static gates: {t.human_before.k} of {t.human_before.n} with the gates at "
         f"the ablation commit ({t.human_before_code}), {t.human_today.k} of {t.human_today.n} now "
         f"(95% interval {interval(t.human_today.low, t.human_today.high)})." + kept,

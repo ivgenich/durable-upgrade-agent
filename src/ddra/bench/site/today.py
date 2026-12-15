@@ -24,6 +24,8 @@ class Side:
     incorrect_accepted: Rate
     fa_among_accepted: Rate
     fa_case_bootstrap: tuple[float, float]
+    cases_with_a_false_accept: int
+    correct_rejected_why: dict[str, int]  # static_gate, tests, agent_did_not_finish
 
 
 @dataclass(frozen=True)
@@ -58,11 +60,19 @@ def _side(data: dict[str, object]) -> Side:
     boot = data.get("fa_among_accepted_case_bootstrap")
     if not (isinstance(boot, list) and len(boot) == 2 and all(isinstance(x, int | float) for x in boot)):
         raise SiteSourceError(f"{TODAY}: fa_among_accepted_case_bootstrap must be two numbers")
+    cases = data.get("cases_with_a_false_accept")
+    why = data.get("correct_rejected_why")
+    if not isinstance(cases, int):
+        raise SiteSourceError(f"{TODAY}: cases_with_a_false_accept must be an integer")
+    if not (isinstance(why, dict) and all(isinstance(v, int) for v in why.values())):
+        raise SiteSourceError(f"{TODAY}: correct_rejected_why must map reasons to counts")
     return Side(
         _rate(data, "correct_rejected"),
         _rate(data, "incorrect_accepted"),
         _rate(data, "fa_among_accepted"),
         (float(boot[0]), float(boot[1])),
+        cases,
+        {str(k): int(v) for k, v in why.items()},
     )
 
 

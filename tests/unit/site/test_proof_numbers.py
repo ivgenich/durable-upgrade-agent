@@ -144,13 +144,32 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
     title, text = items[1]
     assert title == "The same patches under today's gates (in-sample)"
     assert "in-sample, not an independent measurement" in text
-    assert "correct patches rejected 24 of 58 then, 7 of 58 now (95% interval 0.06 to 0.23)" in text
+    assert "correct patches rejected 24 of 58 then, 7 of 58 now (95% interval 0.06 to 0.23; all 7:" in text
+    assert "no static gate stops a correct model patch now" in text
     assert "wrong patches accepted 10 of 12 then, 7 of 12 now (95% interval 0.32 to 0.81)" in text
-    assert "wrong among accepted 7 of 58 (95% interval 0.00 to 0.27, case-level bootstrap)" in text
+    assert "These two intervals (Wilson) treat every attempt as independent" in text
+    assert "Wrong among accepted: 7 of 58 (95% interval 0.00 to 0.27, case-level bootstrap; with only 3 cases" in text
+    assert "this interval is approximate" in text
     assert (
         "10 of 30 with the gates at the ablation commit (git:75498e7), 4 of 30 now (95% interval 0.05 to 0.30)" in text
     )
     assert "6 of the 90 records keep no patch body" in text
+
+
+def test_headline_names_the_dirty_code_versions() -> None:
+    text = _items()["Why a human approves patches"]
+    assert "ran from trees with uncommitted changes" in text
+    for v in ("git:72efad4-dirty", "git:90bd38f-dirty", "git:258ee47-dirty"):
+        assert v in text
+
+
+def test_today_line_counts_static_gate_rejections(repo: Path) -> None:
+    rel = repo / "results/ablation/today-gates.json"
+    data = json.loads(rel.read_text(encoding="utf-8"))
+    data["model_patches"]["today"]["correct_rejected_why"] = {"static_gate": 2, "tests": 0, "agent_did_not_finish": 5}
+    rel.write_text(json.dumps(data), encoding="utf-8")
+    text = {i.title: i.text for i in proof_items(collect(repo))}["The same patches under today's gates (in-sample)"]
+    assert "0.23; 2 of 7 stopped by a static gate)" in text
 
 
 def test_today_file_must_agree_with_the_ablation(repo: Path) -> None:
