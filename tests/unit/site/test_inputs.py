@@ -151,7 +151,7 @@ def test_new_scripted_run_is_shown_but_does_not_replace_the_headline(repo: Path)
 def test_live_pr_counts_only_with_an_approval_on_record(repo: Path) -> None:
     def count() -> int:
         item = next(i for i in proof_items(collect(repo)) if i.title == "Real repair with human approval")
-        m = re.match(r"(\d+) real", item.text)
+        m = re.match(r"(\d+) Dependabot", item.text)
         assert m
         return int(m.group(1))
 

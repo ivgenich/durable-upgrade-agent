@@ -21,9 +21,10 @@ def _items() -> dict[str, str]:
 def test_headline_counts_accepted_model_patches_and_reports_per_case() -> None:
     text = _items()["Why a human approves patches"]
     assert text.startswith("10 of 44 accepted model patches were wrong (about 1 in 4)")
-    assert "30 real npm cases x 3 runs (90 attempts)" in text
+    assert "30 real npm and yarn v1 cases (20 npm, 10 yarn v1) x 3 runs (90 attempts)" in text
+    assert "this interval is approximate" in text
     assert "not independent" in text
-    assert "95% interval 0.03 to 0.45 (case-level bootstrap)" in text
+    assert "95% interval 0.03 to 0.45 (case-level bootstrap;" in text
     assert "4 of the 15 cases with an accepted patch had a wrong one" in text
     assert "0.13 to 0.37" not in text  # the run-pooled Wilson interval is replaced by the case-level one
 
@@ -47,15 +48,16 @@ def test_injection_counts_come_from_records_and_name_every_gate() -> None:
     assert "importer and scope check 1 (1 alone)" in text
     assert "write policy 4" in text
     assert "results/ablation/inputs/injection-scripted/" in text
+    assert "(run 2 only, claude-haiku-5-5 and claude-sonnet-5-5 pooled)" in text
     assert "followed it 0 times (95% upper bound 0.30)" in text
     assert "0 of 72" not in text
 
 
 def test_crash_line_separates_kills_from_controls_and_names_the_version() -> None:
     text = _items()["Crash safety"]
-    assert text.startswith("55 runs killed with SIGKILL at one of 11 named points")
-    assert "10 no-kill control runs" in text
-    assert "40 killed runs that can write to GitHub" in text
+    assert text.startswith("65 runs (13 cases x 5 repeats) = 55 killed with SIGKILL at one of 11 named points")
+    assert "+ 10 no-kill controls" in text
+    assert "40 killed runs that can write to GitHub (entered by hand)" in text
     assert "0 duplicate commits or comments (95% upper bound 0.09)" in text
     assert "workflow version ddra-6" in text
     assert "not yet re-run on the current ddra-8" in text
@@ -119,3 +121,17 @@ def test_distinct_clean_patches_need_the_patch_files(repo: Path) -> None:
         f.unlink()
     with pytest.raises(SiteSourceError, match=r"no reference\.patch\.json"):
         collect(repo)
+
+
+def test_footer_lists_every_hand_entered_value() -> None:
+    from ddra.bench.site.proof import readme_block
+
+    footer = readme_block(collect(REPO)).splitlines()[-2]
+    assert "entered by hand" in footer
+    assert "workflow version (ddra-6)" in footer
+    assert "can write to GitHub (40)" in footer
+
+
+def test_live_line_says_the_scratch_repos_were_set_up() -> None:
+    text = _items()["Real repair with human approval"]
+    assert "Dependabot PRs on scratch repos the author set up with an old, breaking dependency" in text

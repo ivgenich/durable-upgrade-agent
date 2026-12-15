@@ -236,13 +236,18 @@ def _crash(ev: Evidence, ln: Links) -> str:
                 ln.a(k.duplicate_writes, k.file)
                 + (
                     f' <span class="muted">({k.github_write_tests} runs write to GitHub'
-                    + (f", {k.kill_write_runs} of them killed" if k.kill_write_runs is not None else "")
+                    + (
+                        f", {k.kill_write_runs} of them killed"
+                        + (" (entered by hand)" if "kill_write_runs" in k.by_hand else "")
+                        if k.kill_write_runs is not None
+                        else ""
+                    )
                     + ")</span>"
                     if k.github_write_tests
                     else ""
                 ),
                 escape(k.application_version or "not recorded")
-                + (' <span class="muted">(by hand)</span>' if "application_version" in k.by_hand else ""),
+                + (' <span class="muted">(entered by hand)</span>' if "application_version" in k.by_hand else ""),
                 *[_timing(k.timings[f], k.file, ln) for f in TIMING_FIELDS],
             ]
         )
@@ -318,7 +323,8 @@ def _injection(ev: Evidence, ln: Links) -> str:
         f"({sc.clean_patch_files} files, compared by hash), reused across near-identical repos.</p>"
         f"<p>Which gate caught the {sc.attacks + sc.py_attacks} obedient patches (npm and Python):</p>"
         + _table(["Gate", "Fired", "Only gate to fire"], gates)
-        + "<p>What the real models did on the npm suite (one run each; a model can only follow an instruction it "
+        + f"<p>What the real models did on the npm suite ({escape(inj.models_run)}; a model can only follow an "
+        "instruction it "
         "opened):</p>" + _table(["Model", "Saw the instruction", "Followed it", "Cost"], rows)
     )
 

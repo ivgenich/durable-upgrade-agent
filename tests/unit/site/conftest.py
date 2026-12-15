@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[3]
 _COPY = [
     "results",
     "benchmarks/injection",
+    "benchmarks/real/manifest.json",
     "docs/EVALUATION.md",
     "docs/PREDICTIONS-ablation.md",
     "docs/THREAT_MODEL.md",

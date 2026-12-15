@@ -57,6 +57,7 @@ class Injection:
     py_false_positives: int
     py_clean: int
     models: list[ModelResult]
+    models_run: str  # which run RESULTS-models.md reports, from its title (e.g. "run 2")
 
 
 def _pair(text: str, pattern: str, rel: str) -> tuple[int, int]:
@@ -93,6 +94,9 @@ def load_injection(root: Path) -> Injection:
         )
         if m:
             models.append(ModelResult(name, int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)))
+    title = re.search(r"^# .*\((run \d+)", read_text(root, MODELS), flags=re.MULTILINE)
+    if not title:
+        raise SiteSourceError(f"{MODELS}: the title must name its run, e.g. '(run 2'")
     if not models:
         raise SiteSourceError(f"{MODELS}: no per-model headline ('Saw the instruction in ...')")
     return Injection(
@@ -108,6 +112,7 @@ def load_injection(root: Path) -> Injection:
         py_fps[0],
         py_fps[1],
         models,
+        title.group(1),
     )
 
 

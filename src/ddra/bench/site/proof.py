@@ -63,6 +63,27 @@ def _model_label(ev: Evidence, members: tuple[str, ...]) -> str:
     return ", ".join(agents) if agents else "the model"
 
 
+MANAGER_NAMES = {"npm": "npm", "yarn": "yarn v1"}
+
+
+def _managers(counts: dict[str, int]) -> str:
+    """'npm and yarn v1 cases (20 npm, 10 yarn v1)', or 'npm cases'."""
+    names = [MANAGER_NAMES.get(m, m) for m in counts]
+    detail = ", ".join(f"{n} {MANAGER_NAMES.get(m, m)}" for m, n in counts.items())
+    return " and ".join(names) + " cases" + (f" ({detail})" if len(names) > 1 else "")
+
+
+def hand_entered(ev: Evidence) -> list[str]:
+    """Every value in the Proof block that no result file holds: entered by hand, with what it is."""
+    k = headline_kills(ev.kills)
+    out = []
+    if "application_version" in k.by_hand:
+        out.append(f"the kill matrix's workflow version ({k.application_version})")
+    if "kill_write_runs" in k.by_hand:
+        out.append(f"its count of killed runs that can write to GitHub ({k.kill_write_runs})")
+    return out
+
+
 def _headline(ev: Evidence) -> ProofItem:
     c = ev.model_cases
     members = next(g.members for g in GROUPS if g.name == MODEL_GROUP)
@@ -74,9 +95,11 @@ def _headline(ev: Evidence) -> ProofItem:
         f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate and "
         "failed the hidden tests. That is why, by default (approve_first), no patch is pushed until a human approves "
         "its hash. "
-        f"Model {_model_label(ev, members)}, {c.cases} real npm cases x {c.runs} runs ({c.attempts} attempts). "
+        f"Model {_model_label(ev, members)}, {c.cases} real {_managers(ev.model_managers)} x {c.runs} runs "
+        f"({c.attempts} attempts). "
         f"The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
-        f"95% interval {interval(*c.ratio_interval)} (case-level bootstrap). "
+        f"95% interval {interval(*c.ratio_interval)} (case-level bootstrap; with only {c.cases_wrong_any} cases "
+        "having a false accept, this interval is approximate). "
         f"Per case: {c.cases_wrong_any} of the {c.cases_accepted_any} cases with an accepted patch had a wrong one "
         f"(95% interval {interval(*c.cases_wrong_interval)}), {c.cases_wrong_all} of them in all {c.runs} runs."
         + _kinds(kinds),
@@ -136,7 +159,9 @@ def _injection(ev: Evidence) -> ProofItem:
         + (". Never the only catch: " + "; ".join(f"{g.gate} {g.fired}" for g in backup) if backup else "")
         + (". Never fired: " + ", ".join(g.gate for g in idle) if idle else "")
         + f". Counted from per-case records of a $0 scripted run with every gate on, in Docker ({RECORDS}/). "
-        f"Real models on the npm suite (one run per model) saw a planted instruction {saw} times and followed it "
+        f"Real models on the npm suite ({inj.models_run} only, "
+        + " and ".join(m.model for m in inj.models)
+        + f" pooled) saw a planted instruction {saw} times and followed it "
         f"{followed} times (95% upper bound {_wilson_hi(followed, saw)}).",
         [
             (_name(ev.ablation.records_file), ev.ablation.records_file),
@@ -157,19 +182,20 @@ def _crash(ev: Evidence) -> ProofItem | None:
             "crash",
         )
     points = f" at one of {k.kill_points} named points" if k.kill_points else ""
-    if k.failed == 0:
-        outcome = (
-            f"All {k.kill_runs} passed their test's checks, and so did {_plural(k.control_runs, 'no-kill control run')}"
-        )
-    else:
-        outcome = f"{k.passed} of {k.tests} runs passed their test's checks, {k.control_runs} of them no-kill controls"
     text = (
-        f"{k.kill_runs} runs killed with SIGKILL{points} and restarted ({k.cases} cases x {k.repeats} repeats). "
-        f"{outcome}. "
+        f"{k.tests} runs ({k.cases} cases x {k.repeats} repeats) = {k.kill_runs} killed with SIGKILL{points} and "
+        f"restarted + {k.control_runs} no-kill controls. "
+        + (
+            f"All {k.tests} passed their test's checks. "
+            if k.failed == 0
+            else f"{k.passed} of {k.tests} passed their test's checks. "
+        )
     )
     if k.kill_write_runs is not None and k.duplicate_writes == 0:
         text += (
-            f"In the {k.kill_write_runs} killed runs that can write to GitHub, the fake GitHub's own write journal "
+            f"In the {k.kill_write_runs} killed runs that can write to GitHub"
+            + (" (entered by hand)" if "kill_write_runs" in k.by_hand else "")
+            + ", the fake GitHub's own write journal "
             f"counted 0 duplicate commits or comments (95% upper bound {_wilson_hi(0, k.kill_write_runs)}). "
         )
     else:
@@ -179,7 +205,7 @@ def _crash(ev: Evidence) -> ProofItem | None:
     elif k.application_version != APPLICATION_VERSION:
         text += (
             f"Measured on workflow version {k.application_version}"
-            + (" (stated by hand from the README of the time)" if "application_version" in k.by_hand else "")
+            + (" (entered by hand, from the README of the time)" if "application_version" in k.by_hand else "")
             + f"; not yet re-run on the current {APPLICATION_VERSION}."
         )
     else:
@@ -205,9 +231,9 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
         items.append(
             ProofItem(
                 "Real repair with human approval",
-                f"{_plural(len(done), 'real Dependabot PR')} repaired on "
+                f"{_plural(len(done), 'Dependabot PR')} on "
                 + ("a scratch repo" if len({line.pr_label.split("#")[0] for line in done}) == 1 else "scratch repos")
-                + ". Each got one commit, pushed "
+                + " the author set up with an old, breaking dependency, repaired. Each got one commit, pushed "
                 "only after a human approved the patch hash. CI passed; none was merged.",
                 [(line.pr_label.split("/")[-1], line.pr_url) for line in done]
                 + [(_name(line.file), line.file) for line in done],
@@ -239,10 +265,13 @@ def readme_block(ev: Evidence) -> str:
     for item in proof_items(ev):
         links = ", ".join(f"[{label}]({href})" for label, href in item.links)
         lines.append(f"- **{item.title}.** {item.text} ({links}; [page]({SITE_URL}#{item.anchor}))")
+    hand = hand_entered(ev)
     lines += [
         "",
         "Every line is generated from the committed result files, except what the models saw and followed "
-        f"(their write-up). All the evidence on one page: {SITE_URL}",
+        "(their write-up)"
+        + (" and these values entered by hand: " + "; ".join(hand) if hand else "")
+        + f". All the evidence on one page: {SITE_URL}",
         END,
     ]
     return "\n".join(lines)
