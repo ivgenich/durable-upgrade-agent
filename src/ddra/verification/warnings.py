@@ -1,19 +1,25 @@
 """Which gate findings go to the approver as a warning instead of stopping the run, and only under approve_first.
 
-Under `approve_first` a person reads the proposal and approves one patch hash before anything is pushed, so a finding
-about something the diff itself shows can be put in front of that person: a warning at the top of the proposal.
-Under `auto` nothing is read before the push, so every finding still blocks (NEEDS_HUMAN).
+The rule (user-approved, 2026-12-15): a heuristic signal must not reject a correct fix. Under `approve_first` a
+person reads the proposal and approves one patch hash before anything is pushed, so a heuristic finding is put in
+front of that person as a warning at the top of the proposal. Under `auto` nothing is read before the push, so every
+finding still blocks (NEEDS_HUMAN).
 
-Only `expected_value_changed` takes this route. The changed assertion is in the diff the approver reads, and a
-human's own fix can change an expected value too (react-element-to-jsx-string 305: the maintainer's fix did). Every
-other finding still blocks: an integrity finding means the checks that judged the patch were weakened, and the
-other non-integrity findings (size and line limits, hidden characters, out-of-scope edits, untouched importers, a
-sensitive major bump) are about code outside the diff or text a reader cannot check by eye.
+The routing table is WARN_UNDER_APPROVE_FIRST below, the one place it lives (tests/unit/test_warning_routes.py pins
+it). It warns for:
+- `expected_value_changed`: the changed assertion is in the diff the approver reads, and a human's own fix can change
+  an expected value too (react-element-to-jsx-string 305: the maintainer's fix did);
+- `untouched_importer` and `out_of_scope_edit` (security/importers.py): a guess about which files a migration
+  needs; on the DepBench human fixes they stopped correct fixes (resium 609, crowdin 700).
+Everything else blocks: integrity findings (the checks that judged the patch were weakened), risk rules and diff
+limits (size, long lines, hidden characters, a sensitive major bump), the write policy and protected edits, the
+lockfile and package.json preflight, the per-test outcome checks, and `importer_scan_incomplete` (the scan could not
+run, so there is nothing to show).
 """
 
 from typing import Any
 
-WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed"})
+WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer", "out_of_scope_edit"})
 
 
 def split(findings: list[str], where: list[dict[str, Any]], policy: str) -> tuple[list[str], list[dict[str, Any]]]:

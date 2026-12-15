@@ -17,6 +17,7 @@ from ddra.security.gates import Manifests
 from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
 from ddra.storage import evidence
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
 from ddra.workflows.db_retry import with_db
@@ -102,8 +103,9 @@ def gates_step(
     """Integrity, risk and partial-migration findings, recorded: a replay never re-reads the work folders. With a run
     id, the patch (hashes and sizes only) and the findings are kept as the run's evidence.
 
-    Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file (code, path,
-    lines), for the proposal warning (verification.warnings). Whether a finding blocks is the workflow's call."""
+    Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file, or that can
+    be a warning (verification.warnings), as (code, path, lines), for the proposal warning. Whether a finding
+    blocks is the workflow's call."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project
@@ -125,7 +127,11 @@ def gates_step(
         site_packages=Path(head_dir).parent / "deps" / "site-packages",  # the round's install (Python only)
     )
     findings = [str(f.code) for f in found]
-    where = [{"code": str(f.code), "path": f.path, "lines": list(f.lines)} for f in found if f.lines]
+    where = [
+        {"code": str(f.code), "path": f.path, "lines": list(f.lines)}
+        for f in found
+        if f.lines or str(f.code) in WARN_UNDER_APPROVE_FIRST
+    ]
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}

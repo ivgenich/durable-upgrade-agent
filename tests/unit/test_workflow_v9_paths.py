@@ -180,3 +180,25 @@ def test_a_standing_approval_goes_on_to_the_push(
     monkeypatch.setattr(s, "decision_step", lambda *a: {"kind": "approved", "by": "mona", "reason": ""})
     _run()
     assert ("publish",) in approved
+
+
+def test_an_untouched_importer_is_a_warning_under_approve_first(
+    monkeypatch: pytest.MonkeyPatch, proposed: list[tuple[Any, ...]]
+) -> None:
+    """The heuristic importer/scope findings follow the same route as expected_value_changed."""
+    where = [{"code": "untouched_importer", "path": "src/other.js", "lines": []}]
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": ["untouched_importer"], "where": where})
+    assert _run()["reason"] == "approval_timeout"
+    [post] = [c for c in proposed if c[0] == "proposal"]
+    assert post[-1] == where
+    monkeypatch.setattr(s, "policy_step", lambda: "auto")
+    monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
+    assert _run()["reason"] == "untouched_importer"
+
+
+def test_a_scan_that_could_not_run_still_blocks(
+    monkeypatch: pytest.MonkeyPatch, proposed: list[tuple[Any, ...]]
+) -> None:
+    found = {"findings": ["importer_scan_incomplete"], "where": []}
+    monkeypatch.setattr(s, "gates_step", lambda *a: found)
+    assert _run()["reason"] == "importer_scan_incomplete"

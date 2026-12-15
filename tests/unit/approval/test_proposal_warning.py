@@ -39,3 +39,10 @@ def test_only_approve_first_turns_the_finding_into_a_warning() -> None:
     findings = ["expected_value_changed", "empty_catch_added"]
     assert split(findings, WHERE, "auto") == (findings, [])
     assert split(findings, WHERE, "approve_first") == (["empty_catch_added"], WHERE)
+
+
+def test_each_kind_gets_its_own_alert() -> None:
+    out = block([*WHERE, {"code": "untouched_importer", "path": "src/b.js", "lines": []}])
+    assert out.count("> [!WARNING]") == 2
+    assert "> - `src/b.js`" in out  # no line numbers for a whole file
+    assert any("were left as they are" in x for x in out)
