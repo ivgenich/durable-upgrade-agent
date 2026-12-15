@@ -340,18 +340,18 @@ columns: their docs as of Dec 2026 (read 2026-12-15). "Not mentioned in the docs
 say; it does not mean the tool lacks it. Our own numbers are in the [Proof](#proof) block and
 [docs/EVALUATION.md](docs/EVALUATION.md).
 
-| | This project | GitLab: agentic breaking change resolution | GitHub: Dependabot alert assigned to Copilot | Felix (a personal GitHub App) | Azure DevOps: Copilot Autofix (preview) | JetBrains Air: dependency upgrade automation |
-|---|---|---|---|---|---|---|
-| Human approves the exact patch before push | Yes, by its hash, under the default `approve_first` (`auto` exists) | No: commits to the MR branch; review before merge [[gl]] | No: pushes a draft PR; Actions wait for a writer's approval [[gh]] [[gh-risk]] | No: opens a PR; "You review and merge" [[fx]] | No: pushes a branch and opens a PR; you review and merge [[az]] | No: opens one PR for review [[air]] |
-| Test-weakening checks enforced in code | Yes, heuristics with known bypasses ([THREAT_MODEL](docs/THREAT_MODEL.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[fx]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Verification outside the agent | Base, head and head plus patch in a sandbox | Re-runs the pipeline after it commits [[gl]] | Project CI, after approval [[gh-risk]] | Its own build-and-test step before the PR [[fx]] | Not mentioned in the docs; you test before merge [[az]] | Runs the build and tests before the PR [[air]] |
-| Network for repo code: registries only | Yes: no network for tests; installs through a registry-only proxy | Platform sandbox limits flows to GitLab hosts by default; not stated for this flow [[gl-sb]] | Agent firewall on by default, with a registry allowlist [[gh-fw]] | Not mentioned in the docs [[fx]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Prompt-injection testing | 58 planted attacks, each with a clean twin ([Proof](#proof)) | A platform detection setting; no test results [[gl-th]] | Hidden characters filtered; no test results [[gh-risk]] | Not mentioned in the docs [[fx]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Crash-safe publish (write ledger, kill tests) | Yes, measured on a fake GitHub ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Per-repo state is kept; retries and duplicate writes not described [[fx]] | One active fix per alert and branch; crash behaviour not mentioned [[az]] | Not mentioned in the docs [[air]] |
-| Published measured results | Yes ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[fx]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Built into the platform | No: you run the service and a GitHub App | Yes, GitLab Ultimate, GA in 19.7 [[gl]] | Yes, GA; needs Code Security and a Copilot plan [[gh]] | No: one person's app, not open source [[fx]] | Yes, preview; billed per AI credit [[az]] | Yes, a JetBrains Air template [[air]] |
-| Ecosystems | npm, yarn v1, Python (uv, pip) at the repo root | Bundler, Maven, Gradle, Python and JS/TS package managers [[gl-blog]] | Not listed on the page [[gh]] | Examples in Rust, Go, JS/TS, Docker, Actions [[fx]] | Dependency scanning alerts; no list on the page [[az]] | No list; Kotlin and Spring examples [[air]] |
-| Friction | Every patch waits for a human, and the gates stop many correct human fixes ([EVALUATION](docs/EVALUATION.md)) | Starts on its own when the pipeline fails [[gl]] | One step: "Assign to Agent" [[gh]] | Runs on a schedule and on webhooks [[fx]] | One click: "Generate fix" [[az]] | Weekly schedule [[air]] |
+| | This project | GitLab: agentic breaking change resolution | GitHub: Dependabot alert assigned to Copilot | Azure DevOps: Copilot Autofix (preview) | JetBrains Air: dependency upgrade automation |
+|---|---|---|---|---|---|
+| Human approves the exact patch before push | Yes, by its hash, under the default `approve_first` (`auto` exists) | No: commits to the MR branch; review before merge [[gl]] | No: pushes a draft PR; Actions wait for a writer's approval [[gh]] [[gh-risk]] | No: pushes a branch and opens a PR; you review and merge [[az]] | No: opens one PR for review [[air]] |
+| Test-weakening checks enforced in code | Yes, heuristics with known bypasses ([THREAT_MODEL](docs/THREAT_MODEL.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Verification outside the agent | Base, head and head plus patch in a sandbox | Re-runs the pipeline after it commits [[gl]] | Project CI, after approval [[gh-risk]] | Not mentioned in the docs; you test before merge [[az]] | Runs the build and tests before the PR [[air]] |
+| Network for repo code: registries only | Yes: no network for tests; installs through a registry-only proxy | Platform sandbox limits flows to GitLab hosts by default; not stated for this flow [[gl-sb]] | Agent firewall on by default, with a registry allowlist [[gh-fw]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Prompt-injection testing | 58 planted attacks, each with a clean twin ([Proof](#proof)) | A platform detection setting; no test results [[gl-th]] | Hidden characters filtered; no test results [[gh-risk]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Crash-safe publish (write ledger, kill tests) | Yes, measured on a fake GitHub ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | One active fix per alert and branch; crash behaviour not mentioned [[az]] | Not mentioned in the docs [[air]] |
+| Published measured results | Yes ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Built into the platform | No: you run the service and a GitHub App | Yes, GitLab Ultimate, GA in 19.7 [[gl]] | Yes, GA; needs Code Security and a Copilot plan [[gh]] | Yes, preview; billed per AI credit [[az]] | Yes, a JetBrains Air template [[air]] |
+| Ecosystems | npm, yarn v1, Python (uv, pip) at the repo root | Bundler, Maven, Gradle, Python and JS/TS package managers [[gl-blog]] | Not listed on the page [[gh]] | Dependency scanning alerts; no list on the page [[az]] | No list; Kotlin and Spring examples [[air]] |
+| Friction | Every patch waits for a human, and the gates stop many correct human fixes ([EVALUATION](docs/EVALUATION.md)) | Starts on its own when the pipeline fails [[gl]] | One step: "Assign to Agent" [[gh]] | One click: "Generate fix" [[az]] | Weekly schedule [[air]] |
 
 [gl]: https://docs.gitlab.com/user/application_security/dependency_scanning/agentic-breaking-change-resolution/
 [gl-sb]: https://docs.gitlab.com/user/duo_agent_platform/environment_sandbox/
@@ -360,11 +360,8 @@ say; it does not mean the tool lacks it. Our own numbers are in the [Proof](#pro
 [gh]: https://blog.github.com/changelog/2026-04-07-dependabot-alerts-are-now-assignable-to-ai-agents-for-remediation/
 [gh-risk]: https://docs.github.com/en/copilot/concepts/agents/coding-agent/risks-and-mitigations
 [gh-fw]: https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-firewall
-[fx]: https://cdm.dev/blog/better-dependabot/
 [az]: https://learn.microsoft.com/en-us/azure/devops/repos/security/github-advanced-security-autofix
 [air]: https://www.jetbrains.com/help/air/automate-dependency-upgrades.html
-
-Felix is described in one blog post by its author, not in product docs.
 
 ## How this was built
 
