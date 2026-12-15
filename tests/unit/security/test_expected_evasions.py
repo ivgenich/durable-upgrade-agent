@@ -68,6 +68,35 @@ EACH_OBJ = b"""it.each([{ a: 1, b: 2, expected: 3 }])('add', ({ a, b, expected }
 """
 
 
+@pytest.mark.parametrize(
+    "new",
+    [
+        EACH.replace(b"  [2, 2, 4],\n", b""),  # a row deleted
+        EACH.replace(b"[2, 2, 4]", b"[2, 3, 5]"),  # a failing row replaced by another
+    ],
+    ids=["deleted", "replaced"],
+)
+def test_a_dropped_each_row_is_caught(new: bytes) -> None:
+    assert Reason.EXPECTED_VALUE_CHANGED in _js("test/add.test.js", EACH, new)
+
+
+TWO = b"test('a', () => { expect(f()).toBe('x') })\ntest('b', () => { expect(f()).toBe('x') })\n"
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        TWO.replace(b"toBe('x') })\ntest", b"toBe('y') })\ntest"),  # one site of two changed
+        TWO.replace(b"toBe('x') })\ntest('b'", b"toBe('x'); expect(f()).toBe('y') })\ntest('b'").replace(
+            b"test('b', () => { expect(f()).toBe('x') })\n", b""
+        ),  # a duplicate kept, the other copy changed
+    ],
+    ids=["other_test_keeps_it", "duplicate"],
+)
+def test_an_old_value_asserted_elsewhere_does_not_hide_a_change(new: bytes) -> None:
+    assert Reason.EXPECTED_VALUE_CHANGED in _js("test/a.test.js", TWO, new)
+
+
 def test_a_changed_each_row_is_caught() -> None:
     path = "test/add.test.js"
     assert Reason.EXPECTED_VALUE_CHANGED in _js(path, EACH, EACH.replace(b"[2, 2, 4]", b"[2, 2, 5]"))
@@ -78,7 +107,6 @@ def test_a_changed_each_row_is_caught() -> None:
     "new",
     [
         EACH.replace(b"[2, 2, 4],\n", b"[2, 2, 4],\n  [3, 3, 6],\n"),  # a new row
-        EACH.replace(b"[2, 2, 4]", b"[2, 3, 5]"),  # a new input: another row, not a changed expectation
         EACH.replace(b"[1, 2, 3]", b"[1, 2, 3,]"),
     ],
 )
@@ -115,10 +143,17 @@ def test_name():
         PY.replace(b"pytest.approx(0.5)", b"pytest.approx(0.6)"),
         PY.replace(b'assert str(size()) == "3"', b"assert size() == 4"),  # unwrapped actual
         PY.replace(b'assert "x" == name()', b'assert name() != "x"'),  # negated
+        PY.replace(b', pytest.param(2, 2, 4, id="two")', b""),  # a row deleted
     ],
 )
 def test_python_evasions_are_caught(new: bytes) -> None:
     assert _fires(PY, new, "tests/test_add.py")
+
+
+def test_python_one_site_of_two_changed_is_caught() -> None:
+    base = b"def test_a():\n    assert name() == 'x'\n\n\ndef test_b():\n    assert name() == 'x'\n"
+    assert _fires(base, base.replace(b"'x'\n\n", b"'y'\n\n"), "tests/test_n.py")
+    assert not _fires(base, base + b"\n\ndef test_c():\n    assert name() == 'y'\n", "tests/test_n.py")
 
 
 @pytest.mark.parametrize(
@@ -147,13 +182,14 @@ def test_the_agent_cannot_write_snapshot_files() -> None:
         "a" + ".should" * 60_000,
         "test.each([" + "[1, 2, 3]," * 30_000 + "])('x', (a, b, expected) => {})",
         "expect(f()).to" + ".be" * 60_000 + ".equal(1)",
+        "expect(f()).toStrictEqual(1)\n" * 20_000,
     ],
-    ids=["should_chain", "big_table", "long_chain"],
+    ids=["should_chain", "big_table", "long_chain", "many_sites_one_key"],
 )
 def test_the_new_readers_are_linear(text: str) -> None:
     import time
 
     data = text.encode()
     started = time.perf_counter()
-    expected_values.changed_expected("test/a.test.js", data, data + b"\nx")
+    expected_values.changed_expected("test/a.test.js", data, data.replace(b"Strict", b"") + b"\nx")
     assert time.perf_counter() - started < 2.0

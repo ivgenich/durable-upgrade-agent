@@ -11,11 +11,14 @@ them: the value a model would copy from a failing run).
 So these are caught: a changed literal; the same literal under a matcher of another family (`toBe('x')` ->
 `toMatch(/x/)`) or a looser one (`assert.strictEqual` -> `assert.equal`); an added `.not`; a wrapped actual side
 (`expect(String(f()))`); chai's `expect().to.equal` and `should`; Python's reversed `assert 'y' == f()` and
-`pytest.approx`; a changed expected cell in an `it.each` or `pytest.mark.parametrize` row. A base value is covered by
+`pytest.approx`; a changed expected cell in an `it.each` or `pytest.mark.parametrize` row, and a row deleted from such
+a table or replaced by another. Assertions pair one to one per key, so an old value still asserted at another site
+(another test, a duplicate) does not hide a change at this one. A base value is covered by
 the same literal in the same family, or a stricter one, so `toBe('x')` -> `toEqual('x')` is not a change; literals
 compare by value, not spelling (js_literals.py).
 
-Not caught: a new assertion, a new test, a renamed call (the actual side changes too), a computed expected side
+Not caught: an old assertion kept in code that never runs (an unused function) next to the changed one, a new
+assertion, a new test, a renamed call (the actual side changes too), a computed expected side
 (`glob.sync(p).length` -> `globSync(p).length`), an expected value in a variable (`const want = ...`), an assertion
 inside a helper, a table in a variable or a template-literal table, and snapshot files. An agent cannot write
 snapshot files at all (sandbox/path_policy.py allows JS/TS and Python source only). A file that does not lex or
@@ -26,7 +29,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ddra.security import expected_js, expected_py
-from ddra.security.expected_js import RANK, Entry, Value
+from ddra.security.expected_js import RANK, ROW, Entry, Value
 from ddra.security.reasons import Finding, Reason
 
 MAX_BYTES = 2_000_000  # a larger file gives no finding here (patch_integrity and diff_limits still apply)
@@ -46,22 +49,81 @@ def _covers(old: Value, new: Value) -> bool:
     return old[1] == new[1] or (old[1] in RANK and new[1] in RANK and RANK[new[1]] >= RANK[old[1]])
 
 
+def _unmatched(
+    old: list[Value], new: list[tuple[Value, int, bool]]
+) -> tuple[list[Value], list[tuple[Value, int, bool]]]:
+    """Pair each base assertion of one key with one patched assertion that covers it (the same value first, then a
+    stricter form), one to one: what is left on each side has no partner. An old value still asserted elsewhere
+    under the same key pairs with that one assertion only, so a second site that changed is still left over.
+    Linear: assertions are bucketed by value; a stricter partner is looked up per stricter family."""
+    by_value: dict[Value, list[tuple[Value, int, bool]]] = {}
+    for item in new:
+        by_value.setdefault(item[0], []).append(item)
+    rest_old = []
+    for o in old:
+        bucket = by_value.get(o)
+        if bucket:
+            bucket.pop()
+        else:
+            rest_old.append(o)
+    by_side: dict[Value, list[tuple[Value, int, bool]]] = {}
+    for bucket in by_value.values():
+        for item in bucket:
+            by_side.setdefault(item[0], []).append(item)
+    gone = []
+    for o in rest_old:
+        stricter = [f for f in RANK if o[1] in RANK and RANK[f] > RANK[o[1]]]
+        bucket = next((b for f in stricter if (b := by_side.get((o[0], f, o[2])))), None)
+        if bucket:
+            bucket.pop()
+        else:
+            gone.append(o)
+    return gone, [item for bucket in by_side.values() for item in bucket]
+
+
 def _changed(old: list[Entry], new: list[Entry]) -> list[Changed]:
-    before: dict[str, Counter[Value]] = {}
+    before: dict[str, list[Value]] = {}
     for key, value, _, _ in old:
-        before.setdefault(key, Counter())[value] += 1
-    after: dict[str, Counter[Value]] = {}
-    for key, value, _, _ in new:
-        after.setdefault(key, Counter())[value] += 1
-    out: list[Changed] = []
+        before.setdefault(key, []).append(value)
+    after: dict[str, list[tuple[Value, int, bool]]] = {}
     for key, value, line, literal in new:
-        was = before.get(key)
-        if not literal or was is None or any(_covers(v, value) for v in was):
+        after.setdefault(key, []).append((value, line, literal))
+    out: list[Changed] = []
+    for key, was in before.items():
+        if key not in after:
             continue
-        dropped = was - after[key]
-        # the base expected something here that the patched file no longer expects, not even in a stricter form
-        if any(not any(_covers(d, v) for v in after[key]) for d in dropped):
-            out.append(Changed(line, key[:120]))
+        gone, added = _unmatched(was, after[key])
+        if gone:  # the base expected something here that no patched assertion of this key still expects
+            out += [Changed(line, key[:120]) for _, line, literal in added if literal]
+    out += _rows_dropped(old, new)
+    return sorted(set(out), key=lambda c: c.line)
+
+
+def _rows_dropped(old: list[Entry], new: list[Entry]) -> list[Changed]:
+    """A table row of the base (input cells and expected value) that is gone from a table still in the patched file:
+    deleted, or replaced by another row. Rows whose expected cell changed are caught above; this adds the rest."""
+    tables: dict[str, list[tuple[str, Value, int]]] = {}
+    for key, value, line, _ in new:
+        if ROW in key:
+            tables.setdefault(key.split(ROW)[0], []).append((key, value, line))
+    kept = Counter((key, value) for key, value, _, _ in new if ROW in key)
+    old_rows = Counter((k, v) for k, v, _, _ in old if ROW in k)
+    still = {k for k, _, _, _ in new if ROW in k}
+    at: dict[str, int] = {}
+    out: list[Changed] = []
+    for key, value, _, _ in old:
+        table = key.split(ROW)[0] if ROW in key else None
+        if table is None or table not in tables:
+            continue  # not a row, or the whole table went away (the integrity gates count removed tests)
+        if kept[(key, value)]:
+            kept[(key, value)] -= 1
+            continue
+        if key in still:
+            continue  # the same input is still there with another expected value: reported above
+        if table not in at:
+            fresh = [line for k, v, line in tables[table] if not old_rows[(k, v)]]
+            at[table] = fresh[0] if fresh else tables[table][0][2]
+        out.append(Changed(at[table], table[:120]))
     return out
 
 

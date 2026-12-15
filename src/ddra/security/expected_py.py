@@ -11,7 +11,7 @@ and `1_000` are already the same). `pytest.approx(<literal>)` counts as a litera
 
 import ast
 
-from ddra.security.expected_js import Entry
+from ddra.security.expected_js import ROW, Entry
 
 _METHODS = {
     "assertEqual": (False, "eq"), "assertEquals": (False, "eq"), "assertListEqual": (False, "eq"),
@@ -90,7 +90,7 @@ def _parametrize(fn: ast.FunctionDef | ast.AsyncFunctionDef, found: list[Entry])
                 row = ast.Tuple(elts=list(row.args), ctx=ast.Load())
             if not isinstance(row, ast.Tuple | ast.List) or len(row.elts) != len(names):
                 continue
-            key = f"parametrize({fn.name},{','.join(names)})[{','.join(ast.dump(e) for e in row.elts[:-1])}]"
+            key = f"parametrize({fn.name},{','.join(names)}){ROW}[{','.join(ast.dump(e) for e in row.elts[:-1])}]"
             last = row.elts[-1]
             found.append((key, (False, "row", ast.dump(last)), getattr(row, "lineno", fn.lineno), literal(last)))
 

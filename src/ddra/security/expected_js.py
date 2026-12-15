@@ -264,6 +264,9 @@ def _chained(c: _Code, actual: str, after: int, line: int, found: list[Entry]) -
     return True
 
 
+ROW = "\x1f"  # separates a table (the test it feeds) from a row's input cells in an entry key
+
+
 def _tables(c: _Code, found: list[Entry]) -> bool:
     for m in re.finditer(
         r"(?<![\w$.])(?:it|test|describe)\s*(?:\.\s*(?:only|skip|concurrent))?\s*\.\s*each\s*\(", c.code
@@ -303,7 +306,7 @@ def _row(c: _Code, name: str, names: list[str], a: int, b: int, found: list[Entr
         got = _expected(c, *cells[-1])
         if got is None:
             return False
-        key = f"each({name})[{','.join(canonical(t or '') for t in texts[:-1])}]"
+        key = f"each({name}){ROW}[{','.join(canonical(t or '') for t in texts[:-1])}]"
         found.append((key, (False, "row", got[0]), c.line(start), got[1]))
     elif lead.startswith("{"):
         pairs = c.items(start)
@@ -322,7 +325,7 @@ def _row(c: _Code, name: str, names: list[str], a: int, b: int, found: list[Entr
             got = _expected(c, *expected)
             if got is None:
                 return False
-            key = f"each({name}){{{','.join(sorted(rest))}}}"
+            key = f"each({name}){ROW}{{{','.join(sorted(rest))}}}"
             found.append((key, (False, "row", got[0]), c.line(start), got[1]))
     return True
 
