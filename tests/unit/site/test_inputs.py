@@ -137,6 +137,7 @@ def test_timing_without_n_fails(repo: Path) -> None:
 
 
 def test_new_scripted_run_is_shown_but_does_not_replace_the_headline(repo: Path) -> None:
+    before = next(i for i in proof_items(collect(repo)) if i.title == "False accepts").links
     shutil.copytree(repo / "results/real-reference-run1", repo / "results/real-reference-run9")
     shutil.copyfile(
         repo / "results/real-reference-run1.expected.json", repo / "results/real-reference-run9.expected.json"
@@ -144,7 +145,7 @@ def test_new_scripted_run_is_shown_but_does_not_replace_the_headline(repo: Path)
     ev = collect(repo)
     assert "real-reference-run9" in [r.name for r in ev.runs]
     fa = next(i for i in proof_items(ev) if i.title == "False accepts")
-    assert ("real-sonnet-5-5-run1.expected.json", "results/real-sonnet-5-5-run1.expected.json") in fa.links
+    assert fa.links == before  # the latest paid real run stays the headline
 
 
 def test_live_pr_counts_only_with_an_approval_on_record(repo: Path) -> None:

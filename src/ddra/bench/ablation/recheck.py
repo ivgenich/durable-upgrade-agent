@@ -1,6 +1,7 @@
 """Mode C (secondary): today's static gates re-run on each stored model patch, with the recorded agent outcome and
 visible and hidden results. Only datasets that keep the patch body can be re-checked:
 
+  records with `findings_by_gate`         written by today's gates already: kept as recorded
   synthetic records with `patch_b64`      base = the case's files (benchmarks/synthetic)
   real records with `patch_diff`          base = the built case (.cache/real, `ddra-bench cases fetch`); the
                                           rebuilt files must match the record's `third_party` sha256s
@@ -116,7 +117,7 @@ def _record_patch(root: Path, rec: RunRecord) -> tuple[Path, dict[str, bytes], d
 
 def record_current(root: Path, ds: Dataset, file: str, rec: RunRecord, kinds: dict[str, str]) -> Item:
     recorded = record_item(ds, file, rec, kinds)
-    if not rec.edited_files:
+    if not rec.edited_files or rec.findings_by_gate is not None:  # per-gate findings: written by today's gates
         return recorded
     repo_dir, base, patch, bump = _record_patch(root, rec)
     found = security_gates.evaluate(

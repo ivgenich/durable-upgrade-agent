@@ -5,7 +5,14 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 # What the page reads or links to; the injection run folders are not read, so they are left out to keep this fast.
-_COPY = ["results", "benchmarks/injection", "docs/EVALUATION.md", "docs/THREAT_MODEL.md", "README.md"]
+_COPY = [
+    "results",
+    "benchmarks/injection",
+    "docs/EVALUATION.md",
+    "docs/PREDICTIONS-ablation.md",
+    "docs/THREAT_MODEL.md",
+    "README.md",
+]
 
 
 @pytest.fixture

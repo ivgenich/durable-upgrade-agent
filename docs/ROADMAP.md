@@ -19,35 +19,23 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Recovery-time measurement (median, P95, n per kill point) | `results/kill-matrix-5x-local.summary.json` |
 | Static results page built by CI from committed result files | `src/ddra/bench/site/`, `.github/workflows/pages.yml` |
 | Hand-over comment when a run stops before a proposal (ddra-8) | `src/ddra/approval/handover.py` |
+| Live tests: Python scratch PR approved and pushed; a Python project with its own test script handed over (Garmin) | `results/live/ddra-scratch-python-pr1.json`, `results/live/garmin-pr37-handover.json` |
+| Ablation study: each gate switched off on committed records, pre-registered, per-kind tables with denominators | `docs/EVALUATION.md` "Ablation", `results/ablation/`, `uv run ddra-bench ablate` |
 
 ## In progress
 
-1. Merge the mined real cases into the benchmark and re-score them with unchanged criteria.
-2. Live tests on real repositories: a Python scratch repository (a full proposal → approval → push → CI flow), and
-   a Python project whose tests run through its own script (a hand-over is expected).
+Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablation") shape the next items.
 
 ## Next
 
-### 1. Ablation study (about 1–2 days)
-Run the same cases with each existing verification layer switched off and on, reusing the existing gate flags and
-recorded patches, with no new paid model calls where the recorded artefacts are enough.
-- Metrics: repair success, false accepts, false positives, correct patches rejected, incorrect patches accepted,
-  inconclusive cases, time, and model calls and cost where they apply.
-- Every denominator is named: false accepts among accepted patches, false accepts among all cases, and false
-  positives among legitimate repairs are reported separately.
-- Same cases, unchanged grading, raw outputs kept. A configuration that cannot be evaluated fairly is reported as
-  such, not left out.
-- A gap analysis (done, partial, in progress, not implemented, with file references) and the experiment plan are
-  reviewed before any code is written.
-
-### 2. Verification evidence card (about 1–2 days)
+### 1. Verification evidence card (about 1–2 days)
 Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.
 - Repair verification (tests, structure, behaviour, edge cases) is shown apart from publishing safety (approval,
   hash match, authorization).
 - No confidence percentage: the benchmark is too small to calibrate one. The card says it describes executed
   checks and is not a probability that the patch is correct.
 
-### 3. Release-notes edge-input gate (about one week)
+### 2. Release-notes edge-input gate (about one week)
 Derive extra edge inputs for the changed dependency behaviour and run them against the patch.
 - Expected results come only from the old version's observed behaviour (where compatibility is expected) or from
   an explicit documented requirement. The repair model never invents both the input and its expected result.
