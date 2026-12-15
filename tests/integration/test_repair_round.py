@@ -327,22 +327,26 @@ class _TimesOut:
         return type("R", (), {"input_tokens": 30_000})()
 
 
-def test_a_timed_out_call_is_recorded_at_its_reservation_and_not_retried(env: Env) -> None:
-    """R3-08: the API may bill a request the client gave up on. Its usage row carries the reserved worst case,
-    the reservation is settled by that row, and the call is made once: the round ends for a human."""
+def test_timed_out_calls_are_recorded_at_their_reservations_and_retried_once(env: Env) -> None:
+    """R3-08: the API may bill a request the client gave up on. Each timed-out call's usage row carries its own
+    reservation (which covers the fallback attempt too), every reservation is settled by its row, the round reserves
+    again and calls once more, and the second timeout ends the round for a human."""
     client = _TimesOut()
     env.configure(
         AnthropicProvider(cast(Any, client), model="claude-sonnet-5-5"), budget_usd_per_run=2.0, budget_usd_per_day=10.0
     )
     result = _run(env.spec(), "round-timeout")
     assert result["outcome"] == "error"
-    assert "timed out" in result["final_text"]
-    assert client.creates == 1
-    reserved = _step_output("round-timeout", "reserve_call_step")["usd"]
-    rows = env.usage()
-    assert rows == [(f"{RUN_ID}:1:1", Decimal(str(round(reserved, 6))), PRICES.version)]
-    assert reserved > 0
-    assert result["usd"] == pytest.approx(reserved)
+    assert "timed out again" in result["final_text"]
+    assert client.creates == 2
+    steps: list[Any] = DBOS.list_workflow_steps("round-timeout") or []
+    reserved = [s["output"]["usd"] for s in steps if s["function_name"].endswith("reserve_call_step")]
+    assert len(reserved) == 2
+    assert all(r > 0 for r in reserved)
+    assert env.usage() == [
+        (f"{RUN_ID}:1:{n}", Decimal(str(round(r, 6))), PRICES.version) for n, r in zip((1, 2), reserved, strict=True)
+    ]
+    assert result["usd"] == pytest.approx(sum(reserved))
     assert result["usd"] <= 2.0
     left = env.conn.execute("SELECT count(*) FROM spend_reservations").fetchone()
     assert left == (0,)

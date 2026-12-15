@@ -71,22 +71,43 @@ def billed_usage(u: Any) -> Usage:
 
 @dataclass
 class AnthropicProvider:
+    """`reply_max_tokens` is what one reply may hold. With the refusal fallback on, one call can bill two attempts:
+    a reply the model declines part-way (billed at normal rates) and the fallback model's full reply. So what the
+    reservation reads (`max_tokens`, `count_input_tokens`) covers every attempt: the run's cap holds even then."""
+
     client: anthropic.Anthropic
     model: str = "claude-sonnet-5-5"
     effort: str = "medium"
-    max_tokens: int = 16000
+    reply_max_tokens: int = 16000
+    fallback: bool = True  # the server-side refusal fallback (FALLBACK_BETA)
     _counted: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
 
+    @property
+    def attempts(self) -> int:
+        """Model attempts one call can bill: the reply, plus the fallback's when it is on."""
+        return 2 if self.fallback else 1
+
+    @property
+    def max_tokens(self) -> int:
+        """Output tokens one call can bill, every attempt included (the reservation reads this)."""
+        return self.reply_max_tokens * self.attempts
+
+    def per_call_input(self, counted: int) -> int:
+        """Input tokens one call can bill: the request once per attempt, plus the reservation's fixed slack for each
+        extra attempt, so the reservation's margin (reserve_steps.input_bound) covers every attempt."""
+        return counted * self.attempts + COUNT_SLACK_TOKENS * (self.attempts - 1)
+
     def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
-        """The API's count for this request (free; the API calls it an estimate, so callers add a margin). The plain
-        endpoint, no betas: the server-side-fallback beta is a property of the create call, not of the count."""
+        """The input one call can bill (per_call_input), from the API's count for this request (free; the API calls
+        it an estimate, so callers add a margin). The plain endpoint, no betas: the fallback beta is a property of
+        the create call, not of the count."""
         resp = self.client.messages.count_tokens(
             model=self.model,
             system=system,
             tools=cast(Any, tools),
             messages=cast(Any, messages),
         )
-        counted = int(resp.input_tokens)
+        counted = self.per_call_input(int(resp.input_tokens))
         self._counted[_messages_key(messages)] = counted  # what the reservation saw, for a call that times out
         while len(self._counted) > _COUNT_CACHE:
             self._counted.pop(next(iter(self._counted)))
@@ -96,21 +117,22 @@ class AnthropicProvider:
         """Usage counts every attempt the API lists, a declined fallback attempt included (billed_usage).
 
         A request the client gave up on (REQUEST_TIMEOUT_S) may still have been billed, and nothing says how much.
-        So it is not raised for the step to retry: it comes back as a turn that ends the round (stop "other"),
-        charged at its worst case, the same amount its reservation held: the counted input with the reservation's
-        margin, all at the cache-write rate, and the full max_tokens of output, once per attempt the SDK made. The
-        usage row and the run's cap then include it, and a slow API costs at most what was reserved (R3-08)."""
+        So it is not raised for the step to retry unrecorded: it comes back as a turn (stop "other", TIMEOUT_TEXT)
+        charged at its worst case, the same amount its reservation held: the reservation's input bound at the
+        cache-write rate and max_tokens of output (both cover the fallback attempt), once per attempt the SDK made.
+        The usage row and the run's cap include it. The loop then reserves again and calls once more; a second
+        timeout in the round ends it (loop.run_round): each attempt is paid out of its own reservation (R3-08)."""
+        extra: dict[str, Any] = {"betas": [FALLBACK_BETA], "fallbacks": "default"} if self.fallback else {}
         try:
             resp = self.client.beta.messages.create(
                 model=self.model,
-                max_tokens=self.max_tokens,
+                max_tokens=self.reply_max_tokens,
                 system=system,
                 tools=cast(Any, tools),
                 messages=cast(Any, messages),
                 output_config=cast(Any, {"effort": self.effort}),
                 cache_control={"type": "ephemeral"},
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **extra,
             )
         except anthropic.APITimeoutError:
             return self._timed_out(system=system, tools=tools, messages=messages)
@@ -137,8 +159,8 @@ class AnthropicProvider:
         if counted is None:
             try:
                 counted = self.count_input_tokens(system=system, tools=tools, messages=messages)
-            except Exception:  # an outage, most likely: the reservation's own fallback estimate
-                counted = local_estimate(system, tools, messages)
+            except Exception:  # an outage, most likely: the reservation's own fallback estimate, per attempt
+                counted = self.per_call_input(local_estimate(system, tools, messages))
         attempts = 1 + max(0, int(getattr(self.client, "max_retries", 0) or 0))
         bound = math.ceil(counted * COUNT_MARGIN) + COUNT_SLACK_TOKENS
         return Usage(cache_write_tokens=bound * attempts, output_tokens=self.max_tokens * attempts)

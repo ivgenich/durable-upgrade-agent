@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from ddra.agent import tool_executor
 from ddra.agent.budget import Budget, BudgetExceededError
-from ddra.agent.provider import TIMEOUT_TEXT, Turn
+from ddra.agent.provider import MAX_TIMEOUTS, TIMEOUT_RETRY_TEXT, TIMEOUT_TEXT, Turn, timeouts
 from ddra.agent.tool_batch import run_tool_batch
 from ddra.sandbox.canonical_tree import CanonicalTree
 
@@ -33,10 +33,18 @@ class LoopResult:
     refused_edits: list[str] = field(default_factory=list)
 
 
+def retry_after_timeout(turn: Turn, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The user message to send after a timed-out call (already appended to `messages`) when the round may try once
+    more; None when it must end. The next call is reserved and charged like any other."""
+    if turn.text != TIMEOUT_TEXT or timeouts(messages) >= MAX_TIMEOUTS:
+        return None
+    return {"role": "user", "content": TIMEOUT_RETRY_TEXT}
+
+
 def error_text(turn: Turn, turn_no: int) -> str:
     """The round's detail for a turn that ended with stop reason "other"."""
     if turn.text == TIMEOUT_TEXT:
-        return f"{TIMEOUT_TEXT} (turn {turn_no})"
+        return f"{TIMEOUT_TEXT}; it timed out again (turn {turn_no})"
     return f"unexpected stop reason in turn {turn_no}"
 
 
@@ -81,6 +89,9 @@ def run_round(
             case "pause_turn":
                 continue
             case "other":
+                if (again := retry_after_timeout(turn, messages)) is not None:
+                    messages.append(again)
+                    continue
                 return LoopResult("error", error_text(turn, turn_no), turn_no, log, refused)
         batch = run_tool_batch(
             turn_no, turn.tool_calls, tree=tree, run_check=run_check, budget=budget, tag_nonce=tag_nonce

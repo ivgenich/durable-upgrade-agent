@@ -4,7 +4,7 @@
     START -> reserve_call --(budget)--> END
                  |
              call_model --(end_turn | refusal | max_tokens | other)--> END
-                 |  \\--(pause_turn)--> reserve_call
+                 |  \\--(pause_turn | a first timeout)--> reserve_call
              run_tools --(budget)--> END
                  \\--> reserve_call
 """
@@ -27,7 +27,7 @@ def _after_reserve(state: State) -> str:
 def _after_call(state: State) -> str:
     turn = state["turn"]
     assert turn is not None
-    again = "reserve_call" if turn.stop_reason == "pause_turn" else "run_tools"
+    again = "reserve_call" if turn.stop_reason in ("pause_turn", "other") else "run_tools"  # other: a timeout retry
     return END if state["outcome"] else again
 
 
