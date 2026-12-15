@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import anthropic
 from dbos import DBOS
 
 from ddra.agent.pricing import UnpricedModelError
@@ -107,8 +108,12 @@ def model_turn_step(
     with_db(rt.database_url, begin)  # before the call: an exit here replays without paying
     try:
         turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
-    except Exception as exc:  # taken as unpaid (model_retry.py): the intent holds room again for the retry
-        with_db(rt.database_url, lambda conn: call_intents.release(conn, call_key=call_key, attempt=attempt))
+    except Exception as exc:
+        if _not_billed(exc):  # an error from the API request itself, taken as unpaid (model_retry.py): the intent
+            # holds room again for the retry
+            with_db(rt.database_url, lambda conn: call_intents.release(conn, call_key=call_key, attempt=attempt))
+        # Anything else may come after the API answered (reading the reply): the attempt stays 'calling', counted at
+        # its reservation, and a retry's new attempt books it as an orphaned call.
         if isinstance(exc, TRANSIENT_MODEL_ERRORS):  # the round waits durably and calls this step again
             raise ModelUnavailableError(type(exc).__name__) from None
         raise
@@ -144,6 +149,11 @@ def model_turn_step(
         tool_calls=len(turn.tool_calls),
     )
     return {"turn": turns.to_dict(turn), "usd": usd, "priced": priced}
+
+
+def _not_billed(exc: BaseException) -> bool:
+    """Raised by the API request itself (a status error, a lost or timed-out connection): no answer was read."""
+    return isinstance(exc, anthropic.APIError)
 
 
 @DBOS.step()
