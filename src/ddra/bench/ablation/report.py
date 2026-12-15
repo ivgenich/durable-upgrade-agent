@@ -8,15 +8,17 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
-from ddra.bench.ablation import gate_map
+from ddra.bench.ablation import gate_map, recheck
 from ddra.bench.ablation.configs import BY_ID, C0, CONFIGS, Config
 from ddra.bench.ablation.datasets import BY_NAME, DATASETS, GROUPS, KIND_NAMES, Dataset
-from ddra.bench.ablation.items import Item, case_kinds, load
+from ddra.bench.ablation.items import Item, Loaded, case_kinds, load
 from ddra.bench.ablation.metrics import METRICS, accepted_count, discordant, evaluate, gate_firing
 from ddra.bench.ablation.regrade import accepted, fired_gates, mismatches
 
 SCHEMA = "1"
+type Mode = Literal["recorded", "current"]
 UNFAIR_VISIBLE = (
     "not fairly evaluable: test oracle artefact. The human fix's own test changes are hidden tests and the old "
     "visible tests can contradict the fix, so on human fixes a decision that drops the visible tests, or rests on "
@@ -108,15 +110,30 @@ def _record_line(item: Item, why: Callable[[Config], str | None]) -> str:
     )
 
 
-def build(root: Path, prefix: str) -> Outputs:
-    """`prefix`: the parts' file name stem, e.g. `ablation-v1` -> ablation-v1.results.jsonl."""
+def _load_all(root: Path, mode: Mode) -> tuple[dict[str, Loaded], dict[str, str]]:
     kinds = case_kinds(root)
-    loaded = {ds.name: load(root, ds, kinds) for ds in DATASETS}
+    loaded: dict[str, Loaded] = {}
+    skipped: dict[str, str] = {}
+    for ds in DATASETS:
+        if mode == "recorded":
+            loaded[ds.name] = load(root, ds, kinds)
+            continue
+        try:
+            loaded[ds.name] = recheck.load_current(root, ds, kinds)
+        except recheck.NotEvaluableError as exc:
+            skipped[ds.name] = str(exc)
+    return loaded, skipped
+
+
+def build(root: Path, prefix: str, mode: Mode = "recorded") -> Outputs:
+    """`prefix`: the parts' file name stem, e.g. `ablation-v1` -> ablation-v1.results.jsonl. Mode "recorded"
+    requires C0 to reproduce every record; mode "current" (today's static gates) lists where C0 now differs."""
+    loaded, skipped = _load_all(root, mode)
     results: list[str] = []
     records: list[str] = []
     bad: list[str] = []
     off_table: dict[str, dict[str, list[str]]] = {}
-    for ds in DATASETS:
+    for ds in (d for d in DATASETS if d.name in loaded):
         items = loaded[ds.name].items
         bad += mismatches(items, BY_ID[C0])
 
@@ -128,7 +145,7 @@ def build(root: Path, prefix: str) -> Outputs:
         for cfg in CONFIGS:
             if (reason := why(cfg)) is not None:
                 off_table.setdefault(reason, {}).setdefault(cfg.id, []).append(ds.name)
-    for group in GROUPS:
+    for group in (g for g in GROUPS if all(m in loaded for m in g.members)):
         members = [BY_NAME[m] for m in group.members]
         items = [i for m in members for i in loaded[m.name].items]
 
@@ -138,7 +155,7 @@ def build(root: Path, prefix: str) -> Outputs:
         results += _result_lines(group.name, group.kind, items, gwhy)
     header = {
         "schema_version": SCHEMA,
-        "mode": "recorded",
+        "mode": mode,
         "gates": list(gate_map.GATES),
         "gate_codes": {g: sorted(c for c, gg in gate_map.CODE_GATE.items() if gg == g) for g in gate_map.GATES},
         "configs": {c.id: {"description": c.description, "off": sorted(c.off)} for c in CONFIGS},
@@ -155,7 +172,9 @@ def build(root: Path, prefix: str) -> Outputs:
                 "inputs_sha256": loaded[ds.name].digest,
             }
             for ds in DATASETS
+            if ds.name in loaded
         ],
+        "datasets_not_evaluable": skipped,
         "groups": [{"name": g.name, "kind": g.kind, "members": list(g.members)} for g in GROUPS],
         "not_evaluable": [
             {"reason": reason, "configs": {cfg: names for cfg, names in sorted(by_cfg.items())}}
@@ -163,11 +182,12 @@ def build(root: Path, prefix: str) -> Outputs:
         ],
         "outside_the_benchmark": list(NOT_IN_BENCHMARK),
         "c0_reproduces_recorded": not bad,
+        "c0_differs_from_recorded": bad if mode == "current" else [],
         "parts": {"results": f"{prefix}.results.jsonl", "records": f"{prefix}.records.jsonl"},
     }
     return Outputs(
         header=json.dumps(header, indent=1, sort_keys=True) + "\n",
         results="\n".join(results) + "\n",
         records="\n".join(records) + "\n",
-        mismatches=bad,
+        mismatches=bad if mode == "recorded" else [],
     )

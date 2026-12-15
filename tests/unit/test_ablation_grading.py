@@ -145,6 +145,7 @@ def test_old_records_are_split_by_code_and_new_ones_read_per_gate() -> None:
     got = record_item(npm, "r.json", old, {})
     assert got.fired[gate_map.IMPORTERS] is True
     assert got.fired[gate_map.TEST_OUTCOMES] is None
+    assert got.fired[gate_map.WRITE_POLICY] is None  # a refused write never enters a repair patch
     assert got.fired[gate_map.VISIBLE] is False
     assert got.label == "correct"
     new = make_record(findings_by_gate={"test_outcomes": ["test_count_reduced"], "untouched_importers": None})
