@@ -25,8 +25,8 @@ import zlib
 from typing import Literal
 
 REPORT_DIR = "/tmp/ddra-report"  # noqa: S108 - inside the check container's own tmpfs
-SUMMARY_FILE = "/tmp/ddra-summary"  # noqa: S108 - printed by the check script after the output tail
 MARK = "DDRA-OUTCOMES:"
+END = "DDRA-OUTCOMES-END"  # printed by the check script itself, after the summariser
 MAX_MARK_BYTES = 400_000
 Runner = Literal["pytest", "unittest"]
 PASSED, FAILED, ERROR, SKIPPED, XFAILED, XPASSED, COLLECT_ERROR = (
@@ -41,6 +41,11 @@ PASSED, FAILED, ERROR, SKIPPED, XFAILED, XPASSED, COLLECT_ERROR = (
 
 UNITTEST_HARNESS = r"""
 import json, os, sys, unittest
+os.makedirs("@DIR@", exist_ok=True)
+try:  # created before any test runs, never through a link; anything already there fails the run
+    REPORT = os.open("@DIR@/unittest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+except OSError:
+    sys.exit("ddra: the test report path was taken before the tests ran")
 out = {}
 def rec(test, outcome):
     tid = test.id()
@@ -68,21 +73,30 @@ class R(unittest.TextTestResult):
             out[t.id()] = "failed"
 sys.argv[0] = "python -m unittest"
 prog = unittest.main(module=None, argv=sys.argv, exit=False, testRunner=unittest.TextTestRunner(resultclass=R))
-os.makedirs("@DIR@", exist_ok=True)
-with open("@DIR@/unittest.json", "w") as f:
+with os.fdopen(REPORT, "w") as f:
     json.dump({"tests": out}, f)
 sys.exit(0 if prog.result.wasSuccessful() else 1)
 """.replace("@DIR@", REPORT_DIR)
 
 SUMMARY = r"""
 import base64, json, os, sys, zlib
+import stat
 import xml.etree.ElementTree as ET
 D = "@DIR@"
+def regular(path):
+    # A regular file, opened without following a link; a directory, link or anything else is no report.
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        return f.read() if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
 tests = None
 try:
-    if os.path.exists(D + "/junit.xml"):
+    junit, ut = regular(D + "/junit.xml"), regular(D + "/unittest.json")
+    if junit is not None:
         tests = {}
-        for case in ET.parse(D + "/junit.xml").getroot().iter("testcase"):
+        for case in ET.fromstring(junit).iter("testcase"):
             cls, name = case.get("classname", ""), case.get("name", "")
             tid = (cls + "::" + name) if cls else name
             kinds = {child.tag: child for child in case}
@@ -97,8 +111,8 @@ try:
                 outcome = "passed"
             if tests.get(tid) not in ("failed", "error", "collect_error"):
                 tests[tid] = outcome
-    elif os.path.exists(D + "/unittest.json"):
-        tests = json.load(open(D + "/unittest.json")).get("tests")
+    elif ut is not None:
+        tests = json.loads(ut).get("tests")
         if not isinstance(tests, dict):
             tests = None
 except Exception:
@@ -109,6 +123,22 @@ else:
     blob = base64.b64encode(zlib.compress(json.dumps(tests, sort_keys=True).encode(), 9)).decode()
     print("@MARK@" + blob)
 """.replace("@DIR@", REPORT_DIR).replace("@MARK@", MARK)
+
+
+CHECKED = "per_test"
+SCRIPT_RUNNER = "not_available_script_runner"
+SCRIPT_RUNNER_NOTICE = (
+    "This repo runs tests through its own script, so ddra checked only the exit code and its source checks, "
+    "not each test's result."
+)
+
+
+def status(test_cmd: str, ecosystem: str) -> str | None:
+    """What the run records as `test_outcomes`: per-test outcomes checked, or not available because the command is
+    the repo's own script. None for npm, which has no per-test check."""
+    if ecosystem == "npm":
+        return None
+    return CHECKED if runner(test_cmd) is not None else SCRIPT_RUNNER
 
 
 def runner(test_cmd: str) -> Runner | None:
@@ -128,8 +158,8 @@ def runner(test_cmd: str) -> Runner | None:
 
 
 def instrument(test_cmd: str) -> str:
-    """The shell command that runs the tests with a reporter of ours and then prints the marker line. The test
-    command's exit code is kept. Unchanged for a command with no reporter."""
+    """The shell command that runs the tests with a reporter of ours (its exit code is the tests'); the check
+    script then runs summary_command(). Unchanged for a command with no reporter."""
     kind = runner(test_cmd)
     if kind is None:
         return test_cmd
@@ -139,18 +169,31 @@ def instrument(test_cmd: str) -> str:
     else:
         at = argv.index("-m")
         tests = shlex.join([*argv[:at], "-c", UNITTEST_HARNESS, *argv[at + 2 :]])
-    summary = shlex.join(["/usr/local/bin/python3", "-I", "-S", "-c", SUMMARY])
     prepare = f"mkdir -p {REPORT_DIR}"  # /tmp is a fresh tmpfs per container: no earlier report can be there
-    return f"{prepare}; {tests}; rc=$?; {summary} > {SUMMARY_FILE} 2>&1; exit $rc"
+    return f"{prepare}; {tests}"
+
+
+def summary_command() -> str:
+    """Run by the check script after the test output tail, to its own stdout (no file the tests could replace):
+    exactly one marker line, then our END line. The tests' own output comes before it and cannot follow it."""
+    summary = shlex.join(["/usr/local/bin/python3", "-I", "-S", "-c", SUMMARY])
+    return f"echo; {summary} 2>/dev/null | head -c {MAX_MARK_BYTES}; echo; echo {END}"
 
 
 def split_output(output: str) -> tuple[str, dict[str, str] | None]:
-    """The test output without the marker line, and the outcomes it carries (None: no report, or malformed)."""
-    at = output.rfind(MARK)
-    if at < 0:
+    """The test output without our summary, and the outcomes it carries (None: no report, or malformed). Only the
+    line right before the LAST END line counts, and only if it is a marker: a marker the tests printed comes
+    before our END and is never read."""
+    lines = output.rstrip("\n").split("\n")
+    if not lines or lines[-1] != END:
         return output, None
-    line = output[at + len(MARK) :].split("\n", 1)[0].strip()
-    rest = output[:at].rstrip("\n")
+    body = lines[:-1]
+    while body and body[-1] == "":
+        body.pop()
+    if not body or not body[-1].startswith(MARK):
+        return "\n".join(body), None
+    line = body[-1][len(MARK) :].strip()
+    rest = "\n".join(body[:-1]).rstrip("\n")
     try:
         data = json.loads(zlib.decompress(base64.b64decode(line, validate=True)))
     except ValueError, zlib.error:

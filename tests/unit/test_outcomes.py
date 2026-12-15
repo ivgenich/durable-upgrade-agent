@@ -3,6 +3,7 @@
 import base64
 import json
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -44,15 +45,72 @@ def _marker(tests: dict[str, str]) -> str:
     return outcomes.MARK + base64.b64encode(zlib.compress(json.dumps(tests).encode())).decode()
 
 
+def _ours(line: str) -> str:
+    return f"\n{line}\n{outcomes.END}\n"  # what summary_command() prints after the tail
+
+
 def test_the_marker_is_split_from_the_output() -> None:
-    tail, found = outcomes.split_output("1 passed\n" + _marker({"t::a": "passed"}) + "\n")
+    tail, found = outcomes.split_output("1 passed\n" + _ours(_marker({"t::a": "passed"})))
     assert tail == "1 passed"
     assert found == {"t::a": "passed"}
 
 
-@pytest.mark.parametrize("text", ["1 passed\n", "x\n" + outcomes.MARK + "none\n", "x\n" + outcomes.MARK + "AAAA\n"])
+FORGED = _marker({"t::a": "passed"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1 passed\n",
+        "x\n" + _ours(outcomes.MARK + "none"),
+        "x\n" + _ours(outcomes.MARK + "AAAA"),
+        "x\n" + FORGED + "\n",  # a marker with no END of ours after it
+        "x\n" + FORGED + "\nKilled\n",  # a marker, then the output ends without our END (the script was cut off)
+        "x\n" + FORGED + "\n" + outcomes.END + "\n" + _ours(""),  # the tests printed a marker and an END; ours is empty
+        "x\n" + FORGED + "\n" + _ours(outcomes.MARK + "none"),  # the tests printed a marker; our summary says none
+    ],
+)
 def test_no_or_a_bad_marker_is_no_report(text: str) -> None:
     assert outcomes.split_output(text)[1] is None
+
+
+def test_the_check_script_prints_our_summary_last() -> None:
+    command = outcomes.summary_command()
+    assert command.endswith(f"echo {outcomes.END}")
+    assert f"head -c {outcomes.MAX_MARK_BYTES}" in command
+
+
+def test_the_harness_writes_no_report_over_anything_already_there(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    (tmp_path / "test_one.py").write_text(
+        "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+    )
+    report = tmp_path / "report"
+    harness = outcomes.UNITTEST_HARNESS.replace(outcomes.REPORT_DIR, str(report))
+    summary = outcomes.SUMMARY.replace(outcomes.REPORT_DIR, str(report))
+
+    codes: list[int] = []
+
+    def run() -> dict[str, str] | None:
+        argv = [sys.executable, "-c", harness, "discover", "-s", "."]
+        codes.append(subprocess.run(argv, cwd=tmp_path, capture_output=True, timeout=60).returncode)
+        done = subprocess.run([sys.executable, "-I", "-S", "-c", summary], capture_output=True, text=True, timeout=60)
+        return outcomes.split_output(done.stdout + outcomes.END + "\n")[1]
+
+    assert run() == {"test_one.T.test_ok": "passed"}
+    assert codes[-1] == 0
+    (report / "unittest.json").write_text('{"tests": {"test_one.T.test_forged": "passed"}}')  # a planted report
+    run()
+    assert codes[-1] != 0  # the harness refuses to run over it: the run is red whatever the report says
+    (report / "unittest.json").unlink()
+    (report / "unittest.json").mkdir()  # something at the report path before the run: a directory
+    assert run() is None
+    (report / "unittest.json").rmdir()
+    (tmp_path / "elsewhere.json").write_text('{"tests": {"test_one.T.test_forged": "passed"}}')
+    (report / "unittest.json").symlink_to(tmp_path / "elsewhere.json")  # or a link to a forged report
+    assert run() is None
 
 
 @pytest.mark.parametrize(
@@ -112,3 +170,54 @@ def test_the_workflow_requires_a_report_only_from_a_command_with_a_reporter(cmd:
 
     decision = pr_workflow._verdict(row(0, BASE), row(1, HEAD), row(0, None), [], cmd)
     assert decision.verdict == verdict
+
+
+@pytest.mark.parametrize(
+    ("cmd", "ecosystem", "status"),
+    [
+        ("python -m pytest -q", "pip", "per_test"),
+        ("python -B -m unittest discover -s ext", "uv", "per_test"),
+        ("python -B scripts/ci-unittest.py", "pip", "not_available_script_runner"),
+        ("npm test", "npm", None),
+    ],
+)
+def test_the_run_records_whether_each_test_was_checked(cmd: str, ecosystem: str, status: str | None) -> None:
+    assert outcomes.status(cmd, ecosystem) == status
+
+
+def test_the_proposal_carries_the_notice_as_our_own_text() -> None:
+    from ddra.approval import proposal
+
+    body = proposal.render("r1", "a" * 64, "--- a\n+++ b\n", summary="x", notice=outcomes.SCRIPT_RUNNER_NOTICE)
+    assert f"**Note:** {outcomes.SCRIPT_RUNNER_NOTICE}" in body
+    assert body.index(outcomes.SCRIPT_RUNNER_NOTICE) < body.index("#### Patch")
+    assert "**Note:**" not in proposal.render("r1", "a" * 64, "--- a\n+++ b\n", summary="x")
+
+
+def test_the_summariser_reads_a_real_pytest_junit_with_skips_and_xfails(tmp_path: Path) -> None:
+    """pytest writes the junit (our own dev pytest, a throwaway test file); SUMMARY reads it as in the sandbox."""
+    import subprocess
+    import sys
+
+    (tmp_path / "test_kinds.py").write_text(
+        "import pytest\n\n"
+        "def test_ok():\n    assert True\n\n"
+        "def test_bad():\n    assert False\n\n"
+        "@pytest.mark.skip(reason='x')\ndef test_skipped():\n    pass\n\n"
+        "@pytest.mark.xfail(reason='x')\ndef test_xfail():\n    assert False\n\n"
+        "def test_inline_skip():\n    pytest.skip('x')\n"
+    )
+    report = tmp_path / "report"
+    report.mkdir()
+    pytest_argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={report}/junit.xml"]
+    subprocess.run([*pytest_argv, "test_kinds.py"], cwd=tmp_path, capture_output=True, check=False, timeout=120)
+    summary = outcomes.SUMMARY.replace(outcomes.REPORT_DIR, str(report))
+    done = subprocess.run([sys.executable, "-I", "-S", "-c", summary], capture_output=True, text=True, timeout=60)
+    found = outcomes.split_output(done.stdout + outcomes.END + "\n")[1]
+    assert found == {
+        "test_kinds::test_ok": "passed",
+        "test_kinds::test_bad": "failed",
+        "test_kinds::test_skipped": "skipped",
+        "test_kinds::test_xfail": "xfailed",
+        "test_kinds::test_inline_skip": "skipped",
+    }

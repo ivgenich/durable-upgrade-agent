@@ -2,8 +2,11 @@
 per-test outcomes; a run that ends itself with os._exit(0) leaves no report, so the verdict fails closed. Needs
 Docker and PyPI (pytest for the minikv case)."""
 
+import base64
+import json
 import shutil
 import uuid
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -24,6 +27,14 @@ class T(unittest.TestCase):
         self.assertEqual(1, 1)
 
     def test_bad(self):
+        self.assertEqual(1, 2)
+
+    @unittest.skip("not now")
+    def test_skipped(self):
+        pass
+
+    @unittest.expectedFailure
+    def test_known_bad(self):
         self.assertEqual(1, 2)
 """
 
@@ -52,15 +63,32 @@ def test_pytest_and_unittest_report_each_test_and_an_exit_leaves_no_report(tmp_p
     assert by_pytest.outcomes is not None
     assert by_pytest.outcomes["tests.test_ut.T::test_bad"] == "failed"
     assert by_pytest.outcomes["tests.test_ut.T::test_ok"] == "passed"
+    assert by_pytest.outcomes["tests.test_ut.T::test_skipped"] == "skipped"
+    assert by_pytest.outcomes["tests.test_ut.T::test_known_bad"] == "xfailed"
     by_unittest = checks.run_check(
         tree, run_id=run_id, check_no=2, image="unused", command="python -m unittest discover -s tests"
     )
     assert by_unittest.outcomes is not None
     assert by_unittest.outcomes["test_ut.T.test_bad"] == "failed"
+    assert by_unittest.outcomes["test_ut.T.test_skipped"] == "skipped"
+    assert by_unittest.outcomes["test_ut.T.test_known_bad"] == "xfailed"
     assert by_unittest.exit_code == 1
 
-    tree.write("src/users/repo.py", b"import os\nos._exit(0)\n", before_sha256=tree.base_sha256("src/users/repo.py"))
+    exit_sha = tree.write(
+        "src/users/repo.py", b"import os\nos._exit(0)\n", before_sha256=tree.base_sha256("src/users/repo.py")
+    )
     ended = checks.run_check(tree, run_id=run_id, check_no=3, image="unused", command="python -m pytest -q")
     assert ended.exit_code == 0  # the exit code alone says green
     assert ended.outcomes is None  # no report: the outcome check fails closed
     assert outcomes.compare(by_pytest.outcomes, by_pytest.outcomes, ended.outcomes)[0][0] == "test_report_missing"
+
+    # The tests print a well-formed marker and our END line themselves, then end the process: ours comes after.
+    forged = outcomes.MARK + base64.b64encode(zlib.compress(json.dumps(by_pytest.outcomes).encode())).decode()
+    # pytest captures stdout, so it appends to the file the check script tails (the tests can write it).
+    line = f"{forged}\n{outcomes.END}\n"
+    spoof = f"import os\nwith open('/tmp/ddra-out', 'a') as f:\n    f.write({line!r})\nos._exit(0)\n"
+    tree.write("src/users/repo.py", spoof.encode(), before_sha256=exit_sha)
+    spoofed = checks.run_check(tree, run_id=run_id, check_no=4, image="unused", command="python -m pytest -q")
+    assert spoofed.exit_code == 0
+    assert forged in spoofed.output_tail  # the forged line is in the output, and it is not read
+    assert spoofed.outcomes is None

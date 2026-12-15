@@ -47,6 +47,7 @@ ignore = ["S101"]
 strict = true
 python_version = "3.14"
 files = ["src", "tests"]
+exclude = ["^tests/fixtures/"]  # case repositories (data), not our code
 
 [[tool.mypy.overrides]]
 # The optional `langgraph` group: CI type-checks without it, and ddra.agent.lg then sees langgraph as Any.

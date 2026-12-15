@@ -25,13 +25,21 @@ from ddra.workflows.step_trace import annotate, traced
 @traced
 @transient_retry
 def post_proposal_step(
-    repo: str, pr: int, run_id: str, patch_sha256: str, head_dir: str, patch_b64: dict[str, str], summary: str
+    repo: str,
+    pr: int,
+    run_id: str,
+    patch_sha256: str,
+    head_dir: str,
+    patch_b64: dict[str, str],
+    summary: str,
+    notice: str = "",
 ) -> int:
-    """The diff is against the PR head tree (what the patch applies to), not the base branch."""
+    """The diff is against the PR head tree (what the patch applies to), not the base branch. `notice`: one plain
+    sentence of ours, e.g. that a script runner got no per-test check."""
     rt = runtime.current()
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
-    body = proposal.render(run_id, patch_sha256, diff, summary=summary)
+    body = proposal.render(run_id, patch_sha256, diff, summary=summary, notice=notice)
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
         comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)

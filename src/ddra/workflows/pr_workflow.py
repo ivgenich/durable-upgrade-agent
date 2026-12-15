@@ -174,7 +174,8 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if not patch:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
 
-    s.transition_step(run_id, State.VERIFYING.value)
+    checked = outcomes.status(test_cmd, ecosystem)  # recorded: a script runner gets no per-test check
+    s.transition_step(run_id, State.VERIFYING.value, None, {"test_outcomes": checked} if checked else None)
     base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, test_cmd, run_id, "base", sdists)
     head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, test_cmd, run_id, "head", sdists)
     patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, test_cmd, run_id, "patched", sdists)
@@ -196,8 +197,9 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if s.policy_step() == "approve_first":
         s.transition_step(run_id, State.AWAITING_APPROVAL.value)
         summary = round_result["final_text"]
+        notice = outcomes.SCRIPT_RUNNER_NOTICE if checked == outcomes.SCRIPT_RUNNER else ""
         comment_id = durable_retry.github(
-            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary)
+            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary, notice)
         )
         posted.update(repo=repo, comment_id=comment_id)
         decided = wait_for(

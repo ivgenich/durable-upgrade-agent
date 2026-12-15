@@ -37,7 +37,7 @@ def _block(text: str, info: str) -> list[str]:
     return [f"{fence}{info}", text.rstrip("\n"), fence]
 
 
-def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "") -> str:
+def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "", notice: str = "") -> str:
     """The comment body. The marker is the first line and nothing else in the body is outside our own text: the
     real diff comes first and expanded, and the model's summary (untrusted) is shown only inside its own fence."""
     short = patch_sha256[:HASH_PREFIX_MIN]
@@ -53,6 +53,7 @@ def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "")
         "",
         "Reply `/ddra reject` to stop this run. An approval counts only for this hash and the current PR head.",
         "",
+        *([f"**Note:** {notice}", ""] if notice else []),  # our own text (verification.outcomes), never the model's
         "#### Patch (exactly what would be pushed)",
         "",
         *_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again

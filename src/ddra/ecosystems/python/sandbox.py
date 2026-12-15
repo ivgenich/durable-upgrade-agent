@@ -222,8 +222,8 @@ def _build(image: str, volume: str, run_id: str, timeout_s: int, installed: Comp
 
 
 def _check_script(command: str, limit: int) -> str:
-    """Unpack the tree, run the (instrumented) command keeping the tail of its output, then print the outcomes
-    marker our summariser wrote (verification.outcomes), after the tail so the tail limit never cuts it."""
+    """Unpack the tree, run the (instrumented) command keeping the tail of its output, then run our summariser
+    to stdout after the tail (verification.outcomes), so the tail limit never cuts it and the tests cannot follow it."""
     setup = (
         f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ln -s {_DEPS_MOUNT}/venv {VENV}"
         f" && [ -x {VENV}/bin/python ] && cd {REPO_DIR}"
@@ -233,10 +233,8 @@ def _check_script(command: str, limit: int) -> str:
     run_tests = (
         f"({outcomes.instrument(command)}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out"
     )
-    marker = (
-        f"if [ -f {outcomes.SUMMARY_FILE} ]; then echo; head -c {outcomes.MAX_MARK_BYTES} {outcomes.SUMMARY_FILE}; fi"
-    )
-    return f"{{ {setup}; }} || {{ {failed}; }}; {run_tests}; {marker}; exit $rc"
+    marker = f"; {outcomes.summary_command()}" if outcomes.runner(command) is not None else ""
+    return f"{{ {setup}; }} || {{ {failed}; }}; {run_tests}{marker}; exit $rc"
 
 
 def run_check(
