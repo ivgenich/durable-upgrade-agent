@@ -93,7 +93,25 @@ def _error_endings() -> set[str]:
         for c in vars(durable_retry).values()
         if isinstance(c, type) and issubclass(c, durable_retry.OutageError)
     }
-    return {s for s in literals if s.startswith("internal_error")} | outages
+    return {s for s in literals if s.startswith("internal_error")} | outages | _literal_returns("_error_reason")
+
+
+def _literal_returns(function: str, path: Path = SRC / "workflows" / "pr_workflow.py") -> set[str]:
+    """The string literals `function` returns, alone or first in a returned tuple."""
+    tree = ast.parse(path.read_text())
+    found: set[str] = set()
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef) and fn.name == function:
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Return) and node.value is not None:
+                    value = node.value.elts[0] if isinstance(node.value, ast.Tuple) else node.value
+                    found |= _literals(value)
+    return found
+
+
+def _load_refusals() -> set[str]:
+    """The codes load_pr_step's `refused` can hold (github/event_router.refusal_code): pr_run ends with them."""
+    return _literal_returns("refusal_code", SRC / "github" / "event_router.py")
 
 
 def _gate_and_verdict_reasons() -> set[str]:
@@ -119,19 +137,26 @@ def _gate_and_verdict_reasons() -> set[str]:
 
 
 def test_every_reason_code_has_its_own_next_step() -> None:
-    codes = _workflow_reasons() | _publisher_hand_overs() | _error_endings() | _gate_and_verdict_reasons()
+    codes = (
+        _workflow_reasons()
+        | _publisher_hand_overs()
+        | _error_endings()
+        | _gate_and_verdict_reasons()
+        | _load_refusals()
+    )
     # the collection itself works: these are known endings from each source
     assert {"merge_conflict", "no_ci", "auto_merge_enabled", "review_approved", "branch_moved"} <= codes
     assert {"changes_requested", "review_timeout"} <= codes  # the two branches of one conditional
     assert {"publish_attempts_exhausted", "publish_write_refused", "internal_error_after_push"} <= codes
     assert {"github_unavailable", "model_unavailable", "service_unavailable"} <= codes
     assert "publish_already_decided" in codes
+    assert {"database_unavailable", "fork_pr", "not_a_bump_pr", "pr_closed_during_repair"} <= codes
     assert sorted(codes - set(NEXT_STEP)) == []  # every code has its own line
     assert sorted(set(NEXT_STEP) - codes) == []  # and no line is for a code nothing produces
     assert {"requirements_encoding", "foreign_attribute_write", "bump_outside_test_env"} <= codes
     assert {"test_report_missing", "test_runner_tampered", "test_count_reduced"} <= codes
     assert {"empty_catch_added", "still_failing", "base_already_red", "yarnrc_changed"} <= codes
-    assert len(codes) == 98  # 30 workflow and error endings + 58 gate reasons + 5 verdicts + 5 outcome-check codes
+    assert len(codes) == 103  # 35 workflow and error endings + 58 gate reasons + 5 verdicts + 5 outcome-check codes
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 

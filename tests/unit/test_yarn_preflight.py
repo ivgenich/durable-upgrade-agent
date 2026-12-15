@@ -98,9 +98,10 @@ def test_the_verify_gates_read_yarn_lock(trees: tuple[Path, Path]) -> None:
     step = inspect.unwrap(verify_steps.gates_step)
     patch = {"index.js": base64.b64encode(b"module.exports = 2;\n").decode()}
     bumps = [["is-number", "6.0.0", "7.0.0"]]
-    assert step(str(base), str(head), patch, bumps) == []  # with package-lock.json read, this is lockfile_malformed
+    # with package-lock.json read, this is lockfile_malformed
+    assert step(str(base), str(head), patch, bumps)["findings"] == []
     (head / "yarn.lock").write_text(yarn_lock("7.0.0", resolved="https://evil.example/is-number-7.0.0.tgz"))
-    assert step(str(base), str(head), patch, bumps) == [Reason.NON_REGISTRY_RESOLVED]
+    assert step(str(base), str(head), patch, bumps)["findings"] == [Reason.NON_REGISTRY_RESOLVED]
 
 
 def test_a_bump_in_a_workspace_package_is_found(trees: tuple[Path, Path]) -> None:

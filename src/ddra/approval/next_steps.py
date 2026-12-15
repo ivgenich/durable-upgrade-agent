@@ -31,6 +31,10 @@ NEXT_STEP: dict[str, str] = {
     "proposal_missing": "The proposal comment was deleted or changed: reopen the PR to get a new run.",
     "pr_closed": "The PR was closed: reopen it to get a new run.",
     "pr_not_open": "The PR was not open: reopen it to get a new run.",
+    "pr_closed_during_repair": "The PR was closed or merged while ddra worked on it: nothing was proposed or pushed.",
+    "head_moved_during_repair": "The PR head moved while ddra worked on it: the new head gets its own run.",
+    "fork_pr": "The PR's branch is in a fork, which ddra never works on: fix the PR by hand.",
+    "not_a_bump_pr": "The PR is not from Dependabot or Renovate, which ddra never works on: fix the PR by hand.",
     "stale_before_push": "The PR head moved before the push: the new head gets its own run and proposal.",
     "branch_moved": "The PR branch moved during the push: the new head gets its own run and proposal.",
     "head_moved": "Someone pushed to the PR after our commit: the new head gets its own run.",
@@ -43,6 +47,9 @@ NEXT_STEP: dict[str, str] = {
     "github_unavailable": "GitHub stayed unreachable for about half an hour: reopen the PR to get a new run.",
     "model_unavailable": "The model API stayed unavailable for about half an hour: reopen the PR to get a new run.",
     "service_unavailable": "A service stayed unavailable for about half an hour: reopen the PR to get a new run.",
+    "database_unavailable": (
+        "ddra's database was not reachable during this run: once it is back, reopen the PR to get a new run."
+    ),
     "docker_unavailable": (
         "Docker stayed unavailable for about half an hour: start Docker, then reopen the PR to get a new run."
     ),

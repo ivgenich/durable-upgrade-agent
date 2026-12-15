@@ -1,8 +1,10 @@
 """The whole pull request, as one durable workflow. It never merges: the last state hands over to a human.
 
-load -> PREFLIGHT (checkout, lockfile/scripts gates) -> REPAIRING (child round) -> VERIFYING (base / head /
-head+patch from scratch + integrity and risk gates) -> AWAITING_APPROVAL (approve_first) -> PUBLISHING
-(exactly-once commit) -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE
+load (fork and update-bot checks) -> PREFLIGHT (checkout, lockfile/scripts gates) -> REPAIRING (child round) ->
+VERIFYING (base / head / head+patch from scratch + integrity and risk gates) -> the PR read again (closed or moved
+during the repair: no proposal) -> AWAITING_APPROVAL (approve_first; some findings are a warning in the proposal,
+verification/warnings.py) -> PUBLISHING (one commit, reconciled) -> AWAITING_CI -> AWAITING_REVIEW ->
+APPROVED_AWAITING_HUMAN_MERGE
 """
 
 import logging
@@ -18,7 +20,8 @@ from ddra.ecosystems import dispatch
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
-from ddra.verification import outcomes
+from ddra.storage.db_errors import is_connection_loss
+from ddra.verification import outcomes, warnings
 from ddra.verification.verify import Decision, decide
 from ddra.workflows import durable_retry, runtime
 from ddra.workflows import pr_steps as s
@@ -90,12 +93,10 @@ def pr_run(run_id: str) -> dict[str, Any]:
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
             raise
-        # An outage that outlasted the durable retries has its own reason; anything else is a bug.
-        reason = exc.reason if isinstance(exc, OutageError) else f"internal_error:{type(exc).__name__}"
+        reason, outage = _error_reason(exc)
         # The traceback names our code, not secrets (tokens and keys never go into exception messages).
         log.exception("run %s: %s; ending the run", run_id, reason)
         ended = s.fail_step(run_id, reason, str(exc)[:500])
-        outage = isinstance(exc, OutageError)
         # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
         # recorded by an older fail_step that returned None for "already ended") is re-read here, never assumed.
         result = ended or ended_state(run_id) or {"state": "UNKNOWN", "reason": reason}
@@ -104,6 +105,19 @@ def pr_run(run_id: str) -> dict[str, Any]:
     s.cleanup_step(run_id, str(_work_dir(run_id)))
     _report_outcome(run_id, posted, result)
     return result
+
+
+def _error_reason(exc: Exception) -> tuple[str, bool]:
+    """(reason code, whether it was an outage). An outage that outlasted the durable retries has its own reason, and
+    so does a lost database connection that escaped a step: most step database blocks wait one out
+    (workflows/db_retry.py) and exit the process through the crash guard when it lasts, but a few cannot be run
+    twice (the proposal post holds its lock connection across the GitHub write). Anything else is a bug. An outage
+    gets no hand-over comment: it is the operator's trouble, not the maintainer's, and must not read as a bug."""
+    if isinstance(exc, OutageError):
+        return exc.reason, True
+    if is_connection_loss(exc):
+        return "database_unavailable", True
+    return f"internal_error:{type(exc).__name__}", False
 
 
 def _hand_over_due(posted: dict[str, Any], seen: dict[str, Any], result: dict[str, Any], outage: bool) -> bool:
@@ -190,6 +204,8 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     rt = runtime.current()
     pr = durable_retry.github(lambda: s.load_pr_step(run_id))
     repo, number = pr["repo"], pr["pr"]
+    if pr.get("refused"):  # a fork's branch or a human's PR: ddra-serve and ddra-live never start one (R1-02)
+        return _end(run_id, State.NEEDS_HUMAN, pr["refused"])
     if pr["state"] != "open":
         return _end(run_id, State.CANCELLED, "pr_not_open")
     if pr["head"] != pr["initial_head"]:
@@ -247,7 +263,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     seen["notice"] = notice
     base_res, head_res, patched = _verify_checks(run_id, base_dir, head_dir, patch, test_cmd, sdists)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
-    findings = s.gates_step(
+    gates = s.gates_step(
         base_dir,
         head_dir,
         patch,
@@ -256,16 +272,27 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         round_result["patch_sha256"],
         round_result.get("refused_edits", []),
     )
+    policy = s.policy_step()
+    # Under approve_first, a finding the approver can judge from the diff is a warning in the proposal instead.
+    findings, warned = warnings.split(gates["findings"], gates["where"], policy)
     verdict = _verdict(base_res, head_res, patched, findings, test_cmd)
     if verdict.verdict != "accept":
         return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons))
     sha256 = round_result["patch_sha256"]
 
-    if s.policy_step() == "approve_first":
-        s.transition_step(run_id, State.AWAITING_APPROVAL.value)
+    if policy == "approve_first":
+        # The repair can take many minutes: a PR closed, merged or pushed to meanwhile gets no proposal (R3-04).
+        # (Under `auto`, _publish_blocker reads the PR before the push.)
+        now = durable_retry.github(lambda: s.pr_head_step(repo, number))
+        if now["state"] != "open":
+            return _end(run_id, State.CANCELLED, "pr_closed_during_repair", merged=bool(now.get("merged")))
+        if now["head"] != pr["head"]:
+            return _superseded(run_id, repo, number, "head_moved_during_repair")
+        audit = {"warnings": warned} if warned else None
+        s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit)
         summary = round_result["final_text"]
         comment_id = durable_retry.github(
-            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary, notice)
+            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary, notice, warned)
         )
         posted.update(repo=repo, comment_id=comment_id)
         decided = wait_for(

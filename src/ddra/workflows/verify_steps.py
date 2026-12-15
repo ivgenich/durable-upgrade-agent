@@ -98,9 +98,12 @@ def gates_step(
     run_id: str | None = None,
     patch_sha256: str | None = None,
     refused_edits: list[str] | None = None,
-) -> list[str]:
+) -> dict[str, Any]:
     """Integrity, risk and partial-migration findings, recorded: a replay never re-reads the work folders. With a run
-    id, the patch (hashes and sizes only) and the findings are kept as the run's evidence."""
+    id, the patch (hashes and sizes only) and the findings are kept as the run's evidence.
+
+    Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file (code, path,
+    lines), for the proposal warning (verification.warnings). Whether a finding blocks is the workflow's call."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project
@@ -122,12 +125,13 @@ def gates_step(
         site_packages=Path(head_dir).parent / "deps" / "site-packages",  # the round's install (Python only)
     )
     findings = [str(f.code) for f in found]
+    where = [{"code": str(f.code), "path": f.path, "lines": list(f.lines)} for f in found if f.lines]
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}
         _evidence(run_id, "patch", "patch", {"patch_sha256": patch_sha256, "files": files})
-        _evidence(run_id, "gate_findings", "gates", {"findings": findings, "bumps": bumps})
-    return findings
+        _evidence(run_id, "gate_findings", "gates", {"findings": findings, "where": where, "bumps": bumps})
+    return {"findings": findings, "where": where}
 
 
 def _evidence(run_id: str, kind: str, label: str, content: dict[str, Any]) -> None:

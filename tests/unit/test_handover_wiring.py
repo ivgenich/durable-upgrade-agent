@@ -36,12 +36,14 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Any, ..
     monkeypatch.setattr(DBOS, "sleep", lambda secs: log.append(("sleep", secs)))
     monkeypatch.setattr(s, "load_pr_step", lambda run_id: PR)
     monkeypatch.setattr(s, "checkout_step", lambda repo, sha, dest: dest)
+    monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
+    monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: {"head": "h1", "state": "open", "conflict": False})
     monkeypatch.setattr(s, "needs_work_folders", lambda run_id: False)
     monkeypatch.setattr(s, "preflight_step", lambda *a: PRE)
     monkeypatch.setattr(wf, "repair_round", lambda spec: ROUND)
     monkeypatch.setattr(s, "transition_step", lambda run_id, state, *a: log.append(("transition", state, *a)))
     monkeypatch.setattr(s, "verify_check_step", lambda key, *a: FAILED_CHECK if key.endswith(":head") else CHECK)
-    monkeypatch.setattr(s, "gates_step", lambda *a: ["empty_catch_added"])
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": ["empty_catch_added"], "where": []})
     monkeypatch.setattr(s, "cleanup_step", lambda *a: log.append(("cleanup",)))
     monkeypatch.setattr(s, "handover_comment_step", lambda *a: _record(log, "handover", *a))
     monkeypatch.setattr(s, "outcome_comment_step", lambda *a: _record(log, "outcome", *a))
@@ -138,7 +140,7 @@ def test_an_outage_after_checkout_posts_nothing(monkeypatch: pytest.MonkeyPatch,
 def test_a_posted_proposal_is_edited_not_handed_over(
     monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]
 ) -> None:
-    monkeypatch.setattr(s, "gates_step", lambda *a: [])
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
     monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
     monkeypatch.setattr(s, "post_proposal_step", lambda *a: 41)
     monkeypatch.setattr(wf, "wait_for", lambda *a, **k: None)  # approval_timeout
@@ -152,7 +154,7 @@ def test_an_ending_after_the_push_started_posts_nothing(
     monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]
 ) -> None:
     """Policy `auto` posts no proposal; once the push started, a "not pushed" comment could be false."""
-    monkeypatch.setattr(s, "gates_step", lambda *a: [])
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
     monkeypatch.setattr(s, "policy_step", lambda: "auto")
     monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: {"head": "h1", "state": "open", "conflict": False})
     monkeypatch.setattr(s, "publish_step", lambda *a: {"status": "UNKNOWN", "sha": None, "reason": "x"})
