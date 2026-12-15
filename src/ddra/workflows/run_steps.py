@@ -14,6 +14,7 @@ from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from ddra.workflows import run_endings, runtime
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
 SUCCESSOR_GRACE_S = 300.0  # how long GitHub may still show a superseded run's own head before we believe it
@@ -39,8 +40,11 @@ def policy_step() -> str:
 @traced
 def transition_step(run_id: str, state: str, reason: str | None = None, data: dict[str, Any] | None = None) -> None:
     annotate(to=state, reason=reason)
-    with connect(runtime.current().database_url) as conn:
-        runs.transition(conn, run_id, State(state), reason=reason, data=data)
+    # Safe to repeat: a move to the state the run is already in is a no-op, with no second audit row.
+    with_db(
+        runtime.current().database_url,
+        lambda conn: runs.transition(conn, run_id, State(state), reason=reason, data=data),
+    )
 
 
 @DBOS.step()
@@ -48,11 +52,14 @@ def transition_step(run_id: str, state: str, reason: str | None = None, data: di
 def fail_step(run_id: str, reason: str, detail: str) -> dict[str, str] | None:
     """End the run after an unexpected error: FAILED, unless the ledger shows it may have pushed (then NEEDS_HUMAN,
     never FAILED, which would free the PR for a second write). If the run had already ended, its actual ending.
-    None only if the run does not exist."""
-    with connect(runtime.current().database_url) as conn:
+    None only if the run does not exist. Safe to repeat: once the run has ended, end_after_error changes nothing."""
+
+    def end(conn: Conn) -> dict[str, str] | None:
         ended = run_endings.end_after_error(conn, run_id, reason, detail)
         conn.commit()
         return _ending(conn, run_id) if ended is None else {"state": ended[0].value, "reason": ended[1]}
+
+    return with_db(runtime.current().database_url, end)
 
 
 def ended_state(run_id: str) -> dict[str, str] | None:
@@ -96,7 +103,11 @@ def cleanup_step(run_id: str, work: str) -> None:
 @transient_retry
 def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
     """After a run is superseded, the PR's current head gets its own run (the new head's webhook was spent as a
-    wake for the old run). Returns the new run id, or None. If this step fails, the drainer's reaper retries it."""
+    wake for the old run). Returns the new run id, or None. If this step fails, the drainer's reaper retries it.
+
+    Its database block is not wrapped in db_retry.with_db: a retry after a commit whose answer was lost would find
+    the new run already there and record "no successor", and that new run would then never start. A lost
+    connection here fails the step; the run has already ended, and the reaper creates the successor later."""
     return create_successor(repo, pr, ended_run_id)
 
 

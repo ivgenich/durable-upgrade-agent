@@ -36,6 +36,8 @@ from typing import Any
 import psycopg
 from dbos import DBOSConfig
 
+from ddra.core import hard_exit
+
 # ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
 # ddra-5: reservation under the daily cap, settle read for "no checks", auto-merge read in the waits, outcome retry
 # ddra-6: PR re-reads while GitHub computes `mergeable` (before the push, and before ending no_ci)
@@ -111,8 +113,9 @@ def slot_held(conn: psycopg.Connection[Any], name: str, slot: int) -> bool:
 
 
 def _die(message: str) -> None:
-    log.critical(message)
-    os._exit(70)  # not sys.exit: no cleanup that could keep running workflows going under a lost executor id
+    # os._exit, not sys.exit: no cleanup that could keep running workflows going under a lost executor id. Through
+    # hard_exit, so the crash guard counts it.
+    hard_exit.die(message)
 
 
 def start_slot_watch(

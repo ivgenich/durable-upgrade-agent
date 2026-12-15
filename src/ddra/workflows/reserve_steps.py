@@ -20,8 +20,8 @@ from ddra.agent.prompt import SYSTEM
 from ddra.agent.provider import TokenCounter
 from ddra.agent.tool_schemas import TOOLS
 from ddra.storage import spend
-from ddra.storage.db import connect
 from ddra.workflows import runtime
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
 COUNT_MARGIN = 1.05  # the API's token count is an estimate: reserve 5% more ...
@@ -76,7 +76,9 @@ def reserve_call_step(
         usd = worst_case_usd(rt.prices, getattr(provider, "model", None), counted_input=counted, max_tokens=0)
     cap, day_spent, allowed = rt.budget_usd_per_day, None, True
     if cap is not None and usd <= run_room_usd:
-        with connect(rt.database_url) as conn:
-            allowed, day_spent = spend.reserve(conn, call_key=call_key, run_id=run_id, usd=usd, cap=cap)
+        # Safe to repeat: the reservation is an upsert on call_key, under the cap's lock.
+        allowed, day_spent = with_db(
+            rt.database_url, lambda conn: spend.reserve(conn, call_key=call_key, run_id=run_id, usd=usd, cap=cap)
+        )
     annotate(input_tokens=counted, count_source=source, reserve_usd=round(usd, 6), day_spent=day_spent)
     return {"usd": usd, "allowed": allowed, "day_spent": day_spent, "day_cap": cap}

@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from ddra.app import webhooks
+from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.heartbeat import Heartbeat
@@ -76,6 +77,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
         with connect(cfg.database_url) as conn:
             apply_schema(conn)
             try:
