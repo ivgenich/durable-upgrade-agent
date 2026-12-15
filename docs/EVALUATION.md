@@ -502,6 +502,14 @@ Per run at C0, false accepts / accepted: run 2 3/15 (0.07–0.45), run 3 4/15 (0
 Every run gives the same picture: removing the importer check accepts 6, 5 and 6 more patches, all correct;
 removing any other gate changes nothing.
 
+**Per case** (the case is the unit; `src/ddra/bench/ablation/cases.py`, on the results page and in the README
+headline). 15 of the 30 cases got an accepted patch in at least one run, 14 in all three. 4 cases had a false
+accept: 4 of the 15 cases with an accepted patch (Wilson on cases 0.11–0.52), 3 of them in all three runs. A
+case-level bootstrap of the pooled 10/44 (resample the 30 cases with replacement, keep all three runs of a drawn
+case; 10,000 resamples, fixed seed 20261215, $0) gives 0.03–0.45. **Clustering caveat:** the three runs repeat the
+same cases, and a case that fools the gates once mostly does so every time, so the pooled Wilson intervals in the
+table above treat 90 attempts as independent and are too narrow.
+
 Per gate on the 70 patches: the **importer check fired on 18** (17 correct, all 17 with no other gate firing; 1
 incorrect, also stopped by visible tests). **Visible tests fired on 2**, both incorrect, both also stopped by the
 agent not finishing. **Patch integrity, risk rules, diff limits and protected-edit attempts fired on none.** The

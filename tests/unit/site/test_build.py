@@ -44,16 +44,20 @@ def test_builds_from_the_committed_results(tmp_path: Path) -> None:
 def test_every_proof_line_has_a_number_and_an_evidence_file() -> None:
     items = proof_items(collect(REPO))
     assert [i.title for i in items] == [
+        "Why a human approves patches",
+        "Correct patches the gates stop",
+        "Injection (a regression suite)",
         "Crash safety",
         "Real repair with human approval",
-        "Injection",
-        "False accepts",
         "Cost per repair",
     ]
     for item in items:
         assert re.search(r"\d", item.text), item.title
         assert any((REPO / href).is_file() for _, href in item.links), item.title
-        assert "autonomous" not in item.text.lower()
+        words = item.text.lower()
+        for banned in ("autonomous", "guarantee", "immune", "production-ready", "exactly once", "exactly-once"):
+            assert banned not in words, (item.title, banned)
+        assert "first" not in words.split(), item.title
 
 
 def test_readme_proof_block_is_current(tmp_path: Path) -> None:
@@ -72,7 +76,7 @@ def test_readme_starts_with_the_pitch_then_the_proof() -> None:
 def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
-    readme.write_text(re.sub(r"\d+ of \d+ kill", "1 of 1 kill", text), encoding="utf-8")
+    readme.write_text(re.sub(r"\d+ of \d+ accepted model", "1 of 1 accepted model", text), encoding="utf-8")
     out = str(repo / "site" / "index.html")
 
     assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1

@@ -3,12 +3,31 @@
 Timing is optional: a summary may carry `recovery_latency` and `end_to_end`, each an object with a median, a p95
 and n, at the top level or (as `tests/faults/summary.py` writes them) under `recovery.overall`. A key may name its
 unit (`median_s`, `p95_ms`) or the object may hold `unit`. Absent, the page says "not measured yet".
+
+Kills and controls: a test whose parameters hold `None` kills nothing (a control run). `tests/faults/summary.py`
+records `kill_runs`, `control_runs`, `kill_write_runs` (killed runs that can write to GitHub), the workflow
+`application_version` and the `commit`. A summary written before those fields existed gets kills and controls
+from its JUnit file, and the rest from LEGACY, written by hand with its source named.
 """
 
+import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.bench.site.sources import SiteSourceError, need_int, read_object, rel_glob
+from ddra.bench.site.sources import SiteSourceError, need_int, read_object, read_text, rel_glob
+
+# Hook for summaries that predate the recorded fields. Re-running the kill matrix with today's tests/faults/summary.py
+# writes these fields into the new summary, and an entry here is then never read for it.
+LEGACY: dict[str, dict[str, object]] = {
+    "results/kill-matrix-5x-local.summary.json": {
+        # The workflow version at the time of the run, as the README stated it then; no data file holds it.
+        "application_version": "ddra-6",
+        # 45 runs in the writes log (github_write_tests; the log itself was not committed) minus the 5 no-kill
+        # test_pr_run_survives_kill[...-None] runs in the JUnit file. Round tests never write to GitHub.
+        "kill_write_runs": 40,
+    }
+}
 
 TIMING_FIELDS = ("recovery_latency", "end_to_end")
 _UNITS = {"s": "s", "ms": "ms", "seconds": "s", "milliseconds": "ms"}
@@ -34,6 +53,45 @@ class KillSummary:
     duplicate_writes: int
     github_write_tests: int | None
     timings: dict[str, Timing | None]
+    kill_runs: int | None = None
+    control_runs: int | None = None
+    kill_write_runs: int | None = None
+    kill_points: int | None = None
+    application_version: str | None = None
+    commit: str | None = None
+    by_hand: tuple[str, ...] = ()  # fields taken from LEGACY, not from a result file
+
+
+def junit_controls(text: str, rel: str) -> tuple[int, int]:
+    """(kill runs, control runs) in a JUnit file: a control's parameters hold `None`."""
+    try:
+        root = ET.fromstring(text)  # noqa: S314 - our own committed file
+    except ET.ParseError as exc:
+        raise SiteSourceError(f"{rel}: not valid XML ({exc})") from exc
+    kills = controls = 0
+    for tc in root.iter("testcase"):
+        m = re.search(r"\[(.*)\]$", tc.get("name", ""))
+        if m and "None" in m.group(1).split("-"):
+            controls += 1
+        else:
+            kills += 1
+    return kills, controls
+
+
+def _opt_int(data: dict[str, object], key: str) -> int | None:
+    value = data.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _opt_str(data: dict[str, object], key: str) -> str | None:
+    value = data.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _kill_points(data: dict[str, object]) -> int | None:
+    recovery = data.get("recovery")
+    points = recovery.get("kill_points") if isinstance(recovery, dict) else None
+    return len(points) if isinstance(points, dict) and points else None
 
 
 def _stat(raw: dict[str, object], stem: str, where: str) -> tuple[float, str]:
@@ -79,6 +137,19 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
         data = read_object(root, rel)
         junit = rel.removesuffix(".summary.json") + ".xml"
         writes = data.get("github_write_tests")
+        kills, controls = _opt_int(data, "kill_runs"), _opt_int(data, "control_runs")
+        if (kills is None or controls is None) and (root / junit).is_file():
+            kills, controls = junit_controls(read_text(root, junit), junit)
+        legacy = LEGACY.get(rel, {})
+        by_hand = []
+        kill_writes = _opt_int(data, "kill_write_runs")
+        if kill_writes is None and isinstance(legacy.get("kill_write_runs"), int):
+            kill_writes = int(str(legacy["kill_write_runs"]))
+            by_hand.append("kill_write_runs")
+        version = _opt_str(data, "application_version")
+        if version is None and isinstance(legacy.get("application_version"), str):
+            version = str(legacy["application_version"])
+            by_hand.append("application_version")
         out.append(
             KillSummary(
                 file=rel,
@@ -91,6 +162,13 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
                 duplicate_writes=need_int(data, "duplicate_writes", rel),
                 github_write_tests=writes if isinstance(writes, int) else None,
                 timings=_timings(data, rel),
+                kill_runs=kills,
+                control_runs=controls,
+                kill_write_runs=kill_writes,
+                kill_points=_opt_int(data, "kill_points") or _kill_points(data),
+                application_version=version,
+                commit=_opt_str(data, "commit"),
+                by_hand=tuple(by_hand),
             )
         )
     if not out:

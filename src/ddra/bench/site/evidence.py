@@ -1,13 +1,16 @@
 """Everything the page shows, loaded and checked in one place."""
 
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.bench.site.ablation import Ablation, load_ablation
-from ddra.bench.site.injection import Injection, load_injection
+from ddra.bench.ablation.cases import CaseLevel
+from ddra.bench.site.ablation import Ablation, case_level_c0, load_ablation
+from ddra.bench.site.injection import Injection, Scripted, check_writeups, load_injection, scripted
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
 from ddra.bench.site.repair import FalseAccept, Run, false_accepts, load_runs
+from ddra.bench.site.sources import SiteSourceError, read_object
 
 
 @dataclass(frozen=True)
@@ -18,17 +21,50 @@ class Evidence:
     live: LiveEvidence
     injection: Injection
     ablation: Ablation
+    scripted: Scripted
+    model_cases: CaseLevel  # the paid real runs pooled in MODEL_GROUP, per case
+    model_managers: dict[str, int]  # package manager -> cases in MODEL_GROUP (benchmarks/real/manifest.json)
+
+
+# The paid real runs the headline pools: three runs of one model on the same 30 cases (bench.ablation.datasets).
+MODEL_GROUP = "real-sonnet-5-5-runs2-4"
+HUMAN_FIXES = "real-reference-run3"
+REAL_MANIFEST = "benchmarks/real/manifest.json"
+
+
+def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
+    """npm or yarn (v1) per case, from the real-suite manifest (no package_manager: npm)."""
+    cases = read_object(root, REAL_MANIFEST).get("cases")
+    if not isinstance(cases, list):
+        raise SiteSourceError(f"{REAL_MANIFEST}: 'cases' must be a list")
+    found = {str(c["task_id"]): str(c.get("package_manager", "npm")) for c in cases if isinstance(c, dict)}
+    missing = sorted(case_ids - set(found))
+    if missing:
+        raise SiteSourceError(f"{REAL_MANIFEST}: no entry for {', '.join(missing)}")
+    return dict(sorted(Counter(found[c] for c in case_ids).items()))
 
 
 def collect(root: Path) -> Evidence:
     runs = load_runs(root)
+    injection = load_injection(root)
+    ablation = load_ablation(root)
+    sc = scripted(root, ablation)
+    check_writeups(injection, sc)
+    cases = case_level_c0(ablation.group(MODEL_GROUP), MODEL_GROUP)
+    pooled = ablation.row(MODEL_GROUP, "C0").fa_among_accepted
+    if pooled is None or (pooled.k, pooled.n) != (cases.accepted_wrong, cases.accepted):
+        raise SiteSourceError(f"{ablation.results}: {MODEL_GROUP} C0 does not match its records")
+    managers = package_managers(root, {r.case_id for r in ablation.group(MODEL_GROUP)})
     return Evidence(
         runs,
         false_accepts(root, runs),
         load_kill_summaries(root),
         load_live(root),
-        load_injection(root),
-        load_ablation(root),
+        injection,
+        ablation,
+        sc,
+        cases,
+        managers,
     )
 
 

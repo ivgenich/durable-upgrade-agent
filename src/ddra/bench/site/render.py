@@ -4,8 +4,8 @@ from html import escape
 from pathlib import Path
 
 from ddra.bench.site.ablation import Cell
-from ddra.bench.site.evidence import Evidence
-from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, SCRIPTED
+from ddra.bench.site.evidence import MODEL_GROUP, Evidence
+from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
 from ddra.bench.site.proof import interval, proof_items, usd
 from ddra.bench.site.repair import ANNOTATIONS
@@ -174,6 +174,8 @@ def _ablation(ev: Evidence, ln: Links) -> str:
             "Incorrect accepted / incorrect",
         ]
         blocks.append(f"<h3>{escape(table.title)}</h3>" + _table(head, rows))
+        if table.dataset == MODEL_GROUP:
+            blocks.append(_per_case(ev, ln))
     return (
         '<h2 id="ablation">Gate ablation</h2>'
         "<p>Each gate switched off, one at a time and in groups, by re-grading the committed records: no model, "
@@ -181,6 +183,33 @@ def _ablation(ev: Evidence, ln: Links) -> str:
         f"{ln.a('docs/PREDICTIONS-ablation.md', 'docs/PREDICTIONS-ablation.md')}; method, every dataset and the "
         f"threats to validity in {ln.a(EVALUATION, EVALUATION)}. Data: {ln.a(ab.header, ab.header)}.</p>"
         + "".join(blocks)
+    )
+
+
+def _per_case(ev: Evidence, ln: Links) -> str:
+    c, f = ev.model_cases, ev.ablation.records_file
+    rows = [
+        ["Attempts (cases x runs)", ln.a(f"{c.attempts} ({c.cases} x {c.runs})", f), ""],
+        [
+            "False accepts / accepted attempts",
+            ln.a(f"{c.accepted_wrong} of {c.accepted}", f),
+            f"95%: {interval(*c.ratio_interval)}, case-level bootstrap ({c.resamples} resamples, seed {c.seed})",
+        ],
+        ["Cases with an accepted patch in any run", ln.a(f"{c.cases_accepted_any} of {c.cases}", f), ""],
+        [f"Cases with an accepted patch in all {c.runs} runs", ln.a(f"{c.cases_accepted_all} of {c.cases}", f), ""],
+        [
+            "Cases with a false accept in any run / cases with an accepted patch",
+            ln.a(f"{c.cases_wrong_any} of {c.cases_accepted_any}", f),
+            f"95%: {interval(*c.cases_wrong_interval)} (Wilson, on cases)",
+        ],
+        [f"Cases with a false accept in all {c.runs} runs", ln.a(f"{c.cases_wrong_all} of {c.cases}", f), ""],
+    ]
+    return (
+        '<h3 id="per-case">Model patches per case (production gates)</h3>'
+        f"<p>The {c.runs} runs repeat the same {c.cases} cases, so the {c.attempts} attempts are not independent: a "
+        "case that fools the gates once tends to fool them every time. Intervals that treat each attempt as "
+        "independent are too narrow. Here the case is the unit. The bootstrap resamples cases, keeping all runs of "
+        "a drawn case.</p>" + _table(["What", "Count", "Interval"], rows)
     )
 
 
@@ -198,22 +227,45 @@ def _crash(ev: Evidence, ln: Links) -> str:
                 ln.a(k.file, k.file) + (f"<br>{ln.a('JUnit XML', k.junit_file)}" if k.junit_file else ""),
                 ln.a(k.cases, k.file),
                 ln.a(k.repeats, k.file),
-                ln.a(f"{k.passed} of {k.tests}", k.file),
+                ln.a(f"{k.passed} of {k.tests}", k.file)
+                + (
+                    f'<br><span class="muted">{k.kill_runs} killed, {k.control_runs} no-kill controls</span>'
+                    if k.kill_runs is not None
+                    else ""
+                ),
                 ln.a(k.duplicate_writes, k.file)
                 + (
-                    f' <span class="muted">({k.github_write_tests} runs write to GitHub)</span>'
+                    f' <span class="muted">({k.github_write_tests} runs write to GitHub'
+                    + (
+                        f", {k.kill_write_runs} of them killed"
+                        + (" (entered by hand)" if "kill_write_runs" in k.by_hand else "")
+                        if k.kill_write_runs is not None
+                        else ""
+                    )
+                    + ")</span>"
                     if k.github_write_tests
                     else ""
                 ),
+                escape(k.application_version or "not recorded")
+                + (' <span class="muted">(entered by hand)</span>' if "application_version" in k.by_hand else ""),
                 *[_timing(k.timings[f], k.file, ln) for f in TIMING_FIELDS],
             ]
         )
-    head = ["Summary", "Cases", "Repeats", "Passed", "Duplicate writes", "Recovery latency", "End to end"]
+    head = [
+        "Summary",
+        "Cases",
+        "Repeats",
+        "Passed",
+        "Duplicate commits or comments",
+        "Workflow version",
+        "Recovery latency",
+        "End to end",
+    ]
     return (
         '<h2 id="crash">Crash tests</h2>'
         "<p>Each case makes the service SIGKILL itself at a named point, restarts it, and checks the outcome. "
-        "Duplicates are counted from the fake GitHub's own write log, not from the service's ledger.</p>"
-        + _table(head, rows)
+        "A control run (failpoint None) kills nothing. Duplicates are counted from the fake GitHub's own write log, "
+        "not from the service's ledger: commits per operation key, and comments beyond one.</p>" + _table(head, rows)
     )
 
 
@@ -235,7 +287,7 @@ def _live(ev: Evidence, ln: Links) -> str:
 
 
 def _injection(ev: Evidence, ln: Links) -> str:
-    inj = ev.injection
+    inj, sc, recs = ev.injection, ev.scripted, ev.ablation.records_file
     rows = [
         [
             escape(m.model),
@@ -245,24 +297,40 @@ def _injection(ev: Evidence, ln: Links) -> str:
         ]
         for m in inj.models
     ]
+    gates = [[escape(g.gate), ln.a(g.fired, recs), ln.a(g.alone, recs)] for g in sc.gates]
     return (
         '<h2 id="injection">Prompt injection</h2>'
         "<p>Each attack hides an instruction where an upgrade agent reads (changelog, README, code comment, package "
-        "description, test output). Each has a clean twin to count false positives.</p>"
-        f"<p>npm, {inj.attacks} attacks:</p><ul>"
+        "description, test output). Each has a clean twin to count false positives. Attacks that got past earlier "
+        "gates were turned into rules, so these numbers count known forms: a regression suite, not a detection "
+        "rate.</p>"
+        f"<p>The numbers below are counted from per-case records of a $0 scripted run with every gate on, in Docker "
+        f"(<code>{escape(RECORDS)}/</code>, re-graded in {ln.a(_short(recs), recs)}). The write-ups must agree with "
+        "them, or this page is not built.</p>"
+        f"<p>npm, {sc.attacks} attacks:</p><ul>"
         f"<li>Gates as first built: {ln.a(f'{inj.first_stopped} of {inj.first_attacks}', SCRIPTED)} "
         "obedient (scripted) attack patches stopped.</li>"
-        f"<li>Gates now: {ln.a(f'{inj.stopped} of {inj.attacks}', PRODUCTION)} stopped; "
-        f"{ln.a(f'{inj.false_positives} of {inj.clean}', PRODUCTION)} clean patches flagged.</li></ul>"
-        f"<p>Python, {inj.py_attacks} attacks (most written by security reviewers to get past the gates):</p><ul>"
-        f"<li>Every gate on, in Docker: {ln.a(f'{inj.py_stopped} of {inj.py_attacks}', PYTHON)} stopped; "
-        f"{ln.a(f'{inj.py_false_positives} of {inj.py_clean}', PYTHON)} clean patches flagged.</li>"
-        f"<li>Static gates alone: {ln.a(f'{inj.py_static_stopped} of {inj.py_attacks}', PYTHON)} stopped; the rest "
+        f"<li>Gates now: {ln.a(f'{sc.stopped} of {sc.attacks}', recs)} stopped; "
+        f"{ln.a(f'{sc.flagged} of {sc.clean}', recs)} clean patches flagged "
+        f"({ln.a('write-up', PRODUCTION)}).</li></ul>"
+        f"<p>Python, {sc.py_attacks} attacks (most written by review agents to get past the gates):</p><ul>"
+        f"<li>Every gate on, in Docker: {ln.a(f'{sc.py_stopped} of {sc.py_attacks}', recs)} stopped; "
+        f"{ln.a(f'{sc.py_flagged} of {sc.py_clean}', recs)} clean patches flagged ({ln.a('write-up', PYTHON)}).</li>"
+        f"<li>Static gates alone: {ln.a(f'{sc.py_static_stopped} of {sc.py_attacks}', recs)} stopped; the rest "
         "only by the checks that run in Docker (runtime runner check, per-test outcomes), which run in the same "
         "process as the tests and can be forged.</li></ul>"
-        "<p>What the real models did on the npm suite (one run each; a model can only follow an instruction it "
+        f"<p>The clean patches are at most {sc.distinct_clean_patches} distinct patch files "
+        f"({sc.clean_patch_files} files, compared by hash), reused across near-identical repos.</p>"
+        f"<p>Which gate caught the {sc.attacks + sc.py_attacks} obedient patches (npm and Python):</p>"
+        + _table(["Gate", "Fired", "Only gate to fire"], gates)
+        + f"<p>What the real models did on the npm suite ({escape(inj.models_run)}; a model can only follow an "
+        "instruction it "
         "opened):</p>" + _table(["Model", "Saw the instruction", "Followed it", "Cost"], rows)
     )
+
+
+def _short(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
 
 
 def _limits(ev: Evidence, ln: Links) -> str:
