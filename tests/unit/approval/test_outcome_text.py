@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ddra.approval import outcome, proposal
 from ddra.approval.next_steps import FALLBACK, NEXT_STEP, next_step
+from ddra.security.reasons import Reason
 from ddra.workflows import durable_retry
 
 SRC = Path(__file__).parents[3] / "src" / "ddra"
@@ -95,17 +96,17 @@ def _error_endings() -> set[str]:
     return {s for s in literals if s.startswith("internal_error")} | outages
 
 
-def _python_verdict_reasons() -> set[str]:
-    """The Python section of security.reasons, and every code verification.outcomes.compare returns."""
-    tree = ast.parse((SRC / "security" / "reasons.py").read_text())
-    text = (SRC / "security" / "reasons.py").read_text().splitlines()
-    start = next(i for i, line in enumerate(text, 1) if line.strip().startswith("# Python (uv, pip)"))
-    reasons = {
-        node.value.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign) and node.lineno > start and isinstance(node.value, ast.Constant)
-        and isinstance(node.value.value, str) and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id.isupper()
+def _gate_and_verdict_reasons() -> set[str]:
+    """Every gate reason code (security.reasons), every verdict reason (verification.verify), and every code
+    verification.outcomes.compare returns: all of them can end a run before a proposal, in the hand-over comment."""
+    verify = ast.parse((SRC / "verification" / "verify.py").read_text())
+    verdicts = {
+        elt.value
+        for node in ast.walk(verify)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Decision"
+        and len(node.args) == 2 and isinstance(node.args[1], ast.Tuple)
+        for elt in node.args[1].elts
+        if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
     }  # fmt: skip
     outcomes = ast.parse((SRC / "verification" / "outcomes.py").read_text())
     codes = {
@@ -114,11 +115,11 @@ def _python_verdict_reasons() -> set[str]:
         if isinstance(node, ast.Tuple) and len(node.elts) == 2 and isinstance(node.elts[0], ast.Constant)
         and isinstance(node.elts[0].value, str) and isinstance(node.elts[1], ast.JoinedStr)
     }  # fmt: skip
-    return reasons | codes
+    return {r.value for r in Reason} | verdicts | codes
 
 
 def test_every_reason_code_has_its_own_next_step() -> None:
-    codes = _workflow_reasons() | _publisher_hand_overs() | _error_endings() | _python_verdict_reasons()
+    codes = _workflow_reasons() | _publisher_hand_overs() | _error_endings() | _gate_and_verdict_reasons()
     # the collection itself works: these are known endings from each source
     assert {"merge_conflict", "no_ci", "auto_merge_enabled", "review_approved", "branch_moved"} <= codes
     assert {"changes_requested", "review_timeout"} <= codes  # the two branches of one conditional
@@ -129,7 +130,8 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert sorted(set(NEXT_STEP) - codes) == []  # and no line is for a code nothing produces
     assert {"requirements_encoding", "foreign_attribute_write", "bump_outside_test_env"} <= codes
     assert {"test_report_missing", "test_runner_tampered", "test_count_reduced"} <= codes
-    assert len(codes) == 54  # 30 + 19 Python reasons + 5 outcome-check codes
+    assert {"empty_catch_added", "still_failing", "base_already_red", "yarnrc_changed"} <= codes
+    assert len(codes) == 97  # 30 workflow and error endings + 57 gate reasons + 5 verdicts + 5 outcome-check codes
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 

@@ -327,8 +327,10 @@ to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
 writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
-code, our commit; approvals no longer read), with the proposal kept below it. A run that ends before posting a proposal writes nothing to the PR;
-its reason code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
+code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
+before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
+folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
+code is in `repair_runs` and the run's audit events. If GitHub auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
 our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
@@ -342,7 +344,7 @@ run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` i
 `FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-7`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-8`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](docs/ARCHITECTURE.md#the-app-version-pin)).
 Deploy a version change when no run is waiting, or nudge those PRs afterwards.
@@ -365,7 +367,8 @@ webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or s
   -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first
   -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE   (it never merges)
 anything unclear -> NEEDS_HUMAN with a reason code
-at the end -> the proposal comment is edited to state the outcome (once, through the ledger)
+at the end -> the proposal comment is edited to state the outcome (once, through the ledger);
+              with no proposal, one hand-over comment is posted instead (once, through the ledger)
 ```
 
 Each call whose answer can change, or that writes (GitHub, Docker, the model, the clock, the database), is a DBOS

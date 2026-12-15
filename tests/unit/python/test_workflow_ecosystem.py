@@ -55,7 +55,7 @@ def test_a_uv_preflight_runs_pytest_everywhere(monkeypatch: pytest.MonkeyPatch, 
     _preflight(monkeypatch, "uv")
     specs: list[dict[str, Any]] = []
     _round(monkeypatch, {"outcome": "done", "patch": {"a.py": "eA=="}, "patch_sha256": "x", "final_text": ""}, specs)
-    wf._pr_run(RUN, {})
+    wf._pr_run(RUN, {}, {})
     assert specs[0]["test_cmd"] == "python -m pytest -q"
     assert specs[0]["ecosystem"] == "uv"
     assert flow["verify"] == ["python -m pytest -q"] * 3
@@ -78,7 +78,7 @@ def test_the_repo_test_command_and_allowed_builds_reach_every_check(
     monkeypatch.setattr(s, "verify_check_step", verify)
     specs: list[dict[str, Any]] = []
     _round(monkeypatch, {"outcome": "done", "patch": {"a.py": "eA=="}, "patch_sha256": "x", "final_text": ""}, specs)
-    wf._pr_run(RUN, {})
+    wf._pr_run(RUN, {}, {})
     assert specs[0]["test_cmd"] == "python -B scripts/ci-unittest.py"
     assert specs[0]["sdists"] == pins
     assert flow["verify"] == ["python -B scripts/ci-unittest.py"] * 3
@@ -91,7 +91,7 @@ def test_a_preflight_recorded_before_python_support_stays_npm(
     _preflight(monkeypatch, None)
     specs: list[dict[str, Any]] = []
     _round(monkeypatch, {"outcome": "install_failed", "detail": ""}, specs)
-    wf._pr_run(RUN, {})
+    wf._pr_run(RUN, {}, {})
     assert specs[0]["test_cmd"] == "npm test"
     assert specs[0]["ecosystem"] == "npm"
     assert flow["ended"][:2] == ("NEEDS_HUMAN", "agent_install_failed")
@@ -102,7 +102,7 @@ def test_a_python_install_that_needs_a_build_ends_needs_build(
 ) -> None:
     _preflight(monkeypatch, "pip")
     _round(monkeypatch, {"outcome": "install_failed", "detail": "", "reason": "needs_build"}, [])
-    wf._pr_run(RUN, {})
+    wf._pr_run(RUN, {}, {})
     assert flow["ended"][:2] == ("NEEDS_HUMAN", "needs_build")
 
 

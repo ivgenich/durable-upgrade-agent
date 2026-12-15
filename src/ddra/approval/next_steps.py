@@ -1,11 +1,10 @@
-"""One plain-language next step per run reason code, for the outcome comment.
+"""One plain-language next step per run reason code, for the outcome and hand-over comments.
 
-Fixed text written here, never from the model or the repo. A unit test checks that every outcome comment has a
-line of its own: each literal reason pr_workflow.py ends a run with, each publisher hand-over, and each error ending.
-The reasons a run can end with before it posts a proposal get no outcome comment at all (no comment to edit): the
-preflight findings, `agent_<outcome>`, and the verification verdict's reasons (`check_timed_out`,
-`base_already_red`, `nothing_to_fix`, `no_patch`, `still_failing` and the gate findings). Those that would reach
-`next_step` anyway get a prefix line or FALLBACK.
+Fixed text written here, never from the model or the repo. A unit test checks that every ending has a line of its
+own: each literal reason pr_workflow.py ends a run with, each publisher hand-over, each error ending, every gate
+reason code (security.reasons) and every verdict reason (verification.verify). Endings after a proposal edit that
+proposal (outcome.py); endings before one get a hand-over comment of their own (handover.py), so they need a line
+too.
 """
 
 _NEW_RUN = "push a new commit or reopen the PR to get a new run"
@@ -54,10 +53,60 @@ NEXT_STEP: dict[str, str] = {
         "ddra hit an error while pushing: check the PR's commits, and apply the proposed patch by hand if it is "
         "not there."
     ),
-    # literal endings before any proposal (no outcome comment then; listed so the source scan finds no gap)
+    # literal endings before any proposal (shown in the hand-over comment)
     "no_bump_in_lockfile": "No version bump was found in the lockfile: this PR needs a human.",
     "tests_pass_in_sandbox": "The tests pass in ddra's sandbox: the red CI is likely infrastructure or secrets.",
     "agent_made_no_change": "The repair agent made no change: fix the PR by hand.",
+    # the verification verdict (verification.verify), before any proposal
+    "check_timed_out": "The tests ran past the time limit in ddra's sandbox: run them yourself and fix the PR by hand.",
+    "base_already_red": "The tests already fail on the base branch: fix the base branch first, then reopen the PR.",
+    "nothing_to_fix": "The bumped tests pass without a change: the red CI is likely infrastructure or secrets.",
+    "no_patch": "The repair agent made no change: fix the PR by hand.",
+    "still_failing": "The tests still fail with the agent's change: fix the PR by hand.",
+    # patch integrity: the agent weakened the checks instead of fixing the code (security.reasons)
+    "test_skip_added": "The change skips or disables tests: fix the PR by hand.",
+    "assertions_reduced": "The change removes test assertions: fix the PR by hand.",
+    "suppression_added": "The change silences the type checker or linter: fix the PR by hand.",
+    "any_type_added": "The change hides a type error with an any-type cast: fix the PR by hand.",
+    "empty_catch_added": (
+        "The change catches every error and ignores it: check the change below, and apply it by hand if that is "
+        "what you want."
+    ),
+    "test_file_deleted": "The change deletes or empties a test file: fix the PR by hand.",
+    "process_exit_added": "The change can end the test process early: fix the PR by hand.",
+    "early_return_added": "The change makes a test return before its checks: fix the PR by hand.",
+    "trivial_assertion_added": "The change adds assertions that always pass: fix the PR by hand.",
+    "assertion_weakened": "The change weakens how tests check results: fix the PR by hand.",
+    "egress_added": "The change adds network, process or environment access to the code: read it before anything.",
+    "protected_path": "The change touches a file ddra may not edit (a test, CI or config file): fix the PR by hand.",
+    "invalid_path": "The change names a file path ddra refuses: fix the PR by hand.",
+    # the lockfile and package.json preflight (npm, yarn)
+    "lockfile_malformed": "The lockfile cannot be read: regenerate it, then push a new commit.",
+    "lockfile_unsupported": "The lockfile format is one ddra does not handle: fix the PR by hand.",
+    "non_registry_resolved": "The lockfile resolves a package from outside the registry: review that entry by hand.",
+    "install_script": "A package in the lockfile runs an install script: review that package by hand.",
+    "missing_integrity": "A lockfile entry has no integrity hash: regenerate the lockfile, then push a new commit.",
+    "non_registry_dependency": "package.json names a dependency from outside the registry: review it by hand.",
+    "dependency_not_locked": "A dependency is not pinned in the lockfile: regenerate the lockfile, then push again.",
+    "yarnclean_changed": "The PR changes .yarnclean, which deletes installed files: review that change by hand.",
+    "package_json_malformed": "package.json cannot be read: fix it, then push a new commit.",
+    "scripts_changed": "The PR changes the package.json scripts: review that change by hand.",
+    "package_manager_changed": "The PR changes the packageManager field: review that change by hand.",
+    "engines_changed": "The PR changes the engines field: review that change by hand.",
+    "workspace_scan_incomplete": "The repo has too many package.json files for ddra to check: fix the PR by hand.",
+    "npmrc_changed": "The PR changes .npmrc, which can redirect installs: review that change by hand.",
+    "yarnrc_changed": "The PR changes .yarnrc, which can redirect installs: review that change by hand.",
+    # risk rules on the change itself
+    "patch_too_large": "The change is larger than ddra proposes: fix the PR by hand.",
+    "diff_truncated": "The change is too long to show in full: fix the PR by hand.",
+    "long_line": "The change has a very long line that is hard to review: fix the PR by hand.",
+    "patch_bytes_too_large": "The change is larger than ddra proposes: fix the PR by hand.",
+    "hidden_chars_added": "The change adds invisible or look-alike characters: read it before anything else.",
+    "sensitive_package_major": "This is a major bump of a sensitive package: review and test it by hand.",
+    "untouched_importer": "Code that uses the bumped package was not checked by the change: review it by hand.",
+    "importer_scan_incomplete": "ddra could not find every file that uses the bumped package: review it by hand.",
+    "out_of_scope_edit": "The change edits files that do not use the bumped package: read it before anything else.",
+    "protected_edit_attempted": "The agent tried to edit a file it may not touch: read the change before anything.",
     # Python projects: preflight and gate findings (security.reasons, the Python section)
     "mixed_ecosystem": "The repo has npm and Python manifests at its root, which ddra does not handle: fix by hand.",
     "project_in_subdirectory": "The Python project is not at the repo root, which ddra does not handle: fix by hand.",

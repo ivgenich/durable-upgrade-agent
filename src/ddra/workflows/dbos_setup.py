@@ -41,7 +41,9 @@ from dbos import DBOSConfig
 # ddra-6: PR re-reads while GitHub computes `mergeable` (before the push, and before ending no_ci)
 # ddra-7: Python test outcomes (recorded check outputs gain `outcomes`, with the runner check's verdict), the
 #         `test_outcomes` status on VERIFYING, the script-runner notice, plus everything merged with ddra-6
-APPLICATION_VERSION = "ddra-7"
+# ddra-8: a hand-over comment step when a run ends before any proposal; the work folder is removed once, after
+#         it (no longer inside each ending)
+APPLICATION_VERSION = "ddra-8"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0

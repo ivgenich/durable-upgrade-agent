@@ -31,7 +31,7 @@ def _summary(text: str) -> str:
     return text if len(text) <= MAX_SUMMARY_CHARS else text[:MAX_SUMMARY_CHARS] + "\n... (cut)"
 
 
-def _block(text: str, info: str) -> list[str]:
+def fenced_block(text: str, info: str) -> list[str]:
     """`text` as one fenced code block: inside it, nothing renders as markdown or HTML."""
     fence = _fence(text)
     return [f"{fence}{info}", text.rstrip("\n"), fence]
@@ -56,14 +56,14 @@ def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "",
         *([f"**Note:** {notice}", ""] if notice else []),  # our own text (verification.outcomes), never the model's
         "#### Patch (exactly what would be pushed)",
         "",
-        *_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again
+        *fenced_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again
     ]
     if summary.strip():
         lines += [
             "",
             "#### The agent's own summary (model-written, unverified; the patch above is what counts)",
             "",
-            *_block(_summary(summary) + visible(summary_scope.note(summary, diff_text)), "text"),
+            *fenced_block(_summary(summary) + visible(summary_scope.note(summary, diff_text)), "text"),
         ]
     return "\n".join(lines) + "\n"
 

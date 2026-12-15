@@ -43,8 +43,8 @@ def _work_dir(run_id: str) -> Path:
 
 
 def _end(run_id: str, state: State, reason: str, **data: Any) -> dict[str, Any]:
+    """Record the ending. The work folder is removed by pr_run afterwards: a hand-over comment still reads it."""
     s.transition_step(run_id, state.value, reason, data or None)
-    s.cleanup_step(run_id, str(_work_dir(run_id)))
     return {"state": state.value, "reason": reason, **data}
 
 
@@ -80,10 +80,13 @@ def _check(d: dict[str, Any]) -> CheckResult:
 def pr_run(run_id: str) -> dict[str, Any]:
     """Any unexpected error ends the run, so one bug can never block its PR forever: FAILED before anything was
     written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write). Whatever the ending, a
-    posted proposal comment is then edited to state it (outcome_steps.py)."""
+    posted proposal comment is then edited to state it (outcome_steps.py); with no proposal, a NEEDS_HUMAN or
+    FAILED ending gets a hand-over comment of its own (handover_steps.py, _hand_over)."""
     posted: dict[str, Any] = {}  # filled when the proposal comment is posted (also on replay, from the record)
+    seen: dict[str, Any] = {}  # how far the run got, for the hand-over (filled again on replay, like `posted`)
+    outage = False
     try:
-        result = _pr_run(run_id, posted)
+        result = _pr_run(run_id, posted, seen)
     except Exception as exc:
         if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
             raise
@@ -92,12 +95,53 @@ def pr_run(run_id: str) -> dict[str, Any]:
         # The traceback names our code, not secrets (tokens and keys never go into exception messages).
         log.exception("run %s: %s; ending the run", run_id, reason)
         ended = s.fail_step(run_id, reason, str(exc)[:500])
-        s.cleanup_step(run_id, str(_work_dir(run_id)))
+        outage = isinstance(exc, OutageError)
         # fail_step reports the run's real ending, also when it had ended before. A None (no such run, or an output
         # recorded by an older fail_step that returned None for "already ended") is re-read here, never assumed.
         result = ended or ended_state(run_id) or {"state": "UNKNOWN", "reason": reason}
+    if _hand_over_due(posted, seen, result, outage):
+        _hand_over(run_id, seen, result)
+    s.cleanup_step(run_id, str(_work_dir(run_id)))
     _report_outcome(run_id, posted, result)
     return result
+
+
+def _hand_over_due(posted: dict[str, Any], seen: dict[str, Any], result: dict[str, Any], outage: bool) -> bool:
+    """A hand-over comment only when the PR would otherwise hear nothing useful from us: no proposal (that one is
+    edited instead), both trees checked out (earlier endings are PR-load or checkout trouble: the operator's, not
+    the maintainer's), nothing pushed or being pushed, a NEEDS_HUMAN or FAILED ending with a reason, and not an
+    outage (GitHub, Docker or the model down: posting would be noise, and during a GitHub outage it fails anyway)."""
+    return (
+        "comment_id" not in posted
+        and "head_dir" in seen
+        and not seen.get("publishing")
+        and result.get("state") in ("NEEDS_HUMAN", "FAILED")
+        and bool(result.get("reason"))
+        and not outage
+    )
+
+
+def _hand_over(run_id: str, seen: dict[str, Any], result: dict[str, Any]) -> None:
+    """Post the hand-over comment, exactly once (ledger + marker). Never changes the ending itself."""
+    try:
+        for delay in (*durable_retry.OUTAGE_DELAYS_S, None):  # an unclear post is tried again after durable sleeps
+            status = s.handover_comment_step(
+                run_id,
+                seen["repo"],
+                seen["number"],
+                result["state"],
+                result["reason"],
+                seen["head_dir"],
+                seen.get("patch"),
+                seen.get("notice", ""),
+            )
+            if status != "UNKNOWN" or delay is None:
+                return
+            DBOS.sleep(delay)
+    except Exception as exc:
+        if type(exc).__module__.startswith("dbos"):
+            raise
+        log.warning("run %s: could not post the hand-over comment (%s)", run_id, type(exc).__name__)
 
 
 def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any]) -> None:
@@ -141,7 +185,7 @@ def _verify_checks(
     )
 
 
-def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
+def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
     pr = durable_retry.github(lambda: s.load_pr_step(run_id))
@@ -158,6 +202,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if s.needs_work_folders(run_id):  # a replay after the work folder was wiped rebuilds it
         s.ensure_checkout(repo, pr["base_sha"], base_dir)
         s.ensure_checkout(repo, pr["head"], head_dir)
+    seen.update(repo=repo, number=number, head_dir=head_dir)
     pre = durable_retry.github(lambda: s.preflight_step(repo, pr["base_ref"], base_dir, head_dir))
     if pre["findings"]:
         details = {"details": pre["details"]} if pre.get("details") else {}  # Python: the file each one is about
@@ -194,9 +239,12 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     patch: dict[str, str] = round_result["patch"]
     if not patch:
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
+    seen["patch"] = patch
 
     checked = outcomes.status(test_cmd, ecosystem)  # recorded: a script runner gets no per-test check
     s.transition_step(run_id, State.VERIFYING.value, None, {"test_outcomes": checked} if checked else None)
+    notice = outcomes.SCRIPT_RUNNER_NOTICE if checked == outcomes.SCRIPT_RUNNER else ""
+    seen["notice"] = notice
     base_res, head_res, patched = _verify_checks(run_id, base_dir, head_dir, patch, test_cmd, sdists)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
     findings = s.gates_step(
@@ -216,7 +264,6 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     if s.policy_step() == "approve_first":
         s.transition_step(run_id, State.AWAITING_APPROVAL.value)
         summary = round_result["final_text"]
-        notice = outcomes.SCRIPT_RUNNER_NOTICE if checked == outcomes.SCRIPT_RUNNER else ""
         comment_id = durable_retry.github(
             lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary, notice)
         )
@@ -235,6 +282,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
 
     if (blocked := _publish_blocker(repo, number)) is not None:
         return _end(run_id, *blocked)
+    seen["publishing"] = True  # from here a commit may land: a "not pushed" hand-over could be false
     s.transition_step(run_id, State.PUBLISHING.value)
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")
     if pub["status"] == "REJECTED":

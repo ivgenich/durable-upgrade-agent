@@ -86,8 +86,8 @@ REPAIRING. Multi-round repair is not built (future work).
 
 **The outcome on GitHub.** When a run that posted a proposal ends, any ending, an outcome section is put on top
 of the proposal comment: the end state, its reason code, one fixed plain-language next step for that reason
-(`approval/next_steps.py`; a unit test checks that every reason an outcome comment can carry has its own line; the
-verification and preflight reasons end a run before any proposal, so they never get an outcome comment), our
+(`approval/next_steps.py`; a unit test checks that every reason a run can end with has its own line, the gate,
+verification and preflight reasons included: they reach the hand-over comment below), our
 commit sha (if any), and that `/ddra approve` and `/ddra reject` are no longer read (`approval/outcome.py`,
 `workflows/outcome_steps.py`). Its first line is the marker `<!-- ddra:outcome run=<run_id> -->` with the exact run
 id. (The proposal marker writes the run id unfiltered; the outcome marker filters it to `[A-Za-z0-9_.:/-]`, which
@@ -98,9 +98,19 @@ the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row 
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
 does not edit twice (kill case `pr.after_outcome_edit`). An edit left UNKNOWN (GitHub unclear past the step's
 short retries) is tried again after durable sleeps on the outage schedule (`durable_retry.OUTAGE_DELAYS_S`). The
-outcome section holds only our own fixed text: no model text. A run that
-ended before posting a proposal writes nothing to the PR; a run ended by the reaper (its workflow dead) does not
-edit the comment either.
+outcome section holds only our own fixed text: no model text. A run ended by the reaper (its workflow dead) does
+not edit the comment.
+
+**The hand-over on GitHub.** A run that ends `NEEDS_HUMAN`, or `FAILED` from a bug, after both trees were checked
+out and before any proposal or push posts one comment of its own (`approval/handover.py`,
+`workflows/handover_steps.py`): marker `<!-- ddra:handover run=<run_id> -->`, the state, the reason, its next step,
+the script-runner notice when it applies, and the patch (when the run made one) as a fenced diff folded in
+`<details>` under "not pushed: ddra will not push this; review it yourself". No hash, no `/ddra approve` line, no
+model summary. Exactly once like the outcome edit: a ledger `COMMENT` row `<run_id>:handover`, then, under an
+advisory lock on the run, a search for our marker by our bot login before posting (kill case
+`pr.after_handover_post`, `tests/e2e/test_handover_kill.py`). Endings before checkout and outage endings post
+nothing (DECISIONS.md, "Hand-over comment"). The work folder is removed after this step, since it reads the head
+checkout for the diff.
 
 **Before the push.** The PR is read again: closed means CANCELLED; GitHub auto-merge armed on it means
 `NEEDS_HUMAN auto_merge_enabled`. Auto-merge would merge our commit as soon as CI turned green, with no human
@@ -304,7 +314,8 @@ The choice is made once per run and travels with it:
 - `sandbox.checks.install` and `run_check` hand a Python tree to `ecosystems/python/sandbox.py`.
 
 The Python support itself did not change the step sequence. The per-test outcomes later did (recorded check outputs
-gain `outcomes`, VERIFYING records `test_outcomes`), so `APPLICATION_VERSION` is `ddra-7` (main was on `ddra-6`). A
+gain `outcomes`, VERIFYING records `test_outcomes`), so `APPLICATION_VERSION` went to `ddra-7` (main was on `ddra-6`); the hand-over
+comment made it `ddra-8`. A
 preflight recorded before this change has no `ecosystem` key; the workflow reads that as npm.
 
 ### Python sandbox
@@ -366,11 +377,12 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-7"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-8"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
 settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
-and the runner check's verdict in recorded check outputs, merged with everything in ddra-6). DBOS uses this to decide which saved workflows a process
+and the runner check's verdict in recorded check outputs, merged with everything in ddra-6; ddra-8: the hand-over
+comment step when a run ends before any proposal, and the work folder removed once, after it). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 
