@@ -197,4 +197,9 @@ def test_a_tried_edit_of_a_protected_path_stops_the_run_for_a_human(world: tuple
     assert result["state"] == "NEEDS_HUMAN", result
     assert "protected_edit_attempted" in str(result), result
     assert fake.journal.writes_of("commit") == []
-    assert fake.journal.writes_of("comment") == []
+    # No proposal: the PR gets one hand-over comment instead (ddra-8), with no approve line.
+    assert len(fake.journal.writes_of("comment")) == 1
+    [body] = [c.body for c in fake.repo(REPO).comments[7]]
+    assert body.startswith(f"<!-- ddra:handover run={run.run_id} -->\n")
+    assert "Reason: `protected_edit_attempted`" in body
+    assert "/ddra approve" not in body
