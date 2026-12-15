@@ -6,10 +6,11 @@ only if it still uses something the patch removed from the importers it did fix:
   binding (`fmt.oldFormat`, `fmt['oldFormat']`) or a name imported from it (`{ oldFn as f }`, `const { a } =
   require(...)`). Other identifiers (a local variable the fix dropped) are not evidence about other files;
 - a way of importing the package that a fixed file no longer uses. The form includes the specifier (`fmt` moved to
-  `fmt/legacy`) and a member read straight off `require(...)` (`require('fmt')` became `require('fmt').default`);
-- a call of the package that a fixed file now awaits and no longer makes without `await` (the API became async).
-An edit that only adds (a new option, one more call) or changes arguments in place gives no such evidence. Argument
-order is not compared: telling a swap from two different calls needs the types, not the text.
+  `fmt/legacy`) and a member read straight off `require(...)` (`require('fmt')` became `require('fmt').default`).
+An edit that only adds (a new option, one more call) or changes arguments in place gives no such evidence. Not
+compared, because the text cannot tell: argument order (a swap and two different calls look alike without types),
+and a call that became `await`ed (an untouched file that chains `.then`, returns the promise or passes it to
+`Promise.all` is right as it is, and `return await` is often style only; a rule for it flagged those).
 
 Names are read on code with comments and strings removed (js_source.code_only), except the import forms and the
 bracketed members, which need the string. Every scan is linear: a fixed number of regex passes per file, and the
@@ -98,8 +99,6 @@ _WINDOW = 400  # characters before a specifier that may hold its import clause
 _REQUIRE_TARGET = re.compile(r"\b(?:const|let|var)\s+(\{[^{}]*\}|[\w$]+)\s*=\s*(?:await\s+)?$")
 _REQUIRE_MEMBER = re.compile(r"\s*\)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)")  # `require('x').default`
 _NAME = r"[A-Za-z_$][\w$]*"
-_CALL = re.compile(rf"(?<![\w$.])({_NAME})(?:\s*(?:\?\.|\.)\s*({_NAME}))?\s*\(")
-_AWAITED = re.compile(r"\bawait\s*$")
 _BRACKET = re.compile(rf"""(?<![\w$.])({_NAME})\s*\[\s*(['"])({_NAME})\2\s*\]""")
 Matches = Callable[[str], bool]  # does a specifier import the package (importers._imports for one package)
 
@@ -107,7 +106,7 @@ Matches = Callable[[str], bool]  # does a specifier import the package (importer
 @dataclass(frozen=True)
 class Removed:
     names: frozenset[str]  # API names a fixed importer no longer contains anywhere
-    forms: frozenset[str]  # import forms (with specifier), or `unawaited <call>`, a fixed importer no longer uses
+    forms: frozenset[str]  # import forms (with the specifier) a fixed importer no longer uses
 
     def __bool__(self) -> bool:
         return bool(self.names or self.forms)
@@ -182,27 +181,6 @@ def api_names(text: str, matches: Matches) -> set[str]:
     return found - _KEYWORDS
 
 
-def calls(text: str, matches: Matches) -> tuple[set[str], set[str]]:
-    """(calls of the package made with `await`, made without), keyed the same in every file: `call default` for the
-    package object itself, `member <name>` for a member of it, `call <exported name>` for a named import."""
-    b = bindings(text, matches)
-    awaited: set[str] = set()
-    plain: set[str] = set()
-    if not (b.objects or b.named):
-        return awaited, plain
-    code = js_source.code_only(text)
-    for m in _CALL.finditer(code):
-        first, member = m.group(1), m.group(2)
-        if first in b.objects:
-            key = f"member {member}" if member else "call default"
-        elif first in b.named and not member:
-            key = f"call {b.named[first]}"
-        else:
-            continue
-        (awaited if _AWAITED.search(code, max(0, m.start() - 16), m.start()) else plain).add(key)
-    return awaited, plain
-
-
 def _form(before: str, kind: str) -> str:
     """The shape of one import of the package: default, named, namespace, type, side-effect, require-*, dynamic."""
     if kind == "dynamic":
@@ -253,14 +231,10 @@ def import_forms(text: str, matches: Matches) -> set[str]:
 
 
 def removed(base: str, new: str, matches: Matches) -> Removed:
-    """What the edit of one importer took away: API names gone from the whole file, import forms gone, and calls
-    it now awaits and no longer makes without `await`."""
-    awaited_new, plain_new = calls(new, matches)
-    _, plain_base = calls(base, matches)
-    unawaited = {f"unawaited {k}" for k in (plain_base - plain_new) & awaited_new}
+    """What the edit of one importer took away: API names gone from the whole file, and import forms gone."""
     return Removed(
         frozenset(api_names(base, matches) - identifiers(new)),
-        frozenset((import_forms(base, matches) - import_forms(new, matches)) | unawaited),
+        frozenset(import_forms(base, matches) - import_forms(new, matches)),
     )
 
 
@@ -268,6 +242,4 @@ def still_uses(text: str, gone: Removed, matches: Matches) -> list[str]:
     """What an untouched importer still uses of `gone` (sorted, for the finding's detail); empty when nothing."""
     names = sorted(gone.names & identifiers(text)) if gone.names else []
     forms = sorted(gone.forms & import_forms(text, matches)) if gone.forms else []
-    waits = sorted(f for f in gone.forms if f.startswith("unawaited "))
-    plain = {f"unawaited {k}" for k in calls(text, matches)[1]} if waits else set()
-    return [*names, *(f"import form {f}" for f in forms), *(f"{f} (now awaited)" for f in waits if f in plain)]
+    return [*names, *(f"import form {f}" for f in forms)]

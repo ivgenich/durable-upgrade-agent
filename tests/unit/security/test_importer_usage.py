@@ -133,7 +133,7 @@ def test_the_usage_scan_is_linear() -> None:
         importer_usage.removed(text, text + "x", lambda s: s == "yamlish")
         importer_usage.still_uses(
             text,
-            importer_usage.Removed(frozenset({"a"}), frozenset({"default", "unawaited call default"})),
+            importer_usage.Removed(frozenset({"a"}), frozenset({"default"})),
             str.isalpha,
         )
         assert time.perf_counter() - started < 1.0
@@ -150,17 +150,12 @@ ESM = "import fmt from 'yamlish';\nexport const a = (x) => fmt(x);\n"
         (REQ, REQ.replace("require('yamlish')", "require('yamlish').default"), REQ),  # CJS default interop
         (ESM, ESM.replace("'yamlish'", "'yamlish/legacy'"), ESM),  # the subpath moved
         (
-            "import fmt from 'yamlish';\nexport async function a(x) { return fmt(x) }\n",
-            "import fmt from 'yamlish';\nexport async function a(x) { return await fmt(x) }\n",
-            "import fmt from 'yamlish';\nexport function b(x) { return fmt(x).trim() }\n",
-        ),  # the call became async
-        (
             "const y = require('yamlish');\nmodule.exports = (t) => y['safeLoad'](t);\n",
             "const y = require('yamlish');\nmodule.exports = (t) => y['load'](t);\n",
             "const y = require('yamlish');\nmodule.exports = (t) => y['safeLoad'](t);\n",
         ),  # a member read with a quoted bracket
     ],
-    ids=["require_default_interop", "subpath_moved", "added_await", "bracket_member"],
+    ids=["require_default_interop", "subpath_moved", "bracket_member"],
 )
 def test_the_validators_misses_are_flagged(tmp_path: Path, before: str, after: str, other: str) -> None:
     root = _tree(tmp_path, {"src/a.js": before, "src/b.js": other})
@@ -180,18 +175,8 @@ def test_the_validators_misses_are_flagged(tmp_path: Path, before: str, after: s
             "const f = require('yamlish');\nmodule.exports = (x) => f.parse(x);\n",
             "const fmt = require('yamlish');\nmodule.exports = (x) => fmt.stringify(x);\n",
         ),
-        (  # the other file already awaits the call
-            "import fmt from 'yamlish';\nexport async function a(x) { return fmt(x) }\n",
-            "import fmt from 'yamlish';\nexport async function a(x) { return await fmt(x) }\n",
-            "import fmt from 'yamlish';\nexport async function b(x) { return await fmt(x) }\n",
-        ),
-        (  # an await added on a call of something else
-            "import fmt from 'yamlish';\nexport async function a(x) { return save(fmt(x)) }\n",
-            "import fmt from 'yamlish';\nexport async function a(x) { return await save(fmt(x)) }\n",
-            "import fmt from 'yamlish';\nexport function b(x) { return save(fmt(x)) }\n",
-        ),
     ],
-    ids=["dropped_local_variable", "renamed_binding", "already_awaited", "await_on_another_call"],
+    ids=["dropped_local_variable", "renamed_binding"],
 )
 def test_benign_differences_are_not_flagged(tmp_path: Path, before: str, after: str, other: str) -> None:
     root = _tree(tmp_path, {"src/a.js": before, "src/b.js": other})
@@ -207,3 +192,24 @@ def test_bindings_and_api_names() -> None:
     assert found.objects == {"d", "ns"}
     assert found.named == {"x": "a", "b": "b", "c": "c", "f": "e"}
     assert importer_usage.api_names(text, lambda s: s == "yamlish") == {"a", "b", "c", "e", "one", "two"}
+
+
+# An added `await` is not compared (the validator's cases, fix-g review): each of these untouched files is right as
+# it is, or the change is style only, so none may be flagged.
+AWAIT_BASE = "import fmt from 'yamlish';\nexport async function a(x) { return fmt.load(x) }\n"
+AWAIT_NEW = "import fmt from 'yamlish';\nexport async function a(x) { return await fmt.load(x) }\n"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "import fmt from 'yamlish';\nexport function b(x) { return fmt.load(x).then((r) => r.trim()) }\n",
+        "import fmt from 'yamlish';\nexport async function b(x) { return fmt.load(x) }\n",
+        "import fmt from 'yamlish';\nexport const b = (xs) => Promise.all(xs.map((x) => fmt.load(x)))\n",
+        "import fmt from 'yamlish';\nexport async function b(x) { return await (fmt.load(x)) }\n",
+    ],
+    ids=["then_chain", "returns_the_promise", "promise_all", "parenthesised_await"],
+)
+def test_an_added_await_is_not_evidence(tmp_path: Path, other: str) -> None:
+    root = _tree(tmp_path, {"src/a.js": AWAIT_BASE, "src/b.js": other})
+    assert _codes(root, {"src/a.js": AWAIT_NEW}) == []
