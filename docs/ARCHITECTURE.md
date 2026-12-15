@@ -7,7 +7,7 @@ one commit. Almost every call that touches the outside world is a recorded step 
 idempotent rebuilds of the work folders, below), so a killed process picks up where it stopped. Durable steps
 alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
 ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
-writes in 65 kill-and-restart runs against a fake GitHub (13 cases, 11 kill points; recorded on `ddra-6`, the code
+commits or comments in 65 runs against a fake GitHub (55 killed and restarted, 10 no-kill controls; 13 cases, 11 kill points; recorded on `ddra-6`, the code
 is now `ddra-8`). It has no merge call.
 
 Terms used below:
@@ -43,14 +43,14 @@ Terms used below:
 | Agent loop | Call the model, run its tool calls on the canonical tree, stop on limits. | `src/ddra/agent/loop.py`, `tool_executor.py`, `budget.py`, `prompt.py` |
 | Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
 | Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
-| Path policy | Write allowlist: JS/TS source and tests only, outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py` |
+| Path policy | Write allowlist: JS/TS source and tests only (`.py` and `.pyi` in a Python project), outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py`, `src/ddra/ecosystems/python/paths.py` |
 | Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install by the tree in one place (`checks.install` / `run_check`): a Python tree goes to `ecosystems/python/sandbox.py` (uv or pip), a JavaScript tree to `installers.for_tree` (npm or yarn v1). Every call, Python included, runs inside Docker-on-demand (`docker_host.ensure_docker` / `sandbox_call`, with the configured `runtime()`). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `docker_host.py`, `volumes.py`, `resources.py`, `src/ddra/ecosystems/python/sandbox.py` |
 | Paths and images | Local work folder (`DDRA_WORK_DIR`, default `./.cache`) and the Node image name. | `src/ddra/core/paths.py`, `src/ddra/core/images.py` |
 | Sandbox sweep | At start-up, remove Docker leftovers of dead runs, never of a run in flight. | `src/ddra/sandbox/sweep.py` |
 | Preflight | Which installer the project needs (npm or yarn v1, from the root lockfiles; anything else goes to a human), which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc`, `.yarnrc` or `.yarnrc.yml` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/lockfiles.py`, `lockfile_kind.py`, `bumps.py`, `yarn_bumps.py`, `npm_names.py`, `lockfile_diff.py`, `yarn_lock.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
 | Verification | Base must pass, head must fail, head + patch must pass. | `src/ddra/verification/verify.py` |
-| Gates | Patch integrity (no `.skip`, no dropped or trivial asserts, no `process.exit`, ...), the risk rules, diff limits, partial-migration check. | `src/ddra/security/patch_integrity.py`, `js_rules.py`, `risk_rules.py`, `diff_limits.py`, `importers.py` |
-| Proposal | Post the diff and its sha256 as one marker comment; the model's summary after it, fenced and labelled. | `src/ddra/approval/proposal.py`, `diff.py` |
+| Gates | Patch integrity (no `.skip`, no dropped or trivial asserts, no `process.exit`, no changed literal expected value, ...), the risk rules, diff limits, partial-migration check. Python has its own integrity rules and no partial-migration check. | `src/ddra/security/gates.py`, `patch_integrity.py`, `js_rules.py`, `expected_values.py`, `risk_rules.py`, `diff_limits.py`, `importers.py`, `importer_usage.py`, `py_integrity.py`, `py_ast.py`, `py_foreign.py` |
+| Proposal | Post the diff and its sha256 as one marker comment; the model's summary after it, fenced and labelled. | `src/ddra/approval/proposal.py`, `src/ddra/core/diff.py` |
 | Decision | Read `/ddra approve <hash>` or `/ddra reject` back from GitHub, from a writer only. | `src/ddra/approval/decision.py` |
 | Publisher + ledger | Write one commit with `createCommitOnBranch`; reconcile before any retry. | `src/ddra/publish/publisher.py`, `ledger.py`, `src/ddra/github/commits.py` |
 | Observe | Read CI status and review state for our commit. | `src/ddra/github/observe.py` |
@@ -152,7 +152,7 @@ the work-folder rebuilds in replay rule 3:
 | `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
-| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicates in 65 kills. |
+| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicate commits or comments in 55 kills (65 runs with 10 no-kill controls). |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
 | `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
 
@@ -181,6 +181,15 @@ the work-folder rebuilds in replay rule 3:
    commit was pushed or attempted: then `NEEDS_HUMAN` (`internal_error_after_push` with the commit sha, or
    `internal_error_during_publish`), because `FAILED` would free the PR for a second write. DBOS's own errors
    (cancellation, replay divergence) are re-raised and left to the reaper.
+7. A lost database connection inside a step is waited out (`workflows/db_retry.py`): the step's database block runs
+   again on a new connection, and every wrapped block is safe to run twice. If Postgres stays away for 120 s the
+   process exits without recording the step, and recovery runs it again. The usage row after a model call waits
+   with no limit, so the database never makes a call be paid twice. A wrong password, a missing database or role,
+   or a full disk (SQLSTATE class 53) is not waited for (`storage/db_errors.py`). Not covered:
+   `post_proposal_step` (retrying it could post the proposal twice) and `successor_step` (a retried block would
+   record "no successor"; the reaper starts the new run anyway); a lost connection there still fails that step.
+   The exit goes through the crash guard (`core/hard_exit.py`), so it counts toward the 5 exits in 30 minutes that
+   stop the service.
 
 **Budget** (`agent/budget.py`, `workflows/reserve_steps.py`, `workflows/round_steps.py`). Limits come from settings
 (`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS`, `DDRA_MAX_TOOL_CALLS`; defaults $2, 25, 60) through the Runtime, and
@@ -210,10 +219,13 @@ benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent
    verified), as `createCommitOnBranch` does. Found means `CONFIRMED`. The commit SHA is not known in advance, so
    the trailer finds it; the author and signature stop a writer who copies the trailer from being taken for us.
 4. Read the branch head. If it moved and the head commit itself is ours, `CONFIRMED`. If it moved and is not
-   ours, `REJECTED`, and the run is superseded. We never write on a moved branch.
+   ours, look for our commit among the commits between the expected head and the new head (`compare`, up to 100);
+   found means `CONFIRMED`. Otherwise `REJECTED`, and the run is superseded. We never write on a moved branch.
 5. Count the attempt. More than 5 attempts means `NEEDS_HUMAN` (`publish_attempts_exhausted`).
 6. Call `createCommitOnBranch` with `expectedHeadOid`. Read `errors[].type`, never only the HTTP status: GitHub
-   returns errors with HTTP 200. `STALE_DATA` or an unclear answer is recorded `UNKNOWN` and handed back to the
+   returns errors with HTTP 200. Only `FORBIDDEN`, `NOT_FOUND`, `UNPROCESSABLE` and `INSUFFICIENT_SCOPES` are a final
+   refusal. `STALE_DATA` or an unclear answer (a timeout, a 5xx, a 200 that is not JSON, a GraphQL error with no type
+   or another type, or an answer with neither errors nor a commit id) is recorded `UNKNOWN` and handed back to the
    workflow, which sleeps durably (30 s, 60 s, 2, 5, then 15 minutes; at least a rate limit's `Retry-After`) and
    starts again at step 1, for up to 24 hours. `UNKNOWN` is never an ending before that. We never re-read the head
    and resend without reconciling, because GitHub makes a duplicate commit for the same content on a new head.
@@ -223,9 +235,11 @@ benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent
 diff in a code fence longer than any backtick run inside it. The model's own summary comes last, in its own fence,
 with hidden characters escaped, cut at 1,500 characters and labelled "model-written, unverified". The gates send a
 patch to a human if its diff would not fit in the comment, a line is over 300 characters, or it is over 100,000
-bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown.
+bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown. The whole comment stays
+within GitHub's 65,536 characters: if it would not, the summary block is cut, with a note that it was cut; the
+diff and the approve line stay whole.
 
-**At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates in 65 kills). The comment's first line is a marker,
+**At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates in 55 kills). The comment's first line is a marker,
 `<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
 for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run
 inside a Postgres advisory lock keyed on the run id (`pg_advisory_xact_lock`), so two processes cannot both find
@@ -351,7 +365,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 3. After that commit, it starts the workflow (the run id is the workflow id, so a second start attaches to the
    first) or sends a `wake` message. A push of our own commit (its SHA is in the ledger) only wakes.
 4. A waiting run sleeps on `wake` (synchronous `DBOS.recv`) with a timeout of at most 15 minutes, then re-reads
-   GitHub. A lost webhook only delays it. Wake messages already queued are drained after one wake, so a burst of
+   GitHub. A lost webhook only delays a run that already waits. Wake messages already queued are drained after one wake, so a burst of
    CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
    future work.
 5. Every 12 passes (about once a minute, counted even when a drain fails) `resume_active` first recovers the
@@ -363,7 +377,8 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    `workflow_version_retired` (below); if it recorded no step for 8 days, `NEEDS_HUMAN workflow_stalled`. An error on
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
-6. **Start-up:** apply the schema, sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
+6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error
+   fails at once and counts toward the crash guard; `app/db_wait.py`), apply the schema, sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
    never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
    the drainer.
 
@@ -376,7 +391,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 | Docker on the same host | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |
-| `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. |
+| `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. It refuses a fork PR or one not by Dependabot or Renovate, with the router's own check (`github/event_router.py`, `refusal`). |
 
 ## The app version pin
 
@@ -395,8 +410,9 @@ process does not resume runs started under the old one. The reaper ends them: at
 slot no live process holds, cancels the workflow and ends the run `FAILED workflow_version_retired` (or
 `NEEDS_HUMAN` if the ledger shows a push or an attempted push). This includes runs parked for days waiting for an
 approval, CI or a review: **a version bump fails every in-flight run.** A run that ended `FAILED` frees its PR, but
-its head already has a run, so the same head is not picked up again by a webhook; a new head (a rebase, a push), a
-close and reopen, or `ddra-live <repo> <pr>` starts a fresh run. To avoid losing work, deploy a bump when no run is
+its head already has a run, so the same head is not picked up again by a webhook or the poller; a new head (a
+rebase, a push), a close and reopen, or `ddra-live <repo> <pr>` starts a fresh run. In poll mode a PR that has had a
+run, active or ended, is still followed: a new head on it (Dependabot rebased it) starts a run, as in webhook mode. To avoid losing work, deploy a bump when no run is
 waiting, or accept that those PRs need one of those nudges. `tests/integration/test_upgrade_version.py` covers this
 path; a rolling restart where the old process is still alive leaves its runs to it.
 

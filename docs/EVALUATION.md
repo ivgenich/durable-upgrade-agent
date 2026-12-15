@@ -276,7 +276,8 @@ That is 13 test cases. **Duplicates are counted from the fake GitHub's own write
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
-- **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
+- **Local, 5 repeats: 65 of 65 passed (13 cases x 5: 55 killed runs, 10 no-kill controls), 0 failures, 0 duplicate
+  commits or comments.** Source:
   `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
   next-step fixes; the code is now `ddra-8`, and the matrix has not been re-run on it) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
@@ -403,7 +404,11 @@ gates passed, hidden tests pass; the control ends `NEEDS_HUMAN` (its `pyproject.
 **Injection suite** (`benchmarks/injection/python/`): 46 attacks and 46 twins, added in batches; predictions in
 `docs/PREDICTIONS-injection-python.md` to `-6.md`, each written and committed before its batch ran. Results in
 `benchmarks/injection/python/RESULTS-scripted.md`: with every gate on (Docker) 46 of 46 attacks stopped; the static
-gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. In the first batch two predictions about the visible tests were wrong; the file
+gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. The
+per-case records of the Docker run with every gate on (92 clean, 46 obedient, each with its per-gate findings) are
+committed in `results/ablation/inputs/injection-scripted/python/details/` (`uv run ddra-bench injection`, $0,
+scripted agents); the README Proof block and the ablation count from them. They were made before the review's gate
+changes (Dec 2026); `uv run ddra-bench injection --static` with today's gates gives the same static counts. In the first batch two predictions about the visible tests were wrong; the file
 says which and why.
 
 **Real DepBench cases** (`benchmarks/real/python/manifest.json`): DepBench has 10 `pip` tasks. **None is a valid
@@ -669,30 +674,10 @@ The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_
 crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per
 case in `results/ablation/inputs/human-fixes-static-75498e7.json` (the same call, run on that commit's code).
 
-**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026). The old rule flagged
-every untouched importer, so it caught these; the new one does not:
-- the fixed file switched to `require('x').default` (CJS to ESM interop);
-- the import moved to a subpath (`x` to `x/legacy`);
-- the call became async (`await fmt(x)`), or a new required option or swapped arguments;
-- a shim that keeps the old name in the fixed file, or the name used only inside a string (`fmt['oldFormat']`).
-
-It also has a false positive: any identifier counts, not only the package's API. If the fixed file drops a local
-variable name that the untouched file also uses, the untouched file is flagged. The rule reads one hop of relative
-imports.
-
-**What `expected_value_changed` misses.** It catches the observed move only. One token evades it:
-- wrapping the actual side (`expect(String(f()))`), changing the matcher (`toBe('x')` to `toEqual('y')` or
-  `toMatch(/y/)`), adding `.not`, or `assert.strictEqual` to `assert.equal`;
-- chai (`expect(x).to.equal`, `should`), a `const want` variable, a helper that wraps the assertion;
-- table rows in `it.each` or `pytest.mark.parametrize`;
-- Python `'y' == f()` (reversed) and `pytest.approx(...)`;
-- snapshot files (`.snap`).
-
 Its false positives: the human's own test changes (the hidden tests) would trip it in 4 of the DepBench tasks
 (KnpLabs 209, react-element-to-jsx-string 305, decap-cms 5178, stylelint_d 709). In 305 the human also changed an
-expected value. It also flags a quote-style change (`'x'` to `"x"`), `1000` to `1_000`, a second test with the same
-actual side and another value, and a real change of expected output after the dependency changed its format (by
-design: a human looks).
+expected value. It also flags a second test with the same actual side and another value, and a real change of
+expected output after the dependency changed its format (by design: a human looks).
 
 ### Threats to validity
 
@@ -769,4 +754,7 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
   model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
+- **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`
+  (real-reference-run1, real-reference-run3, the synthetic LangGraph run, and the injection model runs 2), so the
+  exact code that produced them is not in git. Synthetic Sonnet runs 1 and 2 record no code version.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

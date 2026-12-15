@@ -21,12 +21,18 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Hand-over comment when a run stops before a proposal (ddra-8) | `src/ddra/approval/handover.py` |
 | Live tests: Python scratch PR approved and pushed; a Python project with its own test script handed over (Garmin) | `results/live/ddra-scratch-python-pr1.json`, `results/live/garmin-pr37-handover.json` |
 | Ablation study: each gate switched off on committed records, pre-registered, per-kind tables with denominators | `docs/EVALUATION.md` "Ablation", `results/ablation/`, `uv run ddra-bench ablate` |
+| Pre-release review fixes (Dec 2026): output cap, wider skip and exit rules, unclear GitHub answers reconciled, database outages waited out, the importer rule narrowed, `expected_value_changed`; today's gates re-checked on the same patches (in-sample) | `docs/reviews/`, `docs/EVALUATION.md` "After the review", `results/ablation/today-gates.json` |
 
 ## In progress
 
 Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablation") shape the next items.
 
 ## Next
+
+### 0. Held-out cases for the changed gates
+The narrowed importer rule and `expected_value_changed` were written after seeing the cases they are measured on,
+so the "today" numbers are in-sample. A paid run on real cases these rules have not seen, with predictions
+committed first, is the test.
 
 ### 1. Verification evidence card (about 1–2 days)
 Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.

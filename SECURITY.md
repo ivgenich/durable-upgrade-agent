@@ -16,15 +16,17 @@ In scope:
 - Ways to make the service write to GitHub more than once for one operation, or write to the wrong branch.
 - Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`.
 - Ways for repo content, package code or model output to escape the sandbox, reach the network from a test run,
-  read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files; never
-  `.git`, `.github`, CI files, `package.json`, the lockfile, `.npmrc`, hooks, `node_modules`, hidden files, tool config
-  or test harness setup files;
-  see `src/ddra/sandbox/path_policy.py`).
+  read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files in an npm
+  project, only `.py` and `.pyi` files in a Python project; never `.git`, `.github`, CI files, `package.json`,
+  `pyproject.toml`, a lockfile, `.npmrc`, hooks, `node_modules`, hidden files, tool config or test harness setup
+  files such as `conftest.py`; see `src/ddra/sandbox/path_policy.py` and `src/ddra/ecosystems/python/paths.py`).
 - Ways to make the proposal comment show something other than the exact bytes that would be pushed, or to get a
   patch past the diff limits in `src/ddra/security/diff_limits.py` (hidden characters, look-alike letters in code,
   long lines).
 - Ways to hang or crash the service from repo content or model output (for example through `search_code`).
-- Ways to forge or replay a webhook so that it is accepted.
+- Ways to forge a webhook, or to replay one so that it starts a run or approves a patch. (A signed body sent again
+  under a new delivery id is stored again by design and starts nothing new; see T2 in
+  [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).)
 - Ways to make the service merge a pull request.
 
 The patch gates (egress rules, test-weakening rules, hidden-character and look-alike checks) are text-pattern
@@ -38,7 +40,8 @@ Out of scope:
 
 - Risks listed under "What stays exposed" in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), such as new package code
   running in CI on a bot PR, `pull_request_target` workflows, a human re-running CI with secrets, or the
-  dependency install reaching the npm registry (the only host its proxy allows).
+  dependency install reaching the package registry (registry.npmjs.org, or pypi.org and files.pythonhosted.org for
+  Python: the only hosts its proxy allows) and other sites served from the same CDN addresses.
 - Supply-chain checks this project does not claim to do (signatures, provenance, SBOM, OSV).
 - Problems in Docker, DBOS, Postgres, GitHub or the Anthropic API themselves. Please report those upstream.
 

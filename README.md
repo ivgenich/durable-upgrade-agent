@@ -18,8 +18,8 @@ Every line is generated from the committed result files, except what the models 
 
 A service that repairs failing Dependabot and Renovate pull requests for npm, yarn v1 and Python projects. It takes the
 failing PR, fixes the project code in a locked-down Docker container with a bounded LLM loop, checks the fix outside
-the model, and proposes the patch in a PR comment. It pushes one commit only after a writer approves the patch's
-hash. Then it waits for CI and a human review. It never merges. It is built to survive `kill -9` without repeating a
+the model, and proposes the patch in a PR comment. It pushes at most one commit on the branch per approval, and only
+after a writer approves the patch's hash. Then it waits for CI and a human review. It never merges. It is built to survive `kill -9` without repeating a
 GitHub write, and does so at every tested kill point.
 
 Supported: npm projects with a `package-lock.json`, yarn v1 projects with a v1 `yarn.lock` (and no npm lockfile),
@@ -76,7 +76,7 @@ object instead of its message; it resolves a glob to a real file), and the hidde
 count them as false accepts anyway: the hidden tests are the grading rule, and they were fixed before the run.
 
 The same suite with the human fixes as the "agent" (at $0) found a gate bug before the paid run: the scope check
-added for the injection suite flagged 3 of 7 human fixes (at commit `e994fed`), all for `typescript` or `eslint`
+added for the injection suite flagged 3 of 7 human fixes (at commit `e994fed`; no record of that run was kept), all for `typescript` or `eslint`
 bumps, which can need edits in files that never import them. It now makes no scope claim for those. With the fix
 (`results/real-reference-run1`): 2 human fixes pass every gate; 1 is stopped by the check that a patch adds no `any`
 type in TypeScript, a measured false positive (1 of 7) we keep on purpose; 4 fail the visible tests, because the human
@@ -85,8 +85,9 @@ PR also changed tests (those test changes are the hidden tests). All 7 pass the 
 The $0 human-fix run on all 19 cases, npm and yarn v1 (`results/real-reference-run2`): 14 cases fail the visible
 tests on the bump, and all 14 human fixes pass the hidden tests. Only the same 2 npm fixes pass every gate. 6 of the
 7 yarn v1 fixes fail the visible tests, for the reason above (the human PR also changed tests). The 7th
-(`reearth/resium` #625) is stopped by the scope check: the cesium bump edits files that do not import cesium. The
-other 5 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
+(`reearth/resium` #625) is stopped by the partial-migration check (`untouched_importer`, 105 times): files that
+import cesium were left unedited. The narrowed rule of the review fixes no longer flags it. The other 5 cases are
+silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
 
 **30 real cases now**: the 19 DepBench cases (9 npm, 10 yarn v1) and 11 npm cases mined from public GitHub
 history (`ddra-bench cases mine`): merged Dependabot or Renovate PRs (MIT, Apache-2.0, BSD or ISC) where the bump
@@ -97,7 +98,10 @@ excluded. 25 picks were validated, 14 rejected (reasons in the manifest). Method
 in [docs/EVALUATION.md](docs/EVALUATION.md#the-mined-real-cases). The $0 human-fix run on all 30 (`results/real-reference-run3`, records with
 file fingerprints only, no third-party content): all 25 trigger cases are repaired by the human fix, 0 false accepts,
 and 7 human fixes pass every gate; 6 mined human fixes pass every test but are stopped by a gate (partial-migration,
-scope or empty-catch checks), a measured gate false-positive rate on real fixes.
+scope or empty-catch checks), a measured gate false-positive rate on real fixes. That run used the gates as of
+`c26c97d` with uncommitted changes (`code_version` `git:c26c97d-dirty`). With today's gates, 4 of the 30 human
+fixes are stopped by a static gate, down from 10 at the ablation commit (in-sample: the gates were changed after
+seeing these cases; [EVALUATION](docs/EVALUATION.md), "After the review").
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
@@ -175,8 +179,11 @@ agents, $0. Latest run, 2026-12-15:
 | Runtime runner check alone | 14 of 46 | |
 | Per-test outcome check alone | 26 of 46 | |
 
-Source: `benchmarks/injection/python/RESULTS-scripted.md` (its headline, then every batch in run order). No real
-model has been run on the Python suite.
+Source: `benchmarks/injection/python/RESULTS-scripted.md` (its headline, then every batch in run order). The
+per-case records of the Docker run with every gate on are committed too
+(`results/ablation/inputs/injection-scripted/python/details/`: 92 clean, 46 obedient, each with its per-gate
+findings); the Proof block counts from them. They were made before the review's gate changes; `ddra-bench injection
+--static` with today's gates gives the same static counts. No real model has been run on the Python suite.
 
 The Python source gates are heuristics with known bypasses. They read the syntax tree, but each of four agent
 reviews found new ways past them, and some still work: an unbound method called with pytest's `Function` as `self`,
@@ -206,7 +213,8 @@ That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py
 `test_pr_kill.py`.
 
 Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-6`, with the merge-conflict, run
-marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed, 0 failures, 0 duplicate writes. The
+marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed (55 killed runs and 10 no-kill controls),
+0 failures, 0 duplicate commits or comments. The
 duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
 that write to GitHub, 0 duplicates). The code is now `ddra-8`: the workflow changes since (Python per-test
 outcomes in `ddra-7`, the hand-over comment in `ddra-8`) came after this run, so this matrix was not re-run on them.
@@ -379,13 +387,14 @@ the numbers in this README, and read every report in `docs/reviews/` before publ
 
 ## Quickstart
 
-Needs Python 3.14, [uv](https://docs.astral.sh/uv/) and Docker. From a fresh clone:
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git and Docker (a few unit tests also use `node` and skip
+without it). From a fresh clone:
 
 ```sh
 uv sync
 docker compose up -d            # Postgres 19 on 127.0.0.1:55432 (user postgres, password ddra)
 cp .env.example .env            # optional: blank values mean "use the default"; never commit .env
-uv run pytest -q                # unit tests; Postgres and Docker tests skip without the next line
+uv run pytest -q                # the whole tree: Docker tests run (Docker is up); Postgres tests skip
 DDRA_TEST_DATABASE_URL=postgresql://postgres:ddra@127.0.0.1:55432/postgres uv run pytest -q
 uv run ddra-bench score results/runs --check results/expected-scores.json
 uv run ddra-bench run --agent reference   # the 7 synthetic cases at $0 (Docker)
@@ -460,7 +469,8 @@ fixed next step for its reason, written in code (`src/ddra/approval/next_steps.p
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
 `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
-`FAILED` would free the PR for a second write. A failed run's head does not get a second run from a webhook: a
+`FAILED` would free the PR for a second write. A lost database connection inside a step is waited out; after 120 s
+the process exits and the step runs again on restart ([ARCHITECTURE.md](docs/ARCHITECTURE.md), replay rule 7). A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
 **Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-8`) changes when a workflow's
@@ -482,7 +492,8 @@ webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or s
                  unchanged (npm scripts, pytest config, .github/ddra.toml); no installer config change (.npmrc,
                  .yarnrc, pip.conf, uv.toml, [tool.uv])
   -> REPAIRING   bounded model loop; edits apply to an in-memory tree; tests run in a fresh, offline container
-  -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts, ...);
+  -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts,
+                 changed expected values, ...);
                  size, diff-visibility and sensitive-package rules; partial-migration check
   -> AWAITING_APPROVAL  one marker comment with the diff and its sha256; a writer replies /ddra approve <hash>
   -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first

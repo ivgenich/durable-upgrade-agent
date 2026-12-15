@@ -113,9 +113,9 @@ def test_pr_run_survives_kill(
     writes = httpx.get(f"{fake_url}/_fake/journal", timeout=5).json()["writes"]
     assert [w["kind"] for w in writes].count("commit") == 1, writes
     assert [w["kind"] for w in writes].count("comment") == 1, writes  # the proposal, never posted twice
-    assert [w["kind"] for w in writes].count("comment_edit") == 1, writes  # the outcome, written exactly once
+    assert [w["kind"] for w in writes].count("comment_edit") == 1, writes  # the outcome, written once
     # Every failpoint kills inside a step body before its span is written, or between steps: so the replay traces
-    # each step exactly once, and the steps that completed before the kill are not traced again.
+    # each step once, and the steps that completed before the kill are not traced again.
     spans = read_spans(span_file(tmp_path / "runs" / "traces", run.run_id))
     keys = Counter((sp["workflow_id"], sp["function_id"]) for sp in spans)
     assert [k for k, n in keys.items() if n > 1] == [], spans

@@ -48,7 +48,7 @@ class Journal:
         return [w for w in self.writes if w.kind == kind and (op_key is None or w.op_key == op_key)]
 
     def duplicates(self, kind: str = "commit") -> dict[str, int]:
-        """op_key -> count, for every op key written more than once. Empty means exactly-once held."""
+        """op_key -> count, for every op key written more than once. Empty means no op key was written twice."""
         counts = Counter(w.op_key for w in self.writes if w.kind == kind and w.op_key is not None)
         return {key: n for key, n in counts.items() if n > 1}
 

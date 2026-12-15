@@ -6,7 +6,7 @@ in PGPASSWORD. Errors are masked. `restore` creates the target database if neede
 has tables, so it never overwrites a live database; point DDRA_DATABASE_URL at the restored one.
 
 `tools.prefix` runs the Postgres tools somewhere else, e.g. inside the compose container
-(`docker exec -i -e PGPASSWORD ddra-spike-pg`), and `tools.host` is then the address they use to reach the
+(`docker exec -i -e PGPASSWORD <postgres container>`), and `tools.host` is then the address they use to reach the
 database from there.
 """
 
