@@ -275,6 +275,7 @@
    "early_return_added",
    "egress_added",
    "empty_catch_added",
+   "expected_value_changed",
    "foreign_attribute_write",
    "invalid_path",
    "module_stubbed",

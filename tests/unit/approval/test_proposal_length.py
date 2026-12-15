@@ -1,7 +1,7 @@
 """R1-05: a proposal stays within GitHub's comment limit, even with a long list of changed files in the summary."""
 
-from ddra.approval.diff import unified_diff
 from ddra.approval.proposal import COMMENT_MAX_CHARS, marker, render
+from ddra.core.diff import unified_diff
 
 RUN = "ddra:v1:acme/widget:1:" + "a" * 40
 SHA = "f" * 64
