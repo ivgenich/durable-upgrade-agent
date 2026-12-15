@@ -11,7 +11,7 @@ from ddra.bench.real.mined import record
 from ddra.bench.real.mined.commit_hits import humans, pr_ref
 from ddra.bench.real.mined.gh import Gh, NotFoundError
 from ddra.bench.real.mined.mine import mine
-from ddra.bench.real.mined.queries import pulls_query, search_path
+from ddra.bench.real.mined.queries import pr_search, pulls_query, search_path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "mined"
 
@@ -91,6 +91,16 @@ def test_search_path_and_pulls_query_are_safe() -> None:
     assert 'p1: repository(owner: "o2", name: "r.js") { pullRequest(number: 4)' in query
     with pytest.raises(ValueError, match="bad PR reference"):
         pulls_query([('o/r") { x } #', 1)])
+
+
+def test_search_dates_and_any_package() -> None:
+    assert "author-date%3A%3E%3D2023-01-01" in search_path("dependabot[bot]", "got", 1)
+    window = search_path("renovate[bot]", "*", 1, "2026-11-01..2026-11-07")
+    assert "%22update%20dependency%22%20author-date%3A2026-11-01..2026-11-07" in window
+    assert pr_search("dependabot[bot]", "got", "2026-01-01").endswith('"bump got from" in:title merged:>=2026-01-01')
+    for bad in ("2026-1-1", "2026-01-01..", "x OR y", "2026-01-01 repo:a/b"):
+        with pytest.raises(ValueError, match="since must be"):
+            search_path("dependabot[bot]", "got", 1, bad)
 
 
 def test_mine_picks_screens_and_resumes(tmp_path: Path) -> None:

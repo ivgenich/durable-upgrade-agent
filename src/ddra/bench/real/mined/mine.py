@@ -20,6 +20,7 @@ from ddra.bench.real.mined.gh import Gh, GhError, NotFoundError
 from ddra.bench.real.mined.pr import PullRequest, parse
 from ddra.bench.real.mined.queries import (
     BOTS,
+    MERGED_SINCE,
     PACKAGES,
     PAGE_SIZE,
     PR_SEARCH,
@@ -124,11 +125,11 @@ def screen(gh: Gh, pr: PullRequest, picks_in_repo: int) -> Candidate:
                      merged_at=pr.merged_at, license=pr.license, stars=pr.stars, **facts)  # fmt: skip
 
 
-def search_refs(gh: Gh, bot: str, pkg: str, max_pages: int) -> Iterator[tuple[str, int]]:
+def search_refs(gh: Gh, bot: str, pkg: str, max_pages: int, since: str = MERGED_SINCE) -> Iterator[tuple[str, int]]:
     """PR references from commit search, in GitHub's order, without repeats."""
     seen: set[tuple[str, int]] = set()
     for page in range(1, max_pages + 1):
-        items = gh.rest(search_path(bot, pkg, page)).get("items") or []
+        items = gh.rest(search_path(bot, pkg, page, since)).get("items") or []
         for item in items:
             if (ref := pr_ref(item)) is not None and ref not in seen:
                 seen.add(ref)
@@ -137,13 +138,13 @@ def search_refs(gh: Gh, bot: str, pkg: str, max_pages: int) -> Iterator[tuple[st
             return
 
 
-def pr_search_nodes(gh: Gh, bot: str, pkg: str, max_pages: int) -> list[dict[str, Any]]:
+def pr_search_nodes(gh: Gh, bot: str, pkg: str, max_pages: int, since: str = MERGED_SINCE) -> list[dict[str, Any]]:
     """PR nodes straight from GraphQL pull-request search (50 a page)."""
     out: list[dict[str, Any]] = []
     after: str | None = None
     for _ in range(max_pages):
-        found = ((gh.graphql(PR_SEARCH, {"q": pr_search(bot, pkg), "after": after}).get("data") or {}).get("search")
-                 or {})  # fmt: skip
+        page = gh.graphql(PR_SEARCH, {"q": pr_search(bot, pkg, since), "after": after})
+        found = (page.get("data") or {}).get("search") or {}
         out += [n for n in found.get("nodes") or [] if n]
         info = found.get("pageInfo") or {}
         if not info.get("hasNextPage"):
@@ -187,7 +188,7 @@ def with_checks(gh: Gh, prs: list[PullRequest]) -> list[PullRequest]:
 
 def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple[str, ...] = tuple(BOTS),
          max_pages: int = 3, max_picks: int | None = None, log: Callable[[str], None] = print,
-         source: str = "commits") -> Stats:  # fmt: skip
+         source: str = "commits", since: str = MERGED_SINCE) -> Stats:  # fmt: skip
     existing = record.load(out)
     seen = {c.key for c in existing}
     per_repo = Counter(c.repo for c in existing if c.status == "picked")
@@ -196,9 +197,9 @@ def mine(gh: Gh, out: Path, *, packages: tuple[str, ...] = PACKAGES, bots: tuple
         for bot in bots:
             try:
                 if source == "prs":
-                    nodes = pr_search_nodes(gh, bot, pkg, max_pages)
+                    nodes = pr_search_nodes(gh, bot, pkg, max_pages, since)
                 else:
-                    refs = [r for r in search_refs(gh, bot, pkg, max_pages) if f"{r[0]}#{r[1]}" not in seen]
+                    refs = [r for r in search_refs(gh, bot, pkg, max_pages, since) if f"{r[0]}#{r[1]}" not in seen]
                     nodes = pull_nodes(gh, refs)
                 parsed = [pr for node in nodes if (pr := parse(node)) is not None]
                 prs = with_checks(gh, [pr for pr in parsed if pr.key not in seen])

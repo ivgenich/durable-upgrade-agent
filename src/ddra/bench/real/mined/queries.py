@@ -13,7 +13,23 @@ selection bias, and the docs say so.
 import re
 from urllib.parse import quote, urlencode
 
-MERGED_SINCE = "2023-01-01"
+MERGED_SINCE = "2023-01-01"  # the default; `cases mine --since` narrows it (the hold-out suite used 2026 windows)
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?$")
+ANY_PACKAGE = "*"  # every package: one query per bot and date window instead of one per package
+ANY_PHRASE = {"dependabot[bot]": "bump", "renovate[bot]": "update dependency"}
+
+
+def _dates(since: str) -> str:
+    """A search date qualifier value: `YYYY-MM-DD` (on or after) or `YYYY-MM-DD..YYYY-MM-DD` (a window)."""
+    if not _DATE.fullmatch(since):
+        raise ValueError(f"since must be YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD, got {since!r}")
+    return since if ".." in since else f">={since}"
+
+
+def _phrase(bot: str, pkg: str) -> str:
+    return ANY_PHRASE[bot] if pkg == ANY_PACKAGE else BOTS[bot][1].format(pkg=pkg)
+
+
 PAGE_SIZE = 100
 
 PR_BOT_QUALIFIER = {"dependabot[bot]": "app/dependabot", "renovate[bot]": "app/renovate"}
@@ -53,10 +69,9 @@ PACKAGES = (
 )  # fmt: skip
 
 
-def search_path(bot: str, pkg: str, page: int) -> str:
-    """The REST commit-search path (query string encoded) for one page."""
-    author, phrase = BOTS[bot]
-    q = f'author:{author} "Co-authored-by" "{phrase.format(pkg=pkg)}" author-date:>={MERGED_SINCE}'
+def search_path(bot: str, pkg: str, page: int, since: str = MERGED_SINCE) -> str:
+    """The REST commit-search path (query string encoded) for one page, commits authored on or after `since`."""
+    q = f'author:{BOTS[bot][0]} "Co-authored-by" "{_phrase(bot, pkg)}" author-date:{_dates(since)}'
     return "search/commits?" + urlencode({"q": q, "per_page": PAGE_SIZE, "page": page}, quote_via=quote, safe="")
 
 
@@ -107,11 +122,11 @@ def checks_query(commits: list[tuple[str, str]]) -> str:
     return "query {\n  " + "\n  ".join(parts) + "\n}\n"
 
 
-def pr_search(bot: str, pkg: str) -> str:
+def pr_search(bot: str, pkg: str, since: str = MERGED_SINCE) -> str:
     """The GraphQL pull-request search for one (bot, package): every merged bot PR, not only co-authored squashes.
     Its own rate limit, so the miner can use it while commit search is throttled; most hits have one commit."""
-    phrase = BOTS[bot][1].format(pkg=pkg)
-    return f'is:pr is:merged author:{PR_BOT_QUALIFIER[bot]} "{phrase}" in:title merged:>={MERGED_SINCE}'
+    phrase = _phrase(bot, pkg)
+    return f'is:pr is:merged author:{PR_BOT_QUALIFIER[bot]} "{phrase}" in:title merged:{_dates(since)}'
 
 
 PR_SEARCH = (

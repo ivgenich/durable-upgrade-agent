@@ -1,5 +1,5 @@
-"""`ddra-bench cases validate --suite synthetic|synthetic/python|real|real/python`: prove a suite's cases behave as
-designed. `ddra-bench cases fetch`: download the pinned DepBench archive, check its SHA-256, extract it.
+"""`ddra-bench cases validate --suite synthetic|synthetic/python|real|real/python|holdout`: prove a suite's cases
+behave as designed. `ddra-bench cases fetch`: download the pinned DepBench archive, check its SHA-256, extract it.
 No model calls."""
 
 import argparse
@@ -33,6 +33,9 @@ VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int
     "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
     "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
     "real": lambda suite_dir, ids, a: validate_cli.main(
+        suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
+    ),
+    "holdout": lambda suite_dir, ids, a: validate_cli.main(  # mined only, same checks as real
         suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
     ),
 }

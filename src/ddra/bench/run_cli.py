@@ -36,6 +36,7 @@ SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
     "synthetic/python": list_cases,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
     "real/python": python_real.list_cases,  # DepBench pip tasks (benchmarks/real/python/manifest.json)
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
+    "holdout": list_real_cases,  # mined cases kept out of all gate tuning (benchmarks/holdout/manifest.json)
 }
 
 

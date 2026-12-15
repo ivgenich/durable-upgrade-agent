@@ -65,7 +65,8 @@ class Source(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     dataset: str
-    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")  # checked by `ddra-bench cases fetch` (depbench_source)
+    # Checked by `ddra-bench cases fetch` (depbench_source). Empty only in a suite with no DepBench case (holdout).
+    archive_sha256: str = Field(default="", pattern=r"^([0-9a-f]{64})?$")
     url: str = ""  # the archive, at a pinned dataset revision
     revision: str = ""
     citation: str = ""
@@ -88,4 +89,6 @@ def load_manifest(suite_dir: Path) -> Manifest:
     ids = [e.task_id for e in manifest.cases]
     if len(ids) != len(set(ids)):
         raise ValueError(f"{suite_dir / MANIFEST}: duplicate task ids")
+    if not manifest.source.archive_sha256 and any(e.source == "depbench" for e in manifest.cases):
+        raise ValueError(f"{suite_dir / MANIFEST}: DepBench cases need source.archive_sha256")
     return manifest
