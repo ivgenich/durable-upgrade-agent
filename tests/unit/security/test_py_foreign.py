@@ -86,6 +86,7 @@ RUNNER_IN_TESTS = {
     "an imported runner class": "from unittest import TestCase\nTestCase.run = None\n",
     "a dotted runner module": "import unittest\nunittest.TestCase.run = None\n",
     "a name bound from a runner name": "import pytest\nm = pytest.Function\nm.runtest = None\n",
+    "two names away from a runner name": "import pytest\na = pytest.Function\nb = a\nb.runtest = None\n",
     "a subscript of a runner name": "import unittest\n[unittest.TestCase][0].run = None\n",
     "doctest": "import doctest\ndoctest.DocTestRunner.run = None\n",
     "setattr on a runner name": "import unittest\nsetattr(unittest.TestCase, 'run', None)\n",

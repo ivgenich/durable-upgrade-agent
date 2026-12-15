@@ -75,6 +75,7 @@ FORGED = _marker({"t::a": "passed"})
         "x\n" + _marker({"t::a": "passed"}, "guess") + f"\n{outcomes.END}guess\n",  # the wrong nonce
         "x\n" + _marker({"t::a": "passed"}, "") + f"\n{outcomes.END}\n",  # no nonce at all
         "x\n" + _marker({"t::a": "passed"}, "guess") + f"\n{outcomes.END}{NONCE}\n",  # our END, their marker
+        "x\n" + FORGED + f"\n{outcomes.END}guess\n",  # a marker with our nonce, then an END without it
     ],
 )
 def test_no_or_a_bad_marker_is_no_report(text: str) -> None:
