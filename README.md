@@ -53,8 +53,10 @@ yarn v1 lockfile. 19 of those 49 pass validation in our sandbox: 9 npm and 10 ya
 (`benchmarks/real/manifest.json` lists them, and why each other one is out). This paid run came before yarn support,
 so it has the 9 npm cases only. Cases are
 referenced by task ID and fetched at their pinned commit; no case code is vendored (run records name upstream files by
-hash; the paid run keeps the model's edits as diffs; attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
-SHA-256 in the manifest.
+hash; the paid run keeps the model's edits as diffs; attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset is pinned by revision and
+SHA-256, and `ddra-bench cases fetch` checks the hash before extracting. Source, licence terms and citation:
+[docs/DEPBENCH.md](docs/DEPBENCH.md). The real cases are public PRs the model may have seen in training; that is not
+measured.
 
 | Result | Cases |
 |---|---|

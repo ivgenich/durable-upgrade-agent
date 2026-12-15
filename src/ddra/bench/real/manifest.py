@@ -65,7 +65,11 @@ class Source(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     dataset: str
-    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")  # checked by `ddra-bench cases fetch` (depbench_source)
+    url: str = ""  # the archive, at a pinned dataset revision
+    revision: str = ""
+    citation: str = ""
+    licence_note: str = ""
     mined: str = ""  # how the mined cases were found (ddra-bench cases mine)
 
 

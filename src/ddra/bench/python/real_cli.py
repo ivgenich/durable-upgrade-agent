@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ddra.bench.python import real
+from ddra.bench.real import depbench_source
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.depbench import TaskError
 from ddra.bench.real.git_fetch import GitError
@@ -20,7 +21,11 @@ from ddra.core.paths import work_dir
 
 SOURCE = Source(
     dataset="DepBench (harbor task format), pip tasks",
-    archive_sha256="00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d",
+    archive_sha256=depbench_source.ARCHIVE_SHA256,
+    url=depbench_source.archive_url(),
+    revision=depbench_source.REVISION,
+    citation=depbench_source.CITATION,
+    licence_note=depbench_source.LICENCE_NOTE,
 )
 
 

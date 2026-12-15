@@ -12,4 +12,5 @@ The App-push part of check D was later measured with the service itself (`ddra-l
 
 Prerequisites: Docker running; Postgres for check A:
 `docker run -d --name ddra-spike-pg -e POSTGRES_PASSWORD=spike -p 127.0.0.1:55432:5432 postgres:19`.
-DepBench tasks are downloaded (pinned revision, SHA-256 checked) into `../.cache/depbench/`, which is git-ignored.
+DepBench tasks are downloaded with `uv run ddra-bench cases fetch` (pinned revision, SHA-256 checked before
+extracting) into `../.cache/depbench/`, which is git-ignored. Source and licence: [../docs/DEPBENCH.md](../docs/DEPBENCH.md).
