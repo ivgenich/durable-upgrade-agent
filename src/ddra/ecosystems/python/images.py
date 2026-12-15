@@ -4,7 +4,8 @@ Both inputs are pinned by digest (the multi-arch index), like core.images: the P
 and uv's own distroless image, which holds nothing but the `uv` binary at /uv. The run image is built locally from
 the two, once per version (`docker build` with the Dockerfile on stdin, no build context), and tagged with a hash of
 that Dockerfile, so a changed pin builds a new tag. Building pulls the two pinned images and runs no repository
-code. pip comes with the Python image; uv is used for uv projects, pip for requirements files.
+code. pip comes with the Python image; uv is used for uv projects, pip for requirements files. The build itself is
+sandbox.python_images: this module only names the images, so the ecosystem layer imports nothing from the sandbox.
 
 To bump: `docker buildx imagetools inspect python:3.12-slim-bookworm` (and ghcr.io/astral-sh/uv:<version>) and copy
 the top-level Digest, then the full Python version the image reports (`python --version`).
@@ -12,8 +13,6 @@ the top-level Digest, then the full Python version the image reports (`python --
 
 import hashlib
 from dataclasses import dataclass
-
-from ddra.sandbox.docker_runner import docker
 
 
 @dataclass(frozen=True)
@@ -49,17 +48,12 @@ SUPPORTED = tuple(PYTHON_IMAGES)  # lowest first: the lowest version requires-py
 DEFAULT_PYTHON = "3.12"  # no requires-python anywhere (a plain requirements.txt project)
 UV_VERSION = "0.13.13"
 UV_IMAGE = f"ghcr.io/astral-sh/uv:{UV_VERSION}@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af"
-BUILD_TIMEOUT_S = 900
 
 
 # The build backend for the one kind of source build allowed (an sdist unchanged from base, built offline; see
 # ecosystems.python.sdists): setuptools, pinned by version and wheel hash, in its own venv in the image.
 BUILD_VENV = "/opt/ddra-build"
 SETUPTOOLS = "setuptools==84.2.1 --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
-
-
-class ImageBuildError(RuntimeError):
-    pass
 
 
 def dockerfile(minor: str) -> str:
@@ -76,18 +70,3 @@ def tag(minor: str) -> str:
     """Local tag of the run image: the version, uv's version and a hash of the Dockerfile (so of both pins)."""
     digest = hashlib.sha256(dockerfile(minor).encode()).hexdigest()[:12]
     return f"ddra-python:{minor}-uv{UV_VERSION}-{digest}"
-
-
-def ensure(minor: str) -> str:
-    """The run image for `minor`, built if it is not there yet. Returns its tag."""
-    name = tag(minor)
-    if docker(["image", "inspect", "--format", "{{.Id}}", name]).exit_code == 0:
-        return name
-    built = docker(
-        ["build", "-q", "--label", "ddra.image=python", "-t", name, "-"],
-        stdin=dockerfile(minor).encode(),
-        timeout_s=BUILD_TIMEOUT_S,
-    )
-    if built.exit_code != 0 or built.timed_out:
-        raise ImageBuildError(f"docker build {name} failed (rc {built.exit_code}): {built.output[-800:]}")
-    return name

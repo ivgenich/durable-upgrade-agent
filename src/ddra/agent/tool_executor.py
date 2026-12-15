@@ -12,10 +12,10 @@ from typing import Any
 
 from ddra.agent import code_search
 from ddra.agent.tool_schemas import TOOL_NAMES
-from ddra.sandbox import path_policy
+from ddra.core import path_policy
+from ddra.core.path_policy import PolicyError
 from ddra.sandbox.canonical_tree import CanonicalTree, StaleEditError
 from ddra.sandbox.checks import CheckResult
-from ddra.sandbox.path_policy import PolicyError
 
 MAX_RESULT_CHARS = 40_000
 RunCheck = Callable[[], CheckResult]

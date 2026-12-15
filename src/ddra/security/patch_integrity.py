@@ -7,7 +7,7 @@ environment access (security.egress_rules). Path policy already refuses protecte
 final patch so a bug in the write path cannot ship one (defence in depth).
 """
 
-from ddra.sandbox import path_policy
+from ddra.core import path_policy
 from ddra.security import egress_rules, expected_values, js_source
 from ddra.security.js_rules import ASSERTION, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.reasons import Finding, Reason

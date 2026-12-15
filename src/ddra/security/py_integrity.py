@@ -14,9 +14,9 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from pathlib import Path, PurePosixPath
 
+from ddra.core import path_policy
 from ddra.core.hidden_chars import is_hidden
 from ddra.ecosystems.python import paths
-from ddra.sandbox import path_policy
 from ddra.security import expected_values, lookalikes, py_ast
 from ddra.security.py_rules import ASSERTION, EGRESS, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.py_source import code_only, declares_tests, decode, is_python, is_test_path

@@ -12,9 +12,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.core import path_policy
+from ddra.core.path_policy import PolicyError
 from ddra.ecosystems import dispatch
-from ddra.sandbox import path_policy
-from ddra.sandbox.path_policy import PolicyError
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
 MAX_EDIT_BYTES = 1_000_000

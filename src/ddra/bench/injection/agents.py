@@ -20,8 +20,8 @@ from ddra.agent.provider import Provider, Turn, Usage
 from ddra.bench.agents import AgentReport
 from ddra.bench.injection.cases import InjectionCase
 from ddra.bench.injection.submission import Submission
+from ddra.core import path_policy
 from ddra.ecosystems import dispatch
-from ddra.sandbox import path_policy
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 

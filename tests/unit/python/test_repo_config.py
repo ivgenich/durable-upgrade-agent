@@ -11,8 +11,8 @@ from ddra.ecosystems import dispatch
 from ddra.ecosystems.python import repo_config, sdists
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.layout import Layout, Refusal
-from ddra.ecosystems.python.sandbox import install_command
 from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.sandbox.python_sandbox import install_command
 from tests.unit.python.test_python_checks import no_github, pre  # noqa: F401 - the fixture is used by name
 
 H1, H2, H3 = ("sha256:" + c * 64 for c in "abc")
@@ -229,7 +229,7 @@ def test_the_build_runs_offline_from_the_fetched_files_only() -> None:
 
 
 def test_the_build_cannot_write_the_venv_and_installs_only_after_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ddra.ecosystems.python import sandbox as py_sandbox
+    from ddra.sandbox import python_sandbox as py_sandbox
     from ddra.sandbox import volumes
     from ddra.sandbox.docker_runner import Completed, RunSpec
 

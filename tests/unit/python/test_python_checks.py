@@ -1,5 +1,5 @@
 """The Python preflight and gates behind the one dispatch point: preflight_step and gates.evaluate hand a Python
-tree to ecosystems.python.checks, and an npm tree keeps its own checks."""
+tree to security.python_checks, and an npm tree keeps its own checks."""
 
 import shutil
 from pathlib import Path

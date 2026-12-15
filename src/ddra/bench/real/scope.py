@@ -9,7 +9,7 @@ a rule is "out of scope" with a reason, not dropped.
 from pathlib import PurePosixPath
 
 from ddra.bench.real.depbench import LOCKFILES, SUPPORTED_MANAGERS, DepbenchTask
-from ddra.sandbox.path_policy import write_refusal
+from ddra.core.path_policy import write_refusal
 
 MANIFEST_NAMES = frozenset({"package.json", *LOCKFILES})
 

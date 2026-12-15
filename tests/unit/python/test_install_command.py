@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from ddra.ecosystems.python import images, sandbox
 from ddra.ecosystems.python.layout import Layout
-from ddra.sandbox import egress_proxy, volumes
+from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
+from ddra.sandbox import egress_proxy, python_images, volumes
+from ddra.sandbox import python_sandbox as sandbox
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.docker_runner import Completed, RunSpec
@@ -62,7 +63,7 @@ def test_no_config_file_applies_and_python_is_never_downloaded() -> None:
 )
 def test_a_missing_wheel_is_recognised(tail: str) -> None:
     assert sandbox._NEEDS_BUILD.search(tail)
-    marked = CheckResult(2, f"{tail}\n{sandbox.NEEDS_BUILD_MARK}: x", 1.0, False)
+    marked = CheckResult(2, f"{tail}\n{NEEDS_BUILD_MARK}: x", 1.0, False)
     assert sandbox.needs_build(marked)
     assert not sandbox.needs_build(CheckResult(1, tail, 1.0, False))
 
@@ -79,7 +80,7 @@ def test_the_install_container_starts_outside_the_repo(monkeypatch: pytest.Monke
         seen.append(spec)
         return Completed(1, "", 0.0, False)
 
-    monkeypatch.setattr(images, "ensure", lambda minor: "img")
+    monkeypatch.setattr(python_images, "ensure", lambda minor: "img")
     monkeypatch.setattr(volumes, "fill", lambda *a, **k: None)
     monkeypatch.setattr(egress_proxy, "session", session)
     monkeypatch.setattr(sandbox, "run", run)
