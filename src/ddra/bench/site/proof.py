@@ -11,6 +11,7 @@ from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
+from ddra.bench.site.today import Rate
 from ddra.bench.stats import wilson
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 
@@ -92,9 +93,9 @@ def _headline(ev: Evidence) -> ProofItem:
     about = f" (about 1 in {round(c.accepted / c.accepted_wrong)})" if c.accepted_wrong else ""
     return ProofItem(
         "Why a human approves patches",
-        f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate and "
-        "failed the hidden tests. That is why, by default (approve_first), no patch is pushed until a human approves "
-        "its hash. "
+        f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate as it "
+        "ran at the time and failed the hidden tests. That is why, by default (approve_first), no patch is pushed "
+        "until a human approves its hash. "
         f"Model {_model_label(ev, members)}, {c.cases} real {_managers(ev.model_managers)} x {c.runs} runs "
         f"({c.attempts} attempts). "
         f"The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
@@ -104,6 +105,35 @@ def _headline(ev: Evidence) -> ProofItem:
         f"(95% interval {interval(*c.cases_wrong_interval)}), {c.cases_wrong_all} of them in all {c.runs} runs."
         + _kinds(kinds),
         [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results), (_name(ANNOTATIONS), ANNOTATIONS)],
+        "per-case",
+    )
+
+
+def _arrow(before: Rate, after: Rate) -> str:
+    return f"{before.k} of {before.n} then, {after.k} of {after.n} now (95% interval {interval(after.low, after.high)})"
+
+
+def _today(ev: Evidence) -> ProofItem:
+    t = ev.today
+    then, now = t.at_run_time, t.today
+    kept = (
+        f" {t.kept_as_recorded} of the {t.records} records keep no patch body and keep their recorded result."
+        if t.kept_as_recorded
+        else ""
+    )
+    return ProofItem(
+        "The same patches under today's gates (in-sample)",
+        "The line above uses the gates as they ran at the time. The gates were changed after a review that looked "
+        "at these same cases, so this re-check is in-sample, not an independent measurement. "
+        f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded): "
+        f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected)}; "
+        f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}; "
+        f"wrong among accepted {now.fa_among_accepted.k} of {now.fa_among_accepted.n} "
+        f"(95% interval {interval(*now.fa_case_bootstrap)}, case-level bootstrap). "
+        f"Human fixes stopped by the static gates: {t.human_before.k} of {t.human_before.n} with the gates at "
+        f"the ablation commit ({t.human_before_code}), {t.human_today.k} of {t.human_today.n} now "
+        f"(95% interval {interval(t.human_today.low, t.human_today.high)})." + kept,
+        [(_name(t.file), t.file)],
         "per-case",
     )
 
@@ -214,7 +244,7 @@ def _crash(ev: Evidence) -> ProofItem | None:
 
 
 def proof_items(ev: Evidence) -> list[ProofItem]:
-    items = [_headline(ev), _human_fixes(ev), _injection(ev)]
+    items = [_headline(ev), _today(ev), _human_fixes(ev), _injection(ev)]
     crash = _crash(ev)
     if crash is not None:
         items.append(crash)

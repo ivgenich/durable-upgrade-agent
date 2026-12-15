@@ -3,6 +3,10 @@
 `--mode current` (secondary) re-runs today's static gates on stored model patches instead: it needs the real
 cases built locally (`ddra-bench cases fetch`) and writes ablation-v1-current.json.
 
+`--mode today` re-checks the paid runs 2-4 and the 30 human fixes with today's static gates, ignoring the per-gate
+findings the records hold, and writes results/ablation/today-gates.json (bench.ablation.today). It also needs the
+real cases built locally. In-sample: the gates were changed after seeing these cases.
+
 Writes results/ablation/ablation-v1.json plus its two .jsonl parts next to it. `--check FILE` rebuilds all three
 and exits 1 if any byte differs. Production (C0) must reproduce every record's recorded acceptance, or nothing is
 written and the command exits 2.
@@ -12,6 +16,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ddra.bench.ablation import today
 from ddra.bench.ablation.report import Mode, Outputs, build
 
 DEFAULT = Path("results/ablation/ablation-v1.json")
@@ -23,9 +28,10 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--root", type=Path, default=Path(), help="repository root (default: current folder)")
     p.add_argument(
         "--mode",
-        choices=["recorded", "current"],
+        choices=["recorded", "current", "today"],
         default="recorded",
-        help="recorded: the records' own gate results (primary); current: today's static gates on stored patches",
+        help="recorded: the records' own gate results (primary); current: today's static gates on stored patches; "
+        "today: runs 2-4 and the human fixes re-checked with today's static gates (in-sample)",
     )
     out = p.add_mutually_exclusive_group()
     out.add_argument("--out", type=Path, help=f"header file to write (default: {DEFAULT})")
@@ -41,7 +47,27 @@ def _files(header: Path, outputs: Outputs) -> dict[Path, str]:
     }
 
 
+def _today(args: argparse.Namespace) -> int:
+    target: Path = args.check or args.out or args.root / today.DEFAULT
+    try:
+        text = today.build(args.root)
+    except today.CasesNotBuiltError as exc:
+        print(f"the real cases are not built locally: {exc}", file=sys.stderr)
+        return 2
+    if args.check is not None:
+        if not target.is_file() or target.read_text(encoding="utf-8") != text:
+            print(f"{target}: not current (run: uv run ddra-bench ablate --mode today --out {target})", file=sys.stderr)
+            return 1
+        return 0
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    print(f"wrote {target}")
+    return 0
+
+
 def main(args: argparse.Namespace) -> int:
+    if getattr(args, "mode", "recorded") == "today":
+        return _today(args)
     mode: Mode = "current" if getattr(args, "mode", "recorded") == "current" else "recorded"
     header: Path = args.check or args.out or args.root / (DEFAULT if mode == "recorded" else DEFAULT_CURRENT)
     outputs = build(args.root, header.name.removesuffix(".json"), mode)

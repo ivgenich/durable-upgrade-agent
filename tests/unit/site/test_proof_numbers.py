@@ -135,3 +135,34 @@ def test_footer_lists_every_hand_entered_value() -> None:
 def test_live_line_says_the_scratch_repos_were_set_up() -> None:
     text = _items()["Real repair with human approval"]
     assert "Dependabot PRs on scratch repos the author set up with an old, breaking dependency" in text
+
+
+def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
+    items = list(_items().items())
+    assert items[0][0] == "Why a human approves patches"
+    assert "every gate as it ran at the time" in items[0][1]
+    title, text = items[1]
+    assert title == "The same patches under today's gates (in-sample)"
+    assert "in-sample, not an independent measurement" in text
+    assert "correct patches rejected 24 of 58 then, 7 of 58 now (95% interval 0.06 to 0.23)" in text
+    assert "wrong patches accepted 10 of 12 then, 7 of 12 now (95% interval 0.32 to 0.81)" in text
+    assert "wrong among accepted 7 of 58 (95% interval 0.00 to 0.27, case-level bootstrap)" in text
+    assert (
+        "10 of 30 with the gates at the ablation commit (git:75498e7), 4 of 30 now (95% interval 0.05 to 0.30)" in text
+    )
+    assert "6 of the 90 records keep no patch body" in text
+
+
+def test_today_file_must_agree_with_the_ablation(repo: Path) -> None:
+    rel = repo / "results/ablation/today-gates.json"
+    data = json.loads(rel.read_text(encoding="utf-8"))
+    data["model_patches"]["at_run_time"]["fa_among_accepted"]["k"] = 9
+    rel.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SiteSourceError, match="do not match"):
+        collect(repo)
+
+
+def test_today_file_is_required(repo: Path) -> None:
+    (repo / "results/ablation/today-gates.json").unlink()
+    with pytest.raises(SiteSourceError, match=r"today-gates\.json: file not found"):
+        collect(repo)

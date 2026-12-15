@@ -11,6 +11,7 @@ from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
 from ddra.bench.site.repair import FalseAccept, Run, false_accepts, load_runs
 from ddra.bench.site.sources import SiteSourceError, read_object
+from ddra.bench.site.today import TODAY, TodayGates, load_today
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Evidence:
     scripted: Scripted
     model_cases: CaseLevel  # the paid real runs pooled in MODEL_GROUP, per case
     model_managers: dict[str, int]  # package manager -> cases in MODEL_GROUP (benchmarks/real/manifest.json)
+    today: TodayGates  # the same stored patches under today's static gates (in-sample)
 
 
 # The paid real runs the headline pools: three runs of one model on the same 30 cases (bench.ablation.datasets).
@@ -55,6 +57,12 @@ def collect(root: Path) -> Evidence:
     if pooled is None or (pooled.k, pooled.n) != (cases.accepted_wrong, cases.accepted):
         raise SiteSourceError(f"{ablation.results}: {MODEL_GROUP} C0 does not match its records")
     managers = package_managers(root, {r.case_id for r in ablation.group(MODEL_GROUP)})
+    today = load_today(root)
+    then = today.at_run_time.fa_among_accepted
+    if (then.k, then.n) != (cases.accepted_wrong, cases.accepted) or today.records != cases.attempts:
+        raise SiteSourceError(
+            f"{TODAY}: its run-time numbers do not match {ablation.results} (re-run ablate --mode today)"
+        )
     return Evidence(
         runs,
         false_accepts(root, runs),
@@ -65,6 +73,7 @@ def collect(root: Path) -> Evidence:
         sc,
         cases,
         managers,
+        today,
     )
 
 

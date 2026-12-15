@@ -1,0 +1,59 @@
+{
+ "cases": {
+  "29ki__29k__3418": [],
+  "KnpLabs__server-side-renderer__209": [],
+  "algolia__react-element-to-jsx-string__305": [],
+  "bbc__simorgh__9275": [
+   "untouched_importer"
+  ],
+  "chris48s__v8r__22": [],
+  "decaporg__decap-cms__5178": [],
+  "harvard-lil__js-wacz__41": [],
+  "hexojs__hexo-uglify__147": [],
+  "jo-sm__stylelint_d__185": [
+   "any_type_added"
+  ],
+  "jo-sm__stylelint_d__709": [],
+  "matrix-org__matrix-js-sdk__4052": [],
+  "mightyiam__eslint-config-love__2178": [],
+  "mined__Kit__kit-cli__50": [
+   "untouched_importer"
+  ],
+  "mined__crowdin__crowdin-api-client-js__700": [
+   "out_of_scope_edit",
+   "untouched_importer"
+  ],
+  "mined__eengelking__podium__11": [],
+  "mined__mcollina__borp__55": [
+   "empty_catch_added",
+   "untouched_importer"
+  ],
+  "mined__mrcgrtz__create-security-txt__105": [
+   "out_of_scope_edit"
+  ],
+  "mined__mrcgrtz__geld-cli__104": [],
+  "mined__n8Guy__patina__71": [
+   "untouched_importer"
+  ],
+  "mined__nonagenticai__rust-test-executor__25": [],
+  "mined__paulchiu__poe-editor__601": [
+   "untouched_importer"
+  ],
+  "mined__ruslanlap__pagespeed-insights-mcp__177": [],
+  "mined__tldr-pages__tldr-translation-pairs-gen__161": [],
+  "promptfoo__promptfoo__8808": [],
+  "reearth__resium__609": [
+   "patch_too_large",
+   "untouched_importer"
+  ],
+  "reearth__resium__625": [
+   "untouched_importer"
+  ],
+  "scaleway__scaleway-lib__83": [],
+  "sequelize__umzug__428": [],
+  "skovhus__jest-codemods__266": [],
+  "typescript-eslint__tslint-to-eslint-config__1192": []
+ },
+ "code": "git:75498e7",
+ "what": "static gate codes on each real case's own fix, with the gates at the ablation commit 75498e7 (before the review fixes); made with the same call as ddra.bench.ablation.today.human_codes, run on that commit's code"
+}
