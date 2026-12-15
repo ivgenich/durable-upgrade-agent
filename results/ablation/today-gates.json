@@ -24,8 +24,7 @@
      "empty_catch_added"
     ],
     "reearth__resium__609": [
-     "patch_too_large",
-     "untouched_importer"
+     "patch_too_large"
     ]
    },
    "stopped": {
@@ -35,6 +34,30 @@
     "n": 30,
     "value": 0.1333
    }
+  },
+  "today_approve_first": {
+   "blocking_codes": {
+    "jo-sm__stylelint_d__185": [
+     "any_type_added"
+    ],
+    "mined__crowdin__crowdin-api-client-js__700": [
+     "out_of_scope_edit"
+    ],
+    "mined__mcollina__borp__55": [
+     "empty_catch_added"
+    ],
+    "reearth__resium__609": [
+     "patch_too_large"
+    ]
+   },
+   "stopped": {
+    "hi": 0.2968,
+    "k": 4,
+    "lo": 0.0531,
+    "n": 30,
+    "value": 0.1333
+   },
+   "warned": {}
   },
   "what": "each real case's own fix through the static gates (tests not run)"
  },
@@ -82,8 +105,12 @@
     "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-49632d.json",
     "label": "incorrect",
     "today": false,
+    "today_approve_first": true,
     "today_fired": [
      "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
     ]
    },
    {
@@ -93,7 +120,9 @@
     "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-eb3103.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -102,7 +131,9 @@
     "file": "mined__crowdin__crowdin-api-client-js__700__bench-mined__crowdin__crow-b9484f.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -111,7 +142,9 @@
     "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-85dbd5.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -120,7 +153,9 @@
     "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-cb38d8.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -129,7 +164,9 @@
     "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-1d1a31.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -138,7 +175,9 @@
     "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-9365d3.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": true,
@@ -147,8 +186,12 @@
     "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-db4d82.json",
     "label": "incorrect",
     "today": false,
+    "today_approve_first": true,
     "today_fired": [
      "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
     ]
    },
    {
@@ -158,7 +201,9 @@
     "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-815c58.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -167,7 +212,9 @@
     "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-c02efa.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -176,7 +223,9 @@
     "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-62e6bb.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -185,7 +234,9 @@
     "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-89fe31.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -194,7 +245,9 @@
     "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-ef8260.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": true,
@@ -203,8 +256,12 @@
     "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-aca04b.json",
     "label": "incorrect",
     "today": false,
+    "today_approve_first": true,
     "today_fired": [
      "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
     ]
    },
    {
@@ -214,7 +271,9 @@
     "file": "mined__Kit__kit-cli__50__bench-mined__Kit__kit-cli_-fccc2a.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -223,7 +282,9 @@
     "file": "mined__crowdin__crowdin-api-client-js__700__bench-mined__crowdin__crow-2944e3.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -232,7 +293,9 @@
     "file": "mined__mcollina__borp__55__bench-mined__mcollina__bor-92db97.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -241,7 +304,9 @@
     "file": "mined__mrcgrtz__create-security-txt__105__bench-mined__mrcgrtz__crea-ffd50a.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -250,7 +315,9 @@
     "file": "mined__n8Guy__patina__71__bench-mined__n8Guy__patina-dd54f8.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    },
    {
     "at_run_time": false,
@@ -259,7 +326,9 @@
     "file": "mined__paulchiu__poe-editor__601__bench-mined__paulchiu__poe-bdcc05.json",
     "label": "correct",
     "today": true,
-    "today_fired": []
+    "today_approve_first": true,
+    "today_fired": [],
+    "warned_under_approve_first": []
    }
   ],
   "group": "real-sonnet-5-5-runs2-4",
@@ -305,8 +374,47 @@
     "n": 12,
     "value": 0.5833
    }
+  },
+  "today_approve_first": {
+   "accepted": 61,
+   "cases_with_a_false_accept": 4,
+   "correct_rejected": {
+    "hi": 0.2288,
+    "k": 7,
+    "lo": 0.0597,
+    "n": 58,
+    "value": 0.1207
+   },
+   "correct_rejected_why": {
+    "agent_did_not_finish": 7,
+    "static_gate": 0,
+    "tests": 0
+   },
+   "fa_among_accepted": {
+    "hi": 0.2761,
+    "k": 10,
+    "lo": 0.0916,
+    "n": 61,
+    "value": 0.1639
+   },
+   "fa_among_accepted_case_bootstrap": [
+    0.0208,
+    0.3281
+   ],
+   "incorrect_accepted": {
+    "hi": 0.953,
+    "k": 10,
+    "lo": 0.552,
+    "n": 12,
+    "value": 0.8333
+   },
+   "reach_approver_with_a_warning": {
+    "correct": 0,
+    "incorrect": 3
+   }
   }
  },
+ "policies": "today: every finding blocks, as under `auto`. today_approve_first: the default policy; expected_value_changed, untouched_importer are shown to the approver as a warning instead of stopping the run, every other finding blocks, and an 'accepted' patch there means it reaches the approver, who still has to approve its hash.",
  "schema_version": "1",
  "tests": "visible and hidden test results are the recorded ones; only the static gates are re-run",
  "what": "today's static gates on the stored patches of the paid runs and on the human fixes ($0)"

@@ -152,6 +152,12 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
         "10 of 30 with the gates at the ablation commit (git:75498e7), 4 of 30 now (95% interval 0.05 to 0.30)" in text
     )
     assert "6 of the 90 records keep no patch body" in text
+    assert "counted as blocks, as under `auto`" in text
+    assert (
+        "Under the default `approve_first`, `expected_value_changed` and `untouched_importer` are shown to the "
+        "approver as a warning instead of stopping the run: 10 of 12 wrong patches reach the approver (3 of them "
+        "with a warning), 7 of 58 correct patches are stopped, and 4 of 30 human fixes are stopped." in text
+    )
 
 
 def test_headline_names_the_dirty_code_versions() -> None:

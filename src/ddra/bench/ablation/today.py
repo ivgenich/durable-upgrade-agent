@@ -16,6 +16,11 @@ Two parts:
                   static gates. The numbers at the ablation commit come from per-case codes committed in
                   HUMAN_BEFORE (made with the same call on that commit's code).
 
+Two policies. `today` counts every finding as a block, as the service does under `auto`. `today_approve_first`
+follows the default policy's route (verification.warnings): `expected_value_changed` and `untouched_importer` go to
+the approver as a warning at the top of the proposal instead of stopping the run; every other finding still blocks.
+A patch that "reaches the approver" there is not accepted: a person still reads it and approves its hash.
+
 It needs the real cases built locally (`ddra-bench cases fetch`, then a real run or `ddra-bench cases`), so CI
 cannot rebuild it. `ddra-bench ablate --mode today --check FILE` rebuilds it where the cases are built.
 """
@@ -36,6 +41,7 @@ from ddra.bench.real.suite import load_entry
 from ddra.bench.records import RunRecord
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
 
 SCHEMA = "1"
 DEFAULT = Path("results/ablation/today-gates.json")
@@ -52,10 +58,20 @@ class CasesNotBuiltError(Exception):
     """The real cases are not built locally; the message names what is missing."""
 
 
+POLICIES = (
+    "today: every finding blocks, as under `auto`. today_approve_first: the default policy; "
+    + ", ".join(sorted(WARN_UNDER_APPROVE_FIRST))
+    + " are shown to the approver as a warning instead of stopping the run, every other finding blocks, and an "
+    "'accepted' patch there means it reaches the approver, who still has to approve its hash."
+)
+
+
 @dataclass(frozen=True)
 class Regraded:
     recorded: Item
-    today: Item
+    today: Item  # every finding blocks (as under auto)
+    approve_first: Item  # the warn-route findings do not block (the default policy)
+    warned: tuple[str, ...]  # warn-route codes the patch carries under approve_first
     kept: str | None  # why the record was kept as recorded; None if it was re-checked
 
 
@@ -63,13 +79,27 @@ def regrade(root: Path, ds_name: str, path: Path, kinds: dict[str, str]) -> Regr
     ds = BY_NAME[ds_name]
     rec = RunRecord.model_validate_json(path.read_bytes())
     recorded = record_item(ds, path.name, rec, kinds)
-    if not rec.edited_files:
-        return Regraded(recorded, recorded, None)
     try:
-        today = recheck.record_current(root, ds, path.name, rec.model_copy(update={"findings_by_gate": None}), kinds)
+        codes = recheck.record_codes(root, rec.model_copy(update={"findings_by_gate": None}))
     except recheck.NotEvaluableError as exc:
-        return Regraded(recorded, recorded, str(exc))
-    return Regraded(recorded, today, None)
+        return Regraded(recorded, recorded, recorded, (), str(exc))
+    if codes is None:  # no edits: nothing to re-check
+        return Regraded(recorded, recorded, recorded, (), None)
+    blocking = [c for c in codes if c not in WARN_UNDER_APPROVE_FIRST]
+    warned = tuple(sorted({c for c in codes if c in WARN_UNDER_APPROVE_FIRST}))
+    return Regraded(
+        recorded, recheck.with_codes(recorded, codes, ds), recheck.with_codes(recorded, blocking, ds), warned, None
+    )
+
+
+def _warned(rows: list[Regraded]) -> dict[str, int]:
+    """Patches that reach the approver under approve_first with a warning, by label."""
+    enabled = BY_ID[C0].enabled
+    out = {"correct": 0, "incorrect": 0}
+    for r in rows:
+        if r.warned and accepted(r.approve_first, enabled) is True and r.today.label in out:
+            out[r.today.label] += 1
+    return out
 
 
 def _metrics(items: list[Item]) -> dict[str, object]:
@@ -120,10 +150,12 @@ def model_part(root: Path) -> dict[str, object]:
             "label": r.today.label,
             "at_run_time": accepted(r.recorded, enabled),
             "today": accepted(r.today, enabled),
+            "today_approve_first": accepted(r.approve_first, enabled),
             "today_fired": fired_gates(r.today),
+            "warned_under_approve_first": list(r.warned),
         }
         for r in rows
-        if accepted(r.recorded, enabled) != accepted(r.today, enabled)
+        if len({accepted(r.recorded, enabled), accepted(r.today, enabled), accepted(r.approve_first, enabled)}) > 1
     ]
     return {
         "group": MODEL_GROUP,
@@ -131,6 +163,10 @@ def model_part(root: Path) -> dict[str, object]:
         "kept_as_recorded": {f"{r.today.dataset}/{r.today.file}": r.kept for r in rows if r.kept},
         "at_run_time": _metrics([r.recorded for r in rows]),
         "today": _metrics([r.today for r in rows]),
+        "today_approve_first": {
+            **_metrics([r.approve_first for r in rows]),
+            "reach_approver_with_a_warning": _warned(rows),
+        },
         "changed": changed,
     }
 
@@ -163,6 +199,8 @@ def _stopped(codes: dict[str, list[str]]) -> dict[str, float | int | None]:
 def human_part(root: Path) -> dict[str, object]:
     before = json.loads((root / HUMAN_BEFORE).read_text(encoding="utf-8"))
     now = human_codes(root)
+    blocking = {k: [c for c in v if c not in WARN_UNDER_APPROVE_FIRST] for k, v in now.items()}
+    warned = {k: [c for c in v if c in WARN_UNDER_APPROVE_FIRST] for k, v in now.items()}
     if set(before["cases"]) != set(now):
         raise ValueError(f"{HUMAN_BEFORE}: cases differ from benchmarks/real/manifest.json")
     return {
@@ -170,6 +208,11 @@ def human_part(root: Path) -> dict[str, object]:
         "what": "each real case's own fix through the static gates (tests not run)",
         "before": {"code": before["code"], "file": HUMAN_BEFORE, "stopped": _stopped(before["cases"])},
         "today": {"stopped": _stopped(now), "codes": {k: v for k, v in sorted(now.items()) if v}},
+        "today_approve_first": {
+            "stopped": _stopped(blocking),
+            "blocking_codes": {k: v for k, v in sorted(blocking.items()) if v},
+            "warned": {k: v for k, v in sorted(warned.items()) if v},
+        },
     }
 
 
@@ -178,6 +221,7 @@ def build(root: Path) -> str:
         "schema_version": SCHEMA,
         "what": "today's static gates on the stored patches of the paid runs and on the human fixes ($0)",
         "in_sample": IN_SAMPLE,
+        "policies": POLICIES,
         "tests": "visible and hidden test results are the recorded ones; only the static gates are re-run",
         "model_patches": model_part(root),
         "human_fixes": human_part(root),

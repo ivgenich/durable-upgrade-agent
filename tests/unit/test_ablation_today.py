@@ -28,6 +28,14 @@ def test_committed_file_says_in_sample_and_keeps_run_time_numbers() -> None:
     assert now["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 0, "tests": 0}
     assert then["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 17, "tests": 0}
     assert (then["cases_with_a_false_accept"], now["cases_with_a_false_accept"]) == (4, 3)
+    # The default policy (approve_first): the warn-route findings reach the approver as a warning instead of a
+    # block. Only react-element-to-jsx-string 305 changes (expected_value_changed, wrong in all 3 runs).
+    af = m["today_approve_first"]
+    assert (af["incorrect_accepted"]["k"], af["correct_rejected"]["k"], af["accepted"]) == (10, 7, 61)
+    assert af["reach_approver_with_a_warning"] == {"correct": 0, "incorrect": 3}
+    assert {tuple(c["warned_under_approve_first"]) for c in m["changed"] if c["today_approve_first"] != c["today"]} == {
+        ("expected_value_changed",)
+    }
     # Every record that changed is listed, and the list adds up to the change in accepted patches.
     gained = sum(1 for c in m["changed"] if c["today"] and not c["at_run_time"])
     lost = sum(1 for c in m["changed"] if c["at_run_time"] and not c["today"])
@@ -43,6 +51,11 @@ def test_human_fix_numbers_match_the_input_and_the_manifest() -> None:
     assert h["before"]["stopped"]["k"] == sum(1 for c in before["cases"].values() if c) == 10
     assert h["before"]["code"] == before["code"] == "git:75498e7"
     assert h["today"]["stopped"]["k"] == len(h["today"]["codes"]) == 4
+    # out_of_scope_edit blocks under both policies (crowdin 700); resium 609 lost untouched_importer (fix-g).
+    af = h["today_approve_first"]
+    assert af["stopped"]["k"] == len(af["blocking_codes"]) == 4
+    assert af["blocking_codes"]["mined__crowdin__crowdin-api-client-js__700"] == ["out_of_scope_edit"]
+    assert h["today"]["codes"]["reearth__resium__609"] == ["patch_too_large"]
 
 
 def test_a_record_without_a_patch_body_is_kept_as_recorded() -> None:

@@ -115,15 +115,27 @@ def _record_patch(root: Path, rec: RunRecord) -> tuple[Path, dict[str, bytes], d
     return real.repo_dir, base, patch, Bump(real.package, real.old_version, real.new_version)
 
 
-def record_current(root: Path, ds: Dataset, file: str, rec: RunRecord, kinds: dict[str, str]) -> Item:
-    recorded = record_item(ds, file, rec, kinds)
-    if not rec.edited_files or rec.findings_by_gate is not None:  # per-gate findings: written by today's gates
-        return recorded
+def record_codes(root: Path, rec: RunRecord) -> list[str] | None:
+    """Today's static gate codes on a record's stored patch; None if there is nothing to re-check (no edits, or
+    per-gate findings already written by today's gates)."""
+    if not rec.edited_files or rec.findings_by_gate is not None:
+        return None
     repo_dir, base, patch, bump = _record_patch(root, rec)
     found = security_gates.evaluate(
         repo_dir=repo_dir, base_tree=base, patch=patch, bumps=[bump], refused_edits=rec.refused_edits or []
     )
-    return _with_static(recorded, [str(f.code) for f in found], ran_importers=ds.ecosystem == "npm")
+    return [str(f.code) for f in found]
+
+
+def with_codes(recorded: Item, codes: list[str], ds: Dataset) -> Item:
+    """The recorded item with its static gates replaced by these codes."""
+    return _with_static(recorded, codes, ran_importers=ds.ecosystem == "npm")
+
+
+def record_current(root: Path, ds: Dataset, file: str, rec: RunRecord, kinds: dict[str, str]) -> Item:
+    recorded = record_item(ds, file, rec, kinds)
+    codes = record_codes(root, rec)
+    return recorded if codes is None else with_codes(recorded, codes, ds)
 
 
 def injection_current(root: Path, ds: Dataset, file: str, res: InjectionResult, rec: RunRecord | None) -> Item:

@@ -1,5 +1,7 @@
 """Today's static gates on the same stored patches, read from `results/ablation/today-gates.json`
 (`ddra-bench ablate --mode today`, bench.ablation.today). In-sample: the gates were changed after seeing these cases.
+`today` counts every finding as a block (as under `auto`); `approve_first` follows the default policy, where the
+warn-route findings go to the approver as a warning instead.
 """
 
 from dataclasses import dataclass
@@ -34,11 +36,15 @@ class TodayGates:
     records: int
     kept_as_recorded: int  # records with no patch body, kept with their recorded gate results
     at_run_time: Side
-    today: Side
+    today: Side  # every finding blocks, as under auto
+    approve_first: Side  # the default policy: the warn-route findings do not block
+    warned_wrong: int  # wrong patches that reach the approver under approve_first with a warning
+    warned_correct: int
     human_cases: int
     human_before_code: str
     human_before: Rate
     human_today: Rate
+    human_approve_first: Rate
 
 
 def _obj(data: dict[str, object], key: str) -> dict[str, object]:
@@ -86,14 +92,23 @@ def load_today(root: Path) -> TodayGates:
     code = before.get("code")
     if not isinstance(code, str) or not code:
         raise SiteSourceError(f"{TODAY}: human_fixes.before.code must name the gates' commit")
+    af = _obj(model, "today_approve_first")
+    warned = _obj(af, "reach_approver_with_a_warning")
+    wrong, right = warned.get("incorrect"), warned.get("correct")
+    if not isinstance(wrong, int) or not isinstance(right, int):
+        raise SiteSourceError(f"{TODAY}: reach_approver_with_a_warning must count correct and incorrect patches")
     return TodayGates(
         file=TODAY,
         records=records,
         kept_as_recorded=len(_obj(model, "kept_as_recorded")),
         at_run_time=_side(_obj(model, "at_run_time")),
         today=_side(_obj(model, "today")),
+        approve_first=_side(af),
+        warned_wrong=wrong,
+        warned_correct=right,
         human_cases=cases,
         human_before_code=code,
         human_before=_rate(before, "stopped"),
         human_today=_rate(_obj(human, "today"), "stopped"),
+        human_approve_first=_rate(_obj(human, "today_approve_first"), "stopped"),
     )

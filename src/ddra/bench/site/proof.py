@@ -13,6 +13,7 @@ from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
 from ddra.bench.site.today import Rate, Side
 from ddra.bench.stats import wilson
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 
 # GitHub Pages address once the repo is public (.github/workflows/pages.yml deploys it from main).
@@ -143,7 +144,7 @@ def _still_rejected(now: Side) -> str:
 
 def _today(ev: Evidence) -> ProofItem:
     t = ev.today
-    then, now = t.at_run_time, t.today
+    then, now, af = t.at_run_time, t.today, t.approve_first
     kept = (
         f" {t.kept_as_recorded} of the {t.records} records keep no patch body and keep their recorded result."
         if t.kept_as_recorded
@@ -153,7 +154,8 @@ def _today(ev: Evidence) -> ProofItem:
         "The same patches under today's gates (in-sample)",
         "The line above uses the gates as they ran at the time. The gates were changed after a review that looked "
         "at these same cases, so this re-check is in-sample, not an independent measurement. "
-        f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded): "
+        f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded) and counted "
+        "as blocks, as under `auto`: "
         f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected, _still_rejected(now))}; "
         f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}. These two intervals "
         "(Wilson) treat every attempt as independent; the 3 runs repeat the same cases, so they are too narrow. "
@@ -162,7 +164,13 @@ def _today(ev: Evidence) -> ProofItem:
         f"{now.cases_with_a_false_accept} cases having a false accept, this interval is approximate). "
         f"Human fixes stopped by the static gates: {t.human_before.k} of {t.human_before.n} with the gates at "
         f"the ablation commit ({t.human_before_code}), {t.human_today.k} of {t.human_today.n} now "
-        f"(95% interval {interval(t.human_today.low, t.human_today.high)})." + kept,
+        f"(95% interval {interval(t.human_today.low, t.human_today.high)}). "
+        f"Under the default `approve_first`, {' and '.join(f'`{c}`' for c in sorted(WARN_UNDER_APPROVE_FIRST))} "
+        "are shown to the approver as a warning instead of stopping the run: "
+        f"{af.incorrect_accepted.k} of {af.incorrect_accepted.n} wrong patches reach the approver "
+        f"({t.warned_wrong} of them with a warning), {af.correct_rejected.k} of {af.correct_rejected.n} correct "
+        f"patches are stopped, and {t.human_approve_first.k} of {t.human_approve_first.n} human fixes are stopped."
+        + kept,
         [(_name(t.file), t.file)],
         "per-case",
     )
