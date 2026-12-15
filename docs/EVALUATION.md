@@ -1,9 +1,10 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 9 real DepBench cases and 7 small synthetic cases, so they are too few to be a
-tight rate; each comes with its interval. The duplicate-write numbers come from a fake GitHub that counts every write
-itself, plus 4 live kills on a real scratch repo. The injection numbers measure the gates.
+false-accept numbers come from 9 real DepBench cases (the paid run; 19 are validated now, 9 npm and 10 yarn v1) and 7
+small synthetic cases, so they are too few to be a tight rate; each comes with its interval. The duplicate-write
+numbers come from a fake GitHub that counts every write itself, plus 4 live kills on a real scratch repo. The
+injection numbers measure the gates.
 
 ## The false-accept metric
 
@@ -49,12 +50,60 @@ The test needs Docker and skips without it.
 
 ## The real DepBench cases
 
-`benchmarks/real/manifest.json` lists all 20 DepBench tasks whose bump changes an npm lockfile: 9 validated cases
-(7 where the visible tests fail on the bump, 2 silent breaks) and 11 rejected with a reason. A case is validated
-when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests and the human fix
-passes them. Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
---agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1: `results/real-sonnet-5-5-run1/`, scored in
-`results/real-sonnet-5-5-run1.expected.json`; CI re-scores it with no model.
+DepBench has 67 npm_and_yarn tasks. 20 bump a `package-lock.json`, 29 a yarn v1 `yarn.lock`, 2 a Yarn Berry
+`yarn.lock` and 6 a pnpm lockfile. The other 10 change no lockfile. The suite takes npm and yarn v1. pnpm and Berry
+are not supported.
+
+`benchmarks/real/manifest.json` lists 51 tasks: the 20 npm ones, the 29 yarn v1 ones and the 2 Berry ones.
+
+| | npm | yarn v1 | Total |
+|---|---|---|---|
+| Validated cases | 9 | 10 | **19** |
+| ... visible tests fail on the bump (trigger) | 7 | 7 | 14 |
+| ... visible tests stay green (silent break) | 2 | 3 | 5 |
+| Rejected, with a reason | 11 | 19 | 30 |
+
+The 2 Berry tasks are rejected too, so the manifest has 32 rejections. Each case records its package manager.
+
+A case is validated when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests
+and the human fix passes them. The install is the service's own: `npm ci`, or yarn v1 when the case has a
+`yarn.lock` (`src/ddra/sandbox/installers.py`). Each case runs in the node image from its DepBench Dockerfile,
+pinned by digest. Those images ship yarn 1.22.15 to 1.22.22.
+
+Why the 19 yarn v1 tasks are out:
+
+- 10: the human fix edits files the agent may not write (docs, `.changeset`, tool config, test setup, snapshots,
+  vendored `node_modules`, `.vue`).
+- 5: `yarn.lock` takes a dependency from GitHub (a git URL or a GitHub tarball). The install proxy refuses it.
+- 2: the tests need the network or an install script (an `npm install` inside the test command; the `flow` binary
+  that an install script downloads).
+- 1: the bump patch does not apply at the pinned commit (a DepBench defect).
+- 1: the bump's `yarn.lock` lacks a range a locked package needs, so yarn fetches a version yarn.lock does not
+  pin; the post-install check refuses it (decap-cms 6305, validated before that check existed).
+
+The manifest gives the exact reason for each.
+
+Two fixes came out of this work. Five DepBench yarn bump patches end without a final newline, which `git apply`
+calls corrupt; the builder adds that newline to a temporary copy. And a workspace install can keep a second version
+of a package in the workspace's own `node_modules`; checks now get every `node_modules` folder, not only the root
+one (decap-cms 5178 needed it).
+
+Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
+--agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1 (`results/real-sonnet-5-5-run1/`, scored in
+`results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. The $0 reference run on all
+19 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
+visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
+re-scores both runs with no model.
+
+### Third-party content
+
+The committed records hold no upstream files. For each file a patch wrote, a real-suite record keeps the path,
+sha256 and size, plus the project, the commit and the licence (`third_party`). The human fix is named by the
+sha256 of DepBench's `solution/code.patch`. A model's patch is our own output, so a paid run keeps it as a unified
+diff (`patch_diff`), with 3 lines of upstream context around each change. Scores read none of this, so they did not
+change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
+record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
+history still hold the full files of run 1.
 
 ## The injection suite
 

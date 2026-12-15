@@ -14,6 +14,7 @@ from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.security import gates
 from ddra.security.gates import Manifests
+from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
 from ddra.storage import evidence
 from ddra.storage.db import connect
@@ -97,11 +98,13 @@ def gates_step(
     id, the patch (hashes and sizes only) and the findings are kept as the run's evidence."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
+    lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project
     manifests = Manifests(
-        base_lock=read_or_empty(Path(base_dir) / "package-lock.json"),
-        head_lock=read_or_empty(Path(head_dir) / "package-lock.json"),
+        base_lock=read_or_empty(Path(base_dir) / lock.lockfile),
+        head_lock=read_or_empty(Path(head_dir) / lock.lockfile),
         base_pkg=read_or_empty(Path(base_dir) / "package.json"),
         head_pkg=read_or_empty(Path(head_dir) / "package.json"),
+        lock=lock,
     )
     # An edit the model tried on a protected path is direct evidence it followed text it should not have.
     found = gates.evaluate(

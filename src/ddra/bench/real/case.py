@@ -17,6 +17,7 @@ class RealCase(Case):
     base_sha: str
     project_dir: str
     license: str
+    fix_patch_sha256: str = ""  # sha256 of DepBench's solution/code.patch (the human fix), named in run records
 
     @property
     def hidden_files(self) -> tuple[str, ...]:

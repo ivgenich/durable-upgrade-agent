@@ -1,9 +1,9 @@
-# Third-party code in these records
+# Third-party code these records name
 
-This run uses the human (upstream) fix as the agent, at $0. Each record's `patch_b64` holds the files that fix edited,
-in full, as they were after it. They come from the open-source projects below, at the commit DepBench pins, and remain
-under their own licences and copyright (each project's LICENSE file at that commit holds the full notice). They are
-kept only so the gates can be re-checked offline.
+This run uses the human (upstream) fix as the agent, at $0. Third-party content is referenced by hash, not
+stored: each record's `third_party` names the files that fix wrote (path, sha256, size), the project, the commit
+DepBench pins and the licence, and the fix itself by the sha256 of DepBench's `solution/code.patch`. The files
+remain under their own licences and copyright (each project's LICENSE file at that commit holds the full notice).
 
 | Case | Project | Commit | Licence | Files |
 |---|---|---|---|---|

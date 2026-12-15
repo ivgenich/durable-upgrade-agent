@@ -1,13 +1,14 @@
 """Whether a DepBench task fits the real suite, from its patches alone (no network, no Docker).
 
-In scope: the bump changes exactly one npm lockfile; the human fix edits only paths our agent may write (the
-sandbox write allowlist) and never package.json or a lockfile; fix, hidden tests and the test folder all sit inside
-the npm project; the hidden tests delete nothing. A task that fails a rule is "out of scope" with a reason, not dropped.
+In scope: the bump changes exactly one npm lockfile or one yarn lockfile (yarn v1 only: build() checks the format);
+the human fix edits only paths our agent may write (the sandbox write allowlist) and never package.json or a lockfile;
+fix, hidden tests and the test folder all sit inside the project; the hidden tests delete nothing. A task that fails
+a rule is "out of scope" with a reason, not dropped.
 """
 
 from pathlib import PurePosixPath
 
-from ddra.bench.real.depbench import LOCKFILES, DepbenchTask
+from ddra.bench.real.depbench import LOCKFILES, SUPPORTED_MANAGERS, DepbenchTask
 from ddra.sandbox.path_policy import write_refusal
 
 MANIFEST_NAMES = frozenset({"package.json", *LOCKFILES})
@@ -24,8 +25,8 @@ def strip(path: str, project_dir: str) -> str:
 
 def problems(task: DepbenchTask, *, deleted_tests: tuple[str, ...] = ()) -> list[str]:
     """Why `task` is out of scope (empty if it is in scope)."""
-    if task.ecosystem != "npm_and_yarn" or task.package_manager != "npm":
-        return [f"package manager is {task.package_manager} (the bump changes no single npm lockfile)"]
+    if task.ecosystem != "npm_and_yarn" or task.package_manager not in SUPPORTED_MANAGERS:
+        return [f"package manager is {task.package_manager} (the bump changes no single npm or yarn lockfile)"]
     out: list[str] = []
     project = task.project_dir
     manifests = [p for p in task.fix_files if PurePosixPath(p).name in MANIFEST_NAMES]

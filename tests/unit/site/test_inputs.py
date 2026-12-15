@@ -128,12 +128,12 @@ def test_timing_without_n_fails(repo: Path) -> None:
 
 
 def test_new_scripted_run_is_shown_but_does_not_replace_the_headline(repo: Path) -> None:
-    shutil.copytree(repo / "results/real-reference-run1", repo / "results/real-reference-run2")
+    shutil.copytree(repo / "results/real-reference-run1", repo / "results/real-reference-run9")
     shutil.copyfile(
-        repo / "results/real-reference-run1.expected.json", repo / "results/real-reference-run2.expected.json"
+        repo / "results/real-reference-run1.expected.json", repo / "results/real-reference-run9.expected.json"
     )
     ev = collect(repo)
-    assert "real-reference-run2" in [r.name for r in ev.runs]
+    assert "real-reference-run9" in [r.name for r in ev.runs]
     fa = next(i for i in proof_items(ev) if i.title == "False accepts")
     assert ("real-sonnet-5-5-run1.expected.json", "results/real-sonnet-5-5-run1.expected.json") in fa.links
 

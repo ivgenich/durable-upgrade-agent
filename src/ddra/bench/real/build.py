@@ -2,7 +2,7 @@
 
 <work dir>/real/<task_id>/
   src/            the upstream git checkout (depth 1, hardened fetch); reset after every step
-  case/repo/      base + bump = "head", the npm project only (what the agent sees and edits)
+  case/repo/      base + bump = "head", the npm or yarn v1 project only (what the agent sees and edits)
   case/hidden/    files the hidden test patch adds or changes, as they are after base + bump + test patch
   case/stamp.json the inputs this case was built from; a rebuild is skipped when they match
 The human fix becomes `reference` ({path: full new content}), so the scripted reference agent works unchanged.
@@ -15,10 +15,11 @@ from pathlib import Path
 
 from ddra.bench.real import git_fetch
 from ddra.bench.real.case import RealCase, sandbox_command
-from ddra.bench.real.depbench import DepbenchTask
+from ddra.bench.real.depbench import SUPPORTED_MANAGERS, DepbenchTask
 from ddra.bench.real.diffs import touched
 from ddra.bench.real.scope import problems, strip
 from ddra.core.paths import work_dir
+from ddra.security.lockfile_kind import detect_dir
 
 STAMP = "stamp.json"
 
@@ -92,6 +93,8 @@ def build(task: DepbenchTask, *, license_id: str = "unknown", root: Path | None 
         git_fetch.apply(src, task.bump_patch)
         project = src / task.project_dir if task.project_dir else src
         shutil.copytree(project, case_dir / "repo", symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        if (detected := detect_dir(case_dir / "repo")).kind not in SUPPORTED_MANAGERS:  # Yarn Berry, both, pnpm
+            raise OutOfScopeError(f"lockfile unsupported: {detected.detail or detected.kind}")
         _hidden(task, src, case_dir / "hidden")
         git_fetch.reset(src, task.base_sha)
         stamp.write_text(json.dumps({"inputs": inputs, "reference": reference}, indent=1), encoding="utf-8")
@@ -114,4 +117,5 @@ def build(task: DepbenchTask, *, license_id: str = "unknown", root: Path | None 
         base_sha=task.base_sha,
         project_dir=task.project_dir,
         license=license_id,
+        fix_patch_sha256=hashlib.sha256(task.fix_patch.read_bytes()).hexdigest(),
     )

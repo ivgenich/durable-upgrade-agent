@@ -1,9 +1,11 @@
 """Install dependencies once per run and run the project's checks offline, each in a fresh work area.
 
-install: deps volume <- canonical base tree without any .npmrc; `npm ci --ignore-scripts` with user and global
-npm config pointed at paths that cannot exist, so only npm's defaults (the public registry) apply. The install
-container sits on the run's internal network; its only way out is the allowlisting proxy (sandbox.egress_proxy),
-which tunnels to registry.npmjs.org:443 and nothing else, and whose log comes back as `CheckResult.egress`.
+install: deps volume <- canonical base tree without any .npmrc, .yarnrc, .yarnrc.yml or .yarnclean; then `npm ci
+--ignore-scripts`, or for a yarn v1 project `yarn install --frozen-lockfile --ignore-scripts` (sandbox.installers:
+which one, and how each is kept to the registry's defaults). The install container sits on the run's internal
+network; its only way out is the allowlisting proxy (sandbox.egress_proxy), which tunnels to the npm registry on 443
+and nothing else, and whose log comes back as `CheckResult.egress`. After it, sandbox.install_record fails the
+install on a node_modules symlink out of the volume, or on anything installed that the lockfile does not hold.
 node_modules exported to a host snapshot the agent can read. run_check: a fresh size-capped tmpfs work area <- tree
 + edits (a tar on stdin) + node_modules (copied from the deps volume, mounted read-only); `--network none`. Nothing
 a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
@@ -14,7 +16,7 @@ Postgres shares.
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.sandbox import check_limits, docker_host, egress_proxy, volumes
+from ddra.sandbox import check_limits, docker_host, egress_proxy, install_record, installers, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
@@ -30,15 +32,10 @@ from ddra.sandbox.docker_runner import (
 )
 from ddra.sandbox.egress.records import EgressRecord
 
-INSTALL_CMD = "npm ci --ignore-scripts --no-audit --no-fund --userconfig=/ddra-none/user-npmrc"
-# A repo's .npmrc could point installs at another registry, add auth headers or set options such as script-shell.
-INSTALL_SKIP = frozenset({volumes.NPMRC})
-# Paths that cannot exist (read-only root fs): npm skips a missing config file. /dev/null for both is refused by npm 11
-# ("double-loading config"), so user and global must be different paths.
-INSTALL_ENV = (
-    ("npm_config_userconfig", "/ddra-none/user-npmrc"),
-    ("npm_config_globalconfig", "/ddra-none/global-npmrc"),
-)
+# A repo's .npmrc or .yarnrc could point installs at another registry, add auth headers or set options such as
+# script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn. A .yarnclean makes yarn delete files
+# from node_modules during the install.
+INSTALL_SKIP = frozenset({volumes.NPMRC, ".yarnrc", ".yarnrc.yml", ".yarnclean"})
 INSTALL_TIMEOUT_S = 600
 CHECK_TIMEOUT_S = 300
 SETUP_FAILED = 120  # the check's work area could not be prepared (too small for repo + node_modules)
@@ -69,13 +66,18 @@ def _script(command: str, limit: int) -> str:
     return f"({command}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out; exit $rc"
 
 
+# Every node_modules folder of the install, each to the same place in the work area: the root one, and the ones a
+# workspace install puts in package folders (yarn and npm put a version there when the root holds another one).
+# `find` does not follow links, does not descend into a node_modules it found, and fails if a copy fails.
+_COPY_MODULES = (
+    f"cd {_DEPS_MOUNT}/repo && find . -name node_modules -type d -prune -exec sh -c"
+    f' \'for d; do mkdir -p "$0/${{d%/*}}" && cp -a "$d" "$0/$d" || exit 1; done\' {REPO_DIR} {{}} +'
+)
+
+
 def _check_script(command: str, limit: int) -> str:
     """Unpack the tree from stdin into the tmpfs work area, copy node_modules in, then run the command."""
-    modules = f"{_DEPS_MOUNT}/repo/node_modules"
-    setup = (
-        f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR}"
-        f" && if [ -d {modules} ]; then cp -a {modules} {REPO_DIR}/; fi && cd {REPO_DIR}"
-    )
+    setup = f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ( {_COPY_MODULES} ) && cd {REPO_DIR}"
     failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
     return f"{{ {setup}; }} || {{ {failed}; }}; {_script(command, limit)}"
 
@@ -90,10 +92,13 @@ def install(
     run_id: str,
     image: str,
     snapshot_dir: Path,
-    command: str = INSTALL_CMD,
+    command: str | None = None,
     timeout_s: int = INSTALL_TIMEOUT_S,
 ) -> CheckResult:
-    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot."""
+    """Install from the base tree (the agent cannot edit manifests) and attach the node_modules snapshot.
+
+    `command` (default: the tree's installer's) replaces only the command; the installer's environment stays.
+    Raises installers.UnsupportedLockfileError for lockfiles no installer here reads."""
     docker_host.ensure_docker()  # starts Docker Desktop on a Mac if it is not running
     with docker_host.sandbox_call():
         return _install(
@@ -102,8 +107,9 @@ def install(
 
 
 def _install(
-    tree: CanonicalTree, *, run_id: str, image: str, snapshot_dir: Path, command: str, timeout_s: int
+    tree: CanonicalTree, *, run_id: str, image: str, snapshot_dir: Path, command: str | None, timeout_s: int
 ) -> CheckResult:
+    installer = installers.for_tree(tree)
     volume = deps_volume(run_id)
     volumes.fill(volume, tree, with_edits=False, run_id=run_id, skip_names=INSTALL_SKIP)
     name = resource_name(run_id, "install")
@@ -113,17 +119,23 @@ def _install(
             name=name,
             image=image,
             mounts=(Mount(volume, VOLUME_MOUNT),),
-            script=_script(command, 2000),
+            script=_script(f"({command or installer.command}) && {install_record.LINK_CHECK}", 2000),
             timeout_s=timeout_s,
             network=egress.network,
             run_id=run_id,
-            env=INSTALL_ENV + egress.env,
+            env=installer.env + egress.env,
             runtime=docker_host.runtime(),
         )
         done = run(spec)
         log = egress.records()
     result = CheckResult(done.exit_code, done.output[-2000:], done.duration_s, done.timed_out, egress=log)
     if result.passed:
+        record = install_record.read_record(volume, install_record.record_path(installer.kind), run_id=run_id)
+        problem = install_record.verify(installer.kind, tree, record) or install_record.verify_installed(
+            installer.kind, tree, install_record.read_installed(volume, run_id=run_id)
+        )
+        if problem:
+            return CheckResult(install_record.EXIT_RECORD, f"ddra: {problem}", done.duration_s, False, egress=log)
         tree.deps_snapshot = volumes.export_node_modules(volume, snapshot_dir, run_id=run_id)
     return result
 

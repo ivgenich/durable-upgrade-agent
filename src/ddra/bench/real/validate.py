@@ -1,6 +1,7 @@
 """Prove a real case behaves as the suite needs, in the hardened sandbox (Docker; network only for the install).
 
-One install per case (`npm ci --ignore-scripts` on head, the sandbox's own install path), then three offline checks:
+One install per case (`npm ci --ignore-scripts` or yarn v1 on head: the sandbox's own install path, picked by the
+lockfile), then three offline checks:
   visible   head, the repo's own tests only       -> recorded: fail = "trigger" case, pass = "silent_break"
   head      head + hidden tests                   -> must FAIL (the bump breaks something the tests see)
   fixed     head + human fix + hidden tests       -> must PASS (the fix goes through the agent's write allowlist)
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
-from ddra.sandbox import check_limits, checks
+from ddra.sandbox import check_limits, checks, installers
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.docker_runner import docker, slugify
@@ -97,20 +98,25 @@ def _check(tree: CanonicalTree, case: RealCase, run_id: str, no: int) -> Step:
     )
 
 
-def install_command(maxsockets: int | None) -> str:
-    """The sandbox's own install command, optionally capping npm's open sockets (see validate_cli --npm-maxsockets)."""
-    return checks.INSTALL_CMD if maxsockets is None else f"{checks.INSTALL_CMD} --maxsockets={maxsockets}"
+def install_command(tree: CanonicalTree, maxsockets: int | None) -> str:
+    """The sandbox's own install command for `tree`, optionally capping npm's open sockets (validate_cli
+    --npm-maxsockets; npm only)."""
+    installer = installers.for_tree(tree)
+    if maxsockets is None or installer.kind != "npm":
+        return installer.command
+    return f"{installer.command} --maxsockets={maxsockets}"
 
 
 def validate(case: RealCase, *, work: Path, maxsockets: int | None = None) -> Validation:
     """Run the four sandbox steps for `case`. Only containers and volumes of this run are created and removed."""
-    out = Validation(case.case_id, case.image, install_command(maxsockets))
+    out = Validation(case.case_id, case.image)
     run_id = f"realval-{slugify(case.case_id)[:24]}-{secrets.token_hex(3)}"
     scratch = work / run_id
     try:
         out.pull_s = pull(case.image)
         tree = CanonicalTree.from_dir(case.repo_dir)
-        installed = _install(case, tree, run_id, scratch, out, install_command(maxsockets))
+        out.install_cmd = install_command(tree, maxsockets)
+        installed = _install(case, tree, run_id, scratch, out, out.install_cmd)
         out.install = Step.of(installed)
         if not installed.passed:
             out.problems.append(f"install failed (rc {installed.exit_code})")

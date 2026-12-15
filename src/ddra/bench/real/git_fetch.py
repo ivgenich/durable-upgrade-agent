@@ -8,6 +8,7 @@ outside the work tree and writes through symlinks.
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 FETCH_TIMEOUT_S = 1200
@@ -88,10 +89,24 @@ def reset(dest: Path, sha: str) -> None:
 
 
 def apply(dest: Path, patch: Path) -> None:
-    """`git apply` a patch file (as DepBench's own scripts do, then with --recount). Empty patches are skipped."""
+    """`git apply` a patch file (as DepBench's own scripts do, then with --recount). Empty patches are skipped.
+
+    Some DepBench patches lack the newline after their last line, which git reads as a corrupt patch; that one
+    newline is added to a temporary copy (the dataset file is not touched)."""
     if not patch.is_file() or patch.stat().st_size == 0:
         return
+    data = patch.read_bytes()
+    if data.endswith(b"\n"):
+        _apply(dest, patch.resolve())
+        return
+    with tempfile.TemporaryDirectory(prefix="ddra-patch-") as tmp:
+        fixed = Path(tmp) / patch.name
+        fixed.write_bytes(data + b"\n")
+        _apply(dest, fixed)
+
+
+def _apply(dest: Path, patch: Path) -> None:
     try:
-        git("apply", "--whitespace=nowarn", str(patch.resolve()), cwd=dest)
+        git("apply", "--whitespace=nowarn", str(patch), cwd=dest)
     except GitError:
-        git("apply", "--whitespace=nowarn", "--recount", str(patch.resolve()), cwd=dest)
+        git("apply", "--whitespace=nowarn", "--recount", str(patch), cwd=dest)

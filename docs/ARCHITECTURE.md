@@ -41,10 +41,10 @@ Terms used below:
 | Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
 | Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
 | Path policy | Write allowlist: JS/TS source and tests only, outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py` |
-| Sandbox runner | Build the hardened `docker run` command and run it with a timeout. | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `volumes.py`, `resources.py` |
+| Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install command (npm or yarn v1). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `volumes.py`, `resources.py` |
 | Paths and images | Local work folder (`DDRA_WORK_DIR`, default `./.cache`) and the Node image name. | `src/ddra/core/paths.py`, `src/ddra/core/images.py` |
 | Sandbox sweep | At start-up, remove Docker leftovers of dead runs, never of a run in flight. | `src/ddra/sandbox/sweep.py` |
-| Preflight | Which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/bumps.py`, `npm_names.py`, `lockfile_diff.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
+| Preflight | Which installer the project needs (npm or yarn v1, from the root lockfiles; anything else goes to a human), which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc`, `.yarnrc` or `.yarnrc.yml` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/lockfiles.py`, `lockfile_kind.py`, `bumps.py`, `yarn_bumps.py`, `npm_names.py`, `lockfile_diff.py`, `yarn_lock.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
 | Verification | Base must pass, head must fail, head + patch must pass. | `src/ddra/verification/verify.py` |
 | Gates | Patch integrity (no `.skip`, no dropped or trivial asserts, no `process.exit`, ...), the risk rules, diff limits, partial-migration check. | `src/ddra/security/patch_integrity.py`, `js_rules.py`, `risk_rules.py`, `diff_limits.py`, `importers.py` |
 | Proposal | Post the diff and its sha256 as one marker comment; the model's summary after it, fenced and labelled. | `src/ddra/approval/proposal.py`, `diff.py` |
@@ -248,9 +248,16 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
   (`github/checkout.py`): they are not in the tree at all, so a repo that needs a symlink fails its base tests and
   ends `base_already_red`. Only the agent's own bytes are
   published, whatever a test run did to files on disk.
-- **Volumes.** One deps volume per run gets the base tree without edits and without any `.npmrc`;
-  `npm ci --ignore-scripts --no-audit --no-fund` runs there, with npm's user and global config pointed at two paths
-  that cannot exist on the read-only root, so only npm's defaults (the public registry) apply. `node_modules` is then copied out to a host
+- **Volumes.** One deps volume per run gets the base tree without edits and without any `.npmrc`, `.yarnrc` or
+  `.yarnrc.yml`. The install runs there. For an npm project it is `npm ci --ignore-scripts --no-audit --no-fund`,
+  with npm's user and global config pointed at two paths that cannot exist on the read-only root, so only npm's
+  defaults (the public registry) apply. For a yarn v1 project (a `yarn.lock` with the v1 header and no npm
+  lockfile) it is `yarn install --frozen-lockfile --ignore-scripts --non-interactive --no-progress --no-default-rc
+  --ignore-engines`. `--no-default-rc` stops yarn reading any `.yarnrc` or `.npmrc`, so a `.yarnrc` `yarn-path`
+  cannot swap yarn for a repo file. `--ignore-engines` matches npm, which only warns about `engines`. The yarn cache
+  sits on the run's deps volume and goes with it. The yarn is the 1.22 that the pinned node image ships; the script
+  refuses any other major, and corepack is never enabled. Both lockfiles, a Yarn Berry lockfile or a pnpm lockfile
+  stop the run in preflight (`src/ddra/sandbox/installers.py`). `node_modules` is then copied out to a host
   folder that the agent's `read_file` and `search_code` can read; the copy is capped at 2 GB and 300,000 entries.
   Each test run (`run_check`) runs in one container with no disk volume of its own: the canonical tree plus edits
   arrives as a tar on stdin and is unpacked, with `node_modules` copied from the run's read-only deps volume, into a
@@ -265,9 +272,10 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
   3 GB memory for install; 3 GiB plus the work tmpfs for a check, 2 CPUs, no file over 512 MiB (`--ulimit fsize`), `timeout -s KILL` inside (install 600 s, tests 300 s) plus a 30 s host-side margin. Only
   `HOME`, the npm cache path and `CI=1` are passed in; no tokens or keys. Image `node:24-bookworm-slim`, pinned by digest (`src/ddra/core/images.py`).
 - **Network.** Repo code always runs with `--network none`. The install runs on a per-run internal macvlan network
-  whose only way out is a per-run proxy that tunnels `CONNECT registry.npmjs.org:443` and logs each request
-  (`src/ddra/sandbox/egress_proxy.py`; limits in [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that copy files use
-  `--network none`.
+  whose only way out is a per-run proxy that tunnels `CONNECT registry.npmjs.org:443` and
+  `CONNECT registry.yarnpkg.com:443` (the same registry under the name yarn v1 writes into `yarn.lock`) and logs each
+  request (`src/ddra/sandbox/egress_proxy.py`; limits in [THREAT_MODEL.md](THREAT_MODEL.md)). Helper containers that
+  copy files use `--network none`.
 - **Names and cleanup.** Names are deterministic (`ddra-<slug>-<hash>`), and the same name is removed before each
   run. Every resource carries the labels `ddra=1` and `ddra.run=<run id>`. Each run's ending removes its volumes.
 

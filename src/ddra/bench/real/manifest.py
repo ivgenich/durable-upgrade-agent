@@ -21,7 +21,8 @@ class Entry(BaseModel):
     old_version: str
     new_version: str
     image: str = Field(pattern=r"^node:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
-    project_dir: str = ""  # where the npm lockfile lives ("" = repo root)
+    project_dir: str = ""  # where the npm or yarn lockfile lives ("" = repo root)
+    package_manager: Literal["npm", "yarn"] = "npm"  # which lockfile the bump changes (yarn: v1)
     license: str  # SPDX id of the upstream repository, as GitHub reports it
     # trigger: the repo's own tests fail on the bump (a real bot PR would be red). silent_break: they stay green,
     # only DepBench's hidden tests catch it, so the service would never start on such a PR.

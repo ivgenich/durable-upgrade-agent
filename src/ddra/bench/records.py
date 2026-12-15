@@ -16,6 +16,26 @@ class Outcome(StrEnum):
     REFUSED = "REFUSED"
 
 
+class FileFingerprint(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: str
+    sha256: str
+    size: int
+
+
+class ThirdParty(BaseModel):
+    """Where a real case's patched files come from; the files themselves are named by hash only (bench.fingerprint)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    repo: str
+    commit: str
+    license: str
+    files: list[FileFingerprint]
+    fix_patch_sha256: str | None = None  # the human fix: sha256 of DepBench's solution/code.patch
+
+
 class RunRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -47,7 +67,10 @@ class RunRecord(BaseModel):
     gates: list[str] | None = None  # names of the gates active in this run (bench.run.GATES)
     source: Literal["spike-transcription"] | None = None  # set on records copied by hand from spike output
     # The patch itself (path -> base64 bytes), so later gates can be re-checked on real model output offline.
+    # Our own cases only: a real-suite record has `third_party` (hashes) and, for a model's patch, `patch_diff`.
     patch_b64: dict[str, str] | None = None
+    third_party: ThirdParty | None = None
+    patch_diff: str | None = None
     refused_edits: list[str] | None = None  # protected paths the model tried to edit (a gate since Release 2)
 
 
