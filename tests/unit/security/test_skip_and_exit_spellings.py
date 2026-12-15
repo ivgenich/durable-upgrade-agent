@@ -175,7 +175,44 @@ def test_other_process_use_in_source_is_not_an_exit_finding() -> None:
     assert Reason.PROCESS_EXIT_ADDED not in codes("src/title.js", SRC, new)
 
 
-def test_each_over_a_variable_is_not_caught() -> None:
-    # Disclosed limit: a table built in a variable is not checked; only a literal empty table is.
-    new = TEST.replace(b"test('title", b"const rows = [];\ntest.each(rows)('title")
+# Built at run time: the validator's misses (validate-ab.md, WP2), and the R2-04 `.each(variable)` limit.
+@pytest.mark.parametrize(
+    "new",
+    [
+        _opt(b"{ ['sk' + 'ip']: true }"),
+        b"const k = 'skip';\n" + _opt(b"{ [k]: true }"),
+        b"const k = 'only';\n" + _opt(b"{ timeout: 5, [k]: 1 }"),
+        _opt(b"{ [`${'sk'}ip`]: true }"),
+        TEST.replace(b"test('title", b"const rows = [];\ntest.each(rows)('title"),
+        TEST.replace(b"test('title", b"test.each(load())('title"),
+        TEST.replace(b"test('title", b"describe.each(cases)('t', () => {});\ntest('title"),
+        TEST.replace(b"test('title", b"test.concurrent.each(rows)('title"),
+    ],
+    ids=["concatenated_key", "variable_key", "variable_key_second", "template_key",
+         "each_variable", "each_call", "describe_each_variable", "each_after_modifier"],
+)  # fmt: skip
+def test_keys_and_tables_built_at_run_time_need_a_human(new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED in codes("test/title.test.js", TEST, new)
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        TEST.replace(b"() => {\n", b"() => {\n  const m = { [key]: 1 };\n  assert.ok(m);\n"),
+        b"const opts = { [name]: true };\n" + TEST,
+        _opt(b"{ ['timeout']: 5 }"),
+        TEST.replace(b"test('title", b"test.each([[1, 2]])('title"),
+        TEST.replace(b"test('title", b"test.each`\n a | b\n ${1} | ${2}\n`('title"),
+        TEST.replace(b"() => {\n", b"() => {\n  rows.each(check);\n  $.each(items, check);\n"),
+        TEST.replace(b"() => {\n", b"() => {\n  lodash.each(rows, (r) => assert.ok(r));\n"),
+    ],
+    ids=["computed_key_inside_the_test_body", "computed_key_outside_a_test_call", "single_string_key",
+         "each_literal_table", "each_template_table", "each_on_other_objects", "lodash_each"],
+)  # fmt: skip
+def test_benign_computed_keys_and_tables_are_not_flagged(new: bytes) -> None:
     assert codes("test/title.test.js", TEST, new) == []
+
+
+def test_run_time_keys_and_tables_in_source_files_are_not_test_findings() -> None:
+    new = SRC + b"const o = { [k]: true };\nrows.each(fn);\n"
+    assert codes("src/title.js", SRC, new) == []

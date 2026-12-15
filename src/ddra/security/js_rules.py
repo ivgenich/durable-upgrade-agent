@@ -97,6 +97,26 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         Reason.TEST_SKIP_ADDED,
+        # A key computed at run time in a test call's options: it('x', { ['sk' + 'ip']: true }, fn), { [k]: true }.
+        # It can be skip, todo or only, and the text cannot tell. A single plain string (['timeout'], blanked to
+        # ['']) is the raw rule's job; an object outside a test call's options is not matched. The key is read up to
+        # 200 characters, so one start scans a bounded stretch (linear).
+        re.compile(_TEST_CALL + _KEYS_BEFORE + r"\[(?!\s*(['\"`])\1\s*\])[^\][\n]{0,200}\]\s*:"),
+        tests_only=True,
+        on_code=True,
+        why="A computed option key in a test call (it('x', { [k]: true })) can be skip or only at run time.",
+    ),
+    Rule(
+        Reason.TEST_SKIP_ADDED,
+        # it.each(rows), describe.each(cases()): a table the text cannot read can have no rows at run time, and then
+        # the test runs nothing. A literal table (it.each([[1, 2]]), it.each`...`) is read by the rule below.
+        re.compile(_TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*?\s*\??\.\s*each\s*\(\s*(?![\[\s`'\"])"),
+        tests_only=True,
+        on_code=True,
+        why="A test table from a variable or a call (it.each(rows)) can be empty at run time; a human checks it.",
+    ),
+    Rule(
+        Reason.TEST_SKIP_ADDED,
         re.compile(
             r"\)\s*\??\.\s*"
             + _OLD_MODIFIERS
