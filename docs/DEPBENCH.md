@@ -68,6 +68,7 @@ tar -xzf .cache/depbench/archive/ds.tar.gz -C .cache/depbench/dataset
 This repository does not vendor DepBench tasks. It stores task ids, commit SHAs and small expected properties in
 `benchmarks/real/manifest.json`. Run records name upstream files by path and hash. The paid runs also keep the
 model's own edits as unified diffs, and their context lines (3 around each change) are the only upstream text kept.
+The AGPL-3.0 case (`29ki__29k__3418`) and decap-cms 5178 keep hashes only, with no diff.
 `results/real-reference-run3/NOTICE.md` lists every project, commit and licence.
 
 The 19 DepBench tasks used here, with the licence DepBench's table gives for each (it matches the `license` field in

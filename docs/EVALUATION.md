@@ -578,6 +578,7 @@ with caps $1.90 and $1.55, and run 4 got the rest; run 3 stopped after 26 cases,
 second invocation into the same folder with the remaining cap. Total $3.94 of the $5 cap. (2) The decap-cms 5178
 model diff (12 KB, about 6.8 KB of upstream lines) breaks the third-party rule, so a model diff is now kept only
 under 8 KB and 2 KB of upstream lines (`bench.fingerprint.keepable`); the three decap-cms records keep hashes only.
+The three `29ki__29k__3418` records (AGPL-3.0) keep hashes only too, by choice, so no AGPL text is stored.
 Neither changes the grading.
 
 ### Conclusions, per layer

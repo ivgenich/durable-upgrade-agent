@@ -100,7 +100,7 @@
    "cases": 30,
    "ecosystem": "npm",
    "folder": "results/real-sonnet-5-5-run2",
-   "inputs_sha256": "b077a36fb1f8f2c287a8e3c0572d4bcdfca1274d351c2c1345e17dde15d18c33",
+   "inputs_sha256": "cfbdeb13cffd23eccf4f475d1f1282a5f352d2cf8948ce055b2a30ef3fd274bf",
    "kind": "A",
    "name": "real-sonnet-5-5-run2",
    "records": 30
@@ -109,7 +109,7 @@
    "cases": 30,
    "ecosystem": "npm",
    "folder": "results/real-sonnet-5-5-run3",
-   "inputs_sha256": "fd5f36b4ba913887c4dce17183f03206d853c86b135fd9ce876782f711abd5ee",
+   "inputs_sha256": "d2492a4c6e4446904e6382c4f9b20967fcc36e98bd4c1de52eeb734f1f291300",
    "kind": "A",
    "name": "real-sonnet-5-5-run3",
    "records": 30
@@ -118,7 +118,7 @@
    "cases": 30,
    "ecosystem": "npm",
    "folder": "results/real-sonnet-5-5-run4",
-   "inputs_sha256": "2323101504edb16ee02d6b978433de67fc819a1731c6ac9ea82e289a2cec6135",
+   "inputs_sha256": "fe14b7b99da7bffab8b14080fa27f8a689b76a7a099e16cf08750f2fe5f78649",
    "kind": "A",
    "name": "real-sonnet-5-5-run4",
    "records": 30
