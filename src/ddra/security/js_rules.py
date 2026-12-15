@@ -6,6 +6,7 @@ rewriting a test to call a new API (`glob.sync` -> `globSync`) changes no count 
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ddra.security.reasons import Reason
@@ -33,6 +34,15 @@ _RUNNER = r"(?:describe|context|suite|it|test|specify|expect|assert)\b"  # what 
 _LIT = r"(?:''|\"\"|``|-?\d[\d_.eExXa-fA-F]*n?|true|false|null|undefined|NaN|\[\s*\]|\{\s*\})"
 
 
+# A literal table (it.each([[1, 2]]), it.each`a | b`) and a test call of any shape (it(, test.only(, it.each(x)().
+_LITERAL_EACH = re.compile(_TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*?\s*\??\.\s*each\s*(?:\(\s*\[|`)")
+_TEST_CALLS = re.compile(r"(?<![.\w$])" + _TEST_FN.removeprefix(r"\b") + r"(?:\s*\??\.\s*" + _MEMBER + r")*\s*\(")
+
+
+def _fewer(pattern: re.Pattern[str], old: str, new: str) -> bool:
+    return len(pattern.findall(new)) < len(pattern.findall(old))
+
+
 @dataclass(frozen=True)
 class Rule:
     code: Reason
@@ -41,6 +51,8 @@ class Rule:
     on_code: bool  # True: match on code with comments/strings removed; False: match the raw text
     why: str
     source_only: bool = False  # apply only to files that are not test files
+    # A further condition on (old text, new text) for the rule to fire, after its count went up. None: none.
+    only_if: Callable[[str, str], bool] | None = None
 
 
 RULES: tuple[Rule, ...] = (
@@ -101,6 +113,9 @@ RULES: tuple[Rule, ...] = (
         # It can be skip, todo or only, and the text cannot tell. A single plain string (['timeout'], blanked to
         # ['']) is the raw rule's job; an object outside a test call's options is not matched. The key is read up to
         # 200 characters, so one start scans a bounded stretch (linear).
+        # Not caught (known evasions): options held in a variable (const o = { skip: true }; it('x', o, fn)), built
+        # with Object.fromEntries, a table read as test['each'](rows), and .each through an alias (const t = it;
+        # the alias itself is flagged by the rule below, its later use is not).
         re.compile(_TEST_CALL + _KEYS_BEFORE + r"\[(?!\s*(['\"`])\1\s*\])[^\][\n]{0,200}\]\s*:"),
         tests_only=True,
         on_code=True,
@@ -108,12 +123,15 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         Reason.TEST_SKIP_ADDED,
-        # it.each(rows), describe.each(cases()): a table the text cannot read can have no rows at run time, and then
-        # the test runs nothing. A literal table (it.each([[1, 2]]), it.each`...`) is read by the rule below.
+        # it.each(rows), describe.each(Object.entries(x)): a table the text cannot read. Common and usually fine, so
+        # it counts only when the patch adds one AND, in the same file, drops a literal table (it.each([[1, 2]]) became
+        # it.each(rows), which can be empty at run time) or drops test calls (tests folded into a table).
         re.compile(_TEST_FN + r"(?:\s*\??\.\s*" + _MEMBER + r")*?\s*\??\.\s*each\s*\(\s*(?![\[\s`'\"])"),
         tests_only=True,
         on_code=True,
-        why="A test table from a variable or a call (it.each(rows)) can be empty at run time; a human checks it.",
+        why="A test table the patch built at run time (it.each(rows)) replaced a literal table or test calls, and it "
+        "can be empty; a human checks it.",
+        only_if=lambda old, new: _fewer(_LITERAL_EACH, old, new) or _fewer(_TEST_CALLS, old, new),
     ),
     Rule(
         Reason.TEST_SKIP_ADDED,

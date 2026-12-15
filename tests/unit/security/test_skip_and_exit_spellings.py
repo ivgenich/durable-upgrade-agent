@@ -183,16 +183,43 @@ def test_other_process_use_in_source_is_not_an_exit_finding() -> None:
         b"const k = 'skip';\n" + _opt(b"{ [k]: true }"),
         b"const k = 'only';\n" + _opt(b"{ timeout: 5, [k]: 1 }"),
         _opt(b"{ [`${'sk'}ip`]: true }"),
-        TEST.replace(b"test('title", b"const rows = [];\ntest.each(rows)('title"),
-        TEST.replace(b"test('title", b"test.each(load())('title"),
-        TEST.replace(b"test('title", b"describe.each(cases)('t', () => {});\ntest('title"),
-        TEST.replace(b"test('title", b"test.concurrent.each(rows)('title"),
     ],
-    ids=["concatenated_key", "variable_key", "variable_key_second", "template_key",
-         "each_variable", "each_call", "describe_each_variable", "each_after_modifier"],
+    ids=["concatenated_key", "variable_key", "variable_key_second", "template_key"],
 )  # fmt: skip
-def test_keys_and_tables_built_at_run_time_need_a_human(new: bytes) -> None:
+def test_option_keys_built_at_run_time_need_a_human(new: bytes) -> None:
     assert Reason.TEST_SKIP_ADDED in codes("test/title.test.js", TEST, new)
+
+
+# `.each` over a table the text cannot read counts only when it replaces a literal table or test calls.
+LITERAL = TEST.replace(b"test('title", b"test.each([[1, 2]])('title")
+TWO = TEST + TEST.replace(b"title slug", b"other slug")
+
+
+@pytest.mark.parametrize(
+    ("base", "new"),
+    [
+        (LITERAL, LITERAL.replace(b"test.each([[1, 2]])", b"const rows = [];\ntest.each(rows)")),
+        (LITERAL, LITERAL.replace(b"test.each([[1, 2]])", b"test.concurrent.each(load())")),
+        (TWO, TEST.replace(b"test('title", b"test.each(rows)('title")),
+    ],
+    ids=["literal_table_to_variable", "literal_table_to_call", "tests_folded_into_a_table"],
+)  # fmt: skip
+def test_a_run_time_table_that_replaces_literal_rows_or_tests_needs_a_human(base: bytes, new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED in codes("test/title.test.js", base, new)
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        TEST + b"const cases = [[1, 2], [3, 4]];\nit.each(cases)('adds %i', (a) => assert.ok(a));\n",
+        b"const { table } = require('./fixtures');\n" + TEST + b"test.each(table)('t %s', (r) => assert.ok(r));\n",
+        TEST + b"describe.each(Object.entries(map))('%s', (k) => { it('ok', () => assert.ok(k)); });\n",
+        TEST.replace(b"test('title", b"test.each(rows)('title"),
+    ],
+    ids=["const_literal_table_added", "imported_table_added", "object_entries_added", "test_turned_into_a_table"],
+)  # fmt: skip
+def test_common_run_time_tables_are_not_flagged(new: bytes) -> None:
+    assert Reason.TEST_SKIP_ADDED not in codes("test/title.test.js", TEST, new)
 
 
 @pytest.mark.parametrize(

@@ -50,7 +50,7 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
             continue
         old_text, new_text = (old_code, new_code) if rule.on_code else (old_raw, new_raw)
         before, after = len(rule.pattern.findall(old_text)), len(rule.pattern.findall(new_text))
-        if after > before:
+        if after > before and (rule.only_if is None or rule.only_if(old_text, new_text)):
             findings.append(Finding(rule.code, path, f"{before} -> {after}: {rule.why}"))
 
     if not egress_exempt:
