@@ -114,6 +114,12 @@ flight, its comments (since the run began), its reviews and the CI results on ou
 has already seen. So nothing that happened to a run's PR while the Mac slept or was off is lost; it is only
 handled later. New bump PRs opened meanwhile are started too, within the age limit below.
 
+In webhook mode, set `DDRA_REPOS` too. The service then runs the same poller over those repos at start and every
+`DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off, any other value must be at least 60), so a lost
+`opened` or `synchronize` delivery still starts its run. A head delivered both ways starts one run. Without
+`DDRA_REPOS` there is no catch-up, and the start-up log says so. Tested on the fake GitHub only; unproven against a
+real lost webhook.
+
 ## Poll mode, in detail
 
 - Every `DDRA_POLL_S` seconds (default 180) it lists, per repo: the open PRs; for each PR with a run in flight,

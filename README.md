@@ -212,14 +212,15 @@ write journal, not in the service's ledger.
 | The whole PR run: no kill, after posting the proposal, after the push but before the ledger, while waiting for CI, after the outcome edit but before its ledger row | 5 | 1 each | 1 each, plus 1 outcome edit each | – |
 
 That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py`, `test_round_kill.py` and
-`test_pr_kill.py`.
+`test_pr_kill.py`. A 14th case kills a paid call before its usage row and checks that both caps still count it
+(`test_a_call_killed_before_its_usage_row_stays_on_both_caps`).
 
-Committed result: `results/kill-matrix-5x-local.xml` (run 2026-12-14 on `ddra-6`, with the merge-conflict, run
-marker and next-step fixes), all 13 cases x 5 repeats: 65 of 65 passed (55 killed runs and 10 no-kill controls),
-0 failures, 0 duplicate commits or comments. The
-duplicate count comes from the fake GitHub's own write log (`results/kill-matrix-5x-local.summary.json`: 45 tests
-that write to GitHub, 0 duplicates). The code is now `ddra-9`: the workflow changes since (Python per-test
-outcomes in `ddra-7`, the hand-over comment in `ddra-8`, the review fixes in `ddra-9`) came after this run, so this matrix was not re-run on them.
+Committed result: `results/kill-matrix-5x-local.xml` (run on `ddra-9`, commit `7ee22f3`), all 14 cases x 5
+repeats: 70 of 70 passed (60 killed runs and 10 no-kill controls), 0 failures. 0 duplicate writes were observed in
+the 40 killed runs that can write to GitHub. The duplicate count comes from the fake GitHub's own write log
+(`results/kill-matrix-5x-local.summary.json`). It was measured before a later change to the model step's timeout
+path (a timed-out call is now charged and retried once), which no kill point covers; the matrix is to be re-run on
+the merged head.
 The hand-over has its own kill test (`tests/e2e/test_handover_kill.py`).
 
 Recovery time after the kill, from the same run: seconds from the start of the restarted process, pooled over the
@@ -231,23 +232,24 @@ kill point: [EVALUATION](docs/EVALUATION.md#recovery-time)).
 
 | Kill point | Recovery latency, median / P95 | End-to-end, median / P95 |
 |---|---|---|
-| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.17 / 0.19 |
-| Repair round, 3 kill points, n = 15 | 2.27 / 2.74 | 2.28 / 2.74 |
-| Whole PR run, 4 kill points, n = 20 | 2.92 / 3.91 | 2.93 / 3.90 |
-| All 11 kill points | 2.77 / 3.91 (n = 35) | 2.28 / 3.58 (n = 55) |
+| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.18 / 0.21 |
+| Repair round, 3 kill points, n = 15 | 2.33 / 2.77 | 2.33 / 2.77 |
+| Whole PR run, 4 kill points, n = 20 | 3.27 / 3.71 | 3.26 / 3.71 |
+| All 11 kill points | 2.79 / 3.71 (n = 35) | 2.33 / 3.53 (n = 55) |
 
 Almost all of the 2 to 3 s is the restarted process starting up; the publisher restarts, which do not start DBOS,
-settle in under 0.2 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
-action within 0.04 s of its first new step (`recovery.settle_after_first_step_s`: largest 0.040 s).
-A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (325 runs) and writes a
+settle in about 0.2 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
+action within 0.12 s of its first new step (`recovery.settle_after_first_step_s`: largest 0.115 s).
+A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (350 runs) and writes a
 JSON summary; its duplicate count comes from the fake GitHub's journal, and it has the same recovery times.
 
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
 A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
-5 paid calls in the test). A kill after the call but before its row is written also makes the restart pay again,
-but the first call has no row (4 rows for 5 paid calls). That is one uncounted call per kill, not one in total,
-and it is the remaining gap in the spend count. A hard exit (a lost executor slot, or a database gone for 120 s
-inside a step) ends the whole process, so a workflow then inside a paid call pays it again on replay too.
+5 paid calls in the test). Each paid call is also recorded as an intent before it is made, at its reserved worst
+case. A kill after the call but before its row is written leaves that intent unsettled; the restart pays again and
+the first call stays counted at its reservation on both the run and the daily cap (4 rows plus 1 counted call for
+5 paid calls). A kill after the intent is marked and before the request leaves counts a call that was never sent;
+that over-count is accepted.
 
 ### Live: real dependency PRs on GitHub
 
@@ -431,9 +433,10 @@ uv run ddra-setup-app owner/repo --webhook-url https://<your host>/webhooks/gith
 
 With `--webhook-url` (or `DDRA_WEBHOOK_URL`) the App gets a webhook subscribed to the events the service routes:
 `check_run`, `check_suite`, `issue_comment`, `pull_request`, `pull_request_review`, `workflow_run`. Its permissions
-are contents and pull requests write, issues write, and checks, statuses, actions and metadata read. It asks for
-both `issues` and `pull_requests` write for its PR comments; that either one alone would be enough is not verified
-here. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
+are contents and pull requests write, and issues, checks, statuses, actions and metadata read. Issues read is
+needed to receive the approval comment (`issue_comment`); the PR comments are posted and edited under pull
+requests write. This is tested on the fake GitHub only and is unproven live with a real App. An App created
+earlier keeps its old permission (issues write) until you change it in the App's settings. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
 `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
 (mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
 `--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only
@@ -451,6 +454,11 @@ uv run ddra-live ivgenich/ddra-scratch 1
 uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a reverse proxy or a relay)
 ```
 
+GitHub does not send a failed delivery again on its own. With `DDRA_REPOS` set, the webhook service also lists
+the open PRs of those repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
+so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. Tested on the
+fake GitHub only; unproven against a real lost webhook.
+
 Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
 `DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo), the per-run limits
 `DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
@@ -462,10 +470,28 @@ writer approves, and, when the run ends, an outcome section added on top of the 
 code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
 before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
 folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
-code is in `repair_runs` and the run's audit events. A PR closed or moved while the repair runs gets no proposal. Under `approve_first` a changed literal expected value
-in an existing test assertion (`expected_value_changed`) is shown as a warning at the top of the proposal, naming
-the file and line, and the patch can still be approved; under `auto` it sends the run to a human. If GitHub
-auto-merge is armed on the PR, the run
+code is in `repair_runs` and the run's audit events. A run checks again when it loads the PR that the PR is not
+from a fork and was opened by Dependabot or Renovate; if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`
+before any work. Under `approve_first` the PR is read again before the proposal: a PR closed or merged during the
+repair ends `CANCELLED pr_closed_during_repair`, and a moved head ends the run as superseded
+(`head_moved_during_repair`); neither gets a proposal.
+
+Under `approve_first`, two findings become a warning instead of a block: a changed expected value in an existing
+test assertion (`expected_value_changed`) and a file that uses the bumped package left as it was
+(`untouched_importer`). The warning is shown above the patch hash in the proposal and names each file and its
+lines; the patch can still be approved. The warning is not part of the hashed patch. Every other finding blocks
+(`NEEDS_HUMAN`). Under `auto` all findings block.
+
+Right before the push, the approval is read again: the same hash, the approver's write access and the same head.
+If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
+Publish retries after the first write are not re-checked, and a crash between this read and the write replays the
+recorded read. If GitHub's answer to our write is lost and the branch is back on the expected head, the retry
+first reads the repo's activity log for force pushes on the branch: a commit of ours that was pushed away ends
+`NEEDS_HUMAN publish_commit_removed`, and a log that cannot be read ends `NEEDS_HUMAN publish_reconcile_unavailable`
+instead of pushing. The activity-log check is tested on the fake
+GitHub only and is unproven against the real API.
+
+If GitHub auto-merge is armed on the PR, the run
 does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
 next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
 our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
@@ -473,8 +499,9 @@ reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conf
 fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
-about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A database that stays unreachable past the
-step's wait ends the run `database_unavailable`, with no hand-over that blames an internal error. An unexpected error ends a
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
+in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
+that blames an internal error. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
 `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
 `FAILED` would free the PR for a second write. A lost database connection inside a step is waited out; after 120 s
@@ -503,7 +530,8 @@ webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or s
   -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts,
                  changed expected values, ...);
                  size, diff-visibility and sensitive-package rules; partial-migration check
-  -> AWAITING_APPROVAL  one marker comment with the diff and its sha256; a writer replies /ddra approve <hash>
+  -> AWAITING_APPROVAL  one marker comment with any warnings, the diff and its sha256; a writer replies
+                        /ddra approve <hash>; the approval is read again before the push
   -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first
   -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE   (it never merges)
 anything unclear -> NEEDS_HUMAN with a reason code

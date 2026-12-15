@@ -13,16 +13,18 @@ This is a one-person project. I aim to reply within 7 days.
 
 In scope:
 
-- Ways to make the service write to GitHub more than once for one operation, or write to the wrong branch. One case
-  is known and disclosed: a lost answer to our write, then a force-push of the branch back to the commit the patch
-  was built on, makes a second commit object (T18 in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)).
-- Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`. An
-  approval counts once the service has read it; withdrawing it after that does not stop the push (T17).
+- Ways to make the service write to GitHub more than once for one operation, or write to the wrong branch. The
+  known case of a lost answer to our write followed by a force-push of the branch back is now checked against
+  GitHub's activity log on the retry (T18 in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)); that check is tested on
+  the fake GitHub only.
+- Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`. The
+  approval is read again right before the first write; a crash between that read and the write replays the
+  recorded read, and publish retries after the first write are not re-checked (T17).
 - Ways for repo content, package code or model output to escape the sandbox, reach the network from a test run,
   read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files in an npm
   project, only `.py` and `.pyi` files in a Python project; never `.git`, `.github`, CI files, `package.json`,
   `pyproject.toml`, a lockfile, `.npmrc`, hooks, `node_modules`, hidden files, tool config or test harness setup
-  files such as `conftest.py`; see `src/ddra/sandbox/path_policy.py` and `src/ddra/ecosystems/python/paths.py`).
+  files such as `conftest.py`; see `src/ddra/core/path_policy.py` and `src/ddra/ecosystems/python/paths.py`).
 - Ways to make the proposal comment show something other than the exact bytes that would be pushed, or to get a
   patch past the diff limits in `src/ddra/security/diff_limits.py` (hidden characters, look-alike letters in code,
   long lines).
