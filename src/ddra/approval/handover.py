@@ -9,9 +9,9 @@ reason is our own code filtered to code characters; the model's summary is not s
 import re
 
 from ddra.approval import outcome
-from ddra.approval.diff import MAX_CHARS, cap, visible
 from ddra.approval.next_steps import next_step
 from ddra.approval.proposal import fenced_block
+from ddra.core.diff import MAX_CHARS, cap, visible
 
 _RUN_ID = re.compile(r"[^A-Za-z0-9_.:/-]")  # like the outcome marker: the id keeps its slash, never a `>`
 

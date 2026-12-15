@@ -1,4 +1,4 @@
-from ddra.approval.diff import MAX_CHARS, cap, unified_diff
+from ddra.core.diff import MAX_CHARS, cap, unified_diff
 
 
 def test_diff_is_deterministic_and_sorted() -> None:

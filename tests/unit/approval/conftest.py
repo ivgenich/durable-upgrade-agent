@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from ddra.approval.diff import unified_diff
 from ddra.approval.proposal import post_once, render
+from ddra.core.diff import unified_diff
 from ddra.github.client import GitHubClient
 from tests.fakes import FakeGitHub
 

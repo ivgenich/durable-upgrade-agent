@@ -8,8 +8,8 @@ import psycopg
 from dbos import DBOS
 
 from ddra.approval import decision, proposal
-from ddra.approval.diff import unified_diff
 from ddra.core import failpoints
+from ddra.core.diff import unified_diff
 from ddra.github import observe
 from ddra.github.commits import CommitRequest
 from ddra.github.errors import RateLimitedError

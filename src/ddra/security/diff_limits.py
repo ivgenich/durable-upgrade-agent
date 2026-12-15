@@ -1,6 +1,6 @@
 """Diff limits: a patch a reviewer cannot see in full in the proposal comment must go to a human.
 
-The proposal comment shows a capped diff (approval.diff). If the cap would cut it, a reviewer approving the hash
+The proposal comment shows a capped diff (core.diff). If the cap would cut it, a reviewer approving the hash
 approves bytes they did not see. Very long lines hide code off-screen, and a huge patch is not reviewable at all.
 Hidden characters (approval.hidden_chars: control, format, bidi, blank letters, odd spaces, U+2028/U+2029) are shown
 escaped, but a reviewer skims past an escape, and U+2028 ends a `//` comment for Node: added ones go to a human too
@@ -13,8 +13,8 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 
-from ddra.approval import hidden_chars
-from ddra.approval.diff import MAX_CHARS, full_diff, visible
+from ddra.core import hidden_chars
+from ddra.core.diff import MAX_CHARS, full_diff, visible
 from ddra.security import lookalikes
 from ddra.security.reasons import Finding, Reason
 

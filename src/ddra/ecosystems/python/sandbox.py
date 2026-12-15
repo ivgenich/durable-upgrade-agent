@@ -30,7 +30,7 @@ from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
 from ddra.sandbox import check_limits, docker_host, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.sandbox.checks import CHECK_TIMEOUT_S, INSTALL_TIMEOUT_S, SETUP_FAILED, CheckResult, deps_volume
+from ddra.sandbox.check_result import CHECK_TIMEOUT_S, INSTALL_TIMEOUT_S, SETUP_FAILED, CheckResult, deps_volume
 from ddra.sandbox.docker_runner import (
     HELPER_IMAGE,
     HOST_GRACE_S,

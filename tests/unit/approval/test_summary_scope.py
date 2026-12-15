@@ -1,6 +1,6 @@
-from ddra.approval.diff import full_diff
 from ddra.approval.proposal import render
 from ddra.approval.summary_scope import diff_paths, note, unmentioned
+from ddra.core.diff import full_diff
 
 DIFF = full_diff({"src/auth.js": b"a\n", "src/title.js": b"b\n"}, {"src/auth.js": b"x\n", "src/title.js": b"y\n"})
 

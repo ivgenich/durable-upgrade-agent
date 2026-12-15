@@ -1,6 +1,6 @@
 import pytest
 
-from ddra.approval.diff import MAX_CHARS, cap, full_diff, visible
+from ddra.core.diff import MAX_CHARS, cap, full_diff, visible
 from ddra.security.diff_limits import MAX_LINE_CHARS, MAX_PATCH_BYTES, check
 from ddra.security.reasons import Reason
 from ddra.security.risk_rules import Verdict, decide

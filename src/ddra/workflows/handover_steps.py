@@ -16,8 +16,8 @@ import psycopg
 from dbos import DBOS
 
 from ddra.approval import handover
-from ddra.approval.diff import unified_diff
 from ddra.core import failpoints
+from ddra.core.diff import unified_diff
 from ddra.github.errors import GitHubError, RequestRejectedError
 from ddra.github.observe import list_all
 from ddra.github.retry import transient_retry

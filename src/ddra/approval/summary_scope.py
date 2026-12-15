@@ -13,7 +13,7 @@ _HEADER = re.compile(r"^diff --git a/(.*) b/\1$", re.MULTILINE)
 
 
 def diff_paths(diff_text: str) -> list[str]:
-    """Paths of the files in a unified diff built by approval.diff, in order, each once."""
+    """Paths of the files in a unified diff built by core.diff, in order, each once."""
     return list(dict.fromkeys(m.group(1) for m in _HEADER.finditer(diff_text)))
 
 

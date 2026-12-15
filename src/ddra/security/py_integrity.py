@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from pathlib import Path, PurePosixPath
 
-from ddra.approval.hidden_chars import is_hidden
+from ddra.core.hidden_chars import is_hidden
 from ddra.ecosystems.python import paths
 from ddra.sandbox import path_policy
 from ddra.security import lookalikes, py_ast
