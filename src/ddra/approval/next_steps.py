@@ -42,6 +42,14 @@ NEXT_STEP: dict[str, str] = {
     "publish_unknown": "ddra could not confirm whether its commit landed: check the PR's commits before anything else.",
     "publish_attempts_exhausted": "GitHub refused the commit several times: apply the proposed patch below by hand.",
     "publish_write_refused": "GitHub refused the commit: apply the proposed patch below by hand.",
+    "publish_commit_removed": (
+        "ddra's commit landed and was then force-pushed off the branch: ddra will not push it again; apply the "
+        "proposed patch by hand if you want it."
+    ),
+    "publish_reconcile_unavailable": (
+        "ddra could not read the branch's push log to rule out a commit of its own: check the PR's commits, then "
+        "apply the proposed patch by hand if it is not there."
+    ),
     "publish_already_decided": "An earlier attempt already settled this commit: check the PR's commits.",
     # outages and errors
     "github_unavailable": "GitHub stayed unreachable for about half an hour: reopen the PR to get a new run.",

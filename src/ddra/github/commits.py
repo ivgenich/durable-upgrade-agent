@@ -137,3 +137,22 @@ def find_commit_since(
 def commit_is_ours(gh: GitHubClient, repo: str, sha: str, parent: str, op_key: str, author: str | None = None) -> bool:
     """The one commit `sha` read directly: covers a list page that is stale or does not reach our commit."""
     return _is_ours(gh.get(f"/repos/{repo}/commits/{sha}"), parent, op_key, author)
+
+
+ACTIVITY_PAGE = 100
+
+
+def find_removed_commit(
+    gh: GitHubClient, repo: str, branch: str, parent: str, op_key: str, author: str | None = None
+) -> str | None:
+    """Our commit, if it landed on `branch` and a force-push then took the branch away from it (V1-01): the
+    repository activity log keeps each force-push's `before`. Raises RequestRejectedError when the log cannot be
+    read (the caller must then not write again)."""
+    activity = gh.get(
+        f"/repos/{repo}/activity", ref=f"refs/heads/{branch}", activity_type="force_push", per_page=ACTIVITY_PAGE
+    )
+    for event in activity if isinstance(activity, list) else []:
+        before = event.get("before") if isinstance(event, dict) else None
+        if isinstance(before, str) and before != parent and commit_is_ours(gh, repo, before, parent, op_key, author):
+            return before
+    return None
