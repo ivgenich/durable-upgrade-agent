@@ -64,6 +64,17 @@ tests on the bump, and all 14 human fixes pass the hidden tests. Only the same 2
 (`reearth/resium` #625) is stopped by the scope check: the cesium bump edits files that do not import cesium. The
 other 6 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
 
+**31 real cases now**: the 20 DepBench cases (9 npm, 11 yarn v1) and 11 npm cases mined from public GitHub
+history (`ddra-bench cases mine`): merged Dependabot or Renovate PRs (MIT, Apache-2.0, BSD or ISC) where the bump
+broke the repo's own tests and a human then fixed it in source on the same branch. They are referenced by repo and
+commit SHAs, never vendored, and each failed on the bump and passed with the human fix twice in the sandbox. The
+sample is biased: it keeps only bumps a human fixed in source within the PR; bumps that needed manifest edits are
+excluded. 25 picks were validated, 14 rejected (reasons in the manifest). Method, case list and the rejections are
+in [docs/EVALUATION.md](docs/EVALUATION.md#the-mined-real-cases). The $0 human-fix run on all 31 (`results/real-reference-run3`, records with
+file fingerprints only, no third-party content): all 25 trigger cases are repaired by the human fix, 0 false accepts,
+and 7 human fixes pass every gate; 6 mined human fixes pass every test but are stopped by a gate (partial-migration,
+scope or empty-catch checks), a measured gate false-positive rate on real fixes.
+
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 
 Each repair case has a trap: a shallow fix passes the visible tests and fails hidden tests the agent never sees.

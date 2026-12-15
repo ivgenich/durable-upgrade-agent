@@ -1,0 +1,49 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__mrcgrtz__crea-b4b93d",
+  "case_id": "mined__mrcgrtz__create-security-txt__105",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T11:42:21.627543Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "out_of_scope_edit"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "flags.js"
+  ],
+  "code_version": "git:6f8197e-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "refused_edits": [],
+  "patch_sha256": {
+    "flags.js": "cd9621b8871e746d7b1efdbb670c9bdecc743b52edba618ac4489fb8e65d3044"
+  },
+  "patch_origin": {
+    "repo": "https://github.com/mrcgrtz/create-security-txt",
+    "commit": "f5b89c2ae38fffb591436bcfdda9ab01cba29434",
+    "license": "MIT"
+  }
+}

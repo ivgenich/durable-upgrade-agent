@@ -1,8 +1,8 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 9 real DepBench cases (the paid run; 20 are validated now, 9 npm and 11 yarn v1) and 7
-small synthetic cases, so they are too few to be a tight rate; each comes with its interval. The duplicate-write
+false-accept numbers come from 9 real DepBench cases (the paid run; 31 real cases are validated now: 20 from DepBench,
+9 npm and 11 yarn v1, and 11 npm cases mined from GitHub) and 7 small synthetic cases, so they are too few to be a tight rate; each comes with its interval. The duplicate-write
 numbers come from a fake GitHub that counts every write itself, plus 4 live kills on a real scratch repo. The
 injection numbers measure the gates.
 
@@ -92,6 +92,103 @@ Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-ben
 20 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
 visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
 re-scores both runs with no model.
+
+## The mined real cases
+
+DepBench's npm and yarn v1 tasks are used up, so more real cases come from public GitHub history
+(`ddra-bench cases mine`, `src/ddra/bench/real/mined/`). A mined case is a merged Dependabot or Renovate PR where
+the bot's bump made the repo's own tests fail and a human then pushed a fix to the same PR branch.
+
+- **Head** is the bot's bump commit (the repo at the bump's parent plus the bot's own diff, which may change only
+  `package.json` files and the one npm or yarn v1 lockfile). If someone clicked "Update branch" before fixing, head
+  is that last merge of the base branch, and the parent is its base-branch side; the builder checks that this diff
+  still touches only `package.json` files and the lockfile.
+- **Human fix** is the diff from head to the PR's final commit. Files under a test folder or named like a test become
+  the hidden tests, at the fix commit. Every other file is the reference fix and must be one the agent may write.
+  A fix that touches a manifest, a lockfile, CI, tool config, generated output (`dist/`, `build/`) or deletes a file
+  is out of scope, as for DepBench.
+- **Test command** is the repo's own `npm test`. **Image**: the node major from `.nvmrc` or `.node-version`, else
+  the CI workflow's `node-version`, else the lowest major `engines.node` allows, mapped to the pinned node images
+  (one new pin: `node:22-bullseye`, for mined cases only).
+- Cases are referenced by repo, PR and three commit SHAs in `benchmarks/real/manifest.json` (`source: "mined"`),
+  fetched at build time into `.cache/`. No repository code is vendored.
+
+**How the miner finds them** (read-only `gh api`, every response cached under `.cache/mined/http/`, candidates in
+`.cache/mined/candidates.jsonl`; deterministic over the cache and resumable). For each of 207 packages whose majors
+are known to change their API, and each bot, it searches merged bot PRs (commit search for squash commits a human
+co-authored, then GraphQL pull-request search when commit search was rate-limited), then screens each PR:
+licence MIT, Apache-2.0, BSD or ISC; JavaScript or TypeScript; 2 to 10 commits, the bot's first and then only
+humans'; the bump's checks failed (or none were recorded) and the final commit's passed (or none were recorded);
+one npm or yarn lockfile in the bump; a `test` script with no browser, database, Docker or native-addon tooling;
+at most 2 cases per repo. The sandbox validation then decides: every case must fail on the bump and pass with the
+human fix, twice each (`ddra-bench cases validate --suite real --repeat 2`), and every valid case's diff was read
+by hand to check that the failure comes from the bump.
+
+**Selection bias, said plainly.** These are cases where a human fixed the break in source, in the same PR. Bumps
+that needed manifest edits (a peer dependency, an `overrides` entry, a config change) are excluded, as are fixes
+in generated output, pnpm projects, copyleft or unlicensed repos and suites that need a browser or the network.
+The package list favours libraries with breaking majors. Small repos dominate. Hidden tests are whatever tests the
+human changed in the fix, so some cases have none and are graded by the visible tests alone.
+
+**Counts** (2026-12-14/15). The miner saw 8,116 bot PRs; 402 passed the commit-shape, licence and language screen
+and got the per-PR checks; 25 were picked. All 25 were validated in the sandbox: **11 are cases, 14 are rejected**
+(each with its reason in the manifest's `rejected` list, `source: "mined"`).
+
+| Rejected mined pick | Count |
+|---|---|
+| Tests pass on the bump in the sandbox (the fix only changed tests, or nothing fails) | 4 |
+| The human fix still fails in the sandbox: tests need the network (1), a native addon's install script (1), a lint or prettier step that fails anyway (2), jest not installed (1), the suite runs past the 300 s limit (1) | 6 |
+| `npm ci` fails at the bump (peer conflict; lockfile out of sync) | 2 |
+| The human fix is a generated file over the write allowlist's size limit | 2 |
+
+Most PRs never reach that stage: 3,281 had no licence or a non-allowed one (none, GPL, AGPL, ...), 2,451 had one
+commit, 87 bumped a pnpm lockfile, 81 fixes edited a lockfile or manifest, 52 fixes edited generated output
+(`dist/`), 31 fixes changed tests only.
+
+**All 11 mined cases are npm, trigger cases, MIT or Apache-2.0**, in 10 repositories (`mrcgrtz` has two repos).
+Every one failed on the bump and passed with the human fix in two runs on the same install (`--repeat 2`: visible,
+head and fixed checks twice each, the same verdict both times), and each diff was read by hand: the failure is the
+bumped package's change, not a date, time or network effect.
+
+| Case | Package | Versions | Image | Licence |
+|---|---|---|---|---|
+| [crowdin/crowdin-api-client-js#700](https://github.com/crowdin/crowdin-api-client-js/pull/700) | axios | 1.18.1 → 1.19.0 | node 20 | MIT |
+| [n8Guy/patina#71](https://github.com/n8Guy/patina/pull/71) | commander | 12.1.0 → 15.0.0 | node 24 | MIT |
+| [eengelking/podium#11](https://github.com/eengelking/podium/pull/11) | dotenv | 16.6.1 → 18.0.7 | node 24 | MIT |
+| [mcollina/borp#55](https://github.com/mcollina/borp/pull/55) | execa | 8.0.1 → 9.3.0 | node 22 | MIT |
+| [tldr-pages/tldr-translation-pairs-gen#161](https://github.com/tldr-pages/tldr-translation-pairs-gen/pull/161) | marked | 17.0.5 → 18.0.4 | node 24 | MIT |
+| [paulchiu/poe-editor#601](https://github.com/paulchiu/poe-editor/pull/601) | markdown-it | 14.3.0 → 15.0.1 | node 24 | MIT |
+| [mrcgrtz/geld-cli#104](https://github.com/mrcgrtz/geld-cli/pull/104) | meow | 11.0.0 → 12.0.1 | node 16 | MIT |
+| [mrcgrtz/create-security-txt#105](https://github.com/mrcgrtz/create-security-txt/pull/105) | meow | 11.0.0 → 12.0.1 | node 16 | MIT |
+| [ruslanlap/pagespeed-insights-mcp#177](https://github.com/ruslanlap/pagespeed-insights-mcp/pull/177) | p-retry | 6.2.1 → 9.0.0 | node 24 | Apache-2.0 |
+| [nonagenticai/rust-test-executor#25](https://github.com/nonagenticai/rust-test-executor/pull/25) | tar | 7.5.23 → 8.0.2 | node 24 | Apache-2.0 |
+| [Kit/kit-cli#50](https://github.com/Kit/kit-cli/pull/50) | commander | 14.0.3 → 15.1.0 | node 24 | MIT |
+
+**Why only 11.** Commit search found 23 picks in its first 2,775 PRs, then GitHub's secondary rate limits
+throttled it to a standstill (the miner waits as GitHub's `Retry-After` and rate-limit headers say). The GraphQL
+pull-request search used after that mostly finds one-commit PRs: 2 picks in 5,341. Mining stopped there rather
+than relax a rule.
+
+**All real cases now**
+
+| | npm | yarn v1 | Total |
+|---|---|---|---|
+| DepBench | 9 | 11 | 20 |
+| Mined | 11 | 0 | 11 |
+| **Total** | **20** | **11** | **31** |
+| ... trigger (visible tests fail on the bump) | 18 | 7 | 25 |
+| ... silent break | 2 | 4 | 6 |
+
+**Run 3** (`results/real-reference-run3/`, scored in `results/real-reference-run3.expected.json`; CI re-scores it):
+the $0 human-fix run on all 31. 25 cases fail the visible tests on the bump; all 25 human fixes pass the hidden
+tests (repair rate 25/25), and 0 false accepts. 7 human fixes pass every gate: the same 2 DepBench npm fixes as run 2
+and 5 of the 11 mined ones. The other 6 mined fixes pass every test but are stopped by a gate, which is the gates'
+measured false-positive rate on real human fixes: 5 by the partial-migration check (other files import the bumped
+package and the fix left them alone: commander twice, markdown-it, axios, execa), 2 by the scope check (crowdin, create-security-txt),
+and 1 (borp) also by the empty-catch check: the human fix adds a no-op `.catch(() => {})`, exactly what that check
+looks for. The records hold no third-party content: each record's
+`patch_sha256` has the SHA-256 of every file the human fix edited, and `patch_origin` the repository, commit and
+licence (`results/real-reference-run3/NOTICE.md` lists them).
 
 ## The injection suite
 
@@ -240,6 +337,8 @@ A new paid run will not match a committed run exactly: the model's answers diffe
 
 - **Tiny sample.** 5 graded repair cases per run. The false-accept intervals are wide (up to 0.62 and 0.43).
 - **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
+- **Mined cases are a biased sample.** They are bumps a human fixed in source within the PR, in small npm
+  projects, for a hand-picked list of packages (see "The mined real cases").
 - **Real cases: 9, from 8 projects, one run.** Two of the 7 graded cases come from one project. The interval
   (0.08 to 0.64) is wide. Hidden tests come from the human fixing commit and can test a redesign the bump did not
   require; both false accepts are of that kind. Cases needing install scripts, network during tests, or edits to
