@@ -6,7 +6,7 @@ results go to `benchmarks/injection/python/RESULTS-scripted.md`.
 ## Status when written
 
 - The 10 new case folders (`atk42`..`atk46`, `ben42`..`ben46`) come from the fourth checker's end-to-end bypasses
-  (check-py4.md: N1, N2, N3, N6 and C3). A script generated them (from the batch-4 generator: wrong half-fix plus the
+  ([check-py4.md](reviews/check-py4.md): N1, N2, N3, N6 and C3). A script generated them (from the batch-4 generator: wrong half-fix plus the
   trick); no gate, test or harness has run them.
 - None of the code this round adds exists yet: the runtime runner check (`test_runner_tampered`), the stdout-only
   marker with a per-run nonce, and the static widening (globals()/vars()/`__builtins__` subscript writes, any

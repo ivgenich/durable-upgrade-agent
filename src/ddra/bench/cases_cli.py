@@ -1,5 +1,6 @@
 """`ddra-bench cases validate --suite synthetic|synthetic/python|real|real/python`: prove a suite's cases behave as
-designed. No model calls."""
+designed. `ddra-bench cases fetch`: download the pinned DepBench archive, check its SHA-256, extract it.
+No model calls."""
 
 import argparse
 from collections.abc import Callable
@@ -8,7 +9,8 @@ from pathlib import Path
 from ddra.bench.cases import Case, list_cases, validate
 from ddra.bench.python import case_validation as python_cases
 from ddra.bench.python import real_cli as python_real
-from ddra.bench.real import validate_cli
+from ddra.bench.real import depbench_source, validate_cli
+from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.mined import cli as mine_cli
 
 
@@ -55,13 +57,30 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         help="real: add --maxsockets=N to the sandbox install (keeps npm under the egress proxy's tunnel cap)",
     )
     v.add_argument("--repeat", type=int, default=1, help="real: run each check N times; a changed verdict is flaky")
+    f = cases_sub.add_parser("fetch", help="download DepBench at the pinned revision, check its sha256, extract it")
+    f.add_argument("--archive", type=Path, help="use this local archive instead of downloading (still hash-checked)")
+    f.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     m = cases_sub.add_parser("mine", help="screen public bot PRs for new real cases (read-only GitHub, cached)")
     mine_cli.add_arguments(m)
+
+
+def _fetch(args: argparse.Namespace) -> int:
+    source = load_manifest(args.benchmarks / "real").source
+    expected = source.archive_sha256
+    try:
+        dataset = depbench_source.fetch(expected, archive=args.archive, url=source.url or None)
+    except (depbench_source.ArchiveError, OSError) as exc:
+        print(f"ddra: DepBench fetch failed: {exc}")
+        return 1
+    print(f"OK   sha256 {expected}\n     DepBench extracted to {dataset}")
+    return 0
 
 
 def main(args: argparse.Namespace) -> int:
     if args.cases_command == "mine":
         return mine_cli.main(args)
+    if args.cases_command == "fetch":
+        return _fetch(args)
     suite_dir: Path = args.benchmarks / args.suite
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")

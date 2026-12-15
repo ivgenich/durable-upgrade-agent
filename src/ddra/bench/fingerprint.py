@@ -4,8 +4,8 @@ A real case's files belong to its upstream project. A record keeps, for each fil
 sha256 and size, plus the project, commit and licence (`ThirdParty`). The human fix (the reference agent) is
 named by the sha256 of DepBench's `solution/code.patch`: `ddra-bench cases validate` fetches the case again and
 can recompute it. A model's patch is our own output, so a paid run also keeps it as a unified diff against the
-case's files (`patch_diff`); its few context lines are the only upstream text in a record. Scoring reads none of
-this: it uses only the outcome fields.
+case's files (`patch_diff`); its context and removed lines are the only upstream text in a record. Scoring reads
+none of this: it uses only the outcome fields.
 """
 
 import difflib

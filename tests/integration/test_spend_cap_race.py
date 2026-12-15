@@ -1,4 +1,5 @@
-"""M6: the spend cap across runs holds when many runs reserve at once (the checker's race repro)."""
+"""M6 (docs/reviews/review-security.md): the spend cap across runs holds when many runs reserve at once (the race
+a later agent check reproduced; that report is not kept)."""
 
 import threading
 from pathlib import Path

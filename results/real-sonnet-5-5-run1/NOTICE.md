@@ -2,8 +2,8 @@
 
 Third-party content is referenced by hash, not stored: each record's `third_party` names the files the model's
 patch wrote (path, sha256, size), the project, the commit DepBench pins and the licence. The model's own edits are
-kept as a unified diff (`patch_diff`) against those files; its context lines (3 around each change) are the only
-upstream text left. The files remain under their own licences and copyright (each project's LICENSE file at that
+kept as a unified diff (`patch_diff`) against those files; its context lines (3 around each change) and removed
+lines are the only upstream text left. The files remain under their own licences and copyright (each project's LICENSE file at that
 commit holds the full notice).
 
 | Case | Project | Commit | Licence | Files |

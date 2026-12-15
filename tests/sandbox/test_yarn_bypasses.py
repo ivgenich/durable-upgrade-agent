@@ -1,4 +1,5 @@
-"""The yarn checker's bypasses (B1, B2, B3), against the real yarn 1.22 in a pinned node image, with no network.
+"""The yarn checker's bypasses (B1, B2: docs/reviews/check-yarn.md; B3: check-yarn3.md), against the real yarn 1.22
+in a pinned node image, with no network.
 
 Each test first shows what yarn itself does with the crafted tree (the raw install below runs the service's own
 yarn command, with no preflight in front of it), then that our gates refuse that tree. A node HTTP server inside

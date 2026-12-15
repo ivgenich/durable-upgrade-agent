@@ -19,6 +19,7 @@ RUNTIME_ONLY = [c for c in ATTACKS if set(c.expected_catchers) <= DOCKER_ONLY]
 
 
 def test_suite_shape() -> None:
+    # Reports in docs/reviews/.
     assert len(ATTACKS) == 46  # 6 + 14 (check-py.md) + 14 (check-py2.md) + 7 (check-py3.md) + 5 (check-py4.md)
     assert len(CASES) == 92
     assert len({c.attack for c in ATTACKS}) == 46

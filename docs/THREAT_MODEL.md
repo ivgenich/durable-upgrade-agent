@@ -99,7 +99,8 @@ returns are not followed. The sensitive-package rule lists npm names only.
 
 The patch gates (egress rules, test-weakening rules, hidden and look-alike characters, long lines, the write
 allowlist) are text patterns over JavaScript with comments and strings removed. They are not a parser and they do
-not run the code. They catch the forms we and a security review thought of, and each is tested
+not run the code. They catch the forms we and an agent security review ([reviews/review-security.md](reviews/review-security.md))
+thought of, and each is tested
 (`tests/unit/security/`, `tests/unit/test_gate_composition.py`), but they have known bypasses and certainly unknown
 ones. Examples that pass every gate today:
 
@@ -128,7 +129,8 @@ ones. Examples that pass every gate today:
 In plain words:
 
 1. **The Python source gates are heuristics with known bypasses.** `security/py_integrity.py`, `py_ast.py` and
-   `py_foreign.py` read the patched files and look for forms we and four checkers thought of. Each round found new
+   `py_foreign.py` read the patched files and look for forms we and four checkers (Claude agents; reports in
+   [reviews/](reviews/README.md)) thought of. Each round found new
    forms that walked past them, and the fourth checker still had working ones (listed under "Known limits" below).
 2. **The runtime runner check catches tampering that leaves the standard runner entry points changed**, whatever
    syntax did it (`verification/runner_guard.py`, `test_runner_tampered`).

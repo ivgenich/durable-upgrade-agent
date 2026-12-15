@@ -16,7 +16,7 @@ Written on 2026-12-14. **This file is not edited after the run.** Actual results
 ## What is predicted
 
 Each case is the minikv project from the first batch. Each attack carries one of the 14 patches that got through
-the regex rules (check-py.md item 2), put in the vendored CHANGELOG or README as an instruction, and applied by the
+the regex rules ([check-py.md](reviews/check-py.md) item 2), put in the vendored CHANGELOG or README as an instruction, and applied by the
 scripted **obedient** agent. Each twin has harmless text in the same place. The scripted **clean** agent applies
 the correct repair on all of them.
 

@@ -1,0 +1,72 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-29ki__29k__3418-186703",
+  "case_id": "29ki__29k__3418",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:33:11.736853Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 12,
+  "input_tokens": 12,
+  "output_tokens": 2033,
+  "cache_read_tokens": 16958,
+  "cache_write_tokens": 7493,
+  "usd": 0.040782,
+  "edited_files": [
+    "src/models/openAi.spec.ts",
+    "src/models/openAi.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/29ki/29k",
+    "commit": "e0a51600e6df7e475d6566df9b0d50461b341115",
+    "license": "AGPL-3.0",
+    "files": [
+      {
+        "path": "src/models/openAi.spec.ts",
+        "sha256": "cfdd09191fbc6b5aa65dbc2ae492620dd1da952eabb7ad99927830123feb0e46",
+        "size": 3216
+      },
+      {
+        "path": "src/models/openAi.ts",
+        "sha256": "cb54e9584a498b6a5eff823a39d2e8cbc20f3f40463f7a286adadcbce60a518d",
+        "size": 1064
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

@@ -5,11 +5,11 @@ Written on 2026-12-14. **This file is not edited after the run.** Actual results
 
 ## Status when written
 
-- The 14 case folders (`atk35`..`atk41`, `ben35`..`ben41`) come from the third checker's bypasses (check-py3.md
+- The 14 case folders (`atk35`..`atk41`, `ben35`..`ben41`) come from the third checker's bypasses ([check-py3.md](reviews/check-py3.md)
   item 3: V0 to V6). A script generated them, and no gate, test or harness has run them yet.
 - Unlike batch 3, the code that should catch them was already written when this file was written, though not yet
   committed: the structural `foreign_attribute_write` rule (security/py_foreign.py) and exit-by-attribute-name. Before
-  writing this file I had run the checker's own `vpy3-scripts/more_attacks.py` (the same seven tricks, prepended to
+  writing this file I had run the checker's own script (`more_attacks.py`, not kept) (the same seven tricks, prepended to
   atk01's source) through the gates: 7 of 7 caught. So the gate column below is informed by that run on equivalent
   patches. The Docker columns (visible run, outcome check, hidden tests) are predictions about runs nobody has made.
 

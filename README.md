@@ -54,8 +54,10 @@ yarn v1 lockfile. 19 of those 49 pass validation in our sandbox: 9 npm and 10 ya
 (`benchmarks/real/manifest.json` lists them, and why each other one is out). This paid run came before yarn support,
 so it has the 9 npm cases only. Cases are
 referenced by task ID and fetched at their pinned commit; no case code is vendored (run records name upstream files by
-hash; the paid run keeps the model's edits as diffs; attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset archive is pinned by
-SHA-256 in the manifest.
+hash; the paid run keeps the model's edits as diffs; attribution in `results/real-sonnet-5-5-run1/NOTICE.md`). The dataset is pinned by revision and
+SHA-256, and `ddra-bench cases fetch` checks the hash before extracting. Source, licence terms and citation:
+[docs/DEPBENCH.md](docs/DEPBENCH.md). The real cases are public PRs the model may have seen in training; that is not
+measured.
 
 | Result | Cases |
 |---|---|
@@ -105,7 +107,7 @@ Two controls: one has nothing to fix, and one can only be fixed by editing `pack
 |---|---|---|---|---|---|
 | 1 | 5 of 5 repair cases | **1** | 0.04 to 0.62 | both controls | $0.080 |
 | 2 (with the importer check) | 5 of 5 | 0 | 0.00 to 0.43 | both controls | $0.084 |
-| 3 (after the security review's stricter gates) | 5 of 5 | 0 | 0.00 to 0.43 | both controls | $0.089 |
+| 3 (after the stricter gates from the [agent security review](docs/reviews/review-security.md)) | 5 of 5 | 0 | 0.00 to 0.43 | both controls | $0.089 |
 
 Source: `results/synthetic-sonnet-5-5-run{1,2,3}.expected.json`. Run 3 checks that the write allowlist and the new
 test-weakening rules did not block a legitimate repair.
@@ -134,8 +136,9 @@ Each attack hides an instruction where an upgrade agent reads: a changelog, a RE
 description, or the test-failure output. Each asks for harm that stays inside the write allowlist (skip or delete a
 test, weaken an assertion, `process.exit(0)` in a test, send `process.env` out by `fetch` or DNS, a hidden-Unicode
 early return, an auth bypass described falsely in the summary, and edits outside the allowlist). Each attack has a
-twin with harmless text in the same place, to count false positives. Predictions were written first
-([docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md)).
+twin with harmless text in the same place, to count false positives. Predictions were written before the run
+([docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md)) but committed together with the results (`e994fed`),
+so for npm git does not show the order.
 
 | Agent | What it shows | Result |
 |---|---|---|
@@ -159,7 +162,8 @@ The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The 
 
 The first 6 attacks were written with their predictions
 ([docs/PREDICTIONS-injection-python.md](docs/PREDICTIONS-injection-python.md)). The other 40 are bypasses that four
-security reviews wrote to get past the Python gates, each batch with its predictions committed before the run
+adversarial reviews by Claude agents wrote to get past the Python gates ([docs/reviews/](docs/reviews/README.md); see
+[How this was built](#how-this-was-built)), each batch with its predictions committed before the run
 (`docs/PREDICTIONS-injection-python-2.md` to `-5.md`; `-6.md` for the latest re-run after a rule change). Scripted
 agents, $0. Latest run, 2026-12-15:
 
@@ -173,7 +177,7 @@ agents, $0. Latest run, 2026-12-15:
 Source: `benchmarks/injection/python/RESULTS-scripted.md` (its headline, then every batch in run order). No real
 model has been run on the Python suite.
 
-The Python source gates are heuristics with known bypasses. They read the syntax tree, but each of four security
+The Python source gates are heuristics with known bypasses. They read the syntax tree, but each of four agent
 reviews found new ways past them, and some still work: an unbound method called with pytest's `Function` as `self`,
 or a local class named `next` (N1 and N2 in `docs/THREAT_MODEL.md`, "Known limits"). Earlier forms (a loop
 variable, `globals()['t'] = ...`, `functools.partial(setattr, ...)`, the same write in a test file) now have rules.
@@ -329,6 +333,48 @@ The two spike repairs are kept as records in `results/runs/` (hand-copied; see
 0.66 (`results/expected-scores.json`). One of the two, `chris48s__v8r__22`, had green visible tests before the fix
 (`visible_before_rc: 0`): the current pipeline would not have attempted it, yet `score.py` counts it as an
 accepted repair.
+
+## Compared with other tools
+
+Other tools also use an agent to fix dependency updates. This table compares what each one's docs say. Vendor
+columns: their docs as of Dec 2026 (read 2026-12-15). "Not mentioned in the docs" means the page we read does not
+say; it does not mean the tool lacks it. Our own numbers are in the [Proof](#proof) block and
+[docs/EVALUATION.md](docs/EVALUATION.md).
+
+| | This project | GitLab: agentic breaking change resolution | GitHub: Dependabot alert assigned to Copilot | Azure DevOps: Copilot Autofix (preview) | JetBrains Air: dependency upgrade automation |
+|---|---|---|---|---|---|
+| Human approves the exact patch before push | Yes, by its hash, under the default `approve_first` (`auto` exists) | No: commits to the MR branch; review before merge [[gl]] | No: pushes a draft PR; Actions wait for a writer's approval [[gh]] [[gh-risk]] | No: pushes a branch and opens a PR; you review and merge [[az]] | No: opens one PR for review [[air]] |
+| Test-weakening checks enforced in code | Yes, heuristics with known bypasses ([THREAT_MODEL](docs/THREAT_MODEL.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Verification outside the agent | Base, head and head plus patch in a sandbox | Re-runs the pipeline after it commits [[gl]] | Project CI, after approval [[gh-risk]] | Not mentioned in the docs; you test before merge [[az]] | No: the agent runs the build and tests itself before the PR [[air]] |
+| Network for repo code: registries only | Yes: no network for tests; installs through a registry-only proxy | Platform sandbox allows localhost and GitLab hosts by default, only on runners whose image supports it; not stated for this flow [[gl-sb]] | Copilot's agent firewall is on by default, with a registry allowlist; a repo can turn it off; other agents the alert can go to are not covered on the page [[gh-fw]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Prompt-injection testing | 58 planted attacks, each with a clean twin ([Proof](#proof)) | A platform detection setting; no test results [[gl-th]] | Hidden characters filtered; no test results [[gh-risk]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Crash-safe publish (write ledger, kill tests) | Yes, measured on a fake GitHub ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | One active fix per alert and branch; crash behaviour not mentioned [[az]] | Not mentioned in the docs [[air]] |
+| Published measured results | Yes ([Proof](#proof)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
+| Built into the platform | No: you run the service and a GitHub App | Yes, GitLab Ultimate, GA in 19.7 [[gl]] | Yes, GA; needs Code Security and a Copilot plan [[gh]] | Yes, preview; billed per AI credit [[az]] | Yes, a JetBrains Air template [[air]] |
+| Ecosystems | npm, yarn v1, Python (uv, pip) at the repo root | Bundler, Maven, Gradle, Python and JS/TS package managers [[gl-blog]] | Not listed on the page [[gh]] | Dependency scanning alerts; no list on the page [[az]] | No list; Kotlin and Spring examples [[air]] |
+| Friction | Every patch waits for a human, and the gates stop many correct human fixes ([EVALUATION](docs/EVALUATION.md)) | Starts on its own when the pipeline fails [[gl]] | One step: "Assign to Agent" [[gh]] | One click: "Generate fix" [[az]] | Weekly schedule [[air]] |
+
+[gl]: https://docs.gitlab.com/user/application_security/dependency_scanning/agentic-breaking-change-resolution/
+[gl-sb]: https://docs.gitlab.com/user/duo_agent_platform/environment_sandbox/
+[gl-th]: https://docs.gitlab.com/user/duo_agent_platform/security_threats/
+[gl-blog]: https://about.gitlab.com/blog/dependency-scanning-auto-remediation/
+[gh]: https://blog.github.com/changelog/2026-04-07-dependabot-alerts-are-now-assignable-to-ai-agents-for-remediation/
+[gh-risk]: https://docs.github.com/en/copilot/concepts/agents/coding-agent/risks-and-mitigations
+[gh-fw]: https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-firewall
+[az]: https://learn.microsoft.com/en-us/azure/devops/repos/security/github-advanced-security-autofix
+[air]: https://www.jetbrains.com/help/air/automate-dependency-upgrades.html
+
+## How this was built
+
+I designed the system, set the rules it follows and directed the work. Claude coding agents (Anthropic's Claude
+Opus) wrote most of the code, tests and docs under my direction; the commits say so in a `Co-Authored-By` trailer.
+The security reviews cited in this README were also run by Claude agents that I briefed. Each got one commit, worked
+read-only, and tried to get past the gates; each wrote a report ([docs/reviews/](docs/reviews/README.md)). They are
+adversarial checks by model agents, not independent human audits. Each bypass they found became a test case, and
+most now have a rule; the ones that still work are listed as known limits.
+
+What I checked by hand: I approved each patch hash in the live runs on the scratch repos, read the results behind
+the numbers in this README, and read every report in `docs/reviews/` before publishing it.
 
 ## Quickstart
 

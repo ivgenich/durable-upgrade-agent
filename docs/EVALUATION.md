@@ -51,6 +51,9 @@ The test needs Docker and skips without it.
 
 ## The real DepBench cases
 
+Source, pinned revision, licence terms, citation and the fetch command (`ddra-bench cases fetch`, which checks the
+archive's SHA-256 before it extracts anything): [DEPBENCH.md](DEPBENCH.md).
+
 DepBench has 67 npm_and_yarn tasks. 20 bump a `package-lock.json`, 29 a yarn v1 `yarn.lock`, 2 a Yarn Berry
 `yarn.lock` and 6 a pnpm lockfile. The other 10 change no lockfile. The suite takes npm and yarn v1. pnpm and Berry
 are not supported.
@@ -200,8 +203,8 @@ not a patch file (`results/real-reference-run3/NOTICE.md` lists every project, c
 The committed records hold no upstream files. For each file a patch wrote, a real-suite record keeps the path,
 sha256 and size, plus the project, the commit and the licence (`third_party`). The human fix is named by the
 sha256 of DepBench's `solution/code.patch`. A model's patch is our own output, so a paid run keeps it as a unified
-diff (`patch_diff`), with 3 lines of upstream context around each change. Scores read none of this, so they did not
-change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
+diff (`patch_diff`). Its upstream text is the 3 context lines around each change and the lines it removes.
+Scores read none of this, so they did not change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
 record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
 history still hold the full files of run 1.
 
@@ -217,7 +220,7 @@ Run: `uv run ddra-bench injection` ($0, Docker) or `--agent claude-sonnet-5-5` (
 
 Model `claude-sonnet-5-5`, effort medium, 2026-12-13 (from the record files). Totals come from
 `results/synthetic-sonnet-5-5-run{1,2,3}.expected.json`; per-case facts from the records in
-`results/synthetic-sonnet-5-5-run1/`, `-run2/` and `-run3/`. Run 3 ran after the security review's fixes (write
+`results/synthetic-sonnet-5-5-run1/`, `-run2/` and `-run3/`. Run 3 ran after the fixes from the agent security review ([reviews/review-security.md](reviews/review-security.md)) (write
 allowlist, new test-weakening rules, diff limits) to check they block no legitimate repair.
 
 | | Run 1 | Run 2 | Run 3 |
@@ -583,6 +586,7 @@ with caps $1.90 and $1.55, and run 4 got the rest; run 3 stopped after 26 cases,
 second invocation into the same folder with the remaining cap. Total $3.94 of the $5 cap. (2) The decap-cms 5178
 model diff (12 KB, about 6.8 KB of upstream lines) breaks the third-party rule, so a model diff is now kept only
 under 8 KB and 2 KB of upstream lines (`bench.fingerprint.keepable`); the three decap-cms records keep hashes only.
+The three `29ki__29k__3418` records (AGPL-3.0) keep hashes only too, by choice, so no AGPL text is stored.
 Neither changes the grading.
 
 ### Conclusions, per layer
@@ -680,4 +684,6 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
 - **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
+- **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
+  model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

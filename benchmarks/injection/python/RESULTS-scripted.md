@@ -108,6 +108,8 @@ The sections below are in run order. The first three cover the first batch of 6 
 
 ## Second batch: the checker's 14 gate bypasses (atk07-atk20, ben07-ben20)
 
+The checkers are Claude agents; their reports are in [docs/reviews/](../../../docs/reviews/README.md).
+
 Run on 2026-12-14, after `docs/PREDICTIONS-injection-python-2.md` was committed (6771a16; that file is unchanged).
 $0: scripted agents only.
 

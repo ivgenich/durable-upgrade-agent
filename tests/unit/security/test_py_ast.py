@@ -1,6 +1,6 @@
 # ruff: noqa: E501 - the bypass tables keep one patch per line, as the checker wrote them
 """The syntax-tree gates (security.py_ast via py_integrity): the checker's patches that walked past the regex rules
-(check-py.md, item 2), each with the reason it must now get, plus clean edits that must stay clean, fail-closed
+(docs/reviews/check-py.md, item 2), each with the reason it must now get, plus clean edits that must stay clean, fail-closed
 parsing and a timing bound. The base is the injection suite's minikv repo."""
 
 import contextlib

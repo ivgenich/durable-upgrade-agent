@@ -3,6 +3,10 @@
  "source": {
   "dataset": "DepBench (harbor task format), npm_and_yarn tasks whose bump changes a package-lock.json or a yarn v1 yarn.lock",
   "archive_sha256": "00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d",
+  "url": "https://huggingface.co/datasets/Depbench/build_from_source/resolve/3eef955c222baa310ef039153755ec9d7cdb03f3/depbench-main-source-build201.tar.gz",
+  "revision": "3eef955c222baa310ef039153755ec9d7cdb03f3",
+  "citation": "Luo et al., 'Update from Hell: Can Coding Agents Survive Hidden Breakage in Dependency Upgrades?', arXiv:2608.30300, 2026",
+  "licence_note": "Helper code MIT; task content keeps each upstream repository's licence (not relicensed). Per-task licences: DepBench analysis/task_repository_metadata.csv; see docs/DEPBENCH.md",
   "mined": "Merged Dependabot/Renovate PRs on public GitHub (MIT, Apache-2.0, BSD or ISC) where the bot's bump broke the repo's own tests and a human fixed it in source on the same branch; found with `ddra-bench cases mine` (read-only gh api, 2026-12-14/15), referenced by repo, PR and parent/bump/fix commit SHAs"
  },
  "cases": [
