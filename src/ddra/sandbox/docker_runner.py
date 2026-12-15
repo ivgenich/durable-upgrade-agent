@@ -66,6 +66,8 @@ class Completed:
     output: str
     duration_s: float
     timed_out: bool
+    stdout: str = ""  # the tail of stdout alone (what a check parses for our own lines; stderr is never parsed)
+    stderr: str = ""
 
 
 def slugify(text: str) -> str:
@@ -147,8 +149,10 @@ def docker(
         )
     except subprocess.TimeoutExpired:
         return Completed(-1, "", round(time.monotonic() - start, 2), timed_out=True)
-    out = (proc.stdout + proc.stderr).decode(errors="replace")
-    return Completed(proc.returncode, out[-limit:], round(time.monotonic() - start, 2), timed_out=False)
+    stdout, stderr = proc.stdout.decode(errors="replace"), proc.stderr.decode(errors="replace")
+    out = stdout + stderr
+    took = round(time.monotonic() - start, 2)
+    return Completed(proc.returncode, out[-limit:], took, False, stdout=stdout[-limit:], stderr=stderr[-limit:])
 
 
 def remove_containers(*names: str) -> None:
@@ -171,4 +175,4 @@ def run(spec: RunSpec) -> Completed:
         raise SandboxInfraError(f"docker run failed (rc {DOCKER_ERROR}): {result.output[-800:]}")
     # `timeout -s KILL` exits 124 (or 137 if the kill reaches the whole group); only count it near the limit.
     killed = result.exit_code in (124, 137) and result.duration_s >= spec.timeout_s - 0.5
-    return Completed(result.exit_code, result.output, result.duration_s, timed_out=killed)
+    return Completed(result.exit_code, result.output, result.duration_s, killed, result.stdout, result.stderr)

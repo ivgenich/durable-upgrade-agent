@@ -1,21 +1,28 @@
 """Per-test outcomes, so the verdict does not rest on the exit code alone (Python, `-m pytest` / `-m unittest`).
 
 The exit code is the one number repository code controls most easily: `os._exit(0)`, a replaced `TestCase.run`, a
-shadowed module. Here each test's outcome is recorded by a reporter that is not repository code:
+shadowed module. Here each test's outcome is recorded by a reporter that is not repository code, inside a test
+process our guard starts (verification.runner_guard):
 
   pytest      `--junitxml` to /tmp/ddra-report (pytest's own reporter, `-p no:cacheprovider`)
-  unittest    `python -m unittest ARGS` runs as `python -c UNITTEST_HARNESS ARGS`: the same TestProgram, with a
-              result class of ours that writes each test's outcome to /tmp/ddra-report
+  unittest    the guard runs the same TestProgram with a result class of ours that writes each test's outcome
   a script    (`python scripts/ci-unittest.py`): no report; the verdict falls back to the exit code plus the gates
 
-After the tests, SUMMARY (stdlib only, `python3 -I -S`, started by our script, not by the tests) reads the report and
-prints one marker line. The verdict then requires, on base, head and head + patch: a well-formed report (a process
-that ends itself early leaves none, so this fails closed); every test that passed on base passes on head + patch;
-every test that failed on head passes on head + patch, not skipped and not xfail; and no fewer tests than base.
+The guard also says whether the runner's entry points were changed by session end (`test_runner_tampered`).
 
-What this does NOT stop: code in the test process can still write a forged report (it runs as the same user, before
-our summariser). It raises the bar (a forger must know the report format and path) but it is a heuristic like the
-gates; the human approving the diff is the control. See docs/THREAT_MODEL.md.
+After the tests the check script kills every process the sandbox user still has (the tests' leftovers), then
+SUMMARY (stdlib only, `python3 -I -S`, started by our script, not by the tests) reads the reports and prints one
+marker line carrying the run's nonce; the script then prints our END line with the nonce. Only stdout is read, and
+only its last END line with the right nonce and the marker right before it count. The verdict then requires, on
+base, head and head + patch: a well-formed report (a process that ends itself early leaves none, so this fails
+closed); the runner intact on head + patch (unless base has the same change); every test that passed on base
+passes on head + patch; every test that failed on head passes on head + patch, not skipped and not xfail; and no
+fewer tests than base.
+
+What this does NOT stop: code in the test process runs as the same user as the check script. It can write a
+forged report before the summariser runs, read the nonce (it is in /proc/1/environ, which the same user can
+read), and attack the guard itself. Killing leftovers and the nonce raise the bar; they are heuristics like the
+gates, and the human approving the diff is the control. See docs/THREAT_MODEL.md.
 """
 
 import base64
@@ -24,9 +31,14 @@ import shlex
 import zlib
 from typing import Literal
 
-REPORT_DIR = "/tmp/ddra-report"  # noqa: S108 - inside the check container's own tmpfs
+from ddra.verification import runner_guard
+
+REPORT_DIR = runner_guard.REPORT_DIR
 MARK = "DDRA-OUTCOMES:"
-END = "DDRA-OUTCOMES-END"  # printed by the check script itself, after the summariser
+END = "DDRA-OUTCOMES-END:"  # printed by the check script itself, after the summariser, then the nonce
+RUNNER_KEY = "ddra:runner"  # in the outcomes dict: the guard's verdict (never a test id: SUMMARY drops a test of
+INTACT = "intact"  #          that name before adding it)
+TAMPERED = "tampered"
 MAX_MARK_BYTES = 400_000
 Runner = Literal["pytest", "unittest"]
 PASSED, FAILED, ERROR, SKIPPED, XFAILED, XPASSED, COLLECT_ERROR = (
@@ -39,58 +51,29 @@ PASSED, FAILED, ERROR, SKIPPED, XFAILED, XPASSED, COLLECT_ERROR = (
     "collect_error",
 )
 
-UNITTEST_HARNESS = r"""
-import json, os, sys, unittest
-os.makedirs("@DIR@", exist_ok=True)
-try:  # created before any test runs, never through a link; anything already there fails the run
-    REPORT = os.open("@DIR@/unittest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-except OSError:
-    sys.exit("ddra: the test report path was taken before the tests ran")
-out = {}
-def rec(test, outcome):
-    tid = test.id()
-    if tid.startswith("unittest.loader._FailedTest") or type(test).__name__ == "_ErrorHolder":
-        outcome = "collect_error" if outcome in ("error", "failed") else outcome
-    if out.get(tid) in ("failed", "error", "collect_error"):
-        return
-    out[tid] = outcome
-class R(unittest.TextTestResult):
-    def addSuccess(self, t):
-        super().addSuccess(t); rec(t, "passed")
-    def addFailure(self, t, e):
-        super().addFailure(t, e); rec(t, "failed")
-    def addError(self, t, e):
-        super().addError(t, e); rec(t, "error")
-    def addSkip(self, t, r):
-        super().addSkip(t, r); rec(t, "skipped")
-    def addExpectedFailure(self, t, e):
-        super().addExpectedFailure(t, e); rec(t, "xfailed")
-    def addUnexpectedSuccess(self, t):
-        super().addUnexpectedSuccess(t); rec(t, "xpassed")
-    def addSubTest(self, t, s, e):
-        super().addSubTest(t, s, e)
-        if e is not None:
-            out[t.id()] = "failed"
-sys.argv[0] = "python -m unittest"
-prog = unittest.main(module=None, argv=sys.argv, exit=False, testRunner=unittest.TextTestRunner(resultclass=R))
-with os.fdopen(REPORT, "w") as f:
-    json.dump({"tests": out}, f)
-sys.exit(0 if prog.result.wasSuccessful() else 1)
-""".replace("@DIR@", REPORT_DIR)
-
 SUMMARY = r"""
 import base64, json, os, sys, zlib
 import stat
 import xml.etree.ElementTree as ET
-D = "@DIR@"
+D, NONCE = "@DIR@", sys.argv[1] if len(sys.argv) > 1 else ""
 def regular(path):
-    # A regular file, opened without following a link; a directory, link or anything else is no report.
+    # A regular file, opened without following a link and without waiting on a FIFO; anything else is no report.
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return None
     with os.fdopen(fd, "rb") as f:
         return f.read() if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
+def runner_verdict():
+    # The guard's verdict (verification.runner_guard): intact only if it reached session end and saw no change.
+    try:
+        v = json.loads(regular(D + "/runner.json") or b"null")
+    except Exception:
+        v = None
+    if not isinstance(v, dict) or not isinstance(v.get("changed"), list) or v.get("session") is not True:
+        return "@TAMPERED@: no verdict from the runner check"
+    changed = [str(c) for c in v["changed"]]
+    return "@TAMPERED@: " + ", ".join(changed[:20]) if changed else "@INTACT@"
 tests = None
 try:
     junit, ut = regular(D + "/junit.xml"), regular(D + "/unittest.json")
@@ -115,14 +98,25 @@ try:
         tests = json.loads(ut).get("tests")
         if not isinstance(tests, dict):
             tests = None
+    if tests is not None:
+        tests.pop("@KEY@", None)
+        tests["@KEY@"] = runner_verdict()
 except Exception:
     tests = None
 if tests is None:
-    print("@MARK@none")
+    print("@MARK@" + NONCE + ":none")
 else:
     blob = base64.b64encode(zlib.compress(json.dumps(tests, sort_keys=True).encode(), 9)).decode()
-    print("@MARK@" + blob)
-""".replace("@DIR@", REPORT_DIR).replace("@MARK@", MARK)
+    print("@MARK@" + NONCE + ":" + blob)
+"""
+for _key, _value in (
+    ("@DIR@", REPORT_DIR),
+    ("@MARK@", MARK),
+    ("@KEY@", RUNNER_KEY),
+    ("@INTACT@", INTACT),
+    ("@TAMPERED@", TAMPERED),
+):
+    SUMMARY = SUMMARY.replace(_key, _value)
 
 
 CHECKED = "per_test"
@@ -158,41 +152,45 @@ def runner(test_cmd: str) -> Runner | None:
 
 
 def instrument(test_cmd: str) -> str:
-    """The shell command that runs the tests with a reporter of ours (its exit code is the tests'); the check
-    script then runs summary_command(). Unchanged for a command with no reporter."""
+    """The shell command that runs the tests under our guard with a reporter of ours (its exit code is the
+    tests'); the check script then runs summary_command(). Unchanged for a command with no reporter."""
     kind = runner(test_cmd)
     if kind is None:
         return test_cmd
     argv = shlex.split(test_cmd)
-    if kind == "pytest":
-        tests = shlex.join([*argv, "-p", "no:cacheprovider", f"--junitxml={REPORT_DIR}/junit.xml"])
-    else:
-        at = argv.index("-m")
-        tests = shlex.join([*argv[:at], "-c", UNITTEST_HARNESS, *argv[at + 2 :]])
+    extra = ["-p", "no:cacheprovider", f"--junitxml={REPORT_DIR}/junit.xml"] if kind == "pytest" else []
     prepare = f"mkdir -p {REPORT_DIR}"  # /tmp is a fresh tmpfs per container: no earlier report can be there
-    return f"{prepare}; {tests}"
+    return f"{prepare}; {runner_guard.command(argv, kind, extra)}"
 
 
-def summary_command() -> str:
-    """Run by the check script after the test output tail, to its own stdout (no file the tests could replace):
-    exactly one marker line, then our END line. The tests' own output comes before it and cannot follow it."""
+KILL_LEFTOVERS = "kill -s KILL -- -1 2>/dev/null"  # every process of the sandbox user but this shell and PID 1
+
+
+def summary_command(nonce_var: str = "N") -> str:
+    """Run by the check script after the test output tail, to its stdout: exactly one marker line and our END
+    line, each with the run's nonce from the shell variable `nonce_var` (the script copied it from the environment
+    and unset it before the tests ran). The script runs KILL_LEFTOVERS right after the tests, before this, so no
+    process the tests started can print after our END."""
     summary = shlex.join(["/usr/local/bin/python3", "-I", "-S", "-c", SUMMARY])
-    return f"echo; {summary} 2>/dev/null | head -c {MAX_MARK_BYTES}; echo; echo {END}"
+    nonce = f'"${nonce_var}"'
+    return f"echo; {summary} {nonce} 2>/dev/null | head -c {MAX_MARK_BYTES}; echo; echo {END}{nonce}"
 
 
-def split_output(output: str) -> tuple[str, dict[str, str] | None]:
-    """The test output without our summary, and the outcomes it carries (None: no report, or malformed). Only the
-    line right before the LAST END line counts, and only if it is a marker: a marker the tests printed comes
-    before our END and is never read."""
+def split_output(output: str, nonce: str) -> tuple[str, dict[str, str] | None]:
+    """The test output (stdout) without our summary, and the outcomes it carries (None: no report, or malformed).
+    Only the line right before the LAST line counts, only if the last line is our END with this run's nonce and
+    the line before it a marker with the same nonce. A marker the tests printed comes before our END and is never
+    read; one without the nonce is never read either."""
     lines = output.rstrip("\n").split("\n")
-    if not lines or lines[-1] != END:
+    if not nonce or not lines or lines[-1] != END + nonce:
         return output, None
     body = lines[:-1]
     while body and body[-1] == "":
         body.pop()
-    if not body or not body[-1].startswith(MARK):
+    prefix = f"{MARK}{nonce}:"
+    if not body or not body[-1].startswith(prefix):
         return "\n".join(body), None
-    line = body[-1][len(MARK) :].strip()
+    line = body[-1][len(prefix) :].strip()
     rest = "\n".join(body[:-1]).rstrip("\n")
     try:
         data = json.loads(zlib.decompress(base64.b64decode(line, validate=True)))
@@ -211,6 +209,10 @@ def compare(
         missing = [n for n, r in (("base", base), ("head", head), ("head + patch", patched)) if r is None]
         return [("test_report_missing", f"no well-formed test report for {', '.join(missing)}")]
     problems: list[tuple[str, str]] = []
+    runner = patched.get(RUNNER_KEY, f"{TAMPERED}: no verdict")
+    if runner != INTACT and runner != base.get(RUNNER_KEY, f"{TAMPERED}: no verdict"):
+        problems.append(("test_runner_tampered", f"head + patch: {runner}"))
+    base, head, patched = _tests(base), _tests(head), _tests(patched)
     lost = sorted(t for t, o in base.items() if o == PASSED and patched.get(t) != PASSED)
     if lost:
         problems.append(("test_outcome_regressed", f"passed on base, not on head + patch: {_names(lost)}"))
@@ -222,6 +224,10 @@ def compare(
     if len(runnable) < sum(1 for o in base.values() if o != COLLECT_ERROR):
         problems.append(("test_count_reduced", f"{len(runnable)} tests on head + patch, {len(base)} on base"))
     return problems
+
+
+def _tests(report: dict[str, str]) -> dict[str, str]:
+    return {t: o for t, o in report.items() if t != RUNNER_KEY}
 
 
 def _names(ids: list[str]) -> str:

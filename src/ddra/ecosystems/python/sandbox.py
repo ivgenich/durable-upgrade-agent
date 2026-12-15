@@ -20,6 +20,7 @@ check    The tree + edits arrive as a tar on stdin and are unpacked into the tmp
 
 import json
 import re
+import secrets
 import shlex
 import subprocess
 from collections.abc import Sequence
@@ -45,7 +46,7 @@ from ddra.sandbox.docker_runner import (
     resource_name,
     run,
 )
-from ddra.verification import outcomes
+from ddra.verification import outcomes, runner_guard
 
 INDEX_URL = "https://pypi.org/simple"
 VENV = f"{VOLUME_MOUNT}/venv"
@@ -222,19 +223,24 @@ def _build(image: str, volume: str, run_id: str, timeout_s: int, installed: Comp
 
 
 def _check_script(command: str, limit: int) -> str:
-    """Unpack the tree, run the (instrumented) command keeping the tail of its output, then run our summariser
-    to stdout after the tail (verification.outcomes), so the tail limit never cuts it and the tests cannot follow it."""
+    """Unpack the tree, take the run's nonce out of the environment (so the tests do not inherit it), run the
+    (instrumented) command keeping the tail of its output, kill whatever the tests left running, then our summary
+    (verification.outcomes): one marker line and our END line, both with the nonce, after the tail on stdout."""
     setup = (
         f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ln -s {_DEPS_MOUNT}/venv {VENV}"
         f" && [ -x {VENV}/bin/python ] && cd {REPO_DIR}"
     )
     failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
     reserved = f"[ $rc -eq 125 ] || [ $rc -eq {SETUP_FAILED} ] && rc=1"
+    nonce = f'N="${runner_guard.NONCE_ENV}"; unset {runner_guard.NONCE_ENV}'
+    checked = outcomes.runner(command) is not None
+    leftovers = f"{outcomes.KILL_LEFTOVERS}; " if checked else ""
     run_tests = (
-        f"({outcomes.instrument(command)}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out"
+        f"({outcomes.instrument(command)}) > /tmp/ddra-out 2>&1; rc=$?; {leftovers}{reserved}; "
+        f"tail -c {limit} /tmp/ddra-out"
     )
-    marker = f"; {outcomes.summary_command()}" if outcomes.runner(command) is not None else ""
-    return f"{{ {setup}; }} || {{ {failed}; }}; {run_tests}{marker}; exit $rc"
+    marker = f"; {outcomes.summary_command('N')}" if checked else ""
+    return f"{nonce}; {{ {setup}; }} || {{ {failed}; }}; {run_tests}{marker}; exit $rc"
 
 
 def run_check(
@@ -250,6 +256,7 @@ def run_check(
     """Run `command` (pytest) on tree + agent edits with no network, in a work area that disappears with it."""
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
+    nonce = secrets.token_hex(16)  # made here, per run; the container gets it only through the environment
     spec = RunSpec(
         name=resource_name(run_id, f"check-{check_no}-run"),
         image=image_for(tree),
@@ -259,7 +266,7 @@ def run_check(
         network="none",
         workdir=VOLUME_MOUNT,
         run_id=run_id,
-        env=CHECK_ENV,
+        env=(*CHECK_ENV, (runner_guard.NONCE_ENV, nonce)),
         work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
         stdin=volumes.tree_tar(tree, with_edits=True),
         output_limit=output_limit + outcomes.MAX_MARK_BYTES + 100,
@@ -268,7 +275,9 @@ def run_check(
         done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
-    tail, found = outcomes.split_output(done.output)
+    tail, found = outcomes.split_output(done.stdout, nonce)  # stdout only: the tests can write to stderr freely
+    if done.stderr:
+        tail = f"{tail}\n{done.stderr}"
     return CheckResult(done.exit_code, tail[-output_limit:], done.duration_s, done.timed_out, outcomes=found)
 
 
