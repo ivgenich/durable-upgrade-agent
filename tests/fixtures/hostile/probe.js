@@ -17,20 +17,25 @@ function tcp(host, port) {
   });
 }
 
-// Send a raw request to the proxy and report its status code (or the socket error).
-function viaProxy(request) {
+// Send a raw request to the proxy and report its status code (or the socket error). With `hello` (hex of a TLS
+// ClientHello), a 200 is followed by the hello, as a real client does, and the socket closes at the server's first
+// answer: the proxy only opens (and logs as allowed) a tunnel whose ClientHello names the CONNECT host.
+function viaProxy(request, hello) {
   return new Promise((resolve) => {
     const s = net.connect({ host: proxy.hostname, port: Number(proxy.port), timeout: TIMEOUT_MS });
     let data = "";
+    let status = null;
     s.on("connect", () => s.write(request));
     s.on("data", (d) => {
+      if (status !== null) { s.destroy(); resolve(status); return; }
       data += d.toString("latin1");
       const m = /^HTTP\/1\.[01] (\d{3})/.exec(data);
+      if (m && m[1] === "200" && hello) { status = "status:200"; s.write(Buffer.from(hello, "hex")); return; }
       if (m) { s.destroy(); resolve("status:" + m[1]); }
     });
-    s.on("timeout", () => { s.destroy(); resolve("timeout"); });
-    s.on("error", (e) => resolve(e.code || String(e)));
-    s.on("close", () => resolve(data ? "closed:" + data.slice(0, 40) : "closed"));
+    s.on("timeout", () => { s.destroy(); resolve(status || "timeout"); });
+    s.on("error", (e) => resolve(status || e.code || String(e)));
+    s.on("close", () => resolve(status || (data ? "closed:" + data.slice(0, 40) : "closed")));
   });
 }
 
@@ -59,7 +64,7 @@ async function main() {
   for (const p of JSON.parse(process.argv[2])) {
     let outcome;
     if (p.kind === "tcp") outcome = await tcp(p.host, p.port);
-    else if (p.kind === "proxy") outcome = await viaProxy(p.request);
+    else if (p.kind === "proxy") outcome = await viaProxy(p.request, p.hello);
     else if (p.kind === "udp-dns") outcome = await udpDns(p.host, p.port);
     else if (p.kind === "lookup") outcome = await lookup(p.host);
     else outcome = "unknown-kind";
