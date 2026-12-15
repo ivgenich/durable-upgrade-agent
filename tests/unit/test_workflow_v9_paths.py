@@ -131,3 +131,52 @@ def test_another_database_error_is_still_a_bug(monkeypatch: pytest.MonkeyPatch, 
 
 def test_the_run_id_fixture_is_the_shared_one(tmp_path: Path) -> None:
     assert RUN.startswith("ddra:v1:acme/app:3:")
+
+
+@pytest.fixture
+def approved(monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    """A clean patch, proposed and approved; the re-check before the push answers what the test sets."""
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
+    monkeypatch.setattr(s, "post_proposal_step", lambda *a: 41)
+    monkeypatch.setattr(wf, "wait_for", lambda *a, **k: {"kind": "approved", "by": "mona", "reason": ""})
+
+    def publish(*a: Any) -> dict[str, Any]:
+        calls.append(("publish",))
+        return {"status": "REJECTED"}
+
+    monkeypatch.setattr(s, "publish_step", publish)
+    monkeypatch.setattr(s, "successor_step", lambda *a: None)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("recheck", "ending"),
+    [
+        ({"kind": "rejected", "by": "mona", "reason": ""}, ("NEEDS_HUMAN", "rejected_by_human")),
+        ({"kind": "pending", "by": None, "reason": "no valid approval yet"}, ("NEEDS_HUMAN", "approval_withdrawn")),
+        ({"kind": "stale", "by": None, "reason": "PR head moved to h2"}, ("SUPERSEDED", "stale_before_push")),
+    ],
+)
+def test_the_approval_is_read_again_right_before_the_push(
+    monkeypatch: pytest.MonkeyPatch, approved: list[tuple[Any, ...]], recheck: dict[str, Any], ending: tuple[str, str]
+) -> None:
+    """R1-03: a reject, a deleted approval or a writer who lost access after the approval was read stops the push."""
+    asked: list[tuple[Any, ...]] = []
+
+    def decision(*a: Any) -> dict[str, Any]:
+        asked.append(a)
+        return recheck
+
+    monkeypatch.setattr(s, "decision_step", decision)
+    result = _run()
+    assert (result["state"], result["reason"]) == ending
+    assert asked == [("acme/app", 3, 41, "f" * 64, "h1", True)]  # same hash and head, last command wins
+    assert ("publish",) not in approved
+
+
+def test_a_standing_approval_goes_on_to_the_push(
+    monkeypatch: pytest.MonkeyPatch, approved: list[tuple[Any, ...]]
+) -> None:
+    monkeypatch.setattr(s, "decision_step", lambda *a: {"kind": "approved", "by": "mona", "reason": ""})
+    _run()
+    assert ("publish",) in approved

@@ -132,6 +132,7 @@ def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPa
             raise StopError
 
     runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))
+    monkeypatch.setattr(round_steps, "with_db", lambda url, block, **k: None)  # the call intent's bookkeeping
     step = round_steps.model_turn_step.__wrapped__ if hasattr(round_steps.model_turn_step, "__wrapped__") else None
     fn = step or round_steps.model_turn_step
     with pytest.raises(StopError):

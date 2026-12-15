@@ -57,7 +57,10 @@ def post_proposal_step(
 @DBOS.step()
 @traced
 @transient_retry
-def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: str) -> dict[str, Any]:
+def decision_step(
+    repo: str, pr: int, comment_id: int, patch_sha256: str, head: str, last_wins: bool = False
+) -> dict[str, Any]:
+    """`last_wins`: the re-check right before the push (approval.decision)."""
     d = decision.find_decision(
         runtime.current().github(repo),
         repo,
@@ -65,6 +68,7 @@ def decision_step(repo: str, pr: int, comment_id: int, patch_sha256: str, head: 
         proposal_comment_id=comment_id,
         patch_sha256=patch_sha256,
         expected_head=head,
+        last_wins=last_wins,
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}

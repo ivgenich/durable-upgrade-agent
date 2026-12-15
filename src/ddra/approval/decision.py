@@ -2,7 +2,9 @@
 
 An approval counts only if it names the current patch hash (12+ hex prefix), comes from a human with
 admin/maintain/write access, is posted after the proposal comment, and the PR head is still the head
-the patch was built on. The first valid command after the proposal decides.
+the patch was built on. The first valid command after the proposal decides. With `last_wins` (the re-check just
+before the push, R1-03) the last valid command decides instead, so a `/ddra reject` after an approval stops the push,
+and an approval whose comment was deleted, or whose writer lost write access, no longer counts.
 """
 
 import re
@@ -57,7 +59,14 @@ def _command(body: str, patch_sha256: str) -> tuple[Kind, str] | None:
 
 
 def find_decision(
-    gh: GitHubClient, repo: str, pr: int, *, proposal_comment_id: int, patch_sha256: str, expected_head: str
+    gh: GitHubClient,
+    repo: str,
+    pr: int,
+    *,
+    proposal_comment_id: int,
+    patch_sha256: str,
+    expected_head: str,
+    last_wins: bool = False,
 ) -> Decision:
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = str(pull["head"]["sha"])
@@ -73,6 +82,7 @@ def find_decision(
         return Decision("stale", reason="proposal comment missing or no longer names this patch")
     ignored: list[str] = []
     writers: dict[str, bool] = {}
+    decided: Decision | None = None
     for comment in comments:
         parsed = _command(str(comment.get("body", "")), patch_sha256)
         if parsed is None or comment is proposal:
@@ -87,8 +97,10 @@ def find_decision(
         if kind == "pending" or why:
             ignored.append(f"comment {comment['id']} by {who}: {why}")
             continue
-        return Decision(kind, by=who, reason=f"comment {comment['id']}", ignored=tuple(ignored))
-    return Decision("pending", reason="no valid approval yet", ignored=tuple(ignored))
+        decided = Decision(kind, by=who, reason=f"comment {comment['id']}", ignored=tuple(ignored))
+        if not last_wins:
+            return decided
+    return decided or Decision("pending", reason="no valid approval yet", ignored=tuple(ignored))
 
 
 def _writer(cache: dict[str, bool], gh: Any, repo: str, who: str) -> bool:

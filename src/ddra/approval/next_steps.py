@@ -27,6 +27,7 @@ NEXT_STEP: dict[str, str] = {
     "review_timeout": "Nobody reviewed the PR within 14 days: review it and merge it, or close it.",
     # ended before or during the push
     "approval_timeout": f"Nobody approved the patch within 7 days: {_NEW_RUN}, then approve the new proposal.",
+    "approval_withdrawn": f"The approval no longer counted just before the push: {_NEW_RUN}, then approve again.",
     "rejected_by_human": f"A maintainer rejected the patch: fix the PR by hand, or {_NEW_RUN}.",
     "proposal_missing": "The proposal comment was deleted or changed: reopen the PR to get a new run.",
     "pr_closed": "The PR was closed: reopen it to get a new run.",

@@ -309,6 +309,18 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
 
     if (blocked := _publish_blocker(repo, number)) is not None:
         return _end(run_id, *blocked)
+    if policy == "approve_first":
+        # R1-03: read the decision again right before the push: same hash, a writer now, the PR head unchanged, and
+        # no later reject. Only before the first write: a retry after an unclear write reconciles the same bytes.
+        again = durable_retry.github(
+            lambda: s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True)
+        )
+        if again["kind"] == "rejected":
+            return _end(run_id, State.NEEDS_HUMAN, "rejected_by_human", by=again["by"])
+        if again["kind"] == "stale":
+            return _stale(run_id, repo, number, again["reason"])
+        if again["kind"] != "approved":
+            return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn", detail=again["reason"])
     seen["publishing"] = True  # from here a commit may land: a "not pushed" hand-over could be false
     s.transition_step(run_id, State.PUBLISHING.value)
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")

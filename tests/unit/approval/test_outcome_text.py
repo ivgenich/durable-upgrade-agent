@@ -156,7 +156,7 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert {"requirements_encoding", "foreign_attribute_write", "bump_outside_test_env"} <= codes
     assert {"test_report_missing", "test_runner_tampered", "test_count_reduced"} <= codes
     assert {"empty_catch_added", "still_failing", "base_already_red", "yarnrc_changed"} <= codes
-    assert len(codes) == 105  # 37 workflow and error endings + 58 gate reasons + 5 verdicts + 5 outcome-check codes
+    assert len(codes) == 106  # 38 workflow and error endings + 58 gate reasons + 5 verdicts + 5 outcome-check codes
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 
