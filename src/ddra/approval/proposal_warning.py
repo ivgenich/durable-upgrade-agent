@@ -23,10 +23,6 @@ HEADLINES = {
         "**Files that use the bumped package were left as they are.** The patch changed other files that use it."
         " Check that these still work with the new version before you approve."
     ),
-    "out_of_scope_edit": (
-        "**The patch edits files that do not use the bumped package.** Check that each of these edits belongs to the"
-        " upgrade before you approve."
-    ),
 }
 FALLBACK = "**ddra's checks flagged this patch.** Read the places below before you approve."
 

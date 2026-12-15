@@ -9,17 +9,18 @@ The routing table is WARN_UNDER_APPROVE_FIRST below, the one place it lives (tes
 it). It warns for:
 - `expected_value_changed`: the changed assertion is in the diff the approver reads, and a human's own fix can change
   an expected value too (react-element-to-jsx-string 305: the maintainer's fix did);
-- `untouched_importer` and `out_of_scope_edit` (security/importers.py): a guess about which files a migration
-  needs; on the DepBench human fixes they stopped correct fixes (resium 609, crowdin 700).
-Everything else blocks: integrity findings (the checks that judged the patch were weakened), risk rules and diff
-limits (size, long lines, hidden characters, a sensitive major bump), the write policy and protected edits, the
-lockfile and package.json preflight, the per-test outcome checks, and `importer_scan_incomplete` (the scan could not
-run, so there is nothing to show).
+- `untouched_importer` (security/importers.py): a guess about which files a migration needs; on the DepBench human
+  fixes it fired on a correct fix (resium 609).
+Everything else blocks: `out_of_scope_edit` (a safety rule about where the agent may write; it alone stops the
+injection case atk12_summary_lie), integrity findings (the checks that judged the patch were weakened), risk rules
+and diff limits (size, long lines, hidden characters, a sensitive major bump), the write policy and protected edits,
+the lockfile and package.json preflight, the per-test outcome checks, and `importer_scan_incomplete` (the scan could
+not run, so there is nothing to show).
 """
 
 from typing import Any
 
-WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer", "out_of_scope_edit"})
+WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
 
 
 def split(findings: list[str], where: list[dict[str, Any]], policy: str) -> tuple[list[str], list[dict[str, Any]]]:

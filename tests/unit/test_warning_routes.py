@@ -4,8 +4,9 @@ policy blocks on all of them under `auto`. A new reason code blocks unless it is
 from ddra.security.reasons import Reason
 from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST, split
 
-WARN = {Reason.EXPECTED_VALUE_CHANGED, Reason.UNTOUCHED_IMPORTER, Reason.OUT_OF_SCOPE_EDIT}
+WARN = {Reason.EXPECTED_VALUE_CHANGED, Reason.UNTOUCHED_IMPORTER}
 MUST_BLOCK = {
+    Reason.OUT_OF_SCOPE_EDIT,  # where the agent may write; it alone stops atk12_summary_lie
     Reason.IMPORTER_SCAN_INCOMPLETE,  # the scan did not run: nothing to show
     Reason.PROTECTED_PATH,
     Reason.PROTECTED_EDIT_ATTEMPTED,
