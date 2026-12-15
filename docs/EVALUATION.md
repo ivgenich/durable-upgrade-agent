@@ -272,22 +272,24 @@ The kill tests run the service in a child process, make it SIGKILL itself at a n
 | `tests/faults/test_round_kill.py` | no kill, `round.after_first_check`, `round.before_usage_recorded`, `round.after_model_call` | Same patch, and the usage rows per paid call (below) |
 | `tests/faults/test_pr_kill.py` | no kill, `pr.after_proposal_post`, `publish.after_write_before_ledger`, `pr.waiting_ci`, `pr.after_outcome_edit` | 1 commit, 1 comment, 1 outcome edit, ends `APPROVED_AWAITING_HUMAN_MERGE` |
 
-That is 13 test cases. **Duplicates are counted from the fake GitHub's own write journal**
+That is 13 test cases, plus a 14th in `test_round_kill.py`: a paid call killed before its usage row, which both
+caps must still count (`test_a_call_killed_before_its_usage_row_stays_on_both_caps`). **Duplicates are counted from the fake GitHub's own write journal**
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
-- **Local, 5 repeats: 65 of 65 passed (13 cases x 5: 55 killed runs, 10 no-kill controls), 0 failures, 0 duplicate
-  commits or comments.** Source:
-  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
-  next-step fixes; the code is now `ddra-9`, and the matrix has not been re-run on it) and
+- **Local, 5 repeats: 70 of 70 passed (14 cases x 5: 60 killed runs, 10 no-kill controls), 0 failures; 0 duplicate
+  commits or comments observed in the 40 killed runs that can write to GitHub (95% upper bound 0.09).** Source:
+  `results/kill-matrix-5x-local.xml` (JUnit XML, run on `ddra-9`, commit `7ee22f3`; a later change to the model
+  step's timeout path came after it and no kill point covers it, so the matrix is to be re-run on the merged head) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
   not recorded): the restart pays turn 1 again, 5 paid calls, 5 rows. `round.before_usage_recorded` (paid, no row
-  yet): the restart pays turn 1 again, 5 paid calls, 4 rows. That last call is the one spend the service cannot
-  count: one uncounted call per kill, not one in total.
+  yet): the restart pays turn 1 again, 5 paid calls, 4 rows plus 1 call intent left unsettled. That call stays
+  counted at its reservation on both the run and the daily cap (`storage/call_intents.py`), so both books are at
+  least the real spend.
 - **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
-  (`DDRA_KILL_REPEATS=25`, 325 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
+  (`DDRA_KILL_REPEATS=25`, 350 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
   GitHub's own write log, with the recovery times below). Each push also runs them once in `.github/workflows/ci.yml`.
 
 ### Recovery time
@@ -310,33 +312,32 @@ Measured in the same 5-repeat run (`recovery` in `results/kill-matrix-5x-local.s
 
 | Kill point | Settled means | Recovery latency, median / P95 (s) | End-to-end, median / P95 (s) | n |
 |---|---|---|---|---|
-| `publisher:publish.after_intent` | commit ledger row `CONFIRMED` | – | 0.17 / 0.19 | 5 |
-| `publisher:publish.before_write` | commit ledger row `CONFIRMED` | – | 0.17 / 0.18 | 5 |
-| `publisher:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.17 | 5 |
+| `publisher:publish.after_intent` | commit ledger row `CONFIRMED` | – | 0.19 / 0.23 | 5 |
+| `publisher:publish.before_write` | commit ledger row `CONFIRMED` | – | 0.18 / 0.20 | 5 |
+| `publisher:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.21 | 5 |
 | `publisher:publish.response_hang` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.19 | 5 |
-| `round:round.after_first_check` | the round's next state: turn 1's model step recorded by DBOS | 2.27 / 2.27 | 2.29 / 2.29 | 5 |
-| `round:round.before_usage_recorded` | the round's next state: turn 1's model step recorded by DBOS | 2.24 / 2.36 | 2.24 / 2.36 | 5 |
-| `round:round.after_model_call` | the round's next state: turn 1's model step recorded by DBOS | 2.28 / 2.74 | 2.28 / 2.74 | 5 |
-| `pr:pr.after_proposal_post` | proposal post reconciled (found by its marker), `post_proposal_step` recorded by DBOS | 2.90 / 3.15 | 2.90 / 3.15 | 5 |
-| `pr:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` | 2.95 / 5.62 | 2.95 / 5.60 | 5 |
-| `pr:pr.waiting_ci` | the run's next state: transition to `AWAITING_REVIEW` in `audit_events` | 2.92 / 3.55 | 2.96 / 3.58 | 5 |
-| `pr:pr.after_outcome_edit` | outcome-edit ledger row (`<run_id>:outcome`) `CONFIRMED` | 2.91 / 3.35 | 2.91 / 3.34 | 5 |
-| **All** | | 2.77 / 3.91 (n = 35) | 2.28 / 3.58 (n = 55) | |
+| `round:round.after_first_check` | the round's next state: turn 1's model step recorded by DBOS | 2.35 / 2.50 | 2.39 / 2.61 | 5 |
+| `round:round.before_usage_recorded` | the round's next state: turn 1's model step recorded by DBOS | 2.31 / 2.48 | 2.31 / 2.48 | 5 |
+| `round:round.after_model_call` | the round's next state: turn 1's model step recorded by DBOS | 2.33 / 2.77 | 2.33 / 2.77 | 5 |
+| `pr:pr.after_proposal_post` | proposal post reconciled (found by its marker), `post_proposal_step` recorded by DBOS | 3.14 / 3.71 | 3.14 / 3.71 | 5 |
+| `pr:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` | 3.31 / 3.37 | 3.30 / 3.36 | 5 |
+| `pr:pr.waiting_ci` | the run's next state: transition to `AWAITING_REVIEW` in `audit_events` | 3.17 / 4.01 | 3.20 / 4.05 | 5 |
+| `pr:pr.after_outcome_edit` | outcome-edit ledger row (`<run_id>:outcome`) `CONFIRMED` | 3.45 / 3.53 | 3.45 / 3.53 | 5 |
+| **All** | | 2.79 / 3.71 (n = 35) | 2.33 / 3.53 (n = 55) | |
 
 Every number here is in the summary: per kill point (`recovery.kill_points`), pooled per kind (`recovery.groups`:
 publisher, round, pr), overall, and the gap between the two measures (`recovery.settle_after_first_step_s`). The
 raw rows, one per kill test, are `results/kill-matrix-5x-local.times.jsonl`.
 
 What the numbers say: almost all of the 2 to 3 s is the restarted process starting up. The publisher restarts, which
-do not start DBOS, settle in under 0.2 s; DBOS start-up was not timed on its own, so we do not split it further. Once
-the process runs, the interrupted action settles within 0.040 s of its first new step, because each kill
+do not start DBOS, settle in about 0.2 s; DBOS start-up was not timed on its own, so we do not split it further. Once
+the process runs, the interrupted action settles within 0.12 s of its first new step (largest 0.115 s), because each kill
 point resumes at the step it interrupted. For the two whole-PR kill points that settle on a ledger row,
 `pr:publish.after_write_before_ledger` and `pr:pr.after_outcome_edit`, the row is confirmed inside that first step,
-before DBOS records the step as done, so end-to-end is a few ms below latency (by up to 0.013 s, the summary's `min`). The
-whole-PR kills are slower than the round kills by about 0.6 s, and one `pr:publish.after_write_before_ledger` restart
-took 5.6 s (it sets that point's P95); neither is traced. A candidate is the up-to-5 s wait for the killed process's
+before DBOS records the step as done, so end-to-end can be a few ms below latency (by up to 0.007 s, the summary's
+`min`). The whole-PR kills are slower than the round kills by about 0.9 s; this is not traced. A candidate is the up-to-5 s wait for the killed process's
 executor slot (`TAKEOVER_GRACE_S` in `src/ddra/workflows/dbos_setup.py`), not confirmed. The nightly job reports the
-same numbers over 25 repeats on a shared runner.
+same measures over 25 repeats on a shared runner.
 
 ## The live scratch-repo run
 
@@ -629,12 +630,13 @@ The tables above use the gates as they ran at the time of each run. After the re
 were made because of these cases:
 
 - **The importer check was narrowed.** An untouched file that imports the bumped package now needs a human look only
-  if it still uses something the patch removed from the importers it fixed: an identifier gone from a fixed file,
-  or a way of importing the package that a fixed file no longer uses. A non-test file that a fixed importer imports
+  if it still uses something the patch removed from the importers it fixed: a name of the package's API gone from a
+  fixed file, or a way of importing the package that a fixed file no longer uses (including `require('x').default`
+  and a move to a subpath). Under `approve_first` it is a warning in the proposal; under `auto` it blocks. A non-test file that a fixed importer imports
   directly is now in scope, so editing it is no longer `out_of_scope_edit`.
 - **A new integrity rule, `expected_value_changed`.** A patch that keeps the actual side of an existing test
   assertion and changes its literal expected value is flagged (npm and Python test files). Since workflow version ddra-9 it blocks
-  under `auto` only; under `approve_first` it is a warning at the top of the proposal. The table below counts it as
+  under `auto` only; under `approve_first` it is a warning above the patch hash in the proposal. The table below counts it as
   a block, as under `auto`: under `approve_first` the three 305 patches reach the approver with that warning.
 
 `uv run ddra-bench ablate --mode today` re-runs today's static gates on the same stored patches at $0 and writes
@@ -672,34 +674,58 @@ Human fixes (each real case's own fix through the static gates; the tests are no
 |---|---|---|
 | Human fixes stopped by a static gate | 10/30 (0.19–0.51) | 4/30 (0.05–0.30) |
 
-The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_large` and `untouched_importer`),
+The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_large`),
 crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per
 case in `results/ablation/inputs/human-fixes-static-75498e7.json` (the same call, run on that commit's code).
 
-**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026). The old rule flagged
-every untouched importer, so it caught these; the new one does not:
-- the fixed file switched to `require('x').default` (CJS to ESM interop);
-- the import moved to a subpath (`x` to `x/legacy`);
-- the call became async (`await fmt(x)`), or a new required option or swapped arguments;
-- a shim that keeps the old name in the fixed file, or the name used only inside a string (`fmt['oldFormat']`).
+**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026, then partly fixed).
+It now catches a fixed file that switched to `require('x').default` (or `import()` with `.default`), an import
+moved to a subpath (`x` to `x/legacy`), and a removed name read as `x['name']`. Removed names count only if they are
+the package's API, so a dropped local variable no longer flags an untouched file. Still not caught:
+- an added `await` or swapped arguments: from text alone they cannot be told from correct code (`.then`, a returned
+  promise, `Promise.all`, a style-only `return await`);
+- a new required option, and a shim that keeps the old name in the fixed file.
 
-It also has a false positive: any identifier counts, not only the package's API. If the fixed file drops a local
-variable name that the untouched file also uses, the untouched file is flagged. The rule reads one hop of relative
-imports.
+False positive left: if the fix drops an unused named import, an untouched file that uses that name is flagged. The
+rule reads one hop of relative imports.
 
-**What `expected_value_changed` misses.** It catches the observed move only. One token evades it:
-- wrapping the actual side (`expect(String(f()))`), changing the matcher (`toBe('x')` to `toEqual('y')` or
-  `toMatch(/y/)`), adding `.not`, or `assert.strictEqual` to `assert.equal`;
-- chai (`expect(x).to.equal`, `should`), a `const want` variable, a helper that wraps the assertion;
-- table rows in `it.each` or `pytest.mark.parametrize`;
-- Python `'y' == f()` (reversed) and `pytest.approx(...)`;
-- snapshot files (`.snap`).
+**What `expected_value_changed` misses.** Each assertion is keyed on what it checks, with trivial wrappers removed,
+and the old and new assertions are paired per site, so an old value still asserted elsewhere in the file does not
+hide a change. It catches a wrapped actual side, a looser or negated matcher, `assert.strictEqual` to
+`assert.equal`, chai, Python's reversed `'y' == f()`, `pytest.approx`, and a changed, deleted or replaced row in an
+`.each` or `parametrize` table whose last column is named as the expected value. It still misses:
+- the old assertion kept in a function that never runs, with the new one in the test;
+- an expected value held in a variable (`const want = ...`);
+- a helper that wraps the assertion;
+- snapshot files (`.snap`), which the agent's write policy refuses.
+
+Under `approve_first` a miss means no warning at all.
 
 Its false positives: the human's own test changes (the hidden tests) would trip it in 4 of the DepBench tasks
 (KnpLabs 209, react-element-to-jsx-string 305, decap-cms 5178, stylelint_d 709). In 305 the human also changed an
-expected value. It also flags a quote-style change (`'x'` to `"x"`), `1000` to `1_000`, a second test with the same
-actual side and another value, and a real change of expected output after the dependency changed its format (by
+expected value. Same-value rewrites (quote style, `1000` to `1_000`) no longer fire. It flags a second test with the
+same actual side and another value, and a real change of expected output after the dependency changed its format (by
 design: a human looks).
+
+### Signals checked and not built
+
+Three more signals were measured at $0 on the stored patches, to see whether any could catch the 7 wrong patches
+still accepted (details: [results/signals/README.md](../results/signals/README.md)). All of it is in-sample. Only 77
+of the 172 model patches keep a body (real runs 1 to 4 and the LangGraph run); the rest keep hashes only, so they
+could not be measured. Groups are from Sonnet runs 2 to 4; the 3 runs repeat the same cases.
+
+- **Changed-lines coverage by the visible tests.** A patch is flagged when the visible tests never run one of its
+  changed lines. It flagged 0 of 21 measurable correct accepted patches (13 more could not be measured) and 2 of 6
+  measurable wrong ones, both stylelint_d 185, one line each. It also flagged 8 of 20 human fixes. The 2 it caught
+  are the same kind of behavioural mismatch as the 4 it missed, so the catch is luck. Not built as a gate. It is a
+  candidate for a later warning ("the visible tests never run lines X to Y of this change"), never a block.
+- **Release-notes match.** Only 2 of the 28 bumped packages ship a changelog in their tarball (terser, and axios,
+  which has no entry for the version), so there were no notes for 26 of 28 offline. Not built; it would need release
+  notes from the network.
+- **Run agreement.** Three paid runs of the same case are compared line by line (mean Jaccard below 0.5 is
+  flagged). It flagged 3 of 6 wrong patches (1 of 2 cases) and 3 of 32 correct accepted ones (1 of 11 cases). It
+  needs 3 paid runs per PR, and on the cases that matter it measures wording, not correctness: stylelint_d 709
+  agrees across runs and is wrong. Not built.
 
 ### Threats to validity
 
@@ -770,9 +796,9 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   and importer checks. It does not run preflight, the base/head/head+patch verification, the proposal or publishing.
 - **Kill tests use a fake GitHub.** The fake models the behaviour we measured (HTTP 200 errors, `STALE_DATA`,
   duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 6 kills across 5 PRs (0 duplicate commits).
-- **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
-  it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded: one
-  uncounted call per kill.
+- **A kill after a model call pays twice.** Both calls are counted: after the usage row by two rows, and between
+  the paid call and its row (`round.before_usage_recorded`) by the call intent left unsettled. A kill after the
+  intent is marked and before the request leaves counts a call that was never sent.
 - **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the

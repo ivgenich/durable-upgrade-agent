@@ -7,8 +7,8 @@ one commit. Almost every call that touches the outside world is a recorded step 
 idempotent rebuilds of the work folders, below), so a killed process picks up where it stopped. Durable steps
 alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
 ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
-commits or comments in 65 runs against a fake GitHub (55 killed and restarted, 10 no-kill controls; 13 cases, 11 kill points; recorded on `ddra-6`, the code
-is now `ddra-9`). It has no merge call.
+commits or comments observed in 70 runs against a fake GitHub (60 killed and restarted, 10 no-kill controls; 14 cases,
+11 kill points; recorded on `ddra-9`, before a later change to the model step's timeout path). It has no merge call.
 
 Terms used below:
 - **DBOS**: a Python library that stores workflow progress in Postgres. A *workflow* is a function DBOS can resume.
@@ -43,8 +43,8 @@ Terms used below:
 | Agent loop | Call the model, run its tool calls on the canonical tree, stop on limits. | `src/ddra/agent/loop.py`, `tool_executor.py`, `budget.py`, `prompt.py` |
 | Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
 | Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
-| Path policy | Write allowlist: JS/TS source and tests only (`.py` and `.pyi` in a Python project), outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py`, `src/ddra/ecosystems/python/paths.py` |
-| Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install by the tree in one place (`checks.install` / `run_check`): a Python tree goes to `ecosystems/python/sandbox.py` (uv or pip), a JavaScript tree to `installers.for_tree` (npm or yarn v1). Every call, Python included, runs inside Docker-on-demand (`docker_host.ensure_docker` / `sandbox_call`, with the configured `runtime()`). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `docker_host.py`, `volumes.py`, `resources.py`, `src/ddra/ecosystems/python/sandbox.py` |
+| Path policy | Write allowlist: JS/TS source and tests only (`.py` and `.pyi` in a Python project), outside protected and hidden folders, never tool config files. | `src/ddra/core/path_policy.py`, `src/ddra/ecosystems/python/paths.py` |
+| Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install by the tree in one place (`checks.install` / `run_check`): a Python tree goes to `sandbox/python_sandbox.py` (uv or pip), a JavaScript tree to `installers.for_tree` (npm or yarn v1). Every call, Python included, runs inside Docker-on-demand (`docker_host.ensure_docker` / `sandbox_call`, with the configured `runtime()`). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `docker_host.py`, `volumes.py`, `resources.py`, `python_sandbox.py` |
 | Paths and images | Local work folder (`DDRA_WORK_DIR`, default `./.cache`) and the Node image name. | `src/ddra/core/paths.py`, `src/ddra/core/images.py` |
 | Sandbox sweep | At start-up, remove Docker leftovers of dead runs, never of a run in flight. | `src/ddra/sandbox/sweep.py` |
 | Preflight | Which installer the project needs (npm or yarn v1, from the root lockfiles; anything else goes to a human), which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc`, `.yarnrc` or `.yarnrc.yml` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/lockfiles.py`, `lockfile_kind.py`, `bumps.py`, `yarn_bumps.py`, `npm_names.py`, `lockfile_diff.py`, `yarn_lock.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
@@ -150,9 +150,10 @@ the work-folder rebuilds in replay rule 3:
 | `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
 | `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
 | `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
+| `intent_step` | The call intent: the reserved worst case held on the books from before the paid call until its usage row (`storage/call_intents.py`). |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
-| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicate commits or comments in 55 kills (65 runs with 10 no-kill controls). |
+| `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicate commits or comments observed in 60 kills (70 runs with 10 no-kill controls). |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
 | `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
 
@@ -168,15 +169,18 @@ the work-folder rebuilds in replay rule 3:
 4. A step killed after its side effect but before DBOS saved its result runs again (at least once). So each
    step with a side effect must be safe to repeat: state changes to the current state are a no-op; GitHub writes
    use the rules below. A model call cannot be undone, so it is counted instead: each paid call gets its own usage
-   row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. The gap: a call
-   paid but killed before its row is written is paid again on replay and only the second is counted: one uncounted
-   call per kill, not one in total (`tests/faults/test_round_kill.py`, `round.before_usage_recorded`). A hard exit
-   (rule 7) ends every workflow in flight, so each one then inside a paid call adds one such call.
+   row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. Before each paid call
+   an `intent_step` records a call intent at the call's reserved worst case (`storage/call_intents.py`). A call
+   paid but killed before its row is written (or ended by a hard exit, rule 7) leaves that intent unsettled; the
+   replay pays again and the first call stays counted at its reservation on both the run and the daily cap
+   (`tests/faults/test_round_kill.py`, `test_a_call_killed_before_its_usage_row_stays_on_both_caps`). A kill after
+   the intent is marked and before the request leaves counts a call that was never sent: an accepted over-count.
 5. An outage is waited out, not turned into an ending: a model or GitHub-read step that still fails transiently
    after its short in-step retries (6 tries over about a minute for the model; 2, 6, 18, 54 s for GitHub) is called
    again after a recorded `DBOS.sleep` (30 s, 60 s, 2, 4 and then 5-minute waits, 27.5 minutes in all;
-   `workflows/durable_retry.py`). A restart in the middle resumes the schedule. A failed model call is not paid and
-   writes no usage row, so a retry charges nothing twice. If the outage outlasts the schedule the run ends `FAILED`
+   `workflows/durable_retry.py`). A restart in the middle resumes the schedule. A model call that fails with an API
+   error writes no usage row and is taken as unpaid (whether such calls are billed was not checked). Any other
+   failure keeps the call counted at its reservation. If the outage outlasts the schedule the run ends `FAILED`
    with `model_unavailable` or `github_unavailable`.
 6. An unexpected error ends the run as `FAILED` with reason `internal_error:<type>`, unless the ledger shows a
    commit was pushed or attempted: then `NEEDS_HUMAN` (`internal_error_after_push` with the commit sha, or
@@ -188,7 +192,8 @@ the work-folder rebuilds in replay rule 3:
    with no limit, so the database never makes a call be paid twice. A wrong password, a missing database or role,
    or a full disk (SQLSTATE class 53) is not waited for (`storage/db_errors.py`). Not covered:
    `post_proposal_step` (retrying it could post the proposal twice) and `successor_step` (a retried block would
-   record "no successor"; the reaper starts the new run anyway); a lost connection there still fails that step.
+   record "no successor"; the reaper starts the new run anyway); a lost connection there still fails that step,
+   and in the proposal post it ends the run `FAILED database_unavailable` with no hand-over comment.
    The exit goes through the crash guard (`core/hard_exit.py`), so it counts toward the 5 exits in 30 minutes that
    stop the service.
 
@@ -198,18 +203,21 @@ the work-folder rebuilds in replay rule 3:
 model call, `reserve_call_step` derives that call's worst case: the request's input tokens as the API's free
 `count_tokens` endpoint counts them, plus 5% and 1,000 tokens (the API calls its count an estimate), all at the
 dearest input rate (a cache write, 1.25x input), plus the full `max_tokens` (16,000, thinking included) at the output
-rate, from the price file for the requested model. The call is made only if spent + that worst case fits under the
+rate, from the price file for the requested model. With the server-side refusal fallback on (the default), each call
+reserves for two attempts, the declined reply and the fallback's, so the run cap holds even when both are billed. The call is made only if spent + that worst case fits under the
 cap. After each call the round charges the run's total from `SUM(usd)` of its usage rows, so earlier rounds and
 calls paid twice across a crash count. What this bounds: each call's cost as priced by the requested model's row.
-Not bounded: a reply that the API's server-side fallback answers with a different, dearer model is priced at that
-model's rates; the declined attempt of a fallback (listed in `usage.iterations`, not added; whether it is billed
-was not checked); a request the client gave up on after 300 s, assumed unbilled and retried (up to 54 attempts per
-turn); and the uncounted call per kill of replay rule 4. A model with no entry in the price file reserves and is
+A call's usage row sums every attempt listed in `usage.iterations` (the declined reply and the fallback's),
+never less than the top-level figure. A model call the client gives up on (300 s) is charged at its reservation;
+the round reserves again and retries once, and a second timeout ends the round for a human (`agent_error`). If
+the cap has no room for the retry, the round ends `budget`. Not bounded: a reply that the API's server-side fallback
+answers with a different, dearer model is priced at that model's rates. A model with no entry in the price file reserves and is
 charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also takes the call's room under that cap
 atomically (`storage/spend.py`): under a Postgres advisory lock it adds all runs' usage rows of the last 24 hours,
 the open reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits.
-So parallel runs cannot both take the last room. The model step deletes the reservation when it writes the call's
-usage row; a reservation left by a crash stops counting after an hour. A call that does not fit is not made (the
+So parallel runs cannot both take the last room. The `intent_step` turns the reservation into the call's intent,
+so the room is held once, and the model step settles the intent with the call's usage row. An open intent or
+reservation with no call in flight stops counting after an hour; an intent whose call was made stays counted. A call that does not fit is not made (the
 round ends `budget`). If `count_tokens` fails for any reason, the step reserves from a local estimate (one token
 per 3 characters of system prompt, tools and messages) instead of failing the run. The
 benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent/budget.py`, `FIXED_CALL_USD`).
@@ -224,8 +232,14 @@ benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent
 4. Read the branch head. If it moved and the head commit itself is ours, `CONFIRMED`. If it moved and is not
    ours, look for our commit among the commits between the expected head and the new head (`compare`, up to 100);
    found means `CONFIRMED`. Otherwise `REJECTED`, and the run is superseded. We never write on a moved branch.
-5. Count the attempt. More than 5 attempts means `NEEDS_HUMAN` (`publish_attempts_exhausted`).
-6. Call `createCommitOnBranch` with `expectedHeadOid`. Read `errors[].type`, never only the HTTP status: GitHub
+5. If a write was sent before (its answer was lost or unclear) and the head is the expected head again, read the
+   repository activity log (force pushes on the branch, up to 100). A pushed-away commit of ours (our parent,
+   trailer and author) means `NEEDS_HUMAN` (`publish_commit_removed`), never a second commit object. A log that
+   cannot be read means `NEEDS_HUMAN` (`publish_reconcile_unavailable`). A pushed-away commit GitHub no longer has
+   is taken as not ours. Tested on the fake GitHub only; unproven against the real API, whose log may lag behind a
+   push.
+6. Count the attempt. More than 5 attempts means `NEEDS_HUMAN` (`publish_attempts_exhausted`).
+7. Call `createCommitOnBranch` with `expectedHeadOid`. Read `errors[].type`, never only the HTTP status: GitHub
    returns errors with HTTP 200. Only `FORBIDDEN`, `NOT_FOUND`, `UNPROCESSABLE` and `INSUFFICIENT_SCOPES` are a final
    refusal. `STALE_DATA` or an unclear answer (a timeout, a 5xx, a 200 that is not JSON, a GraphQL error with no type
    or another type, or an answer with neither errors nor a commit id) is recorded `UNKNOWN` and handed back to the
@@ -234,7 +248,7 @@ benchmarks have no reservation step: they reserve a fixed $0.40 per call (`agent
    and resend without reconciling, because GitHub makes a duplicate commit for the same content on a new head.
    Reasons are fixed codes; GitHub's own message goes to the ledger row only.
 
-**What the proposal shows** (`approval/proposal.py`). The marker line, the hash, how to approve, then the real
+**What the proposal shows** (`approval/proposal.py`). The marker line, any warnings (below), the hash, how to approve, then the real
 diff in a code fence longer than any backtick run inside it. The model's own summary comes last, in its own fence,
 with hidden characters escaped, cut at 1,500 characters and labelled "model-written, unverified". The gates send a
 patch to a human if its diff would not fit in the comment, a line is over 300 characters, or it is over 100,000
@@ -242,7 +256,14 @@ bytes (`security/diff_limits.py`), so an approver never approves bytes they were
 within GitHub's 65,536 characters: if it would not, the summary block is cut, with a note that it was cut; the
 diff and the approve line stay whole.
 
-**At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates in 55 kills). The comment's first line is a marker,
+**Warnings** (`verification/warnings.py`, `approval/proposal_warning.py`). Under `approve_first`,
+`expected_value_changed` and `untouched_importer` do not stop the run: each kind becomes a GitHub alert above the
+patch hash, naming each file (at most 10) and its lines. The text is ours; only the path and line numbers come from
+the repo. The warning is not part of the hash, which covers the patch only, and it is computed from that same
+patch. Every other finding blocks (`NEEDS_HUMAN`), and under `auto` all findings block. A new reason code blocks
+unless it is added to the table (`tests/unit/test_warning_routes.py`).
+
+**At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates observed in 60 kills). The comment's first line is a marker,
 `<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
 for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run
 inside a Postgres advisory lock keyed on the run id (`pg_advisory_xact_lock`), so two processes cannot both find
@@ -250,7 +271,10 @@ nothing and both post. The author check stops another bot from planting a fake p
 
 **Approval.** It is read back from GitHub, never from a webhook payload. It counts only if it names the current
 hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal,
-and the PR head has not moved.
+and the PR head has not moved. Right before the first write it is read again (`decision_step`, the latest
+decision wins): the same hash, the commenter's write access now, and the same head. A reject ends the run
+`rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. Publish retries
+after the first write are not re-checked, and a crash between this read and the write replays the recorded read.
 
 ## The LangGraph loop (comparison only)
 
@@ -323,7 +347,7 @@ One place decides the ecosystem: `src/ddra/ecosystems/dispatch.py`. It reads the
 The choice is made once per run and travels with it:
 
 - `preflight_step` returns `ecosystem` with its findings and bumps. A Python base goes to
-  `src/ddra/ecosystems/python/checks.py`: the uv.lock or requirements diff, the pytest-config check and the bumps.
+  `src/ddra/security/python_checks.py`: the uv.lock or requirements diff, the pytest-config check and the bumps.
 - The PR workflow takes the test command from it (`python -m pytest -q`) and passes it to the repair round.
 - The model turn picks the system prompt and the tool texts by ecosystem (`ecosystems/python/agent_text.py`).
   The tools themselves are the same.
@@ -331,7 +355,9 @@ The choice is made once per run and travels with it:
   `search_code` also reach `site-packages/...`, read-only, from the post-install snapshot.
 - `security.gates.evaluate` sends a Python tree to the Python gates (`security/py_integrity.py` plus the shared risk
   rules and refused-edit findings).
-- `sandbox.checks.install` and `run_check` hand a Python tree to `ecosystems/python/sandbox.py`.
+- `sandbox.checks.install` and `run_check` hand a Python tree to `sandbox/python_sandbox.py`.
+- The packages are layered, lowest first: core < verification < ecosystems < security < sandbox
+  (`tests/unit/test_import_layers.py` refuses an upward import between them).
 
 The Python support itself did not change the step sequence. The per-test outcomes later did (recorded check outputs
 gain `outcomes`, VERIFYING records `test_outcomes`), so `APPLICATION_VERSION` went to `ddra-7` (main was on `ddra-6`); the hand-over
@@ -341,7 +367,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 ### Python sandbox
 
 - **Image.** `python:3.11/3.12/3.13-slim-bookworm`, each pinned by digest, plus the uv binary copied from
-  `ghcr.io/astral-sh/uv:0.13.13`, also pinned by digest (`ecosystems/python/images.py`). The image is built locally
+  `ghcr.io/astral-sh/uv:0.13.13`, also pinned by digest (`ecosystems/python/images.py`; the build is in `sandbox/python_images.py`). The image is built locally
   once and tagged by its Dockerfile hash. The minor version is the lowest supported one that fits `requires-python`
   (from `pyproject.toml`, else `uv.lock`); default 3.12. `.python-version` is ignored.
 - **Install.** Same hardened container and per-run proxy as npm. The proxy allows exactly `pypi.org:443` and
@@ -368,7 +394,12 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 3. After that commit, it starts the workflow (the run id is the workflow id, so a second start attaches to the
    first) or sends a `wake` message. A push of our own commit (its SHA is in the ledger) only wakes.
 4. A waiting run sleeps on `wake` (synchronous `DBOS.recv`) with a timeout of at most 15 minutes, then re-reads
-   GitHub. A lost webhook only delays a run that already waits. Wake messages already queued are drained after one wake, so a burst of
+   GitHub. A lost webhook only delays a run that already waits. A lost delivery that would start a run is caught
+   up when `DDRA_REPOS` is set: the poll mode's poller lists those repos' open PRs at start and every
+   `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off; `app/main.py`, `app/poller.py`). A head
+   delivered both ways starts one run, because the run id comes from the repo, PR, head and generation. Tested on
+   the fake GitHub only. A lost `opened` older than 72 hours, or older than the first service start, is not
+   recovered. Wake messages already queued are drained after one wake, so a burst of
    CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
    future work.
 5. Every 12 passes (about once a minute, counted even when a drain fails) `resume_active` first recovers the
@@ -403,9 +434,10 @@ per-call reservation step, the outcome comment, the CI settle read; ddra-5: the 
 settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
 and the runner check's verdict in recorded check outputs, merged with everything in ddra-6; ddra-8: the hand-over
-comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: an `expected_value_changed` finding is a warning in the proposal under `approve_first` and a block under
-`auto`; a PR closed during the repair gets no proposal; a `database_unavailable` ending; the fork and bot-author
-check again when a run loads the PR). DBOS uses this to decide which saved workflows a process
+comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal and
+every other finding blocks, under `auto` all block; a PR closed or moved during the repair gets no proposal; a
+`database_unavailable` ending; the fork and bot-author check again when a run loads the PR; an `intent_step` before
+each paid call; the approval read again right before the push; the publisher's activity-log check on a retry). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 
