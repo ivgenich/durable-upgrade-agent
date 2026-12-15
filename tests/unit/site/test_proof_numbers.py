@@ -55,12 +55,12 @@ def test_injection_counts_come_from_records_and_name_every_gate() -> None:
 
 def test_crash_line_separates_kills_from_controls_and_names_the_version() -> None:
     text = _items()["Crash safety"]
-    assert text.startswith("65 runs (13 cases x 5 repeats) = 55 killed with SIGKILL at one of 11 named points")
+    assert text.startswith("70 runs (14 cases x 5 repeats) = 60 killed with SIGKILL at one of 11 named points")
     assert "+ 10 no-kill controls" in text
-    assert "40 killed runs that can write to GitHub (entered by hand)" in text
+    assert "In the 40 killed runs that can write to GitHub, the fake GitHub" in text
     assert "0 duplicate commits or comments (95% upper bound 0.09)" in text
-    assert "workflow version ddra-6" in text
-    assert "not yet re-run on the current ddra-8" in text
+    assert "Workflow version ddra-9, code git:" in text
+    assert "entered by hand" not in text
 
 
 def test_every_proof_line_with_a_rate_has_an_interval() -> None:
@@ -72,7 +72,7 @@ def test_every_proof_line_with_a_rate_has_an_interval() -> None:
 
 def test_junit_controls_are_the_none_runs() -> None:
     text = (REPO / "results/kill-matrix-5x-local.xml").read_text(encoding="utf-8")
-    assert junit_controls(text, "x") == (55, 10)
+    assert junit_controls(text, "x") == (60, 10)
     tiny = (
         '<testsuites><testsuite><testcase name="t[rep0-None]"/><testcase name="t[None-rep1]"/>'
         '<testcase name="t[rep0-pr.waiting_ci]"/><testcase name="u[rep0]"/></testsuite></testsuites>'
@@ -80,30 +80,29 @@ def test_junit_controls_are_the_none_runs() -> None:
     assert junit_controls(tiny, "x") == (2, 2)
 
 
-def test_legacy_hook_is_used_only_when_the_summary_lacks_the_fields(repo: Path) -> None:
-    rel = "results/kill-matrix-5x-local.summary.json"
-    assert rel in LEGACY
-    (k,) = load_kill_summaries(repo)
-    assert (k.application_version, k.kill_write_runs) == ("ddra-6", 40)
-    assert set(k.by_hand) == {"application_version", "kill_write_runs"}
-    # The hand value agrees with what the committed files say: 45 write runs minus the 5 no-kill PR runs.
-    junit = (repo / "results/kill-matrix-5x-local.xml").read_text(encoding="utf-8")
-    pr_controls = len(re.findall(r'name="test_pr_run_survives_kill\[[^"]*None[^"]*\]"', junit))
-    assert k.github_write_tests is not None
-    assert k.github_write_tests - pr_controls == 40
+LEGACY_FIELDS = ("kill_runs", "control_runs", "kill_write_runs", "application_version", "commit")
 
-    data = json.loads((repo / rel).read_text(encoding="utf-8"))
-    data |= {"kill_runs": 3, "control_runs": 1, "kill_write_runs": 2, "application_version": "ddra-8", "commit": "x"}
-    (repo / rel).write_text(json.dumps(data), encoding="utf-8")
+
+def test_legacy_hook_is_used_only_when_the_summary_lacks_the_fields(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rel = "results/kill-matrix-5x-local.summary.json"
+    assert not LEGACY  # the committed summary records every field
     (k,) = load_kill_summaries(repo)
-    assert (k.kill_runs, k.control_runs, k.kill_write_runs, k.application_version, k.commit, k.by_hand) == (
-        3,
-        1,
-        2,
-        "ddra-8",
-        "x",
-        (),
-    )
+    assert (k.application_version, k.kill_write_runs, k.by_hand) == ("ddra-9", 40, ())
+
+    # A summary written before those fields existed: kills and controls come from the JUnit file, the rest by hand.
+    data = json.loads((repo / rel).read_text(encoding="utf-8"))
+    for key in LEGACY_FIELDS:
+        data.pop(key, None)
+    (repo / rel).write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setitem(LEGACY, rel, {"application_version": "ddra-6", "kill_write_runs": 40})
+    (k,) = load_kill_summaries(repo)
+    assert (k.kill_runs, k.control_runs, k.application_version, k.kill_write_runs) == (60, 10, "ddra-6", 40)
+    assert set(k.by_hand) == {"application_version", "kill_write_runs"}
+    text = {i.title: i.text for i in proof_items(collect(repo))}["Crash safety"]
+    assert "40 killed runs that can write to GitHub (entered by hand)" in text
+    assert "not yet re-run on the current ddra-9" in text
 
 
 def test_a_write_up_that_disagrees_with_the_records_stops_the_build(repo: Path) -> None:
@@ -123,13 +122,12 @@ def test_distinct_clean_patches_need_the_patch_files(repo: Path) -> None:
         collect(repo)
 
 
-def test_footer_lists_every_hand_entered_value() -> None:
+def test_footer_names_no_hand_entered_kill_values() -> None:
     from ddra.bench.site.proof import readme_block
 
     footer = readme_block(collect(REPO)).splitlines()[-2]
-    assert "entered by hand" in footer
-    assert "workflow version (ddra-6)" in footer
-    assert "can write to GitHub (40)" in footer
+    assert "workflow version (" not in footer
+    assert "can write to GitHub (" not in footer
 
 
 def test_live_line_says_the_scratch_repos_were_set_up() -> None:
