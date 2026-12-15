@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from ddra.ecosystems.python import runner_args
 from ddra.ecosystems.python.images import SUPPORTED
 
 CONFIG_PATH = ".github/ddra.toml"
@@ -152,18 +153,21 @@ def _check_form(argv: tuple[str, ...], read: Reader) -> None:
     """Only three forms, so that whatever runs the tests is either not repository code or a file that is pinned:
     `python [-B] <script>.py [args]` (the script must be a file of the base tree: it is pinned and protected),
     `python [-B] -m unittest [args]` and `python [-B] -m pytest [args]` (the runner is installed, not repo code).
-    `-c` and any other `-m` are refused: `-m ext.run_tests` names repo code the agent could rewrite."""
+    `-c` and any other `-m` are refused: `-m ext.run_tests` names repo code the agent could rewrite. The runner's
+    own arguments are allow-listed (runner_args), and the script path must be in normal form (`tests//run.py`
+    would be pinned under one name and written under another)."""
     rest = list(argv[1:])
     if rest[:1] == ["-B"]:
         rest = rest[1:]
     if rest[:1] == ["-m"]:
         if len(rest) < 2 or rest[1] not in RUNNER_MODULES:
             raise ConfigError(f"test.command: `-m` must name one of {sorted(RUNNER_MODULES)}")
-        if rest[1] == "pytest" and any(a.startswith("-p") for a in rest[2:]):
-            raise ConfigError("test.command: `-p` would load a module as a pytest plugin")  # e.g. a repo module
+        check = runner_args.pytest_problem if rest[1] == "pytest" else runner_args.unittest_problem
+        if problem := check(rest[2:]):
+            raise ConfigError(f"test.command: {problem}")
         return
     script = rest[0] if rest else ""
-    if script.startswith("-") or not script.endswith(".py") or not _PATH.fullmatch(script) or not safe(script):
+    if script.startswith("-") or not script.endswith(".py") or not runner_args.normal_path(script) or not safe(script):
         raise ConfigError("test.command must be `python [-B] <script>.py ...`, `-m unittest ...` or `-m pytest ...`")
     if read(script) is None:
         raise ConfigError(f"test.command: {script} is not a file of the repository")

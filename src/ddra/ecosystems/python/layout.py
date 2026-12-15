@@ -202,7 +202,10 @@ def audit_requirements(
         data = read(name) if repo_config.safe(name) else None
         if data is None or len(seen) > 50:
             return Refusal(Reason.REQUIREMENTS_OPTION_REFUSED, f"{name}: not a file of the repository (or too many)")
-        for line in reqs.parse(data.decode("utf-8", errors="replace")):
+        text = reqs.decode(data)
+        if text is None:
+            return Refusal(Reason.REQUIREMENTS_ENCODING, f"{name}: a BOM, a coding declaration or bytes not UTF-8")
+        for line in reqs.parse(text):
             where = f"{name}: {line.line[:120]!r}"
             if isinstance(line, reqs.OptionLine):
                 if line.option not in reqs.INCLUDE_OPTIONS or line.value.startswith("/") or not line.value:

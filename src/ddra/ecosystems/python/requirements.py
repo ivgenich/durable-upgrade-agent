@@ -53,6 +53,24 @@ class OptionLine:
     value: str
 
 
+_BOMS = (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")  # UTF-8, UTF-16 LE/BE (the UTF-32 BOMs start with these)
+_CODING = re.compile(rb"coding[:=]")  # pip: ENCODING_RE = coding[:=]\s*([-\w.]+), on a `#` line
+
+
+def decode(data: bytes) -> str | None:
+    """The text pip reads, or None when pip might read other text than UTF-8 gives. pip honours a BOM, then a
+    PEP 263 `coding:` declaration in the first two lines, before it tries UTF-8 (`req_file._decode_req_file`;
+    `utils.encoding.auto_decode` in pip 24), so a `# coding: utf-7` line lets a file hide lines from a UTF-8
+    reader. Any BOM, any `coding:` or `coding=` in the first two lines (with or without `#`), and bytes that are
+    not UTF-8 are refused; everything else decodes the same way for pip and for us."""
+    if data.startswith(_BOMS) or any(_CODING.search(line) for line in data.split(b"\n")[:2]):
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 

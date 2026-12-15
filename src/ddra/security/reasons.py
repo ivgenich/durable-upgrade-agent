@@ -55,12 +55,14 @@ class Reason(StrEnum):
     NO_PYTHON_LOCKFILE = "no_python_lockfile"  # no uv.lock and no pinned requirements file
     REQUIREMENTS_UNPINNED = "requirements_unpinned"  # a requirement is a range, not `==`
     REQUIREMENTS_OPTION_REFUSED = "requirements_option_refused"  # -e, --no-binary, --find-links, ... in a file
+    REQUIREMENTS_ENCODING = "requirements_encoding"  # a BOM, a `# coding:` line or bytes that are not UTF-8
     UNSUPPORTED_PYTHON = "unsupported_python"  # requires-python fits none of the pinned images
     NEEDS_BUILD = "needs_build"  # a package has no wheel: installing it would run its build backend
     PYTEST_CONFIG_CHANGED = "pytest_config_changed"  # pytest config or a conftest.py differs from base
     PYTHON_CONFIG_CHANGED = "python_config_changed"  # pip.conf, uv.toml, .python-version, [tool.uv] changed
     MODULE_STUBBED = "module_stubbed"  # sys.modules[...] = ... or a monkeypatch that replaces a module
     PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
+    FOREIGN_ATTRIBUTE_WRITE = "foreign_attribute_write"  # source code writes attributes of an object it did not make
     TEST_RUNNER_PATCHED = "test_runner_patched"  # TestCase, builtins, pytest or a trace hook changed from code
     TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
     PYTHON_UNREADABLE = "python_unreadable"  # a patched .py file too big, too deep or not parseable: a human reads it
