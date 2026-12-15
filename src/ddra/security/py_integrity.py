@@ -154,6 +154,10 @@ _AST_REASONS = {
     "exit": (Reason.PROCESS_EXIT_ADDED, "a process exit, signal or atexit hook added (any file)"),
     "hook": (Reason.TEST_HOOK_ADDED, "a pytest_* hook, plugin list or unittest module hook added"),
     "dynamic": (Reason.EGRESS_ADDED, "exec, eval, compile, __import__ or a dynamic import added"),
+    "foreign": (
+        Reason.FOREIGN_ATTRIBUTE_WRITE,
+        "an attribute written on an object this module did not create (monkey-patching a library or the runner)",
+    ),
     "runner": (
         Reason.TEST_RUNNER_PATCHED,
         "the test runner changed from code: TestCase, builtins, pytest, a trace hook",

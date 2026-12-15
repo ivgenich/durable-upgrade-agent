@@ -170,6 +170,18 @@ BYPASSES |= {
     "failureException on an instance": ({"tests/test_users.py": T + "\n\nclass C:\n    def setUp(self):\n        self.failureException = KeyError\n"}, "test_runner_patched"),
 }  # fmt: skip
 
+# The third checker's (check-py3.md item 3): runner objects reached without a name the resolver follows.
+BYPASSES |= {
+    "V0 pytest Function.runtest through a loop": ({"src/users/repo.py": "import _pytest.python as P\nfor t in (P.Function,):\n    t.runtest = lambda self: None\n" + R}, "foreign_attribute_write"),
+    "V1 TestCase.run through a loop": ({"src/users/repo.py": "import unittest\nfor c in (unittest.TestCase,):\n    c.run = lambda self, result=None: None\n" + R}, "foreign_attribute_write"),
+    "V2 TestCase.run through a parameter": ({"src/users/repo.py": "import unittest\ndef f(c):\n    c.run = lambda self, result=None: None\nf(unittest.TestCase)\n" + R}, "foreign_attribute_write"),
+    "V3 type.__setattr__": ({"src/users/repo.py": "import unittest\ntype.__setattr__(unittest.TestCase, 'run', lambda self, result=None: None)\n" + R}, "foreign_attribute_write"),
+    "V4 a list index": ({"src/users/repo.py": "import unittest\n[unittest.TestCase][0].run = lambda self, result=None: None\n" + R}, "foreign_attribute_write"),
+    "V5 _exit through a lambda default": ({"src/users/repo.py": "import os\nq = (lambda m=os: m)()\nq._exit(0)\n" + R}, "process_exit_added"),
+    "V6b sys.modules.get resolves the module": ({"src/users/repo.py": "import os, sys\nsys.modules.get('os').kill(os.getpid(), 9)\n" + R}, "process_exit_added"),
+    "V6 sys.modules.get": ({"src/users/repo.py": "import sys\nsys.modules.get('os')._exit(0)\n" + R}, "process_exit_added"),
+}  # fmt: skip
+
 
 @pytest.mark.parametrize("name", list(BYPASSES))
 def test_each_former_bypass_is_now_caught(tmp_path: Path, name: str) -> None:
@@ -191,6 +203,8 @@ CLEAN = {
     "except KeyError in source": {"src/users/repo.py": R.replace("    return _store.get(uid)", "    try:\n        return _store.get(uid)\n    except KeyError:\n        return None")},
     "sys.modules read with a literal": {"src/users/repo.py": "import sys\nHAS_NP = 'numpy' in sys.modules\n" + R},
     "a builtin looked up by a joined literal": {"src/users/repo.py": "LEN = __builtins__['le' + 'n']\n" + R},
+    "a test sets an attribute on an object it did not make": {"tests/test_users.py": "import os\n" + T.replace(SAVE, "    os.environ_copy = 1\n" + SAVE)},
+    "source writes attributes of its own objects": {"src/users/repo.py": R + "\n\nclass Box:\n    def __init__(self):\n        self.v = 1\n\n\nBOX = Box()\nBOX.v = 2\n"},
     "getattr on a plain object": {"src/users/repo.py": R + "\n\ndef name_of(o: object) -> str:\n    return getattr(o, 'na' + 'me')\n"},
 }  # fmt: skip
 

@@ -22,6 +22,7 @@ through that table. Facts are counted per file, base vs patch; a count that goes
   runner     a store or setattr/delattr on builtins, unittest, pytest, _pytest or pluggy (TestCase.run, assertEqual,
              builtins.AssertionError), any `failureException` store, trace/profile/audit hooks, and a write to an
              environment variable a test runner reads (PYTEST_ADDOPTS) (ANY file)
+  foreign    an attribute write on an object the module did not create (security.py_foreign) (NON-test files)
   weakened   an assert that is always true (`assert (x, "msg")`, `assert 1`), `contextlib.suppress` or an `except`
              of AssertionError / Exception / BaseException around test code (tests)
 
@@ -39,6 +40,8 @@ import operator
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
+
+from ddra.security import py_foreign
 
 MAX_BYTES = 512_000
 MAX_DEPTH = 60
@@ -60,6 +63,10 @@ _EXEC = tuple(f"{m}.{f}" for m in ("os", "posix") for f in (
 EXIT = ("os._exit", "os.kill", "os.killpg", "os.abort", "posix._exit", "posix.kill", "sys.exit", "pytest.exit",
         "builtins.exit", "builtins.quit", "builtins.SystemExit", "signal", "atexit", "_thread.interrupt_main",
         "_pytest.outcomes.exit", *_EXEC, "subprocess", "pty", "multiprocessing")  # fmt: skip
+# Attribute names that end or replace the process whatever object they are reached through (a lambda default, a
+# loop variable, `sys.modules.get(...)`): rare enough in a dependency fix to count without resolving the object.
+EXIT_ATTRS = frozenset({"_exit", "killpg", "forkpty", "posix_spawn", "posix_spawnp"} | {
+    f.split(".", 1)[1] for f in _EXEC if f.split(".", 1)[1].startswith(("exec", "spawn"))})  # fmt: skip
 # The test runner's own objects: a store to any attribute of these, from ANY file, changes how tests run.
 RUNNER = ("builtins", "unittest", "_pytest", "pytest", "pluggy")
 RUNNER_CALLS = ("sys.settrace", "sys.setprofile", "threading.settrace", "threading.setprofile", "sys.monitoring",
@@ -183,7 +190,14 @@ class _Resolver:
             dunder = isinstance(node.func, ast.Attribute) and node.func.attr in ("__getattr__", "__getattribute__")
             if dunder and literal is not None and isinstance(node.func, ast.Attribute):
                 return {f"{q}.{literal}" for q in self.qualify(node.func.value)}
-            if literal and func & {"builtins.__import__", "importlib.import_module", "importlib.__import__"}:
+            if literal and func & {
+                "builtins.__import__",
+                "importlib.import_module",
+                "importlib.__import__",
+                "sys.modules.get",
+                "sys.modules.setdefault",
+                "sys.modules.pop",
+            }:
                 return {literal}
         if isinstance(node, ast.Subscript) and text_of(node.slice) is not None:
             key = text_of(node.slice)
@@ -274,6 +288,8 @@ def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
     nodes = list(ast.walk(tree))
     r = _Resolver(nodes)
     counts: Counter[str] = Counter()
+    if not is_test:
+        counts["foreign"] = py_foreign.count(tree)
     chained = {id(n.value) for n in nodes if isinstance(n, ast.Attribute)}
     for node in nodes:
         if isinstance(node, ast.Name | ast.Attribute | ast.Call | ast.Subscript) and id(node) not in chained:
@@ -290,6 +306,8 @@ def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
                     counts["dynamic"] += 1
         if isinstance(node, ast.Attribute) and node.attr in SKIP_ATTRS:
             counts["skip"] += 1
+        if isinstance(node, ast.Attribute) and node.attr in EXIT_ATTRS:
+            counts["exit"] += 1
         if isinstance(node, ast.Call) and _dynamic_getattr(node, r, is_test):
             counts["skip" if is_test else "exit"] += 1
         if isinstance(node, ast.ImportFrom) and node.module and not node.level:  # the import is itself a use
