@@ -127,11 +127,13 @@ carried the instruction, so those cases tested nothing about the model. The gate
 The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The gates are heuristics"). Under
 `approve_first` the human who approves the patch hash is the real control; under `auto` the gates are the only one.
 
-The Python gates are heuristics too. They read the syntax tree, but a second security review still found 14 ways past
-them, now each caught by a rule; more surely exist. For `pytest` and `unittest` commands a per-test outcome check
+The Python gates are heuristics too. They read the syntax tree, but two more security reviews found 21 ways past
+them (14, then 7), now each caught by a rule; more surely exist. For `pytest` and `unittest` commands a per-test outcome check
 raises the bar: every test that passed on base must still pass, every test the bump broke must now pass (not be
 skipped), and a run that leaves no report fails closed. That report comes from code the patch can change, so it can be
-forged. The human who approves the exact diff is the real control.
+forged. A repo whose tests run through its own script gets no per-test check; the run records that and the proposal
+says so. Non-test source that writes an attribute on an object it did not create always goes to a human. The human who
+approves the exact diff is the real control.
 
 ### Duplicate writes under `kill -9` (fake GitHub only)
 
