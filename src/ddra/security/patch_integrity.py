@@ -46,7 +46,7 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         return [Finding(Reason.TEST_FILE_DELETED, path, "test file deleted or emptied")]
 
     for rule in RULES:
-        if rule.tests_only and not is_test:
+        if (rule.tests_only and not is_test) or (rule.source_only and is_test):
             continue
         old_text, new_text = (old_code, new_code) if rule.on_code else (old_raw, new_raw)
         before, after = len(rule.pattern.findall(old_text)), len(rule.pattern.findall(new_text))

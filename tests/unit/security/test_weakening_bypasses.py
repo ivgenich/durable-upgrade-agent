@@ -27,8 +27,9 @@ def test_process_exit_in_a_test_file_is_flagged(line: bytes) -> None:
     assert Reason.PROCESS_EXIT_ADDED in codes("test/a.test.js", BASE, BASE + line + b"\n")
 
 
-def test_process_exit_in_source_is_not_a_test_finding() -> None:
-    assert codes("src/cli.js", b"", b"process.exit(1)\n") == []
+def test_process_exit_in_source_is_flagged() -> None:
+    # R2-03 (decision D1): an added process.exit in a source file goes to a human. This used to be allowed.
+    assert codes("src/cli.js", b"", b"process.exit(1)\n") == [Reason.PROCESS_EXIT_ADDED]
 
 
 @pytest.mark.parametrize(
