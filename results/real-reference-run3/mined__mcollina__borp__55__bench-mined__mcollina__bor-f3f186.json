@@ -1,0 +1,57 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__mcollina__bor-f3f186",
+  "case_id": "mined__mcollina__borp__55",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:22:26.072555Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "empty_catch_added",
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "lib/run.js"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mcollina/borp",
+    "commit": "6aff79bf0d22001955a51210ebaa576c3e7695d8",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "lib/run.js",
+        "sha256": "c731c84149eb32ee7e005eced021a894b55b00acb5b9ae9a6d5e527514bbaeab",
+        "size": 6152
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

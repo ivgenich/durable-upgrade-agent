@@ -1,0 +1,54 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-hexojs__hexo-uglify_-be7e72",
+  "case_id": "hexojs__hexo-uglify__147",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T11:55:45.142099Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 2,
+  "visible_after_rc": 3,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "lib/filter-terser.js"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/hexojs/hexo-uglify",
+    "commit": "cca9eb7376b0a2fff9f2e6163957c99c73a55539",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "lib/filter-terser.js",
+        "sha256": "0fca7a2f983c70c766bacc160e1761f24769523867efe4dd36f35cea3e6847a9",
+        "size": 562
+      }
+    ],
+    "fix_patch_sha256": "c93d82da971bb8a59b4c66be25946dd4ec5c5a1cfd9cbc6699e9b4b6595c02ef"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

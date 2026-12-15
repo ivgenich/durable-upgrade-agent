@@ -1,0 +1,42 @@
+{
+ "total_count": 4,
+ "incomplete_results": false,
+ "items": [
+  {
+   "sha": "s1",
+   "repository": {
+    "full_name": "example/good"
+   },
+   "commit": {
+    "message": "chore(deps): bump got from 11.8.6 to 14.4.1 (#1)\n\nBumps got.\n\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Alice <alice@example.com>"
+   }
+  },
+  {
+   "sha": "s2",
+   "repository": {
+    "full_name": "example/bot-only"
+   },
+   "commit": {
+    "message": "Bump got from 11.8.6 to 14.4.1 (#9)\n\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: github-actions[bot] <x@y>"
+   }
+  },
+  {
+   "sha": "s3",
+   "repository": {
+    "full_name": "example/no-ref"
+   },
+   "commit": {
+    "message": "Bump got from 11.8.6 to 14.4.1\n\nCo-authored-by: Bob <bob@example.com>"
+   }
+  },
+  {
+   "sha": "s4",
+   "repository": {
+    "full_name": "example/good"
+   },
+   "commit": {
+    "message": "chore(deps): bump got from 11.8.6 to 14.4.1 (#1)\n\nCo-authored-by: Alice <alice@example.com>"
+   }
+  }
+ ]
+}

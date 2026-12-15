@@ -8,6 +8,9 @@ import pytest
 from ddra.storage.db import apply_schema
 
 ADMIN_URL = os.environ.get("DDRA_TEST_DATABASE_URL")
+# Fixture repos are data: some hold their own test files (a Python project's tests/test_*.py) that only ever run
+# inside the sandbox, with that project's dependencies. pytest must not collect them here.
+collect_ignore = ["fixtures"]
 
 
 @pytest.fixture

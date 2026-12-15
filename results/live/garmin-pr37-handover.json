@@ -3,17 +3,23 @@
  "captured": "2026-12-15",
  "code": "main d8567cd (ddra-8); ddra-live, model claude-sonnet-5-5, approve_first",
  "setup": "Re-created closed Dependabot PR #32 (garmin-connect-personal-api-python 1.0.0->1.1.0, sse-starlette 3.7.0->3.7.1) on its original base, with .github/ddra.toml on a test base branch; main untouched. PR closed and both branches deleted after the test.",
- "final_state": "NEEDS_HUMAN",
- "reason": "agent_install_failed",
  "pushed": false,
  "pr_comments_from_github": [
   "one ddra:handover comment (no proposal, no approve line)"
  ],
- "commits_on_pr": [
-  "ivgenich (the re-created bump only)"
- ],
  "findings": [
   "The hand-over works live: exactly one comment, nothing pushed.",
   "The comment does not say why the install failed (an earlier dry run showed a cffi aarch64 hash mismatch), and its next-step line says the repair agent stopped without a fix, which is misleading for an install failure. To fix with the evidence card."
+ ],
+ "final_state": {
+  "state": "NEEDS_HUMAN",
+  "reason": "agent_install_failed"
+ },
+ "merged": false,
+ "branch_commits_from_github": [
+  {
+   "author": "ivgenich",
+   "note": "the re-created bump only"
+  }
  ]
 }

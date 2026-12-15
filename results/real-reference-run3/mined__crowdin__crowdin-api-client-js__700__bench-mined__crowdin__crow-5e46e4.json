@@ -1,0 +1,76 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__crowdin__crow-5e46e4",
+  "case_id": "mined__crowdin__crowdin-api-client-js__700",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:17:46.750109Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer",
+    "out_of_scope_edit",
+    "out_of_scope_edit"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/core/http-client.ts",
+    "src/core/index.ts",
+    "src/core/internal/axios/axiosProvider.ts",
+    "src/core/internal/fetch/fetchClient.ts"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/crowdin/crowdin-api-client-js",
+    "commit": "9a651886c82c1bb7eeeae939be928b65588c1824",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/core/http-client.ts",
+        "sha256": "a9adc49364ca991d01cc08f5d43eb64512b5dda7cfde0314314995b07b24b78e",
+        "size": 606
+      },
+      {
+        "path": "src/core/index.ts",
+        "sha256": "ba0e510234a3d37f995278dfccc329d5ef75f62677f5a520b34cc26823674433",
+        "size": 15615
+      },
+      {
+        "path": "src/core/internal/axios/axiosProvider.ts",
+        "sha256": "054d3fe2007de5651722b555ea63308fcf19f35caa90a74e4a8d49dbf6461951",
+        "size": 2701
+      },
+      {
+        "path": "src/core/internal/fetch/fetchClient.ts",
+        "sha256": "40371fbdbe0ecb224ce35ce8f3201a56ac8acaa7537d48d3a608e2a9767e6e47",
+        "size": 3945
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

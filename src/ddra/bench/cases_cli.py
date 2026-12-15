@@ -9,6 +9,7 @@ from ddra.bench.cases import Case, list_cases, validate
 from ddra.bench.python import case_validation as python_cases
 from ddra.bench.python import real_cli as python_real
 from ddra.bench.real import validate_cli
+from ddra.bench.real.mined import cli as mine_cli
 
 
 def _synthetic(
@@ -30,7 +31,7 @@ VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int
     "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
     "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
     "real": lambda suite_dir, ids, a: validate_cli.main(
-        suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets
+        suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
     ),
 }
 
@@ -41,7 +42,9 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     v = cases_sub.add_parser("validate", help="prove each case behaves as designed (real: Docker + network)")
     v.add_argument("--suite", default="synthetic", choices=sorted(VALIDATORS))
     v.add_argument(
-        "--cases", nargs="*", help="only these case ids (real: any DepBench task id, in or out of the manifest)"
+        "--cases",
+        nargs="*",
+        help="only these case ids (real: any DepBench task id or mined pick, in or out of the manifest)",
     )
     v.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     v.add_argument("--stop-after", type=int, help="real: stop once this many cases validated")
@@ -51,9 +54,14 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         type=int,
         help="real: add --maxsockets=N to the sandbox install (keeps npm under the egress proxy's tunnel cap)",
     )
+    v.add_argument("--repeat", type=int, default=1, help="real: run each check N times; a changed verdict is flaky")
+    m = cases_sub.add_parser("mine", help="screen public bot PRs for new real cases (read-only GitHub, cached)")
+    mine_cli.add_arguments(m)
 
 
 def main(args: argparse.Namespace) -> int:
+    if args.cases_command == "mine":
+        return mine_cli.main(args)
     suite_dir: Path = args.benchmarks / args.suite
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")

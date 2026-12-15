@@ -1,0 +1,499 @@
+{
+ "data": {
+  "rateLimit": {
+   "cost": 1,
+   "remaining": 4999,
+   "resetAt": "2025-03-02T01:00:00Z"
+  },
+  "search": {
+   "issueCount": 7,
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": "Y3Vyc29yOjc="
+   },
+   "nodes": [
+    {
+     "number": 1,
+     "title": "chore(deps): bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/good/pull/1",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/good",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "FAILURE"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 2,
+     "title": "Bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/one-commit/pull/2",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/one-commit",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 1,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "cccccccccccccccccccccccccccccccccccccccc",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 3,
+     "title": "Bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/gpl/pull/3",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/gpl",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "GPL-3.0"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "dddddddddddddddddddddddddddddddddddddddd",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "FAILURE"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "bob"
+          },
+          "name": "bob"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 4,
+     "title": "Bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/merge/pull/4",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/merge",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "1111111111111111111111111111111111111111",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "FAILURE"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "2222222222222222222222222222222222222222",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           },
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "bob"
+          },
+          "name": "bob"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 5,
+     "title": "Bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/green/pull/5",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/green",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "3333333333333333333333333333333333333333",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "4444444444444444444444444444444444444444",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "bob"
+          },
+          "name": "bob"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 6,
+     "title": "fix(deps): update dependency got to v14",
+     "url": "https://github.com/example/renovated/pull/6",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "renovate"
+     },
+     "repository": {
+      "nameWithOwner": "example/renovated",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "5555555555555555555555555555555555555555",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "renovate[bot]"
+          },
+          "name": "renovate[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "ERROR"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "6666666666666666666666666666666666666666",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "carol"
+          },
+          "name": "carol"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 7,
+     "title": "Bump got from 11.8.6 to 14.4.1",
+     "url": "https://github.com/example/bot-fix/pull/7",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/bot-fix",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "TypeScript"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "7777777777777777777777777777777777777777",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "FAILURE"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "8888888888888888888888888888888888888888",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "github-actions[bot]"
+          },
+          "name": "github-actions[bot]"
+         },
+         "statusCheckRollup": {
+          "state": "SUCCESS"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "__typename": "Issue"
+    }
+   ]
+  }
+ }
+}

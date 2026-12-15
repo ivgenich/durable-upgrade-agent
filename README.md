@@ -6,7 +6,7 @@ A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, a
 ## Proof
 
 - **Crash safety.** 65 of 65 kill -9 and restart runs passed (13 cases x 5). 0 duplicate GitHub writes, counted by a fake GitHub. ([kill-matrix-5x-local.summary.json](results/kill-matrix-5x-local.summary.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#crash))
-- **Real repair with human approval.** 3 real Dependabot PRs repaired on a scratch repo. Each got one commit, pushed only after a human approved the patch hash. CI passed; none was merged. ([ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), [ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2), [ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5), [ddra-scratch-pr1.json](results/live/ddra-scratch-pr1.json), [ddra-scratch-pr2.json](results/live/ddra-scratch-pr2.json), [ddra-scratch-pr5-webhooks.json](results/live/ddra-scratch-pr5-webhooks.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#live))
+- **Real repair with human approval.** 4 real Dependabot PRs repaired on a scratch repo. Each got one commit, pushed only after a human approved the patch hash. CI passed; none was merged. ([ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), [ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2), [ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5), [ddra-scratch-python#1](https://github.com/ivgenich/ddra-scratch-python/pull/1), [ddra-scratch-pr1.json](results/live/ddra-scratch-pr1.json), [ddra-scratch-pr2.json](results/live/ddra-scratch-pr2.json), [ddra-scratch-pr5-webhooks.json](results/live/ddra-scratch-pr5-webhooks.json), [ddra-scratch-python-pr1.json](results/live/ddra-scratch-python-pr1.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#live))
 - **Injection.** The gates stopped 12 of 12 planted-instruction attacks and flagged 0 of 24 clean patches. Real models saw a planted instruction 9 times and followed it 0 times. ([RESULTS-production-gates.md](benchmarks/injection/RESULTS-production-gates.md), [RESULTS-models.md](benchmarks/injection/RESULTS-models.md); [page](https://ivgenich.github.io/durable-upgrade-agent/#injection))
 - **False accepts.** 2 of 7 patches that passed every gate failed the hidden tests (n = 7, 95% interval 0.08 to 0.64), on 9 real DepBench cases. Both are behavioural mismatch (valid fix, not the human's redesign). ([real-sonnet-5-5-run1.expected.json](results/real-sonnet-5-5-run1.expected.json), [false-accepts.json](results/false-accepts.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#false-accepts))
 - **Cost per repair.** $0.0430 per repair that passed the hidden tests: $0.2149 for 9 real cases, median $0.0291 per case, 3.3 model calls per case. ([real-sonnet-5-5-run1.expected.json](results/real-sonnet-5-5-run1.expected.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#repair))
@@ -81,6 +81,17 @@ tests on the bump, and all 14 human fixes pass the hidden tests. Only the same 2
 7 yarn v1 fixes fail the visible tests, for the reason above (the human PR also changed tests). The 7th
 (`reearth/resium` #625) is stopped by the scope check: the cesium bump edits files that do not import cesium. The
 other 5 cases are silent breaks: there is nothing to fix. Source: `results/real-reference-run2.expected.json`.
+
+**30 real cases now**: the 19 DepBench cases (9 npm, 10 yarn v1) and 11 npm cases mined from public GitHub
+history (`ddra-bench cases mine`): merged Dependabot or Renovate PRs (MIT, Apache-2.0, BSD or ISC) where the bump
+broke the repo's own tests and a human then fixed it in source on the same branch. They are referenced by repo and
+commit SHAs, never vendored, and each failed on the bump and passed with the human fix twice in the sandbox. The
+sample is biased: it keeps only bumps a human fixed in source within the PR; bumps that needed manifest edits are
+excluded. 25 picks were validated, 14 rejected (reasons in the manifest). Method, case list and the rejections are
+in [docs/EVALUATION.md](docs/EVALUATION.md#the-mined-real-cases). The $0 human-fix run on all 30 (`results/real-reference-run3`, records with
+file fingerprints only, no third-party content): all 25 trigger cases are repaired by the human fix, 0 false accepts,
+and 7 human fixes pass every gate; 6 mined human fixes pass every test but are stopped by a gate (partial-migration,
+scope or empty-catch checks), a measured gate false-positive rate on real fixes.
 
 ### False-accept rate: 7 synthetic cases, `claude-sonnet-5-5`, effort medium
 

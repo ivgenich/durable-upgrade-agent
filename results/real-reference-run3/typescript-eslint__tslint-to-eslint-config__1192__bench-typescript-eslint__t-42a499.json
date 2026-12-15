@@ -1,0 +1,78 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-typescript-eslint__t-42a499",
+  "case_id": "typescript-eslint__tslint-to-eslint-config__1192",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:01:56.167938Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 2,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/adapters/fsFileSystem.ts",
+    "src/cli/main.ts",
+    "src/input/findRawConfiguration.ts",
+    "src/input/findReportedConfiguration.ts",
+    "src/utils.ts"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/typescript-eslint/tslint-to-eslint-config",
+    "commit": "ed0781b0633ca02dc4f822ccac204cb26fe25fcc",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/adapters/fsFileSystem.ts",
+        "sha256": "950ba283e62e4c805aa8c5c1678e1ec24ddd9c2eb1ad731a3e41ed571638a449",
+        "size": 872
+      },
+      {
+        "path": "src/cli/main.ts",
+        "sha256": "65c3ab6d4fb572198be4cd6c814067e9d5c6a2ba1e6887335608fc2fe84ed6de",
+        "size": 663
+      },
+      {
+        "path": "src/input/findRawConfiguration.ts",
+        "sha256": "09ea27315241d0e624c5a9f8771a26b47ec06d5b304a37e9e43e47a13e72325e",
+        "size": 573
+      },
+      {
+        "path": "src/input/findReportedConfiguration.ts",
+        "sha256": "4e5ed6c208c75c67a3244226decf9a6522426bcc7742bbc5a1b8f89d73d16a87",
+        "size": 1112
+      },
+      {
+        "path": "src/utils.ts",
+        "sha256": "c08dbe6a54fc42ab64a6d02589daa494e2b93496019fc60d8764561f749f7e66",
+        "size": 1891
+      }
+    ],
+    "fix_patch_sha256": "0d840ab4e304b62f87922868769e33b6dee68fc13c52a5c6c3ed462eb02f695e"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

@@ -5,12 +5,15 @@ lockfile), then three offline checks:
   visible   head, the repo's own tests only       -> recorded: fail = "trigger" case, pass = "silent_break"
   head      head + hidden tests                   -> must FAIL (the bump breaks something the tests see)
   fixed     head + human fix + hidden tests       -> must PASS (the fix goes through the agent's write allowlist)
+With repeats > 1 the three checks of a case that passed run that many times on the same install; a check whose
+pass/fail verdict changes between runs makes the case flaky, which is a problem (the case is not valid).
 """
 
 import secrets
 import shutil
 import time
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -51,6 +54,7 @@ class Validation:
     head: Step | None = None
     fixed: Step | None = None
     problems: list[str] = field(default_factory=list)
+    reruns: list[dict[str, int]] = field(default_factory=list)  # exit codes of repeats 2..n, by check
 
     @property
     def ok(self) -> bool:
@@ -107,7 +111,21 @@ def install_command(tree: CanonicalTree, maxsockets: int | None) -> str:
     return f"{installer.command} --maxsockets={maxsockets}"
 
 
-def validate(case: RealCase, *, work: Path, maxsockets: int | None = None) -> Validation:
+def _passed(step: Step | None) -> bool | None:
+    return None if step is None else step.exit_code == 0 and not step.timed_out
+
+
+def flaky(first: Mapping[str, Step | None], reruns: Sequence[Mapping[str, Step]]) -> list[str]:
+    """The checks whose verdict (pass or fail) differs between the first run and any rerun."""
+    return [
+        f"flaky: {name} {'passed' if _passed(step) else 'failed'} on run 1, not on run {n}"
+        for n, again in enumerate(reruns, start=2)
+        for name, step in first.items()
+        if name in again and _passed(step) != _passed(again[name])
+    ]
+
+
+def validate(case: RealCase, *, work: Path, maxsockets: int | None = None, repeats: int = 1) -> Validation:
     """Run the four sandbox steps for `case`. Only containers and volumes of this run are created and removed."""
     out = Validation(case.case_id, case.image)
     run_id = f"realval-{slugify(case.case_id)[:24]}-{secrets.token_hex(3)}"
@@ -136,6 +154,12 @@ def validate(case: RealCase, *, work: Path, maxsockets: int | None = None) -> Va
         out.fixed = _check(fixed, case, run_id, 3)
         if out.fixed.exit_code != 0 or out.fixed.timed_out:
             out.problems.append(f"human fix + hidden tests fail (rc {out.fixed.exit_code})")
+        reruns: list[dict[str, Step]] = []
+        for n in range(1, repeats if not out.problems else 1):  # an invalid case needs no flakiness check
+            trees = {"visible": tree, "head": head, "fixed": fixed}
+            reruns.append({k: _check(t, case, run_id, 3 * n + i + 1) for i, (k, t) in enumerate(trees.items())})
+        out.reruns = [{k: s.exit_code for k, s in r.items()} for r in reruns]
+        out.problems += flaky({"visible": out.visible, "head": out.head, "fixed": out.fixed}, reruns)
     except Exception as exc:  # one broken case must not stop the others; the reason is recorded
         out.problems.append(f"{type(exc).__name__}: {exc}"[:800])
     finally:

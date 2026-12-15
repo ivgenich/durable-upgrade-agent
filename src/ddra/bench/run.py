@@ -70,7 +70,7 @@ def _patch_fields(case: Case, provider: str, base: dict[str, bytes], patch: dict
     return {
         "third_party": fingerprint.third_party(
             repo=case.repo_url,
-            commit=case.base_sha,
+            commit=case.fix_sha or case.base_sha,  # a mined case's files come from the human fix commit
             license_id=case.license,
             files=patch,
             fix_patch_sha256=(case.fix_patch_sha256 or None) if scripted and patch else None,

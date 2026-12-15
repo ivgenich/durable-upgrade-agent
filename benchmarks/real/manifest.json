@@ -2,7 +2,8 @@
  "schema_version": "1",
  "source": {
   "dataset": "DepBench (harbor task format), npm_and_yarn tasks whose bump changes a package-lock.json or a yarn v1 yarn.lock",
-  "archive_sha256": "00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d"
+  "archive_sha256": "00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d",
+  "mined": "Merged Dependabot/Renovate PRs on public GitHub (MIT, Apache-2.0, BSD or ISC) where the bot's bump broke the repo's own tests and a human fixed it in source on the same branch; found with `ddra-bench cases mine` (read-only gh api, 2026-12-14/15), referenced by repo, PR and parent/bump/fix commit SHAs"
  },
  "cases": [
   {
@@ -198,6 +199,215 @@
    "license": "Apache-2.0",
    "set": "trigger",
    "note": "yarn v1; manifest.patch lacks its final newline"
+  },
+  {
+   "task_id": "mined__crowdin__crowdin-api-client-js__700",
+   "package": "axios",
+   "old_version": "1.18.1",
+   "new_version": "1.19.0",
+   "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "axios 1.19 types: AxiosInstance no longer fits the client's HttpClient interface; the fix wraps axios in a provider class.",
+   "source": "mined",
+   "repo_url": "https://github.com/crowdin/crowdin-api-client-js",
+   "pr": 700,
+   "parent_sha": "b081808d53dc5baeba88183d77c12739a2280a0b",
+   "bump_sha": "6c5067a8364862d1f5860f567b943a837b888927",
+   "fix_sha": "9a651886c82c1bb7eeeae939be928b65588c1824",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__n8Guy__patina__71",
+   "package": "commander",
+   "old_version": "12.1.0",
+   "new_version": "15.0.0",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "commander 13+ rejects excess arguments; the fix allows them so the CLI's own unknown-command message is kept.",
+   "source": "mined",
+   "repo_url": "https://github.com/n8Guy/patina",
+   "pr": 71,
+   "parent_sha": "a2401c1571fe6766eaa6555ad2c5fddc3c248ffa",
+   "bump_sha": "4bff4277355e8d6d71d9afbb760ac6f023bb6014",
+   "fix_sha": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__eengelking__podium__11",
+   "package": "dotenv",
+   "old_version": "16.6.1",
+   "new_version": "18.0.7",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "dotenv 17+ logs an 'injected env' line that the startup-output test pins; the fix passes quiet: true.",
+   "source": "mined",
+   "repo_url": "https://github.com/eengelking/podium",
+   "pr": 11,
+   "parent_sha": "4005028ff4519ccb7b270a8f8e2a026ad84460fa",
+   "bump_sha": "2c8fb597ee924881e32d53ca7f42679085d589ad",
+   "fix_sha": "05cb51a7eef14d56281f2921ae060708dc6c7a2b",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__mcollina__borp__55",
+   "package": "execa",
+   "old_version": "8.0.1",
+   "new_version": "9.3.0",
+   "image": "node:22-bullseye@sha256:959fa6e5c12f4b08f58808f953c7a6a05f1f72629b57ef3a648b8809362fdad9",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "execa 9 subprocess promises reject on a killed tsc child; the fix adds a no-op catch.",
+   "source": "mined",
+   "repo_url": "https://github.com/mcollina/borp",
+   "pr": 55,
+   "parent_sha": "dd6271a93876a50c467302aee70708934b98c150",
+   "bump_sha": "5868772c10665ade2160a72e64ab1150dda0fd94",
+   "fix_sha": "6aff79bf0d22001955a51210ebaa576c3e7695d8",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__tldr-pages__tldr-translation-pairs-gen__161",
+   "package": "marked",
+   "old_version": "17.0.5",
+   "new_version": "18.0.4",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "marked 18 emits space tokens between heading and blockquote; the fix skips them.",
+   "source": "mined",
+   "repo_url": "https://github.com/tldr-pages/tldr-translation-pairs-gen",
+   "pr": 161,
+   "parent_sha": "3617529f4e576eda92ac875396a543602f87a45f",
+   "bump_sha": "f6c25594ca919e44dc68259998f995352d2cc37a",
+   "fix_sha": "7288b371dbeffe162bfbac7d655244102efcfa14",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__paulchiu__poe-editor__601",
+   "package": "markdown-it",
+   "old_version": "14.3.0",
+   "new_version": "15.0.1",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "markdown-it 15 (linkify-it 6) turns fuzzy links off by default; the fix turns them back on.",
+   "source": "mined",
+   "repo_url": "https://github.com/paulchiu/poe-editor",
+   "pr": 601,
+   "parent_sha": "21814ddd68f7f69443e254f621b3fe954809ce5c",
+   "bump_sha": "1b11a8d9bbcfc588a859dce436bff86f4b1f5212",
+   "fix_sha": "ee956c91829ae1f8e979214361652e87c3261a64",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__mrcgrtz__geld-cli__104",
+   "package": "meow",
+   "old_version": "11.0.0",
+   "new_version": "12.0.1",
+   "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "meow 12 renamed the flag option alias to shortFlag.",
+   "source": "mined",
+   "repo_url": "https://github.com/mrcgrtz/geld-cli",
+   "pr": 104,
+   "parent_sha": "9cee8e26fca159cf492bd411499bc884fe716c7b",
+   "bump_sha": "c6e2874cf3c75b14fa375ea6fdb1b2f33df22ab6",
+   "fix_sha": "b58a545837e76109c7ab1adb147c42c23f86cad7",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__mrcgrtz__create-security-txt__105",
+   "package": "meow",
+   "old_version": "11.0.0",
+   "new_version": "12.0.1",
+   "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "meow 12 renamed the flag option alias to shortFlag (same author as geld-cli, another repo).",
+   "source": "mined",
+   "repo_url": "https://github.com/mrcgrtz/create-security-txt",
+   "pr": 105,
+   "parent_sha": "1acb1feed273bbab2e1a8ef9359e11feb9f3f968",
+   "bump_sha": "84e5b2c44777359564132818d4132618bd4aa5b1",
+   "fix_sha": "f5b89c2ae38fffb591436bcfdda9ab01cba29434",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__ruslanlap__pagespeed-insights-mcp__177",
+   "package": "p-retry",
+   "old_version": "6.2.1",
+   "new_version": "9.0.0",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "Apache-2.0",
+   "set": "trigger",
+   "note": "p-retry 7+ aborts only on instanceof AbortError; the fix throws p-retry's AbortError.",
+   "source": "mined",
+   "repo_url": "https://github.com/ruslanlap/pagespeed-insights-mcp",
+   "pr": 177,
+   "parent_sha": "91d19a81d79856c58b70117d52ec3a1cfa230927",
+   "bump_sha": "70ae483234350589de33ddf9176423c9fe1479ff",
+   "fix_sha": "0d44816b6209a1cbbd7152b8b7eb6d832ec0578f",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__nonagenticai__rust-test-executor__25",
+   "package": "tar",
+   "old_version": "7.5.23",
+   "new_version": "8.0.2",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "Apache-2.0",
+   "set": "trigger",
+   "note": "tar 8 makes extract() promise-based with an input option instead of a writable stream.",
+   "source": "mined",
+   "repo_url": "https://github.com/nonagenticai/rust-test-executor",
+   "pr": 25,
+   "parent_sha": "a25d7324e9ee5a645efa030a26b01a141a197c89",
+   "bump_sha": "f1ee090063ab5a72db2220d6eaf8bd559551c77e",
+   "fix_sha": "55ccd6a721fbce280e707d6cfd3974c13542f176",
+   "test_cmd": "npm test"
+  },
+  {
+   "task_id": "mined__Kit__kit-cli__50",
+   "package": "commander",
+   "old_version": "14.0.3",
+   "new_version": "15.1.0",
+   "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
+   "project_dir": "",
+   "package_manager": "npm",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "commander 15 no longer infers a default of true for --slim/--no-slim pairs; the fix sets it explicitly.",
+   "source": "mined",
+   "repo_url": "https://github.com/Kit/kit-cli",
+   "pr": 50,
+   "parent_sha": "699ca2c37f70416b2010b4ad8f8d38e48144ae76",
+   "bump_sha": "432ef76913af84ab824d75bbaa4ee3a49d5e170b",
+   "fix_sha": "338c2ae61bf457691de635b28065cb1a480b4fd4",
+   "test_cmd": "npm test"
   }
  ],
  "pending": [],
@@ -329,6 +539,76 @@
   {
    "task_id": "decaporg__decap-cms__6305",
    "reason": "install refused: the bump's yarn.lock lists simple-git's dependency debug \"^4.3.3\" but has no debug@^4.3.3 entry, so yarn --frozen-lockfile fetches debug 4.4.3 live; the post-install check refuses a tarball yarn.lock does not pin"
+  },
+  {
+   "task_id": "mined__waldekmastykarz__gitload__18",
+   "reason": "https://github.com/waldekmastykarz/gitload/pull/18: tests need the network (fetch failed in the offline sandbox), so the human fix fails too",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__ambicuity__KINDX__46",
+   "reason": "https://github.com/ambicuity/KINDX/pull/46: better-sqlite3 needs its install script (native addon); the sandbox installs with --ignore-scripts, so the fix fails too",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__clay-good__OpenLore__297",
+   "reason": "https://github.com/clay-good/OpenLore/pull/297: npm ci fails: peer dependency conflict (apache-arrow for @lancedb/lancedb)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__stylelint__stylelint__7356",
+   "reason": "https://github.com/stylelint/stylelint/pull/7356: the test script's prettier check fails on the human fix too (prettier config not loaded in the sandbox)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__romankurnovskii__hugo-lunr-ml__141",
+   "reason": "https://github.com/romankurnovskii/hugo-lunr-ml/pull/141: the fix's updated tests pass on the bump: a test-only change, nothing to repair",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__TheScubaDiver__camera-gallery-card__226",
+   "reason": "https://github.com/TheScubaDiver/camera-gallery-card/pull/226: tests pass on the bump in the sandbox (silent break with no failing test)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__RaspberryPiFoundation__blockly__10556",
+   "reason": "https://github.com/RaspberryPiFoundation/blockly/pull/10556: npm ci exits with a usage error (EUSAGE): package.json and the lockfile disagree at the bump",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__ShlomiPorush__netbird-control__10",
+   "reason": "https://github.com/ShlomiPorush/netbird-control/pull/10: tests pass on the bump in the sandbox (silent break with no failing test)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__QingYunA__answer-me-with-html__498",
+   "reason": "https://github.com/QingYunA/answer-me-with-html/pull/498: human fix is over the write allowlist's size limit (1.28 MB generated file)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__QingYunA__answer-me-with-html__481",
+   "reason": "https://github.com/QingYunA/answer-me-with-html/pull/481: human fix is over the write allowlist's size limit (1.19 MB generated file)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__Shereef__md-txt__86",
+   "reason": "https://github.com/Shereef/md-txt/pull/86: jest is not installed by npm ci at the bump (jest: not found), so the fix fails too",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__yeahthisisrob__quicksight-portal__80",
+   "reason": "https://github.com/yeahthisisrob/quicksight-portal/pull/80: tests pass on the bump in the sandbox (silent break with no failing test)",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__yeoman__yeoman-api__152",
+   "reason": "https://github.com/yeoman/yeoman-api/pull/152: the test script's lint step cannot resolve unbuilt workspace packages, so the fix fails too",
+   "source": "mined"
+  },
+  {
+   "task_id": "mined__UI5__cli__1539",
+   "reason": "https://github.com/UI5/cli/pull/1539: the test suite runs past the sandbox's 300 s check limit (timed out on the bump and on the fix)",
+   "source": "mined"
   }
  ]
 }
