@@ -13,8 +13,8 @@ from ddra.ecosystems.python.layout import Layout
 from ddra.github import observe
 from ddra.github.checkout import checkout
 from ddra.github.retry import transient_retry
-from ddra.security import lockfile_diff, npmrc_check, scripts_check
-from ddra.security.bumps import bumps_from_lockfiles
+from ddra.security import lockfiles, npmrc_check, scripts_check
+from ddra.security.reasons import Finding
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import durable_retry, runtime
@@ -73,6 +73,18 @@ def read_or_empty(path: Path) -> bytes:
     return path.read_bytes() if path.is_file() else b""
 
 
+def preflight_findings(base: Path, head: Path) -> tuple[lockfiles.Preflight, list[Finding]]:
+    """Every preflight rule over the two trees; any finding ends the run for a human before anything installs."""
+    lock = lockfiles.preflight(base, head)  # npm or yarn v1; anything else is lockfile_unsupported
+    findings = [
+        *lock.findings,
+        *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),
+        *npmrc_check.check(base, head),
+        *scripts_check.check_workspaces(base, head),
+    ]
+    return lock, findings
+
+
 @DBOS.step()
 @traced
 @transient_retry
@@ -84,21 +96,14 @@ def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> di
         annotate(findings=len(py_findings), bumps=len(py_bumps), advisory=len(advisory))
         builds = python_checks.allowed_sdists(base, head, layout) if isinstance(layout, Layout) else []
         return python_checks.preflight_result(layout, py_findings, py_bumps, advisory, builds)
-    findings = [
-        *lockfile_diff.check(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json")),
-        *scripts_check.check(read_or_empty(base / "package.json"), read_or_empty(head / "package.json")),
-        *npmrc_check.check(base, head),
-        *lockfile_diff.check_variants(head),
-        *scripts_check.check_workspaces(base, head),
-    ]
-    if not (head / "package-lock.json").is_file():
+    lock, findings = preflight_findings(base, head)  # npm or yarn v1
+    if lock.kind == "none":
         return {"findings": ["no_npm_lockfile"], "advisory": [], "bumps": []}
     # What the PR upgrades comes from the lockfiles, never from its free-text title.
-    found = bumps_from_lockfiles(read_or_empty(base / "package-lock.json"), read_or_empty(head / "package-lock.json"))
     advisory = observe.workflow_risk(runtime.current().github(repo), repo, base_ref)
-    annotate(findings=len(findings), bumps=len(found), advisory=len(advisory))
+    annotate(findings=len(findings), bumps=len(lock.bumps), advisory=len(advisory), lockfile=lock.kind or "")
     return {
         "findings": [str(f.code) for f in findings],
         "advisory": advisory,
-        "bumps": [[b.package, b.from_version, b.to_version] for b in found],
+        "bumps": [[b.package, b.from_version, b.to_version] for b in lock.bumps],
     }

@@ -1,9 +1,10 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 9 real DepBench cases and 7 small synthetic cases, so they are too few to be a
-tight rate; each comes with its interval. The duplicate-write numbers come from a fake GitHub that counts every write
-itself, plus 4 live kills on a real scratch repo. The injection numbers measure the gates.
+false-accept numbers come from 9 real DepBench cases (the paid run; 19 are validated now, 9 npm and 10 yarn v1) and 7
+small synthetic cases, so they are too few to be a tight rate; each comes with its interval. The duplicate-write
+numbers come from a fake GitHub that counts every write itself, plus 4 live kills on a real scratch repo. The
+injection numbers measure the gates.
 
 ## The false-accept metric
 
@@ -49,12 +50,60 @@ The test needs Docker and skips without it.
 
 ## The real DepBench cases
 
-`benchmarks/real/manifest.json` lists all 20 DepBench tasks whose bump changes an npm lockfile: 9 validated cases
-(7 where the visible tests fail on the bump, 2 silent breaks) and 11 rejected with a reason. A case is validated
-when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests and the human fix
-passes them. Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
---agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1: `results/real-sonnet-5-5-run1/`, scored in
-`results/real-sonnet-5-5-run1.expected.json`; CI re-scores it with no model.
+DepBench has 67 npm_and_yarn tasks. 20 bump a `package-lock.json`, 29 a yarn v1 `yarn.lock`, 2 a Yarn Berry
+`yarn.lock` and 6 a pnpm lockfile. The other 10 change no lockfile. The suite takes npm and yarn v1. pnpm and Berry
+are not supported.
+
+`benchmarks/real/manifest.json` lists 51 tasks: the 20 npm ones, the 29 yarn v1 ones and the 2 Berry ones.
+
+| | npm | yarn v1 | Total |
+|---|---|---|---|
+| Validated cases | 9 | 10 | **19** |
+| ... visible tests fail on the bump (trigger) | 7 | 7 | 14 |
+| ... visible tests stay green (silent break) | 2 | 3 | 5 |
+| Rejected, with a reason | 11 | 19 | 30 |
+
+The 2 Berry tasks are rejected too, so the manifest has 32 rejections. Each case records its package manager.
+
+A case is validated when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests
+and the human fix passes them. The install is the service's own: `npm ci`, or yarn v1 when the case has a
+`yarn.lock` (`src/ddra/sandbox/installers.py`). Each case runs in the node image from its DepBench Dockerfile,
+pinned by digest. Those images ship yarn 1.22.15 to 1.22.22.
+
+Why the 19 yarn v1 tasks are out:
+
+- 10: the human fix edits files the agent may not write (docs, `.changeset`, tool config, test setup, snapshots,
+  vendored `node_modules`, `.vue`).
+- 5: `yarn.lock` takes a dependency from GitHub (a git URL or a GitHub tarball). The install proxy refuses it.
+- 2: the tests need the network or an install script (an `npm install` inside the test command; the `flow` binary
+  that an install script downloads).
+- 1: the bump patch does not apply at the pinned commit (a DepBench defect).
+- 1: the bump's `yarn.lock` lacks a range a locked package needs, so yarn fetches a version yarn.lock does not
+  pin; the post-install check refuses it (decap-cms 6305, validated before that check existed).
+
+The manifest gives the exact reason for each.
+
+Two fixes came out of this work. Five DepBench yarn bump patches end without a final newline, which `git apply`
+calls corrupt; the builder adds that newline to a temporary copy. And a workspace install can keep a second version
+of a package in the workspace's own `node_modules`; checks now get every `node_modules` folder, not only the root
+one (decap-cms 5178 needed it).
+
+Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
+--agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1 (`results/real-sonnet-5-5-run1/`, scored in
+`results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. The $0 reference run on all
+19 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
+visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
+re-scores both runs with no model.
+
+### Third-party content
+
+The committed records hold no upstream files. For each file a patch wrote, a real-suite record keeps the path,
+sha256 and size, plus the project, the commit and the licence (`third_party`). The human fix is named by the
+sha256 of DepBench's `solution/code.patch`. A model's patch is our own output, so a paid run keeps it as a unified
+diff (`patch_diff`), with 3 lines of upstream context around each change. Scores read none of this, so they did not
+change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
+record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
+history still hold the full files of run 1.
 
 ## The injection suite
 
@@ -117,14 +166,15 @@ The kill tests run the service in a child process, make it SIGKILL itself at a n
 |---|---|---|
 | `tests/faults/test_publish_kill.py` | `publish.after_intent`, `publish.before_write`, `publish.after_write_before_ledger`, and a kill while the commit response hangs | Exactly 1 commit with our op key |
 | `tests/faults/test_round_kill.py` | no kill, `round.after_first_check`, `round.before_usage_recorded`, `round.after_model_call` | Same patch, and the usage rows per paid call (below) |
-| `tests/faults/test_pr_kill.py` | no kill, `pr.after_proposal_post`, `publish.after_write_before_ledger`, `pr.waiting_ci` | 1 commit, 1 comment, ends `APPROVED_AWAITING_HUMAN_MERGE` |
+| `tests/faults/test_pr_kill.py` | no kill, `pr.after_proposal_post`, `publish.after_write_before_ledger`, `pr.waiting_ci`, `pr.after_outcome_edit` | 1 commit, 1 comment, 1 outcome edit, ends `APPROVED_AWAITING_HUMAN_MERGE` |
 
-That is 12 test cases. **Duplicates are counted from the fake GitHub's own write journal**
+That is 13 test cases. **Duplicates are counted from the fake GitHub's own write journal**
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
 - **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
-  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on the code after the pre-release review fixes) and
+  `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
+  next-step fixes) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
@@ -133,7 +183,55 @@ duplicate.
   count, at most one call per crash.
 - **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
   (`DDRA_KILL_REPEATS=25`, 325 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
-  GitHub's own write log). Each push also runs them once in `.github/workflows/ci.yml`.
+  GitHub's own write log, with the recovery times below). Each push also runs them once in `.github/workflows/ci.yml`.
+
+### Recovery time
+
+Measured in the same 5-repeat run (`recovery` in `results/kill-matrix-5x-local.summary.json`; code in
+`tests/faults/recovery.py` and `tests/faults/timing.py`). **These are times against the fake GitHub on one laptop
+(Postgres in Docker, the sandbox in Docker). Real GitHub adds network time to every call; we have no live timing.**
+
+- The clock starts when the test spawns the restarted process (host wall and monotonic clock, taken just before).
+- **Recovery latency** stops when the first step of the interrupted workflow that DBOS recorded after the restart
+  completed (`DBOSClient.list_workflow_steps`, `completed_at_epoch_ms`). Steps replayed from their record keep their
+  old time, so this is the first real work of the new process. It does not apply to the publisher kills: the
+  publisher runs alone there, with no workflow.
+- **End-to-end recovery** stops when the interrupted action is settled, as defined per kill point below
+  (`SETTLED` in `tests/faults/recovery.py`). Ledger and audit times come from Postgres's clock and are moved onto the
+  host clock by an offset read with `clock_timestamp()`; a value below 0 or past the restarted process's lifetime
+  (+1 s) would be recorded as unmeasured, never as a time. None was (0 unmeasured).
+- Median, and P95 by nearest rank (the value at rank ceil(0.95 n)). With n = 5, P95 is the slowest of the five.
+- Taken from durable records only, never from log text. The "no kill" cases have no restart and are not timed.
+
+| Kill point | Settled means | Recovery latency, median / P95 (s) | End-to-end, median / P95 (s) | n |
+|---|---|---|---|---|
+| `publisher:publish.after_intent` | commit ledger row `CONFIRMED` | – | 0.17 / 0.19 | 5 |
+| `publisher:publish.before_write` | commit ledger row `CONFIRMED` | – | 0.17 / 0.18 | 5 |
+| `publisher:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.17 | 5 |
+| `publisher:publish.response_hang` | commit ledger row `CONFIRMED` (the write found by its op key) | – | 0.17 / 0.19 | 5 |
+| `round:round.after_first_check` | the round's next state: turn 1's model step recorded by DBOS | 2.27 / 2.27 | 2.29 / 2.29 | 5 |
+| `round:round.before_usage_recorded` | the round's next state: turn 1's model step recorded by DBOS | 2.24 / 2.36 | 2.24 / 2.36 | 5 |
+| `round:round.after_model_call` | the round's next state: turn 1's model step recorded by DBOS | 2.28 / 2.74 | 2.28 / 2.74 | 5 |
+| `pr:pr.after_proposal_post` | proposal post reconciled (found by its marker), `post_proposal_step` recorded by DBOS | 2.90 / 3.15 | 2.90 / 3.15 | 5 |
+| `pr:publish.after_write_before_ledger` | commit ledger row `CONFIRMED` | 2.95 / 5.62 | 2.95 / 5.60 | 5 |
+| `pr:pr.waiting_ci` | the run's next state: transition to `AWAITING_REVIEW` in `audit_events` | 2.92 / 3.55 | 2.96 / 3.58 | 5 |
+| `pr:pr.after_outcome_edit` | outcome-edit ledger row (`<run_id>:outcome`) `CONFIRMED` | 2.91 / 3.35 | 2.91 / 3.34 | 5 |
+| **All** | | 2.77 / 3.91 (n = 35) | 2.28 / 3.58 (n = 55) | |
+
+Every number here is in the summary: per kill point (`recovery.kill_points`), pooled per kind (`recovery.groups`:
+publisher, round, pr), overall, and the gap between the two measures (`recovery.settle_after_first_step_s`). The
+raw rows, one per kill test, are `results/kill-matrix-5x-local.times.jsonl`.
+
+What the numbers say: almost all of the 2 to 3 s is the restarted process starting up. The publisher restarts, which
+do not start DBOS, settle in under 0.2 s; DBOS start-up was not timed on its own, so we do not split it further. Once
+the process runs, the interrupted action settles within 0.040 s of its first new step, because each kill
+point resumes at the step it interrupted. For the two whole-PR kill points that settle on a ledger row,
+`pr:publish.after_write_before_ledger` and `pr:pr.after_outcome_edit`, the row is confirmed inside that first step,
+before DBOS records the step as done, so end-to-end is a few ms below latency (by up to 0.013 s, the summary's `min`). The
+whole-PR kills are slower than the round kills by about 0.6 s, and one `pr:publish.after_write_before_ledger` restart
+took 5.6 s (it sets that point's P95); neither is traced. A candidate is the up-to-5 s wait for the killed process's
+executor slot (`TAKEOVER_GRACE_S` in `src/ddra/workflows/dbos_setup.py`), not confirmed. The nightly job reports the
+same numbers over 25 repeats on a shared runner.
 
 ## The live scratch-repo run
 

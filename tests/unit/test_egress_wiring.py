@@ -66,7 +66,7 @@ def test_proxy_container_is_hardened_and_pinned() -> None:
 
 def test_program_source_is_the_shipped_module() -> None:
     source = egress_proxy.program_source()
-    assert 'ALLOWED_HOST = "registry.npmjs.org"' in source
+    assert 'ALLOWED_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com")' in source
     compile(source, "proxy_program", "exec")
 
 

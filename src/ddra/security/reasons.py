@@ -29,14 +29,18 @@ class Reason(StrEnum):
     NON_REGISTRY_RESOLVED = "non_registry_resolved"
     INSTALL_SCRIPT = "install_script"
     MISSING_INTEGRITY = "missing_integrity"
+    NON_REGISTRY_DEPENDENCY = "non_registry_dependency"  # a package.json range of link:, file:, git, a URL...
+    DEPENDENCY_NOT_LOCKED = "dependency_not_locked"  # a workspace range yarn would resolve at install time
+    YARNCLEAN_CHANGED = "yarnclean_changed"  # .yarnclean deletes files from node_modules during the install
     # package.json: what "the tests" mean must not move under us.
     PACKAGE_JSON_MALFORMED = "package_json_malformed"
     SCRIPTS_CHANGED = "scripts_changed"
     PACKAGE_MANAGER_CHANGED = "package_manager_changed"
     ENGINES_CHANGED = "engines_changed"
     WORKSPACE_SCAN_INCOMPLETE = "workspace_scan_incomplete"  # too many nested package.json files to check all
-    # Registry config: a changed .npmrc can redirect installs or inject options.
+    # Registry config: a changed .npmrc or .yarnrc can redirect installs or inject options.
     NPMRC_CHANGED = "npmrc_changed"
+    YARNRC_CHANGED = "yarnrc_changed"  # .yarnrc or .yarnrc.yml: the same risk for yarn, plus `yarn-path`
     # Risk rules.
     PATCH_TOO_LARGE = "patch_too_large"
     DIFF_TRUNCATED = "diff_truncated"

@@ -28,7 +28,7 @@ from pathlib import Path
 
 from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
-from ddra.sandbox import check_limits, egress_proxy, volumes
+from ddra.sandbox import check_limits, docker_host, egress_proxy, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CHECK_TIMEOUT_S, INSTALL_TIMEOUT_S, SETUP_FAILED, CheckResult, deps_volume
 from ddra.sandbox.docker_runner import (
@@ -170,6 +170,7 @@ def install(
             timeout_s=timeout_s,
             network=egress.network,
             run_id=run_id,
+            runtime=docker_host.runtime(),
             env=(*INSTALL_ENV, *egress.env, ("DDRA_SDISTS", json.dumps([p.as_list() for p in pins]))),
             workdir=INSTALL_WORKDIR,
         )
@@ -209,6 +210,7 @@ def _build(image: str, volume: str, run_id: str, timeout_s: int, installed: Comp
                 timeout_s=timeout_s,
                 network="none",
                 run_id=run_id,
+                runtime=docker_host.runtime(),
                 env=INSTALL_ENV,
                 workdir=INSTALL_WORKDIR,
             )
@@ -266,6 +268,7 @@ def run_check(
         network="none",
         workdir=VOLUME_MOUNT,
         run_id=run_id,
+        runtime=docker_host.runtime(),
         env=(*CHECK_ENV, (runner_guard.NONCE_ENV, nonce)),
         work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
         stdin=volumes.tree_tar(tree, with_edits=True),

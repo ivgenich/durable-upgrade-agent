@@ -1,8 +1,12 @@
 """Summarise a kill-matrix run as JSON: the number the README quotes comes from this file.
 
-python -m tests.faults.summary kill-matrix.xml writes.jsonl > kill-matrix-summary.json
+python -m tests.faults.summary kill-matrix.xml writes.jsonl [times.jsonl] > kill-matrix-summary.json
 Exits 1 when any test failed or errored, any fake-GitHub test is missing from the writes log, or any duplicate
 GitHub write was seen.
+
+`recovery` holds the recovery times (median, P95, n per kill point and overall; tests/faults/timing.py), read from
+the times log next to the writes log (tests/faults/recovery.py writes it). Times are against the fake GitHub on one
+machine: real GitHub adds network time. They never change `ok`.
 """
 
 import json
@@ -12,6 +16,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from tests.faults.timing import summarise_times, times_log_path
 
 REP = re.compile(r"(?:^|-)rep(\d+)(?:-|$)")  # pytest may put the repeat id first or last in the brackets
 
@@ -27,7 +33,11 @@ def _case(name: str) -> str:
     return f"{base}[{param}]" if param else base
 
 
-def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
+def _jsonl(path: Path | None) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path else []
+
+
+def summarise(junit: Path, writes_log: Path | None, times_log: Path | None = None) -> dict[str, Any]:
     root = ET.parse(junit).getroot()  # noqa: S314 - our own file
     outcomes: Counter[str] = Counter()
     cases: set[str] = set()
@@ -43,7 +53,7 @@ def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
         outcomes[outcome] += 1
         if outcome == "failed":
             failed.append(f"{tc.get('classname')}::{name}")
-    records = [json.loads(line) for line in writes_log.read_text().splitlines()] if writes_log else []
+    records = _jsonl(writes_log)
     unknown = sum(1 for r in records if r["duplicate_writes"] is None)
     duplicates = sum(r["duplicate_writes"] or 0 for r in records)
     return {
@@ -58,6 +68,7 @@ def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
         "commits_seen": sum(r["commits"] for r in records),
         "duplicate_writes": duplicates,
         "failed_tests": failed,
+        "recovery": summarise_times(_jsonl(times_log)) if times_log else None,
         "ok": outcomes["failed"] == 0 and outcomes["skipped"] == 0 and duplicates == 0 and unknown == 0,
     }
 
@@ -65,7 +76,8 @@ def summarise(junit: Path, writes_log: Path | None) -> dict[str, Any]:
 def main(argv: list[str]) -> int:
     junit = Path(argv[0])
     writes = Path(argv[1]) if len(argv) > 1 and Path(argv[1]).is_file() else None
-    summary = summarise(junit, writes)
+    times = Path(argv[2]) if len(argv) > 2 else times_log_path(writes) if writes else None
+    summary = summarise(junit, writes, times if times and times.is_file() else None)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0 if summary["ok"] else 1
 

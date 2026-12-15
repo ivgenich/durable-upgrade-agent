@@ -1,0 +1,107 @@
+{
+  "drill": "backup, restore into a new database, compare row counts of every table",
+  "date_utc": "2026-12-14T09:06:56Z",
+  "source_db": "ddra_mac",
+  "target_db": "ddra_restore_drill",
+  "tools": "pg_dump -Fc / pg_restore inside the compose Postgres container",
+  "client_os": "Darwin",
+  "dump_bytes": 126317,
+  "dump_sha256": "2ab1ddfcfae90c23b83450144820f5c44043ee56066a4668d9831b6b52e5e83d",
+  "backup_s": 0.18,
+  "total_s": 0.37,
+  "tables": 22,
+  "rows_source": 1748,
+  "rows_restored": 1748,
+  "mismatched_tables": [],
+  "passed": true,
+  "per_table": {
+    "dbos.application_versions": {
+      "source": 2,
+      "restored": 2
+    },
+    "dbos.dbos_migrations": {
+      "source": 1,
+      "restored": 1
+    },
+    "dbos.event_dispatch_kv": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.external_objects": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.notifications": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.operation_outputs": {
+      "source": 1651,
+      "restored": 1651
+    },
+    "dbos.queues": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.streams": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.workflow_events": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.workflow_events_history": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.workflow_input": {
+      "source": 11,
+      "restored": 11
+    },
+    "dbos.workflow_output": {
+      "source": 11,
+      "restored": 11
+    },
+    "dbos.workflow_schedules": {
+      "source": 0,
+      "restored": 0
+    },
+    "dbos.workflow_status": {
+      "source": 11,
+      "restored": 11
+    },
+    "public.action_ledger": {
+      "source": 2,
+      "restored": 2
+    },
+    "public.audit_events": {
+      "source": 37,
+      "restored": 37
+    },
+    "public.evidence": {
+      "source": 0,
+      "restored": 0
+    },
+    "public.repair_runs": {
+      "source": 5,
+      "restored": 5
+    },
+    "public.service_heartbeat": {
+      "source": 1,
+      "restored": 1
+    },
+    "public.spend_reservations": {
+      "source": 0,
+      "restored": 0
+    },
+    "public.usage_records": {
+      "source": 16,
+      "restored": 16
+    },
+    "public.webhook_inbox": {
+      "source": 0,
+      "restored": 0
+    }
+  }
+}

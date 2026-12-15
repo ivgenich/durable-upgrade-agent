@@ -59,7 +59,8 @@ def main(args: argparse.Namespace) -> int:
             text = args.check_readme.read_text(encoding="utf-8")
             if replace_block(text, block) != text:
                 print(
-                    f"{args.check_readme}: Proof block is stale; run uv run ddra-bench site --readme {args.check_readme}",
+                    f"{args.check_readme}: Proof block is stale; "
+                    f"run uv run ddra-bench site --readme {args.check_readme}",
                     file=sys.stderr,
                 )
                 return 1

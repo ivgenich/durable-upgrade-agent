@@ -1,5 +1,6 @@
 """Hostile probes from inside an install container: the proxy is the only way out, and it goes only to
-registry.npmjs.org:443. Needs Docker and the internet (the registry); uses node:24-bookworm-slim.
+registry.npmjs.org:443 (and registry.yarnpkg.com:443, the same registry under yarn's name). Needs Docker and the
+internet (the registry); uses node:24-bookworm-slim.
 
 Every resource here is named from this module's own run ids, so other ddra containers on the machine (a live job)
 are never touched.
@@ -304,5 +305,42 @@ def test_npm_ci_of_a_real_package_succeeds_through_the_proxy(tmp_path: Path, nod
         assert all(r.allowed and r.port == 443 for r in result.egress)
         assert sum(r.bytes for r in result.egress) > 0
         _assert_gone(EgressNames.for_run(run_id))
+    finally:
+        checks.cleanup(run_id)
+
+
+def test_yarn_v1_install_succeeds_through_the_proxy_and_ignores_repo_config(tmp_path: Path, node_image: str) -> None:
+    """The fixture's .yarnrc names a `yarn-path` (a repo file yarn would run in place of itself) and a registry
+    that does not exist; its .npmrc names that registry too. None of them may count."""
+    root = tmp_path / "repo"
+    shutil.copytree(FIXTURES / "yarn-tiny", root)
+    tree = CanonicalTree.from_dir(root)
+    run_id = f"test-egress-yarn-{uuid.uuid4().hex[:8]}"
+    try:
+        result = checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps", timeout_s=300)
+        assert result.passed, result.output_tail
+        assert "yarn install v1." in result.output_tail
+        assert "HIJACKED" not in result.output_tail
+        assert tree.deps_snapshot is not None
+        assert (tree.deps_snapshot / "node_modules" / "is-number" / "package.json").is_file()
+        assert {r.host for r in result.egress} == {"registry.yarnpkg.com"}  # the host yarn.lock names
+        assert all(r.allowed and r.port == 443 for r in result.egress)
+        _assert_gone(EgressNames.for_run(run_id))
+    finally:
+        checks.cleanup(run_id)
+
+
+def test_a_yarn_lock_pointing_elsewhere_cannot_fetch(tmp_path: Path, node_image: str) -> None:
+    root = tmp_path / "repo"
+    shutil.copytree(FIXTURES / "yarn-tiny", root)
+    lock = root / "yarn.lock"
+    lock.write_text(lock.read_text().replace("https://registry.yarnpkg.com/is-number/-/", "https://example.com/x/"))
+    tree = CanonicalTree.from_dir(root)
+    run_id = f"test-egress-yarn-out-{uuid.uuid4().hex[:8]}"
+    try:
+        result = checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps", timeout_s=300)
+        assert not result.passed
+        assert ("example.com", 443, "host") in {(r.host, r.port, r.reason) for r in result.egress if not r.allowed}
+        assert not any(r.allowed for r in result.egress)
     finally:
         checks.cleanup(run_id)

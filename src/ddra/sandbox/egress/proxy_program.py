@@ -1,10 +1,12 @@
 """Allowlisting HTTP CONNECT proxy. Standard library only: the host runs it as `python -I -B -c <this source>`.
 
-Only `CONNECT <allowed host>:443` is tunnelled: registry.npmjs.org, unless the host passes other host names as
-arguments (`python -c <source> pypi.org files.pythonhosted.org` for a Python install). Exact host, port 443, no IP
-literals, no other method (a plain HTTP request gets 405). The upstream address must be a global unicast one, so
-a poisoned DNS answer cannot turn the tunnel towards the Docker host or a private network. One JSON line per
-request goes to stdout, which the host reads with `docker logs`; the first line is {"event": "ready"}.
+Only `CONNECT <allowed host>:443` is tunnelled. By default that is registry.npmjs.org and registry.yarnpkg.com
+(the second serves the same npm registry; yarn v1 writes it into yarn.lock `resolved` URLs and fetches exactly
+those). The host can pass other host names as arguments instead (`python -c <source> pypi.org
+files.pythonhosted.org` for a Python install). Exact host, port 443, no IP literals, no other method (a plain HTTP
+request gets 405). The upstream address must be a global unicast one, so a poisoned DNS answer cannot turn the
+tunnel towards the Docker host or a private network. One JSON line per request goes to stdout, which the host reads
+with `docker logs`; the first line is {"event": "ready"}.
 """
 
 import asyncio
@@ -17,8 +19,8 @@ import socket
 import sys
 from datetime import UTC, datetime
 
-ALLOWED_HOST = "registry.npmjs.org"
-DEFAULT_ALLOWED = frozenset({ALLOWED_HOST})
+ALLOWED_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com")
+DEFAULT_ALLOWED = frozenset(ALLOWED_HOSTS)
 ALLOWED_PORT = 443
 LISTEN_PORT = 3128
 MAX_HEADER_BYTES = 8192
@@ -215,8 +217,9 @@ class Proxy:
                 writer.write(_status(405 if reason == "method" else 403))
                 return
             try:
-                host = str(record["host"])  # refusal() passed: exactly one of self.allowed
-                moved = await _tunnel(reader, writer, host, ALLOWED_PORT, self.connecting)
+                # our host name (from the default set or our own argv), never the request text
+                upstream = next(h for h in sorted(self.allowed) if h == str(record["host"]))
+                moved = await _tunnel(reader, writer, upstream, ALLOWED_PORT, self.connecting)
             finally:
                 self.slots.release()
             if moved < 0:

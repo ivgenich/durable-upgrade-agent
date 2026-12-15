@@ -20,6 +20,7 @@ def check_entry(entry: Entry, task: DepbenchTask) -> list[str]:
         "new_version": task.new_version,
         "image": task.image,
         "project_dir": task.project_dir,
+        "package_manager": task.package_manager,
     }
     return [f"{k}: manifest {getattr(entry, k)!r}, dataset {v!r}" for k, v in actual.items() if getattr(entry, k) != v]
 

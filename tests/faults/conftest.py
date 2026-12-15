@@ -7,9 +7,12 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
+
+from tests.faults import recovery
 
 
 def _free_port() -> int:
@@ -73,3 +76,18 @@ def github_writes_log(request: pytest.FixtureRequest) -> Iterator[None]:
     record = {"test": request.node.nodeid, "commits": sum(commits.values()), "comments": comments}
     with Path(log_path).open("a") as f:
         f.write(json.dumps({**record, "duplicate_writes": duplicates}) + "\n")
+
+
+@pytest.fixture
+def recovery_times(request: pytest.FixtureRequest) -> recovery.Recorder:
+    """Call after the restarted process exited: measures recovery (tests/faults/recovery.py) and, with
+    DDRA_KILL_WRITES_LOG set, appends it to the sibling times log the summary reads."""
+
+    def measure_and_record(
+        database_url: str, kill_point: str, restart: recovery.Restart, *, run_id: str, workflow_id: str | None
+    ) -> dict[str, Any]:
+        row = recovery.measure(database_url, kill_point, restart, run_id=run_id, workflow_id=workflow_id)
+        recovery.record(os.environ.get(WRITES_LOG_ENV), request.node.nodeid, row)
+        return row
+
+    return measure_and_record

@@ -22,6 +22,8 @@ from ddra.core.paths import work_dir
 DEPBENCH_ENV = "DDRA_DEPBENCH_DIR"
 APP_DIR = "/app"
 LOCKFILES = {"package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm"}
+INSTALL_LOCKS = ("package-lock.json", "yarn.lock")  # the lockfiles the sandbox installs from (yarn: v1 only)
+SUPPORTED_MANAGERS = ("npm", "yarn")
 
 _IMAGE = re.compile(r"^FROM\s+(node:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})\s*$", re.M)
 _CLONE = re.compile(
@@ -75,10 +77,10 @@ class DepbenchTask:
 
     @property
     def project_dir(self) -> str:
-        """Folder of the npm lockfile the bump changes ("" = repo root): where `npm ci` runs."""
-        locks = [p for p in self.bump_files if PurePosixPath(p).name == "package-lock.json"]
+        """Folder of the npm or yarn lockfile the bump changes ("" = repo root): where the install runs."""
+        locks = [p for p in self.bump_files if PurePosixPath(p).name in INSTALL_LOCKS]
         if len(locks) != 1:
-            raise TaskError(f"{self.task_id}: expected one package-lock.json in the bump, got {locks}")
+            raise TaskError(f"{self.task_id}: expected one package-lock.json or yarn.lock in the bump, got {locks}")
         parent = PurePosixPath(locks[0]).parent.as_posix()
         return "" if parent == "." else parent
 
@@ -156,15 +158,16 @@ def load_task(task_id: str, dataset: Path | None = None) -> DepbenchTask:
     )
 
 
-def npm_task_ids(dataset: Path | None = None) -> list[str]:
-    """Every npm_and_yarn task whose bump changes exactly an npm lockfile (the real suite's candidates)."""
+def candidate_task_ids(dataset: Path | None = None) -> list[str]:
+    """Every npm_and_yarn task whose bump changes exactly one npm or one yarn lockfile (the real suite's candidates).
+    Whether a yarn.lock is v1 or Berry shows only in the repo itself: build() refuses Berry."""
     data = dataset or dataset_dir()
     out = []
     for task_id, meta in sorted(_summary(data).items()):
         if meta.get("ecosystem") != "npm_and_yarn":
             continue
         try:
-            if load_task(task_id, data).package_manager == "npm":
+            if load_task(task_id, data).package_manager in SUPPORTED_MANAGERS:
                 out.append(task_id)
         except TaskError:
             continue

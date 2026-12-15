@@ -23,6 +23,7 @@ ddra-bench = "ddra.bench.cli:main"
 ddra-live = "ddra.live.run_pr:main"
 ddra-setup-app = "ddra.live.setup_app:main"
 ddra-serve = "ddra.app.serve:main"
+ddra-mac = "ddra.mac.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
@@ -34,7 +35,7 @@ module-name = "ddra"
 [tool.ruff]
 line-length = 120
 target-version = "py314"
-extend-exclude = ["spike", "benchmarks"]  # benchmarks: case fixtures (data, some deliberately bad code)
+extend-exclude = ["spike", ".claude", "benchmarks"]  # benchmarks: case fixtures (data, some deliberately bad code)
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "RET", "PTH"]

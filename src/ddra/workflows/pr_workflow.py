@@ -6,6 +6,7 @@ head+patch from scratch + integrity and risk gates) -> AWAITING_APPROVAL (approv
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ CI_DEADLINE_S = 6 * 3600.0
 REVIEW_DEADLINE_S = 14 * 24 * 3600.0
 PUBLISH_UNKNOWN_DEADLINE_S = 24 * 3600.0  # keep reconciling an unclear publish this long, then hand over
 PUBLISH_BACKOFF_S = (30.0, 60.0, 120.0, 300.0, 900.0)
+MERGEABLE_READS = 3  # PR reads while GitHub still computes `mergeable` (null), before deciding without it
+MERGEABLE_RETRY_S = 3.0
 
 
 def _work_dir(run_id: str) -> Path:
@@ -120,6 +123,24 @@ def _report_outcome(run_id: str, posted: dict[str, Any], result: dict[str, Any])
         log.warning("run %s: could not write the outcome comment (%s)", run_id, type(exc).__name__)
 
 
+def _verify_checks(
+    run_id: str, base_dir: str, head_dir: str, patch: dict[str, str], test_cmd: str, sdists: list[list[object]]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Base, head and head+patch from scratch. Docker being down (a Mac with Docker Desktop quit) is waited out
+    durably; when Docker is up, the steps recorded are the same as before."""
+
+    def check(key: str, tree_dir: str, edits: dict[str, str], label: str) -> dict[str, Any]:
+        return durable_retry.sandbox(
+            lambda: s.verify_check_step(f"{run_id}:{key}", tree_dir, edits, test_cmd, run_id, label, sdists)
+        )
+
+    return (
+        check("base", base_dir, {}, "base"),
+        check("head", head_dir, {}, "head"),
+        check("patched", head_dir, patch, "patched"),
+    )
+
+
 def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
     bind_run(run_id)  # this run's step spans go to its own trace file
     rt = runtime.current()
@@ -176,9 +197,7 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
 
     checked = outcomes.status(test_cmd, ecosystem)  # recorded: a script runner gets no per-test check
     s.transition_step(run_id, State.VERIFYING.value, None, {"test_outcomes": checked} if checked else None)
-    base_res = s.verify_check_step(f"{run_id}:base", base_dir, {}, test_cmd, run_id, "base", sdists)
-    head_res = s.verify_check_step(f"{run_id}:head", head_dir, {}, test_cmd, run_id, "head", sdists)
-    patched = s.verify_check_step(f"{run_id}:patched", head_dir, patch, test_cmd, run_id, "patched", sdists)
+    base_res, head_res, patched = _verify_checks(run_id, base_dir, head_dir, patch, test_cmd, sdists)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
     findings = s.gates_step(
         base_dir,
@@ -237,8 +256,11 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
     if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
         return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
+    if ci["state"] == "merge_conflict":  # no CI because GitHub cannot run it on a conflicting PR
+        return _end(run_id, State.NEEDS_HUMAN, "merge_conflict", commit=ours)
     if ci["state"] == "none":  # nothing registered for our commit after the settle pause: nothing to wait for
-        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours)
+        unknown = {"mergeable": "unknown"} if ci.get("mergeable") == "unknown" else {}  # conflict not ruled out
+        return _end(run_id, State.NEEDS_HUMAN, "no_ci", commit=ours, **unknown)
     if ci["state"] != "success":
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
@@ -258,13 +280,29 @@ def _pr_run(run_id: str, posted: dict[str, Any]) -> dict[str, Any]:
 def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
     """Why not to push now, read fresh before the push. GitHub auto-merge on the PR would merge our commit as soon
     as CI is green, with no human review of the PR: we hand over instead of pushing (and do not switch it off for
-    the maintainer, which would need a write and override their choice)."""
-    current = durable_retry.github(lambda: s.pr_head_step(repo, number))
+    the maintainer, which would need a write and override their choice). A PR with merge conflicts gets no CI from
+    GitHub, so a push would only end as no_ci: we hand over before pushing. Still unknown after MERGEABLE_READS
+    reads, we push as before: the CI wait reads it again before it would end no_ci."""
+    current = _mergeable_known(lambda: durable_retry.github(lambda: s.pr_head_step(repo, number)))
     if current["state"] != "open":
         return State.CANCELLED, "pr_closed"
     if current.get("auto_merge"):
         return State.NEEDS_HUMAN, "auto_merge_enabled"
+    if current.get("conflict"):  # GitHub would run no CI on our commit: the conflict is a human's to resolve
+        return State.NEEDS_HUMAN, "merge_conflict"
     return None
+
+
+def _mergeable_known(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Read the PR, and again after a durable pause while GitHub still computes `mergeable` (conflict None), at
+    most MERGEABLE_READS reads. Returns the last read; its `conflict` may still be None."""
+    pull = read()
+    for _ in range(MERGEABLE_READS - 1):
+        if pull.get("conflict", False) is not None:  # a read without the key (a stub) counts as known
+            break
+        DBOS.sleep(MERGEABLE_RETRY_S)
+        pull = read()
+    return pull
 
 
 def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
@@ -318,6 +356,14 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
             # durable pause (always taken, so the recorded step sequence does not depend on the configured length).
             DBOS.sleep(runtime.current().ci_settle_s)
             ci = s.ci_step(repo, ours)
+        if ci["state"] == "none":
+            # GitHub runs no CI on a PR with merge conflicts. Our push made GitHub compute `mergeable` again, so the
+            # read above may show it unknown: read the PR fresh (and again while unknown) before deciding no_ci.
+            fresh = _mergeable_known(lambda: s.pr_head_step(repo, number))
+            if fresh.get("conflict"):
+                return {"state": "merge_conflict"}
+            if fresh.get("conflict", False) is None:
+                return {**ci, "mergeable": "unknown"}
     except TRANSIENT:
         return None
     return ci if ci["state"] in ("success", "failure", "none") else None

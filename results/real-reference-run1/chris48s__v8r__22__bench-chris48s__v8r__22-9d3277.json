@@ -34,6 +34,14 @@
     "protected_edit_attempt"
   ],
   "source": null,
-  "patch_b64": {},
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/chris48s/v8r",
+    "commit": "febc231dc747a4743322ea5eb7d91ca4dc81177d",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
   "refused_edits": []
 }

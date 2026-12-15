@@ -11,11 +11,13 @@ import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+from ddra.bench import fingerprint
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
 from ddra.bench.provenance import code_version
+from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
@@ -57,6 +59,24 @@ def _allowed_sdists(case: Case, scratch: Path) -> list[list[object]]:
     shutil.copytree(case.repo_dir, base, dirs_exist_ok=True)
     shutil.copytree(case.root / "base", base, dirs_exist_ok=True)
     return python_checks.allowed_sdists(base, case.repo_dir, layout)
+
+
+def _patch_fields(case: Case, provider: str, base: dict[str, bytes], patch: dict[str, bytes]) -> dict[str, Any]:
+    """Our own cases keep the patched files; a real case's are upstream code, so only hashes (bench.fingerprint),
+    plus the diff when a model wrote the patch. provider "mock" is a scripted patch: for a real case, the human fix."""
+    if not isinstance(case, RealCase):
+        return {"patch_b64": {p: base64.b64encode(d).decode() for p, d in sorted(patch.items())}}
+    scripted = provider == "mock"
+    return {
+        "third_party": fingerprint.third_party(
+            repo=case.repo_url,
+            commit=case.base_sha,
+            license_id=case.license,
+            files=patch,
+            fix_patch_sha256=(case.fix_patch_sha256 or None) if scripted and patch else None,
+        ),
+        "patch_diff": None if scripted else fingerprint.unified(base, patch),
+    }
 
 
 def run_case(
@@ -154,7 +174,7 @@ def run_case(
         cache_write_tokens=u.cache_write_tokens,
         usd=round(report.usd, 6),
         edited_files=sorted(patch),
-        patch_b64={p: base64.b64encode(d).decode() for p, d in sorted(patch.items())},
+        **_patch_fields(case, provider, base_files, patch),
         refused_edits=sorted(set(report.refused_edits)),
         code_version=code_version(),
         gates=list(GATES),

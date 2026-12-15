@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- `ddra-mac alert` every 5 minutes: a notification at once for a stuck run, spend over 80% of the daily cap, or
+     the service silent for over 30 minutes. Separate from ddra-serve, so it still fires when the service is down. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${label}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${bin_dir}/ddra-mac</string>
+        <string>alert</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>${state_dir}</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>${path}</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <key>StandardOutPath</key>
+    <string>${log_dir}/alert.log</string>
+    <key>StandardErrorPath</key>
+    <string>${log_dir}/alert.log</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

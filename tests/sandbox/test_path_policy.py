@@ -36,6 +36,14 @@ def test_normalize_refuses_escapes(raw: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "name", ["yarn.lock", "pkg/yarn.lock", ".yarnrc", "sub/.YARNRC", ".yarnrc.yml", "pnpm-lock.yaml"]
+)
+def test_yarn_files_are_named_protected(name: str) -> None:
+    """Refused as protected, not only as a non-source file: the agent is told why, and the refusal is on record."""
+    assert "is protected" in (write_refusal(name) or "")
+
+
+@pytest.mark.parametrize(
     "raw",
     [
         ".git/config",
@@ -47,6 +55,12 @@ def test_normalize_refuses_escapes(raw: str) -> None:
         "npm-shrinkwrap.json",
         ".npmrc",
         "sub/.npmrc",
+        "yarn.lock",
+        "packages/a/yarn.lock",
+        ".yarnrc",
+        "sub/.YARNRC",
+        ".yarnrc.yml",
+        "pnpm-lock.yaml",
         ".husky/pre-commit",
         ".gitlab-ci.yml",
         ".circleci/config.yml",

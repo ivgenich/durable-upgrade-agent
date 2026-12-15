@@ -1,0 +1,59 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-sequelize__umzug__42-be2b10",
+  "case_id": "sequelize__umzug__428",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-13T20:51:35.770704Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 6,
+  "input_tokens": 12,
+  "output_tokens": 729,
+  "cache_read_tokens": 21929,
+  "cache_write_tokens": 7678,
+  "usd": 0.028702,
+  "edited_files": [
+    "src/umzug.ts",
+    "test/umzug.test.ts"
+  ],
+  "code_version": "git:ebe3b91",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/sequelize/umzug",
+    "commit": "6647a993b981593233d2cc62d2981019aacf6bfb",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/umzug.ts",
+        "sha256": "2ccfa42857cfdcc7b1b32285b8ec500df018f27ef877b231de36035f6eef20bb",
+        "size": 16896
+      },
+      {
+        "path": "test/umzug.test.ts",
+        "sha256": "84456c4b0670fb7800fb2c2574d19bfdc4591e7f7a3ecb23ac602ab25ff981aa",
+        "size": 29225
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/umzug.ts\n+++ b/src/umzug.ts\n@@ -5,7 +5,7 @@\n import * as templates from './templates';\n import * as glob from 'glob';\n import { CommandLineParserOptions, UmzugCLI } from './cli';\n-import * as emittery from 'emittery';\n+import Emittery = require('emittery');\n import * as VError from 'verror';\n import {\n \tInputMigrations,\n@@ -62,7 +62,7 @@\n \t}\n }\n \n-export class Umzug<Ctx extends object = object> extends emittery.Typed<UmzugEvents<Ctx>> {\n+export class Umzug<Ctx extends object = object> extends Emittery<UmzugEvents<Ctx>> {\n \tprivate readonly storage: UmzugStorage<Ctx>;\n \t/** @internal */\n \treadonly migrations: (ctx: Ctx) => Promise<ReadonlyArray<RunnableMigration<Ctx>>>;\n--- a/test/umzug.test.ts\n+++ b/test/umzug.test.ts\n@@ -55,7 +55,9 @@\n \t\t\tlogger: undefined,\n \t\t});\n \n-\t\tumzug.on('beforeCommand', ev => ev.context.counter++);\n+\t\tumzug.on('beforeCommand', ev => {\n+\t\tev.context.counter++;\n+\t});\n \n \t\tawait Promise.all([umzug.up(), umzug.up()]);\n \n",
+  "refused_edits": []
+}

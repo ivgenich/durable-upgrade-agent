@@ -105,3 +105,16 @@ CREATE TABLE IF NOT EXISTS spend_reservations (
     usd         numeric(12, 6) NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- One row per service process name, updated every minute while it runs (app/heartbeat.py). `ddra-mac report` and
+-- its alerts read it: a beat older than 30 minutes means the service is down.
+CREATE TABLE IF NOT EXISTS service_heartbeat (
+    name        text PRIMARY KEY,                  -- "serve"
+    beat_at     timestamptz NOT NULL DEFAULT now(),
+    started_at  timestamptz NOT NULL DEFAULT now(),
+    first_started_at timestamptz NOT NULL DEFAULT now(),  -- never moved: poll mode's cut-off for old PRs
+    pid         integer NOT NULL,
+    version     text NOT NULL,                     -- APPLICATION_VERSION
+    ingest      text NOT NULL                      -- webhook | poll
+);
+ALTER TABLE service_heartbeat ADD COLUMN IF NOT EXISTS first_started_at timestamptz NOT NULL DEFAULT now();

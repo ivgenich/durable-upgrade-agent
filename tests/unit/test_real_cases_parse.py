@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from ddra.bench.real.case import sandbox_command
-from ddra.bench.real.depbench import TaskError, load_task
+from ddra.bench.real.depbench import TaskError, candidate_task_ids, load_task
 from ddra.bench.real.diffs import DiffError, Touched, touched
 from ddra.bench.real.scope import problems
 
@@ -79,6 +79,15 @@ def test_load_task_reads_image_repo_command_and_folders(tmp_path: Path) -> None:
     assert problems(task) == []
 
 
+def test_a_yarn_task_is_in_scope_and_runs_where_its_yarn_lock_is(tmp_path: Path) -> None:
+    make_task(tmp_path, bump=("functions/package.json", "functions/yarn.lock"), fix=("functions/src/a.ts",),
+              tests=("functions/src/a.spec.ts",), cwd="/app/functions")  # fmt: skip
+    task = load_task("o__r__1", tmp_path)
+    assert (task.package_manager, task.project_dir, task.test_cwd) == ("yarn", "functions", "functions")
+    assert problems(task) == []
+    assert candidate_task_ids(tmp_path) == ["o__r__1"]
+
+
 def test_load_task_refuses_an_unpinned_image(tmp_path: Path) -> None:
     make_task(tmp_path, image="node:18-bullseye")
     with pytest.raises(TaskError, match="pinned node image"):
@@ -101,7 +110,8 @@ def test_command_runs_in_the_project_root_by_default(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "reason"),
     [
-        ({"bump": ("package.json", "yarn.lock")}, "package manager is yarn"),
+        ({"bump": ("package.json", "pnpm-lock.yaml")}, "package manager is pnpm"),
+        ({"bump": ("package.json", "yarn.lock", "package-lock.json")}, "package manager is mixed"),
         ({"bump": ("package.json",)}, "package manager is none"),
         ({"fix": ("src/a.js", "package.json")}, "human fix edits manifests"),
         ({"fix": ("src/a.vue",)}, "may not write: ['src/a.vue']"),

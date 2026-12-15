@@ -1,0 +1,53 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-decaporg__decap-cms_-e3b9b6",
+  "case_id": "decaporg__decap-cms__5178",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-14T12:25:54.563591Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 1,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "packages/netlify-cms-core/src/constants/configSchema.js"
+  ],
+  "code_version": "git:c1ba395",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/decaporg/decap-cms",
+    "commit": "9662331c517d02d3d79540ff019a0f39e3f202ce",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "packages/netlify-cms-core/src/constants/configSchema.js",
+        "sha256": "e08e188a85070643d9f695f8bd7a45e6497de5dbe0b1f8063a5f34fe3f798b28",
+        "size": 11661
+      }
+    ],
+    "fix_patch_sha256": "946da3dd1965c12d5740d5385045f26f5ab7fb61b5c392712bde2b5a881dc61d"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

@@ -1,7 +1,7 @@
 {
  "schema_version": "1",
  "source": {
-  "dataset": "DepBench (harbor task format), npm_and_yarn tasks whose bump changes a package-lock.json",
+  "dataset": "DepBench (harbor task format), npm_and_yarn tasks whose bump changes a package-lock.json or a yarn v1 yarn.lock",
   "archive_sha256": "00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d"
  },
  "cases": [
@@ -87,6 +87,117 @@
    "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
    "license": "MIT",
    "set": "trigger"
+  },
+  {
+   "task_id": "algolia__react-element-to-jsx-string__305",
+   "package": "babel-jest",
+   "old_version": "22.2.2",
+   "new_version": "23.6.0",
+   "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "yarn v1; old lockfile: most new entries have no integrity hash (the service would hand this PR to a human)"
+  },
+  {
+   "task_id": "KnpLabs__server-side-renderer__209",
+   "package": "bull",
+   "old_version": "3.29.3",
+   "new_version": "4.1.1",
+   "image": "node:14-bullseye@sha256:c0bff0d29a742f40650d5f0305dd581351c10954e6cb6676fc96f47590b9666e",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "silent_break",
+   "note": "yarn v1"
+  },
+  {
+   "task_id": "reearth__resium__609",
+   "package": "cesium",
+   "old_version": "1.103.0",
+   "new_version": "1.107.0",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "yarn v1"
+  },
+  {
+   "task_id": "reearth__resium__625",
+   "package": "cesium",
+   "old_version": "1.107.2",
+   "new_version": "1.116.0",
+   "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "yarn v1"
+  },
+  {
+   "task_id": "scaleway__scaleway-lib__83",
+   "package": "query-string",
+   "old_version": "6.14.1",
+   "new_version": "7.0.0",
+   "image": "node:14-bullseye@sha256:c0bff0d29a742f40650d5f0305dd581351c10954e6cb6676fc96f47590b9666e",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "silent_break",
+   "note": "yarn v1 workspace"
+  },
+  {
+   "task_id": "skovhus__jest-codemods__266",
+   "package": "execa",
+   "old_version": "4.1.0",
+   "new_version": "6.1.0",
+   "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "yarn v1"
+  },
+  {
+   "task_id": "29ki__29k__3418",
+   "package": "openai",
+   "old_version": "3.3.0",
+   "new_version": "4.0.1",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "project_dir": "functions",
+   "package_manager": "yarn",
+   "license": "AGPL-3.0",
+   "set": "trigger",
+   "note": "yarn v1; needs --ignore-engines (package.json asks for node 16, the image has 18)"
+  },
+  {
+   "task_id": "bbc__simorgh__9275",
+   "package": "js-cookie",
+   "old_version": "2.2.1",
+   "new_version": "3.0.0",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "package_manager": "yarn",
+   "license": "Apache-2.0",
+   "set": "silent_break",
+   "note": "yarn v1; large repo: install ~117 s; GitHub reports NOASSERTION, the LICENSE file is Apache 2.0; manifest.patch lacks its final newline"
+  },
+  {
+   "task_id": "decaporg__decap-cms__5178",
+   "package": "ajv",
+   "old_version": "7.0.0",
+   "new_version": "8.0.0",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "package_manager": "yarn",
+   "license": "MIT",
+   "set": "trigger",
+   "note": "yarn v1 workspace; large repo: install ~115 s; needs the workspace's own node_modules in the check"
+  },
+  {
+   "task_id": "matrix-org__matrix-js-sdk__4052",
+   "package": "jwt-decode",
+   "old_version": "3.1.2",
+   "new_version": "4.0.0",
+   "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
+   "package_manager": "yarn",
+   "license": "Apache-2.0",
+   "set": "trigger",
+   "note": "yarn v1; manifest.patch lacks its final newline"
   }
  ],
  "pending": [],
@@ -134,6 +245,90 @@
   {
    "task_id": "opengovsg__askgovsg__150",
    "reason": "out of scope: tests need sqlite3's native build, which needs install scripts (installs run with --ignore-scripts)"
+  },
+  {
+   "task_id": "29ki__29k__5244",
+   "reason": "DepBench defect: manifest.patch does not apply at the pinned commit (its context has react-i18next ^15.0.1, the commit has ^14.1.2)"
+  },
+  {
+   "task_id": "apexskier__github-release-commenter__169",
+   "reason": "out of scope: human fix edits vendored dst/node_modules/ and a .snap file (not writable)"
+  },
+  {
+   "task_id": "apexskier__nova-typescript__445",
+   "reason": "out of scope: human fix edits typescript.novaextension/extension.json and run.sh (not writable)"
+  },
+  {
+   "task_id": "ardatan__graphql-tools__6921",
+   "reason": "out of scope: human fix edits .changeset/*.md, babel.config.js, prettier.config.mjs and tsconfig files (tool config)"
+  },
+  {
+   "task_id": "ardatan__graphql-tools__7001",
+   "reason": "out of scope: human fix edits .changeset/*.md only (not writable)"
+  },
+  {
+   "task_id": "ashutoshgngwr__noice__673",
+   "reason": "out of scope: human fix edits cast-receiver/jest.json and tsconfig.json (tool config)"
+  },
+  {
+   "task_id": "decaporg__decap-cms__4748",
+   "reason": "out of scope: its test command runs `npm install ajv@7.0.2 ...` while the tests run (tests run with no network; every check hit the 300 s limit)"
+  },
+  {
+   "task_id": "huridocs__uwazi__4579",
+   "reason": "out of scope: human fix edits a jest .snap file (not writable)"
+  },
+  {
+   "task_id": "huridocs__uwazi__5122",
+   "reason": "install refused: yarn.lock takes json-schema-ref-parser from a GitHub git URL; the install proxy allows the npm registry only"
+  },
+  {
+   "task_id": "inovex__scrumlr.io__4672",
+   "reason": "out of scope: human fix edits src/setupTests.ts (test harness)"
+  },
+  {
+   "task_id": "marp-team__marp-vscode__176",
+   "reason": "out of scope: human fix edits CHANGELOG.md and README.md"
+  },
+  {
+   "task_id": "mitre__heimdall2__2276",
+   "reason": "out of scope: human fix edits apps/frontend/jest.config.js and .vue files (not writable)"
+  },
+  {
+   "task_id": "mozilla__addons-frontend__9637",
+   "reason": "out of scope: its jest reporter runs the flow binary, which flow-bin's install script downloads (installs run with --ignore-scripts); the human fix fails too; MPL-2.0"
+  },
+  {
+   "task_id": "odanado__cloud-cryptographic-wallet__672",
+   "reason": "install refused: yarn.lock takes ethereumjs-abi from a GitHub git URL; the install proxy allows the npm registry only"
+  },
+  {
+   "task_id": "prettier__prettier__10546",
+   "reason": "install refused: yarn.lock takes parse-srcset from a codeload.github.com tarball; the install proxy allows the npm registry only"
+  },
+  {
+   "task_id": "prettier__prettier__8688",
+   "reason": "install refused: yarn.lock takes parse-srcset from a codeload.github.com tarball; the install proxy allows the npm registry only"
+  },
+  {
+   "task_id": "webhintio__hint__4027",
+   "reason": "install refused: yarn.lock takes knockout from a github.com archive tarball; the install proxy allows the npm registry only"
+  },
+  {
+   "task_id": "wireapp__wire-webapp__13562",
+   "reason": "out of scope: human fix edits .betterer.results (not writable)"
+  },
+  {
+   "task_id": "docker__login-action__754",
+   "reason": "Yarn Berry project (the task installs with `yarn install --immutable`): only yarn v1 is supported; its human fix also edits dist/index.js.map and dist/licenses.txt"
+  },
+  {
+   "task_id": "paularmstrong__onerepo__595",
+   "reason": "Yarn Berry lockfile (`__metadata:` in yarn.lock): only yarn v1 is supported"
+  },
+  {
+   "task_id": "decaporg__decap-cms__6305",
+   "reason": "install refused: the bump's yarn.lock lists simple-git's dependency debug \"^4.3.3\" but has no debug@^4.3.3 entry, so yarn --frozen-lockfile fetches debug 4.4.3 live; the post-install check refuses a tarball yarn.lock does not pin"
   }
  ]
 }

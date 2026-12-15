@@ -81,7 +81,9 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
     tree = CanonicalTree.from_dir(Path(spec.repo_dir))
     check_same_tree(tree, pin_tree_step(tree.base_digest()))
-    installed = install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir, spec.sdists)
+    installed = durable_retry.sandbox(
+        lambda: install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir, spec.sdists)
+    )
     if installed["exit_code"] != 0 or installed["snapshot"] is None:
         # A Python package with no wheel is refused, not built (ecosystems.python.sandbox): its own reason.
         reason = "needs_build" if NEEDS_BUILD_MARK in installed["output_tail"] else None
@@ -92,7 +94,10 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
 
     def run_check() -> CheckResult:
         counter["checks"] += 1
-        return _result(check_step(tree, spec.run_id, counter["checks"], spec.image, spec.test_cmd))
+        check_no = counter["checks"]
+        return _result(
+            durable_retry.sandbox(lambda: check_step(tree, spec.run_id, check_no, spec.image, spec.test_cmd))
+        )
 
     before = run_check()
     if before.passed:

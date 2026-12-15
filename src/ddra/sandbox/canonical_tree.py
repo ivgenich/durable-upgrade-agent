@@ -116,6 +116,14 @@ class CanonicalTree:
         found = self._base.get(path_policy.normalize(path))
         return found.sha256 if found else None
 
+    def base_bytes(self, path: str) -> bytes | None:
+        """A base file's bytes (no edits), or None when the base has no regular file there."""
+        found = self._base.get(path_policy.normalize(path))
+        return found.content if found else None
+
+    def is_base_link(self, path: str) -> bool:
+        return path_policy.normalize(path) in self._symlinks
+
     def list_files(self) -> list[str]:
         return sorted(set(self._base) | set(self._edits))
 
