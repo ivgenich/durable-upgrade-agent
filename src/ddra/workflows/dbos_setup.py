@@ -51,7 +51,8 @@ from ddra.core import hard_exit
 #         during the repair: no proposal); a lost database connection that escapes a step ends the run
 #         `database_unavailable` with no hand-over; the round's new intent_step before each paid call (and the
 #         model step's attempt bookkeeping); a decision_step re-read right before the push (`last_wins`);
-#         untouched_importer and out_of_scope_edit warn like expected_value_changed. In-flight ddra-8 runs
+#         untouched_importer warns like expected_value_changed (out_of_scope_edit and every other finding block
+#         under both policies, verification/warnings.py). In-flight ddra-8 runs
 #         are retired by the reaper (FAILED workflow_version_retired), as for every bump.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
