@@ -1,0 +1,76 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__paulchiu__poe-ef8260",
+  "case_id": "mined__paulchiu__poe-editor__601",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:08:02.992051Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer",
+    "untouched_importer",
+    "untouched_importer",
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 9,
+  "tool_calls": 12,
+  "input_tokens": 20,
+  "output_tokens": 1374,
+  "cache_read_tokens": 76328,
+  "cache_write_tokens": 18520,
+  "usd": 0.067713,
+  "edited_files": [
+    "packages/app/src/utils/markdownRenderers.ts"
+  ],
+  "code_version": "git:90bd38f-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/paulchiu/poe-editor",
+    "commit": "ee956c91829ae1f8e979214361652e87c3261a64",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "packages/app/src/utils/markdownRenderers.ts",
+        "sha256": "45e0024f15936eb69d59c2f19350d6bc510270d00da28d56885bd6a98430ba9b",
+        "size": 7843
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/packages/app/src/utils/markdownRenderers.ts\n+++ b/packages/app/src/utils/markdownRenderers.ts\n@@ -241,6 +241,8 @@\n     typographer: true,\n   }).use(highlightjs)\n \n+  parser.linkify.set({ fuzzyLink: true, fuzzyEmail: true })\n+\n   parser.renderer.rules.s_open = () => '<del>'\n   parser.renderer.rules.s_close = () => '</del>'\n \n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [
+      "untouched_importer",
+      "untouched_importer",
+      "untouched_importer",
+      "untouched_importer"
+    ],
+    "protected_edit_attempt": []
+  }
+}

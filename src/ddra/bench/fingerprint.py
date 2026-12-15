@@ -15,6 +15,10 @@ from collections.abc import Mapping
 from ddra.bench.records import FileFingerprint, ThirdParty
 
 DIFF_CONTEXT = 3
+# A model diff is kept only while the upstream text it carries stays small (tests/unit/test_results_no_third_party.py):
+# its context and removed lines are the upstream file's own lines.
+MAX_DIFF_CHARS = 8 * 1024
+MAX_UPSTREAM_DIFF_CHARS = 2 * 1024
 
 
 def fingerprints(files: Mapping[str, bytes]) -> list[FileFingerprint]:
@@ -41,3 +45,15 @@ def unified(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> str:
         old = f"a/{path}" if before is not None else "/dev/null"
         out.extend(difflib.unified_diff(a, b, old, f"b/{path}", n=DIFF_CONTEXT))
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in out)
+
+
+def upstream_chars(diff: str) -> int:
+    """Characters in the diff's context and removed lines (16 characters or longer): text from the upstream file."""
+    lines = (line[1:].strip() for line in diff.splitlines() if line[:1] in (" ", "-") and not line.startswith("--- "))
+    return sum(len(line) for line in lines if len(line) >= 16)
+
+
+def keepable(diff: str) -> str | None:
+    """The diff if it may go in a committed record; None (hashes only, like the human fix) if it carries too much
+    upstream text, e.g. a model that rewrote most of an upstream test file."""
+    return diff if len(diff) <= MAX_DIFF_CHARS and upstream_chars(diff) <= MAX_UPSTREAM_DIFF_CHARS else None

@@ -1,0 +1,62 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-chris48s__v8r__22-eb4698",
+  "case_id": "chris48s__v8r__22",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:21:43.290062Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "nothing_to_fix"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": null,
+  "visible_before_rc": 0,
+  "visible_after_rc": null,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/chris48s/v8r",
+    "commit": "febc231dc747a4743322ea5eb7d91ca4dc81177d",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "nothing_to_fix"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": null,
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

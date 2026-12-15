@@ -1,0 +1,76 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__crowdin__crow-b9484f",
+  "case_id": "mined__crowdin__crowdin-api-client-js__700",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:52:42.279789Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 8,
+  "input_tokens": 10,
+  "output_tokens": 1976,
+  "cache_read_tokens": 26900,
+  "cache_write_tokens": 14918,
+  "usd": 0.059765,
+  "edited_files": [
+    "src/core/index.ts",
+    "src/core/internal/axios/axiosProvider.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/crowdin/crowdin-api-client-js",
+    "commit": "9a651886c82c1bb7eeeae939be928b65588c1824",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/core/index.ts",
+        "sha256": "e454c919760049e31758b24a1a36f323c7ca61b2fcc48777ef1e3d62f0df660d",
+        "size": 16313
+      },
+      {
+        "path": "src/core/internal/axios/axiosProvider.ts",
+        "sha256": "5a1de7ca1c1d6539c9489529cbccd2a093b19b0bccb1be47f30e323f67c44e2a",
+        "size": 2657
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/core/index.ts\n+++ b/src/core/index.ts\n@@ -211,7 +211,9 @@\n \n export abstract class CrowdinApi {\n     private static readonly CROWDIN_API_DOMAIN: string = 'api.crowdin.com';\n-    private static readonly AXIOS_INSTANCE = new AxiosProvider().axios;\n+    private static readonly AXIOS_PROVIDER = new AxiosProvider();\n+    private static readonly AXIOS_INSTANCE = CrowdinApi.AXIOS_PROVIDER.axios;\n+    private static readonly AXIOS_CLIENT: HttpClient = CrowdinApi.AXIOS_PROVIDER.client;\n     private static readonly FETCH_INSTANCE = new FetchClient();\n \n     /** @internal */\n@@ -321,14 +323,14 @@\n         if (this.config?.httpClientType) {\n             switch (this.config.httpClientType) {\n                 case 'axios':\n-                    return CrowdinApi.AXIOS_INSTANCE;\n+                    return CrowdinApi.AXIOS_CLIENT;\n                 case 'fetch':\n                     return CrowdinApi.FETCH_INSTANCE;\n                 default:\n-                    return CrowdinApi.AXIOS_INSTANCE;\n-            }\n-        }\n-        return CrowdinApi.AXIOS_INSTANCE;\n+                    return CrowdinApi.AXIOS_CLIENT;\n+            }\n+        }\n+        return CrowdinApi.AXIOS_CLIENT;\n     }\n \n     public withFetchAll(maxLimit?: number): this {\n--- a/src/core/internal/axios/axiosProvider.ts\n+++ b/src/core/internal/axios/axiosProvider.ts\n@@ -1,4 +1,5 @@\n import axios, { AxiosInstance } from 'axios';\n+import type { HttpClient } from '../../index';\n \n /**\n  * @internal\n@@ -9,6 +10,25 @@\n \n     private pendingRequests = 0;\n     axios: AxiosInstance = axios.create({});\n+\n+    /** Adapter exposing the axios instance (whose interceptor unwraps `data`) as a plain client */\n+    get client(): HttpClient {\n+        const instance = this.axios;\n+        return {\n+            get: <T>(url: string, config?: { headers: Record<string, string> }) =>\n+                instance.get(url, config) as unknown as Promise<T>,\n+            delete: <T>(url: string, config?: { headers: Record<string, string> }) =>\n+                instance.delete(url, config) as unknown as Promise<T>,\n+            head: <T>(url: string, config?: { headers: Record<string, string> }) =>\n+                instance.head(url, config) as unknown as Promise<T>,\n+            post: <T>(url: string, data?: unknown, config?: { headers: Record<string, string> }) =>\n+                instance.post(url, data, config) as unknown as Promise<T>,\n+            put: <T>(url: string, data?: unknown, config?: { headers: Record<string, string> }) =>\n+                instance.put(url, data, config) as unknown as Promise<T>,\n+            patch: <T>(url: string, data?: unknown, config?: { headers: Record<string, string> }) =>\n+                instance.patch(url, data, config) as unknown as Promise<T>,\n+        };\n+    }\n \n     constructor() {\n         this.configureRequest();\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [
+      "untouched_importer"
+    ],
+    "protected_edit_attempt": []
+  }
+}

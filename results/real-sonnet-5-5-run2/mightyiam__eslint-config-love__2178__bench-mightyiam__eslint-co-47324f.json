@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mightyiam__eslint-co-47324f",
+  "case_id": "mightyiam__eslint-config-love__2178",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:31:42.035828Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 5,
+  "input_tokens": 10,
+  "output_tokens": 557,
+  "cache_read_tokens": 13673,
+  "cache_write_tokens": 7239,
+  "usd": 0.025055,
+  "edited_files": [
+    "src/test/_rules_to_consider.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mightyiam/eslint-config-love",
+    "commit": "937f0a7f610f40eeeb5bac5a7f3ebc836143bc55",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/test/_rules_to_consider.ts",
+        "sha256": "4853f52d36aee113469132f7cb4259750600f2b6be80454ad79bc3f2c8b8e6d2",
+        "size": 3833
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/test/_rules_to_consider.ts\n+++ b/src/test/_rules_to_consider.ts\n@@ -38,6 +38,7 @@\n     'prefer-rest-params',\n     'prefer-spread',\n     'prefer-template',\n+    'preserve-caught-error',\n     'radix',\n     'require-atomic-updates',\n     'require-unicode-regexp',\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

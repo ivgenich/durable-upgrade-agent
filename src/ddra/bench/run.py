@@ -77,7 +77,7 @@ def _patch_fields(case: Case, provider: str, base: dict[str, bytes], patch: dict
             files=patch,
             fix_patch_sha256=(case.fix_patch_sha256 or None) if scripted and patch else None,
         ),
-        "patch_diff": None if scripted else fingerprint.unified(base, patch),
+        "patch_diff": None if scripted else fingerprint.keepable(fingerprint.unified(base, patch)),
     }
 
 

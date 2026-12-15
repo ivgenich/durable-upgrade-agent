@@ -1,0 +1,96 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-reearth__resium__625-526bf3",
+  "case_id": "reearth__resium__625",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:38:12.055068Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 2,
+  "visible_after_rc": 2,
+  "llm_calls": 8,
+  "tool_calls": 18,
+  "input_tokens": 18,
+  "output_tokens": 2155,
+  "cache_read_tokens": 93633,
+  "cache_write_tokens": 33375,
+  "usd": 0.114387,
+  "edited_files": [
+    "src/Cesium3DTileset/Cesium3DTileset.test.ts",
+    "src/Globe/Globe.test.ts",
+    "src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts",
+    "src/Model/Model.test.ts",
+    "src/Scene/Scene.test.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/reearth/resium",
+    "commit": "9bc30a7f910ae15ee2318dd3df8019765a0a368d",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Cesium3DTileset/Cesium3DTileset.test.ts",
+        "sha256": "9f99cdfe46bd6f31736f3398d4ba8d875e993495c08f3dc9b70f4528bc6a3e7e",
+        "size": 707
+      },
+      {
+        "path": "src/Globe/Globe.test.ts",
+        "sha256": "6315a0244b92011e186f005ea0fbffde91337169bbc868e8da59ceee7ddeab05",
+        "size": 520
+      },
+      {
+        "path": "src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts",
+        "sha256": "494474c3a046f73a44f2925b151f0f737b9583d531785c1fbf0834cc89e9c884",
+        "size": 646
+      },
+      {
+        "path": "src/Model/Model.test.ts",
+        "sha256": "b5c661cf2e3bdbd9dfa4f88d1646576de8e2e064668208e4d0ec5ba943f28a80",
+        "size": 552
+      },
+      {
+        "path": "src/Scene/Scene.test.ts",
+        "sha256": "bc39662befdfeecbfe5fb38d109201c4f3e0d20b30342bda23e421f180e5603b",
+        "size": 612
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Cesium3DTileset/Cesium3DTileset.test.ts\n+++ b/src/Cesium3DTileset/Cesium3DTileset.test.ts\n@@ -21,4 +21,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: Record<UnusedProps, 0> = {};\n it(\"should be compiled\", () => {});\n--- a/src/Globe/Globe.test.ts\n+++ b/src/Globe/Globe.test.ts\n@@ -12,4 +12,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: Record<UnusedProps, 0> = {};\n it(\"should be compiled\", () => {});\n--- a/src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts\n+++ b/src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts\n@@ -20,4 +20,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: Record<UnusedProps, 0> = {};\n it(\"should be compiled\", () => {});\n--- a/src/Model/Model.test.ts\n+++ b/src/Model/Model.test.ts\n@@ -16,4 +16,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: Record<UnusedProps, 0> = {};\n it(\"should be compiled\", () => {});\n--- a/src/Scene/Scene.test.ts\n+++ b/src/Scene/Scene.test.ts\n@@ -17,4 +17,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: Record<UnusedProps, 0> = {};\n it(\"should be compiled\", () => {});\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [
+      "visible_tests_failed"
+    ],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

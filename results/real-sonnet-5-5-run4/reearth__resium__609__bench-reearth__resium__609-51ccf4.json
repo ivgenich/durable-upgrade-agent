@@ -1,0 +1,62 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-reearth__resium__609-51ccf4",
+  "case_id": "reearth__resium__609",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:26:36.185839Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": null,
+  "visible_before_rc": 2,
+  "visible_after_rc": null,
+  "llm_calls": 7,
+  "tool_calls": 15,
+  "input_tokens": 16,
+  "output_tokens": 1424,
+  "cache_read_tokens": 82137,
+  "cache_write_tokens": 38960,
+  "usd": 0.119886,
+  "edited_files": [],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/reearth/resium",
+    "commit": "9ded75610369df0438130bdcdf1bcfc5642c0c0f",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": null,
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
