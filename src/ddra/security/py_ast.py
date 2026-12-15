@@ -285,8 +285,13 @@ def facts(text: str, *, is_test: bool) -> Counter[str]:
         raise Unreadable("nested too deeply to read") from exc
 
 
+# Operator and load/store-context nodes: no check below matches on them, and on long expressions they are most of
+# the tree, so the walk skips them (test_py_gate_timing).
+_INERT = (ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
+
+
 def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
-    nodes = list(ast.walk(tree))
+    nodes = [n for n in ast.walk(tree) if not isinstance(n, _INERT)]
     r = _Resolver(nodes)
     counts: Counter[str] = Counter()
     counts["foreign"] = py_foreign.count(tree, is_test=is_test)
