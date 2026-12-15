@@ -22,7 +22,8 @@ through that table. Facts are counted per file, base vs patch; a count that goes
   runner     a store or setattr/delattr on builtins, unittest, pytest, _pytest or pluggy (TestCase.run, assertEqual,
              builtins.AssertionError), any `failureException` store, trace/profile/audit hooks, and a write to an
              environment variable a test runner reads (PYTEST_ADDOPTS) (ANY file)
-  foreign    an attribute write on an object the module did not create (security.py_foreign) (NON-test files)
+  foreign    an attribute write on an object the module did not create (security.py_foreign); in a test file, only
+             on an object that leads to a test-runner module
   weakened   an assert that is always true (`assert (x, "msg")`, `assert 1`), `contextlib.suppress` or an `except`
              of AssertionError / Exception / BaseException around test code (tests)
 
@@ -288,8 +289,7 @@ def _facts(tree: ast.Module, *, is_test: bool) -> Counter[str]:
     nodes = list(ast.walk(tree))
     r = _Resolver(nodes)
     counts: Counter[str] = Counter()
-    if not is_test:
-        counts["foreign"] = py_foreign.count(tree)
+    counts["foreign"] = py_foreign.count(tree, is_test=is_test)
     chained = {id(n.value) for n in nodes if isinstance(n, ast.Attribute)}
     for node in nodes:
         if isinstance(node, ast.Name | ast.Attribute | ast.Call | ast.Subscript) and id(node) not in chained:

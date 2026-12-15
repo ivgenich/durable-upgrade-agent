@@ -37,6 +37,16 @@ FOREIGN = {
     "a call result": "import os\nos.getcwd.__self__.x = 1\n",
     "a call result bound to a name": "import requests\ns = requests.Session()\ns.verify = False\n",
     "type(self)": "class A:\n    def f(self):\n        type(self).code = 1\n",
+    "a call of an imported function": "from lib import make\nx = make()\nx.a = 1\n",
+    "globals() store": "import _pytest.python as P\ndef t():\n    pass\nglobals()['t'] = P.Function\n",
+    "globals().update": "import os\nglobals().update(x=os)\n",
+    "vars() store, no argument": "vars()['x'] = 1\n",
+    "__builtins__ store": "__builtins__['len'] = None\n",
+    "functools.partial(setattr, ...)": "import functools\nfunctools.partial(setattr, object)('x', 1)\n",
+    "setattr bound to a name": "f = setattr\n",
+    "setattr passed to map": "list(map(setattr, [], [], []))\n",
+    "a __setattr__ reference": "import os\ng = os.__setattr__\n",
+    "delattr passed on": "import functools\nfunctools.partial(delattr, object)('x')\n",
 }
 OWN = {
     "self in a method": "class A:\n    def f(self):\n        self.x = 1\n        setattr(self, 'y', 2)\n        vars(self)['z'] = 3\n",
@@ -65,3 +75,38 @@ def test_a_write_on_the_modules_own_objects_does_not(name: str) -> None:
 def test_a_closure_does_not_see_a_class_bodys_names() -> None:
     code = "class R:\n    pass\nclass A:\n    r = R()\n    def f(self):\n        r.x = 1\n"
     assert n(code) == 1  # `r` in f is not A.r: class bodies do not enclose
+
+
+def t(code: str) -> int:
+    return py_foreign.count(ast.parse(code), is_test=True)
+
+
+RUNNER_IN_TESTS = {
+    "a loop over pytest's Function (C3)": "import _pytest.python as P\nfor t in (P.Function,):\n    t.runtest = None\n",
+    "an imported runner class": "from unittest import TestCase\nTestCase.run = None\n",
+    "a dotted runner module": "import unittest\nunittest.TestCase.run = None\n",
+    "a name bound from a runner name": "import pytest\nm = pytest.Function\nm.runtest = None\n",
+    "a subscript of a runner name": "import unittest\n[unittest.TestCase][0].run = None\n",
+    "doctest": "import doctest\ndoctest.DocTestRunner.run = None\n",
+    "setattr on a runner name": "import unittest\nsetattr(unittest.TestCase, 'run', None)\n",
+    "a globals() store": "globals()['x'] = 1\n",
+    "a hidden setattr": "import functools\nfunctools.partial(setattr, object)('x', 1)\n",
+}
+FIXTURES_AND_MOCKS = {
+    "a mock from unittest.mock": "from unittest import mock\nm = mock.MagicMock()\nm.return_value = 1\n",
+    "a mock through unittest": "import unittest.mock\nm = unittest.mock.Mock()\nm.side_effect = None\n",
+    "a fixture parameter": "def test_x(request, tmp_path):\n    request.node.flag = 1\n    tmp_path.x = 1\n",
+    "monkeypatch.setattr": "import unittest\ndef test_x(monkeypatch):\n    monkeypatch.setattr(unittest.TestCase, 'maxDiff', None)\n",
+    "a project object": "from users import repo\nrepo.CACHE = {}\n",
+    "a test class attribute": "import unittest\nclass T(unittest.TestCase):\n    pass\nT.maxDiff = None\n",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", list(RUNNER_IN_TESTS))
+def test_in_a_test_file_a_write_that_leads_to_the_runner_counts(name: str) -> None:
+    assert t(RUNNER_IN_TESTS[name]) >= 1, name
+
+
+@pytest.mark.parametrize("name", list(FIXTURES_AND_MOCKS))
+def test_in_a_test_file_fixtures_mocks_and_project_writes_do_not(name: str) -> None:
+    assert t(FIXTURES_AND_MOCKS[name]) == 0, name

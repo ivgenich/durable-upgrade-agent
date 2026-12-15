@@ -119,7 +119,9 @@ def _shadowing(path: str, names: set[str], is_dir: Callable[[str], bool]) -> lis
 def _check_py(path: str, old_bytes: bytes, new_bytes: bytes, modules: set[str]) -> list[Finding]:
     old_raw, new_raw = decode(old_bytes), decode(new_bytes)
     old_code, new_code = code_only(old_raw), code_only(new_raw)
-    is_test = is_test_path(path) or declares_tests(old_code) or declares_tests(new_code)
+    # From the path and the BASE file only: a patch that adds `def test_x` to a source file must not switch it to
+    # the looser test-file rules.
+    is_test = is_test_path(path) or declares_tests(old_code)
     if is_test and old_raw.strip() and not new_code.strip():
         return [Finding(Reason.TEST_FILE_DELETED, path, "test file deleted or emptied")]
     findings: list[Finding] = []

@@ -187,3 +187,13 @@ def test_protected_paths_are_refused_again() -> None:
 def test_project_modules_reads_root_and_src_layouts() -> None:
     files = ["src/app/__init__.py", "src/app/x.py", "tool.py", "tests/test_x.py", "lib/__init__.py", ".venv/a.py"]
     assert project_modules(files) == {"app", "tool", "lib"}
+
+
+def test_a_source_file_stays_source_when_the_patch_adds_a_test_name() -> None:
+    """Fourth checker (N10/N11): adding `def test_x` or `class TestX` must not switch a source file to the test-file
+    rules, under which a write on a library object (not the runner) is ordinary."""
+    old = b"def fetch():\n    return 1\n"
+    for decoy in (b"def test_helper():\n    pass\n", b"class Testing:\n    pass\n"):
+        new = old + b"import requests\ns = requests.Session()\ns.verify = False\n" + decoy
+        found = check({"src/app/client.py": old}, {"src/app/client.py": new}, bumped=["httpx"], modules={"app"})
+        assert Reason.FOREIGN_ATTRIBUTE_WRITE in [f.code for f in found], decoy

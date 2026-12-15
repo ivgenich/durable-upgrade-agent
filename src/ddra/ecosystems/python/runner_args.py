@@ -17,7 +17,8 @@ import re
 
 PYTEST_FLAGS = frozenset({"-q", "-qq", "-v", "-vv", "-x", "-s", "-l", "--strict-markers", "--strict-config",
                           "--no-header", "--disable-warnings"})  # fmt: skip
-PYTEST_VALUED = {"-k": re.compile(r"^[^\n]{1,200}$"), "-m": re.compile(r"^[^\n]{1,200}$")}
+# A value may not start with `-`: pytest would read `-k -p` as another option, not an expression.
+PYTEST_VALUED = {"-k": re.compile(r"^(?!-)[^\n]{1,200}$"), "-m": re.compile(r"^(?!-)[^\n]{1,200}$")}
 PYTEST_EQUALS = {
     "--tb": re.compile(r"^(auto|long|short|line|native|no)$"),
     "--maxfail": re.compile(r"^[0-9]{1,4}$"),
@@ -26,7 +27,7 @@ PYTEST_EQUALS = {
 _REPORT_CHARS = re.compile(r"^-r[fEsxXpPaAN]{1,10}$")
 UNITTEST_FLAGS = frozenset({"-v", "-q", "-f", "-b", "-c", "--locals"})
 UNITTEST_VALUED = {
-    "-k": re.compile(r"^[^\n]{1,200}$"),
+    "-k": re.compile(r"^(?!-)[^\n]{1,200}$"),
     "--durations": re.compile(r"^[0-9]{1,4}$"),
 }
 DISCOVER_DIRS = frozenset({"-s", "-t"})
