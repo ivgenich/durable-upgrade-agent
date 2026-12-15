@@ -49,8 +49,10 @@ from ddra.core import hard_exit
 #         they are, policy_step moves before the verdict, and under approve_first expected_value_changed is a
 #         proposal warning (post_proposal_step takes `warnings`); a PR read before the proposal (closed or moved
 #         during the repair: no proposal); a lost database connection that escapes a step ends the run
-#         `database_unavailable` with no hand-over. In-flight ddra-8 runs are retired by the reaper
-#         (FAILED workflow_version_retired), as for every bump.
+#         `database_unavailable` with no hand-over; the round's new intent_step before each paid call (and the
+#         model step's attempt bookkeeping); a decision_step re-read right before the push (`last_wins`);
+#         untouched_importer and out_of_scope_edit warn like expected_value_changed. In-flight ddra-8 runs
+#         are retired by the reaper (FAILED workflow_version_retired), as for every bump.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
