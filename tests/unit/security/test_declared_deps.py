@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from ddra.security.declared_deps import check, glob_match, special_range, workspace_manifests
+from ddra.security.declared_deps import all_manifests, check, glob_match, special_range, workspace_manifests
 from ddra.security.reasons import Reason
+from ddra.security.scripts_check import MAX_WORKSPACE_MANIFESTS
 from ddra.security.yarn_lock import parse
 
 V1 = "# yarn lockfile v1\n\n"
@@ -144,3 +145,13 @@ def test_a_non_workspace_range_the_base_already_has_is_not_the_prs_doing(tmp_pat
     assert [(f.code, f.path) for f in found] == [(Reason.NON_REGISTRY_DEPENDENCY, "examples/y/package.json")]
     write(tmp_path / "head", "package.json", {"private": True, "workspaces": ["packages/*", "examples/*"]})
     assert len(check(tmp_path / "head", None, tmp_path / "base")) == 2  # a workspace manifest gets no such pass
+
+
+def test_more_manifests_than_the_cap_are_reported_not_dropped(tmp_path: Path) -> None:
+    write(tmp_path, "package.json", {"name": "root"})
+    for i in range(MAX_WORKSPACE_MANIFESTS + 1):
+        write(tmp_path, f"examples/e{i:03}/package.json", {"name": f"e{i}"})
+    found, findings = all_manifests(tmp_path)
+    assert len(found) == MAX_WORKSPACE_MANIFESTS + 1
+    assert [f.code for f in findings] == [Reason.WORKSPACE_SCAN_INCOMPLETE]
+    assert [f.code for f in check(tmp_path, None)] == [Reason.WORKSPACE_SCAN_INCOMPLETE]

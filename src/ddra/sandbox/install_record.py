@@ -13,7 +13,8 @@ else; this is a second check on the result, so a gap in the preflight fails the 
 - verify_installed() does not trust those records (code that runs during the install can rewrite them): it reads
   the package.json of every package in the install tree (`node_modules/<name>`, nested `node_modules` included)
   and requires each (name, version) to be a yarn.lock entry for that name, or for npm the package-lock.json entry
-  at that path.
+  at that path. A bundled dependency gets no pass: yarn v1 fetches one its parent declares but does not ship, and
+  npm's lockfile lists bundled packages (`inBundle`) with their versions.
 
 Code that runs during the install can still rewrite a package's files and keep its package.json, so none of this
 is the primary control: with install scripts off, only a dependency that runs code at install time (a git
@@ -71,7 +72,8 @@ def read_installed(volume: str, *, run_id: str | None = None) -> dict[str, bytes
     (find does not follow symlinks, so a workspace link is not walked twice)."""
     emit = f'for f; do printf "%s\\0" "${{f#./}}"; head -c {MAX_MANIFEST_BYTES + 1} "$f"; printf "\\0"; done'
     find = "find . -path '*/node_modules/*' -name package.json -type f -print0"
-    script = f"cd /deps/repo && {find} | xargs -0 -r sh -c '{emit}' sh"
+    # pipefail: a folder find cannot read (install-time code can chmod one) fails the read instead of hiding it.
+    script = f"set -o pipefail; cd /deps/repo && {find} | xargs -0 -r sh -c '{emit}' sh"
     args = ["docker", "run", "--rm", "--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
     args += [*labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER, "-v", f"{volume}:/deps:ro", HELPER_IMAGE]
     proc = subprocess.run([*args, "sh", "-c", script], capture_output=True, timeout=600, check=False)  # noqa: S603
@@ -115,8 +117,6 @@ def _check_installed(
         if m is None or path in committed or "node_modules/" in m["prefix"]:
             continue  # inside a package's own files, or a file the repo itself holds
         key = (m["prefix"] + m["chain"]).rstrip("/")
-        if _in_bundle(key, docs):
-            continue  # shipped inside its parent's tarball, which the lockfile pins by hash
         doc = docs[path]
         version = doc.get("version") if doc else None
         name = key.rsplit("node_modules/", 1)[1]
@@ -127,16 +127,6 @@ def _check_installed(
         if not locked(key, name, version):
             return f"installed {key} is {name}@{version[:80]}, which the lockfile does not pin"
     return None
-
-
-def _in_bundle(key: str, docs: dict[str, dict[str, Any] | None]) -> bool:
-    parts = key.split("/node_modules/")
-    for i in range(1, len(parts)):
-        parent = docs.get("/node_modules/".join(parts[:i]) + "/package.json") or {}
-        bundled = parent.get("bundleDependencies", parent.get("bundledDependencies"))
-        if bundled is True or (isinstance(bundled, list) and parts[i] in bundled):
-            return True
-    return False
 
 
 def _json(data: bytes) -> dict[str, Any] | None:

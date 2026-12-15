@@ -37,6 +37,8 @@ MAX_UPSTREAM_FILE = 512 * 1024
 def _strings(value: object, where: str) -> Iterator[tuple[str, str]]:
     if isinstance(value, dict):
         for k, v in value.items():
+            if isinstance(k, str):
+                yield f"{where}<key>", k  # content can sit in keys as well as values
             yield from _strings(v, f"{where}.{k}")
     elif isinstance(value, list):
         for i, v in enumerate(value):
@@ -174,3 +176,13 @@ def test_the_guard_catches_a_diff_that_deletes_an_upstream_file() -> None:
     assert problems(record, lambda _case: None) == []  # no checkout on disk: the rule is skipped
     assert other_file_problems(f"acme__lib__1\n{diff}", ["acme__lib__1"], FAKE_LINES.get)
     assert other_file_problems(diff, ["acme__lib__1"], FAKE_LINES.get) == []  # a report that names no case
+
+
+def test_the_guard_reads_dict_keys_too() -> None:
+    """P6: upstream lines, or a big text, stored as the keys of an object."""
+    lines = {line: 1 for line in UPSTREAM.splitlines()}
+    record = {"suite": "real", "case_id": "acme__lib__1", "third_party": {"files": []}, "notes": lines}
+    assert len(problems(record, FAKE_LINES.get)) == 1
+    keyed = {"suite": "synthetic", "notes": {f"{i}" + "k" * 7000: 1 for i in range(6)}}
+    (found,) = problems(keyed, lambda _case: None)
+    assert found.endswith("chars of text in one record")

@@ -104,10 +104,6 @@ YARN_TREE = tree_with({"yarn.lock": LOCK, "test/fixtures/node_modules/odd/packag
         {"node_modules/is-number/package.json": pkg("is-number", "7.0.0")},
         {"packages/a/node_modules/is-number/package.json": pkg("is-number", "7.0.0")},  # a workspace's own
         {"node_modules/is-number/test/node_modules/fake/package.json": pkg("fake", "0.0.1")},  # a tarball's fixture
-        {
-            "node_modules/is-number/package.json": pkg("is-number", "7.0.0", bundleDependencies=["b"]),
-            "node_modules/is-number/node_modules/b/package.json": pkg("b", "1.0.0"),
-        },  # shipped in the pinned tarball
         {"test/fixtures/node_modules/odd/package.json": pkg("odd", "9.9.9")},  # the repo's own file
         {"node_modules/.cache/x/package.json": pkg("x", "1.0.0")},  # not a package folder
     ],
@@ -122,6 +118,14 @@ def test_yarn_installed_packages_the_lock_pins_pass(installed: dict[str, bytes])
         {"node_modules/bar/package.json": pkg("bar", "1.0.0")},  # B2/B3: a package yarn.lock lacks
         {"node_modules/is-number/package.json": pkg("is-number", "7.0.1")},  # another version
         {"node_modules/is-number/node_modules/bar/package.json": pkg("bar", "1.0.0")},  # nested, not bundled
+        {  # P4: declared bundled but not shipped, so yarn fetched bar 2.0.0 live
+            "node_modules/is-number/package.json": pkg("is-number", "7.0.0", bundledDependencies=["bar"]),
+            "node_modules/is-number/node_modules/bar/package.json": pkg("bar", "2.0.0"),
+        },
+        {  # the same with `bundleDependencies: true`
+            "node_modules/is-number/package.json": pkg("is-number", "7.0.0", bundleDependencies=True),
+            "node_modules/is-number/node_modules/bar/package.json": pkg("bar", "2.0.0"),
+        },
         {"packages/a/node_modules/@evil/is-number/package.json": pkg("is-number", "7.0.0")},  # name is the folder
         {"node_modules/is-number/package.json": b"{not json"},
     ],
@@ -148,3 +152,14 @@ def test_npm_installed_packages_must_match_package_lock_by_path() -> None:
     assert install_record.verify_installed("npm", tree, {"node_modules/bar/package.json": pkg("bar", "7.0.0")})
     v1 = tree_with({"package-lock.json": json.dumps({"lockfileVersion": 1, "dependencies": {}}).encode()})
     assert install_record.verify_installed("npm", v1, {"node_modules/bar/package.json": pkg("bar", "7.0.0")}) is None
+
+
+def test_npm_bundled_packages_are_checked_against_their_inbundle_entries() -> None:
+    lock = npm_lock({"node_modules/p": {"version": "1.0.0"},
+                     "node_modules/p/node_modules/b": {"version": "2.0.0", "inBundle": True}})  # fmt: skip
+    tree = tree_with({"package-lock.json": lock})
+    parent = pkg("p", "1.0.0", bundleDependencies=["b"])
+    shipped = {"node_modules/p/package.json": parent, "node_modules/p/node_modules/b/package.json": pkg("b", "2.0.0")}
+    assert install_record.verify_installed("npm", tree, shipped) is None
+    other = {**shipped, "node_modules/p/node_modules/b/package.json": pkg("b", "2.0.1")}
+    assert install_record.verify_installed("npm", tree, other) is not None
