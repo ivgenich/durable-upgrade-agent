@@ -12,6 +12,7 @@ AT = 'connection failed: connection to server at "127.0.0.1", port 55432 failed:
 @pytest.mark.parametrize(
     "message",
     [
+        'connection failed: connection to server on socket "/tmp/.s.PGSQL.5432" failed: No such file or directory',
         AT + 'FATAL:  password authentication failed for user "postgres"',
         AT + 'FATAL:  database "nosuchdb" does not exist',
         AT + 'FATAL:  role "nobody" does not exist',
@@ -34,6 +35,8 @@ def test_configuration_and_unknown_errors_are_final(message: str) -> None:
         "the connection is lost",
         AT + "FATAL:  the database system is starting up",
         AT + "FATAL:  the database system is shutting down",
+        AT + "FATAL:  the database system is in recovery mode",
+        AT + "FATAL:  the database system is not yet accepting connections",
     ],
 )
 def test_a_lost_connection_is_transient(message: str) -> None:

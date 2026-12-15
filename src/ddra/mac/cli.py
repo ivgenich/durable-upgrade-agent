@@ -9,7 +9,7 @@
   report                         the last 24 hours
   notify                         the same as a macOS notification
   alert                          notify at once on a stuck run, spend over 80% of the cap, the service down,
-                                 or the database not reachable
+                                 or the database not reachable or refusing our settings
 
 Nothing runs at import. Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
@@ -29,6 +29,7 @@ from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, drill, launchd, notify, paths, report
 from ddra.storage.db import connect
+from ddra.storage.db_errors import is_connection_loss
 
 Write = Callable[[str], object]
 
@@ -62,7 +63,7 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--work", type=Path, default=None, help="where the dump goes (default: the state dir)")
     sub.add_parser("report", help="the last 24 hours")
     sub.add_parser("notify", help="the last 24 hours as a notification")
-    sub.add_parser("alert", help="notify on a stuck run, high spend, the service down or the database not reachable")
+    sub.add_parser("alert", help="notify on a stuck run, high spend, the service down or a database problem")
     return p
 
 
@@ -101,12 +102,12 @@ def _summary(settings: Settings) -> report.Summary:
         return report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
 
 
-def _summary_or_why(settings: Settings) -> tuple[report.Summary | None, str]:
-    """The summary, or None and the error's type name when the database cannot be read."""
+def _summary_or_why(settings: Settings) -> tuple[report.Summary | None, alerts.Alert | None]:
+    """The summary, or None and the alert that says why the database cannot be read."""
     try:
-        return _summary(settings), ""
+        return _summary(settings), None
     except psycopg.Error as exc:
-        return None, type(exc).__name__
+        return None, alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc))
 
 
 def main(
@@ -174,9 +175,10 @@ def main(
             write(text)
             return 0 if record["passed"] else 1
         return 0
-    summary, why = _summary_or_why(settings())
-    if summary is None:  # Postgres down: report, notify and alert still say so, without the database
-        return _unreachable(cmd, alerts.unreachable(why), write, osascript, alert_log)
+    summary, down = _summary_or_why(settings())
+    if down is not None:  # no database: report, notify and alert still say so
+        return _unreachable(cmd, down, write, osascript, alert_log)
+    assert summary is not None
     if cmd == "report":
         write(report.as_text(summary) + "\n")
         return 0

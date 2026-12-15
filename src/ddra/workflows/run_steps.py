@@ -106,8 +106,10 @@ def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
     wake for the old run). Returns the new run id, or None. If this step fails, the drainer's reaper retries it.
 
     Its database block is not wrapped in db_retry.with_db: a retry after a commit whose answer was lost would find
-    the new run already there and record "no successor", and that new run would then never start. A lost
-    connection here fails the step; the run has already ended, and the reaper creates the successor later."""
+    the new run already there, then record and return "no successor". The new run would still start (the drainer's
+    resume_active starts any unfinished run that has no workflow), but the superseded run's record would name no
+    successor. A lost connection here fails the step instead; the run has already ended, and the reaper creates the
+    successor later."""
     return create_successor(repo, pr, ended_run_id)
 
 

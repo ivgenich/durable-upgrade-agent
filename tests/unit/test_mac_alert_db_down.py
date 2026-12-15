@@ -5,6 +5,9 @@ import socket
 from pathlib import Path
 from types import SimpleNamespace
 
+import psycopg
+import pytest
+
 from ddra.mac import cli
 
 
@@ -51,3 +54,16 @@ def test_notify_and_report_say_it_too(tmp_path: Path) -> None:
     assert rc == 1
     assert "database not reachable" in text
     assert len(sent) == 1
+
+
+def test_a_wrong_password_names_the_setting_not_postgres(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(_settings: object) -> None:
+        raise psycopg.OperationalError('connection failed: FATAL:  password authentication failed for user "ddra"')
+
+    monkeypatch.setattr(cli, "_summary", refused)
+    sent: list[list[str]] = []
+    rc, text = _run("alert", tmp_path / "sent.json", sent)
+    assert rc == 0
+    assert len(sent) == 1
+    assert "check DDRA_DATABASE_URL" in text
+    assert "Start Postgres" not in text

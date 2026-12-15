@@ -4,7 +4,8 @@ Classified by what happened, never by a missing SQLSTATE: psycopg 3 reports ever
 SQLSTATE, a wrong password and a missing database included. So a connect-time error is read from its message:
 a configuration error (authentication, a missing database or role, no pg_hba entry, an unknown host) is final and
 fails at once, so a bad DDRA_DATABASE_URL still trips the crash guard; a refused or dropped connection, a timeout,
-or a server that is starting up or shutting down is a lost connection.
+or a server that is starting up, shutting down or in recovery is a lost connection. A missing Unix socket
+("No such file or directory") is final: it is not told apart from a wrong socket path in the URL.
 
 With a SQLSTATE: class 08 (connection exception) and 57P01/57P02/57P03 (the server shut the session down, or cannot
 take one yet) are a lost connection. Class 53 (disk full, out of memory, too many connections) is not: it lasts, and
@@ -43,6 +44,7 @@ LOST_PHRASES = (
     "the database system is starting up",
     "the database system is shutting down",
     "the database system is not yet accepting connections",
+    "the database system is in recovery mode",
     "terminating connection due to administrator command",
 )
 

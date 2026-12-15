@@ -14,7 +14,8 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
 3. A database error, or the alert "database not reachable": is Postgres running? `brew services list`. Start it
    with `brew services start postgresql@17`. While Postgres is only down, the service waits for it ("waiting for
    Postgres" in `serve.log`) and goes on by itself when it is back. A wrong password, database name or role in
-   `DDRA_DATABASE_URL` is not waited for: the service fails at once.
+   `DDRA_DATABASE_URL` is not waited for: the service fails at once, and the alert says "database error ...
+   check DDRA_DATABASE_URL".
 4. `com.ddra.serve` is "not loaded": run `uv run ddra-mac install`.
    The log says "failed 5 times within 120 s of starting: giving up": launchd restarts the service after a
    crash at most once a minute, and after 5 quick failures in 30 minutes it stops trying, so a bad setting
