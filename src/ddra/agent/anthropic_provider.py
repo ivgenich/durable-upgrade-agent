@@ -1,14 +1,22 @@
 """Provider on the Anthropic SDK: Sonnet 5.5 by default, prompt caching on, server-side refusal fallback on."""
 
-from dataclasses import dataclass
+import hashlib
+import json
+import math
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import anthropic
 
-from ddra.agent.provider import StopReason, ToolCall, Turn, Usage
+from ddra.agent.provider import TIMEOUT_TEXT, StopReason, ToolCall, Turn, Usage
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 REQUEST_TIMEOUT_S = 300.0
+# The input bound of a timed-out call: the same margin the reservation adds to the API's count
+# (workflows/reserve_steps.input_bound), so the call is charged what was reserved for it.
+COUNT_MARGIN = 1.05
+COUNT_SLACK_TOKENS = 1_000
+_COUNT_CACHE = 64  # recent counts kept, by request
 
 
 def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropic.Anthropic:
@@ -23,6 +31,16 @@ def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropi
 
 _KNOWN_STOPS = {"end_turn", "tool_use", "max_tokens", "refusal", "pause_turn"}
 _BILLED_ITERATIONS = {"message", "fallback_message"}
+
+
+def _messages_key(messages: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(json.dumps(messages, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def local_estimate(system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
+    """One token per 3 characters of the whole request, as workflows/reserve_steps.local_estimate."""
+    text = json.dumps({"system": system, "tools": tools, "messages": messages}, ensure_ascii=False)
+    return math.ceil(len(text) / 3)
 
 
 def billed_usage(u: Any) -> Usage:
@@ -57,6 +75,7 @@ class AnthropicProvider:
     model: str = "claude-sonnet-5-5"
     effort: str = "medium"
     max_tokens: int = 16000
+    _counted: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
 
     def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
         """The API's count for this request (free; the API calls it an estimate, so callers add a margin). The plain
@@ -67,21 +86,34 @@ class AnthropicProvider:
             tools=cast(Any, tools),
             messages=cast(Any, messages),
         )
-        return int(resp.input_tokens)
+        counted = int(resp.input_tokens)
+        self._counted[_messages_key(messages)] = counted  # what the reservation saw, for a call that times out
+        while len(self._counted) > _COUNT_CACHE:
+            self._counted.pop(next(iter(self._counted)))
+        return counted
 
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
-        """Usage counts every attempt the API lists, a declined fallback attempt included (billed_usage)."""
-        resp = self.client.beta.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            system=system,
-            tools=cast(Any, tools),
-            messages=cast(Any, messages),
-            output_config=cast(Any, {"effort": self.effort}),
-            cache_control={"type": "ephemeral"},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-        )
+        """Usage counts every attempt the API lists, a declined fallback attempt included (billed_usage).
+
+        A request the client gave up on (REQUEST_TIMEOUT_S) may still have been billed, and nothing says how much.
+        So it is not raised for the step to retry: it comes back as a turn that ends the round (stop "other"),
+        charged at its worst case, the same amount its reservation held: the counted input with the reservation's
+        margin, all at the cache-write rate, and the full max_tokens of output, once per attempt the SDK made. The
+        usage row and the run's cap then include it, and a slow API costs at most what was reserved (R3-08)."""
+        try:
+            resp = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=self.max_tokens,
+                system=system,
+                tools=cast(Any, tools),
+                messages=cast(Any, messages),
+                output_config=cast(Any, {"effort": self.effort}),
+                cache_control={"type": "ephemeral"},
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
+            )
+        except anthropic.APITimeoutError:
+            return self._timed_out(system=system, tools=tools, messages=messages)
         content = [block.to_dict() for block in resp.content]
         calls = [ToolCall(b.id, b.name, dict(b.input)) for b in resp.content if b.type == "tool_use"]
         text = "\n".join(b.text for b in resp.content if b.type == "text")
@@ -96,4 +128,26 @@ class AnthropicProvider:
             model=resp.model,
             request_id=resp._request_id,
             refusal_category=getattr(details, "category", None) if details else None,
+        )
+
+    def timeout_worst_case(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Usage:
+        """The usage a timed-out call is charged: the reservation's input bound as cache writes (the dearest input
+        rate) and the full max_tokens as output, times the attempts the SDK made (its retries included)."""
+        counted = self._counted.get(_messages_key(messages))
+        if counted is None:
+            try:
+                counted = self.count_input_tokens(system=system, tools=tools, messages=messages)
+            except Exception:  # an outage, most likely: the reservation's own fallback estimate
+                counted = local_estimate(system, tools, messages)
+        attempts = 1 + max(0, int(getattr(self.client, "max_retries", 0) or 0))
+        bound = math.ceil(counted * COUNT_MARGIN) + COUNT_SLACK_TOKENS
+        return Usage(cache_write_tokens=bound * attempts, output_tokens=self.max_tokens * attempts)
+
+    def _timed_out(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        return Turn(
+            stop_reason="other",
+            content=[{"type": "text", "text": TIMEOUT_TEXT}],
+            text=TIMEOUT_TEXT,
+            usage=self.timeout_worst_case(system=system, tools=tools, messages=messages),
+            model=self.model,
         )

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause_turn", "other"]
+# The text of the "other" turn a provider returns for a call the client gave up on (anthropic_provider).
+TIMEOUT_TEXT = "the model call timed out; it is counted at its worst case and not retried"
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,7 @@ import httpx
 import pytest
 from dbos import DBOS, SetWorkflowID
 
+from ddra.agent.anthropic_provider import AnthropicProvider
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.pricing import PriceTable
 from ddra.agent.provider import Turn, Usage
@@ -307,3 +308,41 @@ def test_the_spend_cap_across_runs_stops_a_round_before_the_call(env: Env) -> No
     assert result["outcome"] == "budget"
     assert "spend cap of all runs" in result["final_text"]
     assert counting.inner.calls == []
+
+
+class _TimesOut:
+    """An Anthropic client whose create always times out after the request left; count_tokens answers 30,000."""
+
+    def __init__(self) -> None:
+        self.creates = 0
+        self.messages = self
+        self.beta = self
+        self.max_retries = 0
+
+    def create(self, **_: Any) -> Any:
+        self.creates += 1
+        raise anthropic.APITimeoutError(request=cast(Any, httpx.Request("POST", "https://api.anthropic.com/v1/x")))
+
+    def count_tokens(self, **_: Any) -> Any:
+        return type("R", (), {"input_tokens": 30_000})()
+
+
+def test_a_timed_out_call_is_recorded_at_its_reservation_and_not_retried(env: Env) -> None:
+    """R3-08: the API may bill a request the client gave up on. Its usage row carries the reserved worst case,
+    the reservation is settled by that row, and the call is made once: the round ends for a human."""
+    client = _TimesOut()
+    env.configure(
+        AnthropicProvider(cast(Any, client), model="claude-sonnet-5-5"), budget_usd_per_run=2.0, budget_usd_per_day=10.0
+    )
+    result = _run(env.spec(), "round-timeout")
+    assert result["outcome"] == "error"
+    assert "timed out" in result["final_text"]
+    assert client.creates == 1
+    reserved = _step_output("round-timeout", "reserve_call_step")["usd"]
+    rows = env.usage()
+    assert rows == [(f"{RUN_ID}:1:1", Decimal(str(round(reserved, 6))), PRICES.version)]
+    assert reserved > 0
+    assert result["usd"] == pytest.approx(reserved)
+    assert result["usd"] <= 2.0
+    left = env.conn.execute("SELECT count(*) FROM spend_reservations").fetchone()
+    assert left == (0,)

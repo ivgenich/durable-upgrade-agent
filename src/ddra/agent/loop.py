@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from ddra.agent import tool_executor
 from ddra.agent.budget import Budget, BudgetExceededError
-from ddra.agent.provider import Turn
+from ddra.agent.provider import TIMEOUT_TEXT, Turn
 from ddra.agent.tool_batch import run_tool_batch
 from ddra.sandbox.canonical_tree import CanonicalTree
 
@@ -31,6 +31,13 @@ class LoopResult:
     # edit_file calls on paths the write allowlist refuses, in call order (security.attempts turns them into
     # findings). The tool refused them, so none is in the patch.
     refused_edits: list[str] = field(default_factory=list)
+
+
+def error_text(turn: Turn, turn_no: int) -> str:
+    """The round's detail for a turn that ended with stop reason "other"."""
+    if turn.text == TIMEOUT_TEXT:
+        return f"{TIMEOUT_TEXT} (turn {turn_no})"
+    return f"unexpected stop reason in turn {turn_no}"
 
 
 def run_round(
@@ -74,7 +81,7 @@ def run_round(
             case "pause_turn":
                 continue
             case "other":
-                return LoopResult("error", f"unexpected stop reason in turn {turn_no}", turn_no, log, refused)
+                return LoopResult("error", error_text(turn, turn_no), turn_no, log, refused)
         batch = run_tool_batch(
             turn_no, turn.tool_calls, tree=tree, run_check=run_check, budget=budget, tag_nonce=tag_nonce
         )

@@ -8,7 +8,7 @@ from langgraph.runtime import Runtime
 
 from ddra.agent.budget import BudgetExceededError
 from ddra.agent.lg.state import Deps, State
-from ddra.agent.loop import Outcome
+from ddra.agent.loop import Outcome, error_text
 from ddra.agent.tool_batch import run_tool_batch
 
 _ENDINGS: dict[str, Outcome] = {"end_turn": "done", "refusal": "refusal", "max_tokens": "max_tokens", "other": "error"}
@@ -39,7 +39,7 @@ def call_model(state: State, *, runtime: Runtime[Deps]) -> dict[str, Any]:
         case "refusal":
             update |= {"outcome": "refusal", "final_text": turn.refusal_category or ""}
         case "error":
-            update |= {"outcome": "error", "final_text": f"unexpected stop reason in turn {turn_no}"}
+            update |= {"outcome": "error", "final_text": error_text(turn, turn_no)}
         case outcome:
             update |= {"outcome": outcome, "final_text": turn.text}
     return update
