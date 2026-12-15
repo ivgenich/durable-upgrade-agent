@@ -77,6 +77,10 @@ NEXT_STEP: dict[str, str] = {
     "early_return_added": "The change makes a test return before its checks: fix the PR by hand.",
     "trivial_assertion_added": "The change adds assertions that always pass: fix the PR by hand.",
     "assertion_weakened": "The change weakens how tests check results: fix the PR by hand.",
+    "expected_value_changed": (
+        "The change edits what an existing test expects, not the code it tests: check whether the new value is"
+        " right before anything."
+    ),
     "egress_added": "The change adds network, process or environment access to the code: read it before anything.",
     "protected_path": "The change touches a file ddra may not edit (a test, CI or config file): fix the PR by hand.",
     "invalid_path": "The change names a file path ddra refuses: fix the PR by hand.",

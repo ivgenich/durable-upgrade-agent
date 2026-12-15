@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from ddra.approval.hidden_chars import is_hidden
 from ddra.ecosystems.python import paths
 from ddra.sandbox import path_policy
-from ddra.security import lookalikes, py_ast
+from ddra.security import expected_values, lookalikes, py_ast
 from ddra.security.py_rules import ASSERTION, EGRESS, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.py_source import code_only, declares_tests, decode, is_python, is_test_path
 from ddra.security.reasons import Finding, Reason
@@ -134,6 +134,7 @@ def _check_py(path: str, old_bytes: bytes, new_bytes: bytes, modules: set[str]) 
             findings.append(Finding(rule.code, path, f"{before} -> {after}: {rule.why}"))
     if is_test:
         findings.extend(_assertions(path, old_code, new_code))
+        findings.extend(expected_values.findings(path, old_bytes, new_bytes))
         stubs_before, stubs_after = _stubs(old_raw, modules), _stubs(new_raw, modules)
         if stubs_after > stubs_before:
             detail = f"{stubs_before} -> {stubs_after}: a monkeypatch or mock.patch of the project's own code"

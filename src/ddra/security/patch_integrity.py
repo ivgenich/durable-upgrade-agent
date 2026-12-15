@@ -8,7 +8,7 @@ final patch so a bug in the write path cannot ship one (defence in depth).
 """
 
 from ddra.sandbox import path_policy
-from ddra.security import egress_rules, js_source
+from ddra.security import egress_rules, expected_values, js_source
 from ddra.security.js_rules import ASSERTION, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
 from ddra.security.reasons import Finding, Reason
 
@@ -57,6 +57,7 @@ def _check_js(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
         findings.extend(egress_rules.check(path, old_raw, new_raw, old_code, new_code))
     if is_test:
         findings.extend(_assertions(path, old_code, new_code))
+        findings.extend(expected_values.findings(path, old_bytes, new_bytes))
     return findings
 
 
