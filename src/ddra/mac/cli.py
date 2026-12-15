@@ -8,7 +8,8 @@
   drill --target-db <name>       backup + restore + compare row counts, as JSON
   report                         the last 24 hours
   notify                         the same as a macOS notification
-  alert                          notify at once on a stuck run, spend over 80% of the cap, or the service down
+  alert                          notify at once on a stuck run, spend over 80% of the cap, the service down,
+                                 or the database not reachable
 
 Nothing runs at import. Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
@@ -22,10 +23,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+import psycopg
+
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, drill, launchd, notify, paths, report
 from ddra.storage.db import connect
+
+Write = Callable[[str], object]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -57,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--work", type=Path, default=None, help="where the dump goes (default: the state dir)")
     sub.add_parser("report", help="the last 24 hours")
     sub.add_parser("notify", help="the last 24 hours as a notification")
-    sub.add_parser("alert", help="notify on a stuck run, high spend or the service down")
+    sub.add_parser("alert", help="notify on a stuck run, high spend, the service down or the database not reachable")
     return p
 
 
@@ -92,8 +97,16 @@ def _read_secret(name: str, stdin: TextIO) -> str:
 
 
 def _summary(settings: Settings) -> report.Summary:
-    with connect(settings.database_url) as conn:
+    with connect(settings.database_url, connect_timeout=10) as conn:
         return report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
+
+
+def _summary_or_why(settings: Settings) -> tuple[report.Summary | None, str]:
+    """The summary, or None and the error's type name when the database cannot be read."""
+    try:
+        return _summary(settings), ""
+    except psycopg.Error as exc:
+        return None, type(exc).__name__
 
 
 def main(
@@ -161,7 +174,9 @@ def main(
             write(text)
             return 0 if record["passed"] else 1
         return 0
-    summary = _summary(settings())
+    summary, why = _summary_or_why(settings())
+    if summary is None:  # Postgres down: report, notify and alert still say so, without the database
+        return _unreachable(cmd, alerts.unreachable(why), write, osascript, alert_log)
     if cmd == "report":
         write(report.as_text(summary) + "\n")
         return 0
@@ -172,6 +187,24 @@ def main(
     # alert
     fresh = alerts.due(alerts.check(summary), alert_log(), now=time.time())
     for a in fresh:
+        notify.notify(a.text, title="ddra alert", run=osascript)
+        write(f"alert: {a.text}\n")
+    return 0
+
+
+def _unreachable(
+    cmd: str, alert: alerts.Alert, write: Write, osascript: notify.Run, alert_log: Callable[[], Path]
+) -> int:
+    """report: print it (exit 1). notify: send it as the day's line. alert: send it through the same repeat limit as
+    every alert (the sent log is a local JSON file, so this works with the database down)."""
+    if cmd == "report":
+        write(alert.text + "\n")
+        return 1
+    if cmd == "notify":
+        ok = notify.notify(alert.text, run=osascript)
+        write(("sent: " if ok else "notification failed: ") + alert.text + "\n")
+        return 0 if ok else 1
+    for a in alerts.due([alert], alert_log(), now=time.time()):
         notify.notify(a.text, title="ddra alert", run=osascript)
         write(f"alert: {a.text}\n")
     return 0

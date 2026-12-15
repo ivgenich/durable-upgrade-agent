@@ -2,7 +2,8 @@
 
 - a stuck run (not finished, no step for 2 hours);
 - spend over 80% of DDRA_BUDGET_USD_PER_DAY in the last 24 hours (no cap set: no spend alert);
-- the service down: no heartbeat for over 30 minutes, or none ever.
+- the service down: no heartbeat for over 30 minutes, or none ever;
+- the database not reachable (`unreachable`): checked without the database, so it is sent while Postgres is down.
 
 The same alert is not repeated within REPEAT_S; the sent log is a small JSON file next to the backups.
 """
@@ -44,6 +45,14 @@ def check(s: Summary, *, now: datetime | None = None) -> list[Alert]:
             )
         )
     return out
+
+
+def unreachable(why: str) -> Alert:
+    """The one alert that needs no database. `why` is the error's type name, never its text (it may hold the URL)."""
+    return Alert(
+        "db:unreachable",
+        f"ddra: database not reachable ({why}). Start Postgres; if the service gave up, run ddra-mac install.",
+    )
 
 
 def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
