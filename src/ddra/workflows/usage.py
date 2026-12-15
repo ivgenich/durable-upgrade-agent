@@ -4,6 +4,9 @@ The key is (call_key, request_id). call_key names the turn ({run_id}:{round}:{tu
 call. A step that crashes after its row commits but before DBOS records the step runs again on recovery and pays
 again: that second call has its own request id, so it gets its own row and the run's total stays true. Writing
 the same call twice (a retried transaction) is still a no-op.
+
+The gap: a step killed after the call was paid but before its row committed leaves that call with no row. The
+replay pays again and only the second call is counted: one uncounted call per kill, not one in total.
 """
 
 from decimal import Decimal

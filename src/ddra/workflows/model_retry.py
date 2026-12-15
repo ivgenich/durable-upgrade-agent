@@ -1,7 +1,10 @@
 """Retry a model call on the provider's transient errors, with backoff; anything else fails at once.
 
 Used inside the model-turn step, so a retry is invisible to the workflow record: only the reply that
-finally came back is recorded. A failed attempt is not billed by the API, so retries add no usage rows.
+finally came back is recorded. A failed attempt is taken as not billed, so retries add no usage rows. For an error
+the API returned (429, 5xx) that holds. A request the client gave up on (REQUEST_TIMEOUT_S, 300 s) is assumed
+unbilled too, which is not known: if the API billed it, it is not counted. With the workflow's own outage retries,
+one turn can make up to MAX_ATTEMPTS x 9 = 54 attempts.
 """
 
 import random

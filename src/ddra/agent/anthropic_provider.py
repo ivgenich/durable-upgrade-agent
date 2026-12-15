@@ -43,6 +43,8 @@ class AnthropicProvider:
         return int(resp.input_tokens)
 
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        """Usage is read from the top-level `usage` only. When the server-side fallback answers a turn, the attempt
+        that declined it (an entry in `usage.iterations`) is not added; whether it is billed was not checked."""
         resp = self.client.beta.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
