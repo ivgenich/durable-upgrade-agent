@@ -16,7 +16,7 @@ from ddra.core.failpoints import failpoint
 from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.storage import runs, spend
+from ddra.storage import call_intents, runs, spend
 from ddra.storage.db import Conn
 from ddra.workflows import runtime, turns
 from ddra.workflows.db_retry import with_db
@@ -72,6 +72,17 @@ def install_step(
 
 @DBOS.step()
 @traced
+def intent_step(run_id: str, call_key: str, usd: float) -> None:
+    """Before the paid call, in its own recorded step: the call's worst case goes on the books
+    (storage/call_intents.py), so a kill between the call and its usage row cannot drop it. Safe to repeat."""
+    with_db(
+        runtime.current().database_url,
+        lambda conn: call_intents.open_intent(conn, call_key=call_key, run_id=run_id, usd=usd),
+    )
+
+
+@DBOS.step()
+@traced
 def model_turn_step(
     run_id: str,
     round_no: int,
@@ -85,17 +96,28 @@ def model_turn_step(
     system prompt and tool texts (dispatch.agent_text; npm's are SYSTEM and TOOLS, unchanged)."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
+    call_key = f"{run_id}:{round_no}:{turn_no}"
+    # This attempt's token: a replay after a kill gets a new one, and the unsettled earlier attempt is then counted
+    # as an orphaned call at its worst case (storage/call_intents.py).
+    attempt = uuid.uuid4().hex
+
+    def begin(conn: Conn) -> None:
+        call_intents.begin_attempt(conn, call_key=call_key, run_id=run_id, attempt=attempt, usd=unpriced_usd)
+
+    with_db(rt.database_url, begin)  # before the call: an exit here replays without paying
     try:
         turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
-    except TRANSIENT_MODEL_ERRORS as exc:  # unpaid; the round waits durably and calls this step again
-        raise ModelUnavailableError(type(exc).__name__) from None
-    failpoint("round.before_usage_recorded")  # paid, no row yet: the replay pays again and only that call is counted
+    except Exception as exc:  # taken as unpaid (model_retry.py): the intent holds room again for the retry
+        with_db(rt.database_url, lambda conn: call_intents.release(conn, call_key=call_key, attempt=attempt))
+        if isinstance(exc, TRANSIENT_MODEL_ERRORS):  # the round waits durably and calls this step again
+            raise ModelUnavailableError(type(exc).__name__) from None
+        raise
+    failpoint("round.before_usage_recorded")  # paid, no row yet: the replay pays again; the intent keeps this one
     requested = getattr(rt.provider, "model", None)
     try:
         usd, priced, version = rt.prices.turn_cost(turn, requested=requested), True, rt.prices.version
     except UnpricedModelError:
         usd, priced, version = unpriced_usd, False, f"{rt.prices.version}:unpriced"
-    call_key = f"{run_id}:{round_no}:{turn_no}"
     # Fixed before the retried block: a commit whose answer was lost, then a retry, must write the same row.
     request_id = turn.request_id or f"local:{uuid.uuid4().hex}"
 
@@ -104,6 +126,7 @@ def model_turn_step(
             conn, call_key=call_key, request_id=request_id, run_id=run_id, turn=turn, usd=usd, pricing_version=version
         )
         spend.settle(conn, call_key)  # its usage row now counts toward the daily cap
+        call_intents.settle(conn, call_key=call_key, attempt=attempt)  # and toward the run's, instead of the intent
 
     # No time limit here: an exit would leave this step unrecorded, and its replay would pay for the call again.
     with_db(rt.database_url, write, wait_s=None)

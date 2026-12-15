@@ -106,6 +106,21 @@ CREATE TABLE IF NOT EXISTS spend_reservations (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- One row per model call (storage/call_intents.py), written in its own step before the paid call. While a call is in
+-- flight its worst case counts against both caps; a call killed before its usage row is written stays counted
+-- (orphaned_usd) when the replay calls the model again.
+CREATE TABLE IF NOT EXISTS call_intents (
+    call_key       text PRIMARY KEY,                -- {run_id}:{round}:{turn}, like usage_records.call_key
+    run_id         text NOT NULL REFERENCES repair_runs (run_id),
+    usd            numeric(12, 6) NOT NULL,         -- the call's reserved worst case
+    state          text NOT NULL DEFAULT 'open',    -- open | calling | settled
+    attempt        text NOT NULL DEFAULT '',        -- the token of the attempt now calling (or last settled)
+    orphaned_calls integer NOT NULL DEFAULT 0,      -- attempts that called and were never settled (a kill)
+    orphaned_usd   numeric(12, 6) NOT NULL DEFAULT 0,
+    updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS call_intents_run ON call_intents (run_id);
+
 -- One row per service process name, updated every minute while it runs (app/heartbeat.py). `ddra-mac report` and
 -- its alerts read it: a beat older than 30 minutes means the service is down.
 CREATE TABLE IF NOT EXISTS service_heartbeat (
