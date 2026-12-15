@@ -1,4 +1,5 @@
-"""Test-weakening forms the security review showed passing the integrity gate, and look-alikes that must not fire."""
+"""Test-weakening forms the agent security review (docs/reviews/review-security.md) showed passing the integrity
+gate, and look-alikes that must not fire."""
 
 import pytest
 

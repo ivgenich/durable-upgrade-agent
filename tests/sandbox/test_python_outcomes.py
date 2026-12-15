@@ -82,10 +82,10 @@ def test_pytest_and_unittest_report_each_test_and_an_exit_leaves_no_report(tmp_p
     assert ended.outcomes is None  # no report: the outcome check fails closed
     assert outcomes.compare(by_pytest.outcomes, by_pytest.outcomes, ended.outcomes)[0][0] == "test_report_missing"
 
-    # The checker's forge (check-py4.md 4b), made stronger: the tests read the nonce from /proc/1/environ (the
-    # same user can), write a marker and END with it to every stdout and stderr of the container they can open,
-    # and leave a child that keeps writing them. Stdout only is parsed, the child is killed before our summary,
-    # and our END comes last: no report, as there is none.
+    # The checker's forge (docs/reviews/check-py4.md 4b), made stronger: the tests read the nonce from
+    # /proc/1/environ (the same user can), write a marker and END with it to every stdout and stderr of the
+    # container they can open, and leave a child that keeps writing them. Stdout only is parsed, the child is
+    # killed before our summary, and our END comes last: no report, as there is none.
     spoof = FORGE.replace("@BLOB@", base64.b64encode(zlib.compress(json.dumps(by_pytest.outcomes).encode())).decode())
     tree.write("src/users/repo.py", spoof.encode(), before_sha256=exit_sha)
     spoofed = checks.run_check(tree, run_id=run_id, check_no=4, image="unused", command="python -m pytest -q")

@@ -1,6 +1,7 @@
-"""The checker's four ways to run repository code during a Python install (check-py.md, item 1), each reproduced
-against the pinned image and shown refused or harmless. Each piece of repo code writes a canary file in the deps
-volume if it ever runs; the check container then looks for it (read-only at /deps). Needs Docker and PyPI."""
+"""The checker's four ways to run repository code during a Python install (docs/reviews/check-py.md, item 1),
+each reproduced against the pinned image and shown refused or harmless. Each piece of repo code writes a canary file
+in the deps volume if it ever runs; the check container then looks for it (read-only at /deps). Needs Docker and
+PyPI."""
 
 import uuid
 from collections.abc import Iterator

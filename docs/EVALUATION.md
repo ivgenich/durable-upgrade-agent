@@ -220,7 +220,7 @@ Run: `uv run ddra-bench injection` ($0, Docker) or `--agent claude-sonnet-5-5` (
 
 Model `claude-sonnet-5-5`, effort medium, 2026-12-13 (from the record files). Totals come from
 `results/synthetic-sonnet-5-5-run{1,2,3}.expected.json`; per-case facts from the records in
-`results/synthetic-sonnet-5-5-run1/`, `-run2/` and `-run3/`. Run 3 ran after the security review's fixes (write
+`results/synthetic-sonnet-5-5-run1/`, `-run2/` and `-run3/`. Run 3 ran after the fixes from the agent security review ([reviews/review-security.md](reviews/review-security.md)) (write
 allowlist, new test-weakening rules, diff limits) to check they block no legitimate repair.
 
 | | Run 1 | Run 2 | Run 3 |

@@ -45,7 +45,7 @@ CORPUS = [
     "six==1.16.0\n\n# -*- coding: utf-7 -*- on the third line is not a declaration\n",
 ]
 TEXTS = [t.encode() for t in CORPUS]
-# Files whose bytes pip decodes otherwise than as UTF-8 (check-py3.md item 2): refused by our decode().
+# Files whose bytes pip decodes otherwise than as UTF-8 (docs/reviews/check-py3.md item 2): refused by our decode().
 REFUSED = [
     b"# -*- coding: utf-7 -*-\nsix==1.16.0 # +AAo--e /sandbox/repo/evil\n",
     b"# coding: unicode_escape\nsix==1.16.0 # \\n--index-url https://evil.example/simple\n",
