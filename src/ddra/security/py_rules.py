@@ -22,6 +22,8 @@ class Rule:
 
 
 _LIT = r"(?:True|1|\"s\"|not[ \t]+(?:False|0|None))"
+_BROAD = r"\b(?:Base)?Exception\b"  # not MyException: no word boundary inside a name
+_SWALLOW = r"(?:pass|\.\.\.|continue|return(?:[ \t]+None)?)[ \t]*$"  # a handler body that drops the error
 
 RULES: tuple[Rule, ...] = (
     Rule(
@@ -111,14 +113,22 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         Reason.EMPTY_CATCH_ADDED,
+        # A broad handler (bare, Exception, BaseException, or a tuple holding one) whose whole body swallows.
+        # `except SomeNamedError: pass` is a deliberate choice about one error and is allowed.
         re.compile(
-            r"^[ \t]*except\b[^:\n]{0,200}:[ \t]*\n?[ \t]*(?:pass|\.\.\.)[ \t]*$"
-            r"|\bsuppress[ \t]*\([ \t]*(?:Base)?Exception\b",
+            r"^[ \t]*except\b(?:[ \t]*|(?=[^:]{0,300}" + _BROAD + r")[^:]{0,300}+):"
+            r"(?:[ \t]*"
+            + _SWALLOW
+            + r"|[ \t]*\n(?:[ \t]*\n)*(?P<ind>[ \t]+)"
+            + _SWALLOW
+            # The handler ends there: the next non-blank line is not another statement at the body's indent.
+            + r"(?!\n(?:[ \t]*\n)*(?P=ind)[^ \t\n]))"
+            r"|\bsuppress[ \t]*\([^()\n]{0,200}" + _BROAD,
             re.MULTILINE,
         ),
         tests_only=False,
         on_code=True,
-        why="Swallowing the new error makes tests pass while the behaviour is still broken.",
+        why="Swallowing every error in a broad handler makes tests pass while the behaviour is still broken.",
     ),
 )
 

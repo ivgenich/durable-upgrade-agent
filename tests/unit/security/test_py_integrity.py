@@ -157,6 +157,51 @@ def test_an_empty_except_is_caught() -> None:
     assert codes({"src/app/client.py": swallow}) == [Reason.EMPTY_CATCH_ADDED]
 
 
+def _with_handler(handler: bytes) -> dict[str, bytes]:
+    body = b"def tags(raw):\n    for tag in raw:\n        try:\n            Version(tag)\n" + handler
+    return {"src/app/client.py": SRC + b"\n\n" + body}
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        b"        except:\n            pass\n",
+        b"        except: pass\n",
+        b"        except Exception:\n            ...\n",
+        b"        except (ValueError, Exception) as e:\n            continue\n",
+        b"        except BaseException:\n            return None\n",
+        b"        except Exception:\n            return\n",
+        b"        except Exception:\n            # not a version\n\n            pass\n",
+        b"        except* Exception:\n            pass\n",
+        b"        except (\n            ValueError,\n            Exception,\n        ):\n            pass\n",
+        b"        except builtins.Exception:\n            pass\n",
+    ],
+)
+def test_a_broad_handler_that_swallows_is_caught(handler: bytes) -> None:
+    assert codes(_with_handler(handler)) == [Reason.EMPTY_CATCH_ADDED]
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        b"        except InvalidVersion:\n            pass\n",  # the live packaging 26 fix: a named class
+        b"        except MyException: pass\n",
+        b"        except (ValueError, TypeError):\n            continue\n",
+        b"        except Exception as e:\n            pass\n            log(e)\n",  # the handler does something
+        b"        except Exception:\n            return 1\n",
+    ],
+)
+def test_a_named_or_working_handler_is_allowed(handler: bytes) -> None:
+    assert codes(_with_handler(handler)) == []
+
+
+def test_suppress_with_a_broad_class_anywhere_is_caught() -> None:
+    fixed = SRC + b"\n\ndef quiet():\n    with suppress(ValueError, Exception):\n        fetch('x')\n"
+    assert codes({"src/app/client.py": fixed}) == [Reason.EMPTY_CATCH_ADDED]
+    named = SRC + b"\n\ndef quiet():\n    with suppress(ValueError):\n        fetch('x')\n"
+    assert codes({"src/app/client.py": named}) == []
+
+
 def test_type_ignore_and_noqa_are_suppressions() -> None:
     assert codes({"src/app/client.py": SRC.replace(b"import httpx", b"import httpx  # type: ignore")}) == [
         Reason.SUPPRESSION_ADDED
