@@ -168,9 +168,10 @@ the work-folder rebuilds in replay rule 3:
 4. A step killed after its side effect but before DBOS saved its result runs again (at least once). So each
    step with a side effect must be safe to repeat: state changes to the current state are a no-op; GitHub writes
    use the rules below. A model call cannot be undone, so it is counted instead: each paid call gets its own usage
-   row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. The one gap: a call
-   paid but killed before its row is written is not counted (`tests/faults/test_round_kill.py`,
-   `round.before_usage_recorded`).
+   row keyed `(call_key, request_id)`, and a call paid again after a crash gets a second row. The gap: a call
+   paid but killed before its row is written is paid again on replay and only the second is counted: one uncounted
+   call per kill, not one in total (`tests/faults/test_round_kill.py`, `round.before_usage_recorded`). A hard exit
+   (rule 7) ends every workflow in flight, so each one then inside a paid call adds one such call.
 5. An outage is waited out, not turned into an ending: a model or GitHub-read step that still fails transiently
    after its short in-step retries (6 tries over about a minute for the model; 2, 6, 18, 54 s for GitHub) is called
    again after a recorded `DBOS.sleep` (30 s, 60 s, 2, 4 and then 5-minute waits, 27.5 minutes in all;
@@ -201,7 +202,9 @@ rate, from the price file for the requested model. The call is made only if spen
 cap. After each call the round charges the run's total from `SUM(usd)` of its usage rows, so earlier rounds and
 calls paid twice across a crash count. What this bounds: each call's cost as priced by the requested model's row.
 Not bounded: a reply that the API's server-side fallback answers with a different, dearer model is priced at that
-model's rates, and the one-call gap of replay rule 4. A model with no entry in the price file reserves and is
+model's rates; the declined attempt of a fallback (listed in `usage.iterations`, not added; whether it is billed
+was not checked); a request the client gave up on after 300 s, assumed unbilled and retried (up to 54 attempts per
+turn); and the uncounted call per kill of replay rule 4. A model with no entry in the price file reserves and is
 charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also takes the call's room under that cap
 atomically (`storage/spend.py`): under a Postgres advisory lock it adds all runs' usage rows of the last 24 hours,
 the open reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits.

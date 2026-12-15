@@ -243,8 +243,9 @@ JSON summary; its duplicate count comes from the fake GitHub's journal, and it h
 Model spend across a kill: every paid call gets its own usage row, and the budget charges the sum of those rows.
 A kill after the row is written makes the restart pay for that call again; both calls are recorded (5 rows for
 5 paid calls in the test). A kill after the call but before its row is written also makes the restart pay again,
-but the first call has no row (4 rows for 5 paid calls). That one call per crash is the remaining gap in the
-spend count.
+but the first call has no row (4 rows for 5 paid calls). That is one uncounted call per kill, not one in total,
+and it is the remaining gap in the spend count. A hard exit (a lost executor slot, or a database gone for 120 s
+inside a step) ends the whole process, so a workflow then inside a paid call pays it again on replay too.
 
 ### Live: real dependency PRs on GitHub
 
@@ -428,8 +429,8 @@ uv run ddra-setup-app owner/repo --webhook-url https://<your host>/webhooks/gith
 
 With `--webhook-url` (or `DDRA_WEBHOOK_URL`) the App gets a webhook subscribed to the events the service routes:
 `check_run`, `check_suite`, `issue_comment`, `pull_request`, `pull_request_review`, `workflow_run`. Its permissions
-are only those the service uses (contents and pull requests write, issues write for the comment, checks, statuses,
-actions and metadata read). GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
+are contents and pull requests write, issues write, and checks, statuses, actions and metadata read. The service's
+comment calls need either `issues` or `pull_requests` write; it asks for both. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
 `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
 (mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
 `--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only

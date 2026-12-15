@@ -13,8 +13,11 @@ This is a one-person project. I aim to reply within 7 days.
 
 In scope:
 
-- Ways to make the service write to GitHub more than once for one operation, or write to the wrong branch.
-- Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`.
+- Ways to make the service write to GitHub more than once for one operation, or write to the wrong branch. One case
+  is known and disclosed: a lost answer to our write, then a force-push of the branch back to the commit the patch
+  was built on, makes a second commit object (T18 in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)).
+- Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`. An
+  approval counts once the service has read it; withdrawing it after that does not stop the push (T17).
 - Ways for repo content, package code or model output to escape the sandbox, reach the network from a test run,
   read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files in an npm
   project, only `.py` and `.pyi` files in a Python project; never `.git`, `.github`, CI files, `package.json`,

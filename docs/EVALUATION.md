@@ -285,7 +285,7 @@ duplicate.
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
   not recorded): the restart pays turn 1 again, 5 paid calls, 5 rows. `round.before_usage_recorded` (paid, no row
   yet): the restart pays turn 1 again, 5 paid calls, 4 rows. That last call is the one spend the service cannot
-  count, at most one call per crash.
+  count: one uncounted call per kill, not one in total.
 - **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
   (`DDRA_KILL_REPEATS=25`, 325 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
   GitHub's own write log, with the recovery times below). Each push also runs them once in `.github/workflows/ci.yml`.
@@ -674,10 +674,30 @@ The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_
 crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per
 case in `results/ablation/inputs/human-fixes-static-75498e7.json` (the same call, run on that commit's code).
 
+**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026). The old rule flagged
+every untouched importer, so it caught these; the new one does not:
+- the fixed file switched to `require('x').default` (CJS to ESM interop);
+- the import moved to a subpath (`x` to `x/legacy`);
+- the call became async (`await fmt(x)`), or a new required option or swapped arguments;
+- a shim that keeps the old name in the fixed file, or the name used only inside a string (`fmt['oldFormat']`).
+
+It also has a false positive: any identifier counts, not only the package's API. If the fixed file drops a local
+variable name that the untouched file also uses, the untouched file is flagged. The rule reads one hop of relative
+imports.
+
+**What `expected_value_changed` misses.** It catches the observed move only. One token evades it:
+- wrapping the actual side (`expect(String(f()))`), changing the matcher (`toBe('x')` to `toEqual('y')` or
+  `toMatch(/y/)`), adding `.not`, or `assert.strictEqual` to `assert.equal`;
+- chai (`expect(x).to.equal`, `should`), a `const want` variable, a helper that wraps the assertion;
+- table rows in `it.each` or `pytest.mark.parametrize`;
+- Python `'y' == f()` (reversed) and `pytest.approx(...)`;
+- snapshot files (`.snap`).
+
 Its false positives: the human's own test changes (the hidden tests) would trip it in 4 of the DepBench tasks
 (KnpLabs 209, react-element-to-jsx-string 305, decap-cms 5178, stylelint_d 709). In 305 the human also changed an
-expected value. It also flags a second test with the same actual side and another value, and a real change of
-expected output after the dependency changed its format (by design: a human looks).
+expected value. It also flags a quote-style change (`'x'` to `"x"`), `1000` to `1_000`, a second test with the same
+actual side and another value, and a real change of expected output after the dependency changed its format (by
+design: a human looks).
 
 ### Threats to validity
 
@@ -749,7 +769,8 @@ A new paid run will not match a committed run exactly: the model's answers diffe
 - **Kill tests use a fake GitHub.** The fake models the behaviour we measured (HTTP 200 errors, `STALE_DATA`,
   duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 6 kills across 5 PRs (0 duplicate commits).
 - **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
-  it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
+  it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded: one
+  uncounted call per kill.
 - **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
