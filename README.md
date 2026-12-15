@@ -384,6 +384,7 @@ checks that the rebuilt tree is the same.
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why
 - [docs/EVALUATION.md](docs/EVALUATION.md): how each number is produced and how to reproduce it
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is done, in progress and next, and how each step is measured
 - [docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md): injection predictions, written before any run
 - [benchmarks/real/manifest.json](benchmarks/real/manifest.json): the real cases and why the others are out
 - [SECURITY.md](SECURITY.md): how to report a problem
