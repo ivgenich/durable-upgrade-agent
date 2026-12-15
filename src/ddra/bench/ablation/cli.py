@@ -1,0 +1,52 @@
+"""`ddra-bench ablate`: re-grade the committed records with gates switched off (no model, Docker or network).
+
+Writes results/ablation/ablation-v1.json plus its two .jsonl parts next to it. `--check FILE` rebuilds all three
+and exits 1 if any byte differs. Production (C0) must reproduce every record's recorded acceptance, or nothing is
+written and the command exits 2.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from ddra.bench.ablation.report import Outputs, build
+
+DEFAULT = Path("results/ablation/ablation-v1.json")
+
+
+def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p = sub.add_parser("ablate", help="re-grade committed records with gates switched off (offline)")
+    p.add_argument("--root", type=Path, default=Path(), help="repository root (default: current folder)")
+    out = p.add_mutually_exclusive_group()
+    out.add_argument("--out", type=Path, help=f"header file to write (default: {DEFAULT})")
+    out.add_argument("--check", type=Path, metavar="HEADER", help="exit 1 if this file or its parts are not current")
+
+
+def _files(header: Path, outputs: Outputs) -> dict[Path, str]:
+    stem = header.name.removesuffix(".json")
+    return {
+        header: outputs.header,
+        header.with_name(f"{stem}.results.jsonl"): outputs.results,
+        header.with_name(f"{stem}.records.jsonl"): outputs.records,
+    }
+
+
+def main(args: argparse.Namespace) -> int:
+    header: Path = args.check or args.out or args.root / DEFAULT
+    outputs = build(args.root, header.name.removesuffix(".json"))
+    if outputs.mismatches:
+        print("production (C0) does not reproduce the recorded acceptance:", file=sys.stderr)
+        for line in outputs.mismatches:
+            print(f"  {line}", file=sys.stderr)
+        return 2
+    files = _files(header, outputs)
+    if args.check is not None:
+        stale = [p for p, text in files.items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
+        for path in stale:
+            print(f"{path}: not current (run: uv run ddra-bench ablate --out {header})", file=sys.stderr)
+        return 1 if stale else 0
+    header.parent.mkdir(parents=True, exist_ok=True)
+    for path, text in files.items():
+        path.write_text(text, encoding="utf-8")
+    print(f"wrote {', '.join(str(p) for p in files)}")
+    return 0
