@@ -7,7 +7,7 @@ cost. It needs no public URL. For what to do when something breaks, see [RUNBOOK
 
 | Piece | How it runs | Always on? |
 |---|---|---|
-| `ddra-serve` | launchd agent `com.ddra.serve`. Restarts after a crash, at most once a minute; stops after 5 failed starts. | Yes |
+| `ddra-serve` | launchd agent `com.ddra.serve`. Restarts after a crash, at most once a minute; stops after 5 failed starts, or 5 hard exits while running, within 30 minutes. | Yes |
 | Postgres 17 | Homebrew, `brew services`. On macOS itself, not in Docker. | Yes (about 50 MB idle) |
 | Docker Desktop | Started by the service when a run needs a check (`open -a Docker`). | No. You may quit it. |
 | Nightly backup | launchd agent `com.ddra.backup`, 03:15. | Runs and exits |
@@ -99,6 +99,14 @@ Do these once. Nothing here is done for you.
 
 A run survives a restart. The service resumes it where it stopped.
 
+At start the service waits for Postgres while it is only down, logging "waiting for Postgres"; a configuration
+error (wrong password, missing database or role) fails at once and counts toward the crash guard. A wrong port in
+`DDRA_DATABASE_URL` looks the same as a stopped Postgres (connection refused), so the service waits instead of
+failing; only the "database not reachable" alert reports it. Exits while running are counted too. A hard exit (a
+lost executor slot, or a database gone for 120 s inside a step) ends the whole process: every workflow in flight
+stops at once and is replayed after the restart. 5 hard exits within 30 minutes stop the service until you run
+`uv run ddra-mac install`; the log says "had to exit 5 times within 30 min".
+
 ## Catch-up after sleep
 
 At start the service polls once at once. It lists, page by page, the open PRs and, for each PR with a run in
@@ -128,8 +136,9 @@ Old PRs are not started. A bump PR gets a run from polling only if it was opened
 - `DDRA_POLL_START_MAX_AGE_H` hours ago (default 72);
 - the first time the service ran against this database (`service_heartbeat.first_started_at`, never moved).
 
-So turning poll mode on does not start a paid run on every old bump PR in the repo. A PR that already has a run
-is still followed (a new head on it is handled as usual). Start an old PR by hand with
+So turning poll mode on does not start a paid run on every old bump PR in the repo. A PR that has had a run,
+active or ended, is still followed: a new head on it (Dependabot rebased it) starts a run, as in webhook mode; the
+same head never starts a second one. Start an old PR by hand with
 `uv run ddra-live owner/repo <pr>`.
 
 Limits of poll mode:
@@ -138,6 +147,9 @@ Limits of poll mode:
   poller cannot see a reopen. Use `uv run ddra-live owner/repo <pr>` for that, or wait for a new head.
 - More than 1,000 new comments (or reviews) on one PR between two polls would be read in part (10 pages). A run
   still reads GitHub itself before it acts.
+- One item that cannot be stored (for example a comment with a NUL character, which is removed before storing) is
+  logged and skipped; the pass goes on to the other items and repos. A broken database connection still fails the
+  pass, and the next pass tries again.
 
 ## Docker on demand
 
@@ -221,7 +233,11 @@ and a service run on a restored database.
 - `com.ddra.alert` checks every 5 minutes and notifies at once on:
   - a stuck run: not finished, and no step recorded for 2 hours;
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
-  - the service down: no heartbeat for over 30 minutes.
+  - the service down: no heartbeat for over 30 minutes;
+  - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
+    the database, so it is sent while Postgres is down (`db:unreachable` "database not reachable ... Start
+    Postgres", or `db:error` "database error ... check DDRA_DATABASE_URL"). `ddra-mac notify` sends the same line,
+    and `ddra-mac report` prints it and exits 1.
 
   The same alert is repeated at most every 6 hours.
 - The service writes its heartbeat every minute to the `service_heartbeat` table.

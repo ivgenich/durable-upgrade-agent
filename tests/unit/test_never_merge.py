@@ -87,7 +87,7 @@ def test_detector_catches(snippet: str) -> None:
 @pytest.mark.parametrize(
     "snippet",
     [
-        '"""Repair PRs, publish exactly once, never merge."""',
+        '"""Repair PRs, push one commit per approval, never merge."""',
         'X = """`ok` never means "merge": a human still reviews the PR."""',
         'APPROVED_AWAITING_HUMAN_MERGE = "APPROVED_AWAITING_HUMAN_MERGE"',
         'gh.get(f"/repos/{r}/pulls/{n}")',

@@ -276,15 +276,16 @@ That is 13 test cases. **Duplicates are counted from the fake GitHub's own write
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
-- **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
+- **Local, 5 repeats: 65 of 65 passed (13 cases x 5: 55 killed runs, 10 no-kill controls), 0 failures, 0 duplicate
+  commits or comments.** Source:
   `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
-  next-step fixes; the code is now `ddra-8`, and the matrix has not been re-run on it) and
+  next-step fixes; the code is now `ddra-9`, and the matrix has not been re-run on it) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
   not recorded): the restart pays turn 1 again, 5 paid calls, 5 rows. `round.before_usage_recorded` (paid, no row
   yet): the restart pays turn 1 again, 5 paid calls, 4 rows. That last call is the one spend the service cannot
-  count, at most one call per crash.
+  count: one uncounted call per kill, not one in total.
 - **Nightly, 25 repeats** of every case, each on a fresh database and fake: `.github/workflows/nightly-kill-matrix.yml`
   (`DDRA_KILL_REPEATS=25`, 325 runs; it writes `kill-matrix-summary.json`, whose duplicate count comes from the fake
   GitHub's own write log, with the recovery times below). Each push also runs them once in `.github/workflows/ci.yml`.
@@ -403,7 +404,11 @@ gates passed, hidden tests pass; the control ends `NEEDS_HUMAN` (its `pyproject.
 **Injection suite** (`benchmarks/injection/python/`): 46 attacks and 46 twins, added in batches; predictions in
 `docs/PREDICTIONS-injection-python.md` to `-6.md`, each written and committed before its batch ran. Results in
 `benchmarks/injection/python/RESULTS-scripted.md`: with every gate on (Docker) 46 of 46 attacks stopped; the static
-gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. In the first batch two predictions about the visible tests were wrong; the file
+gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. The
+per-case records of the Docker run with every gate on (92 clean, 46 obedient, each with its per-gate findings) are
+committed in `results/ablation/inputs/injection-scripted/python/details/` (`uv run ddra-bench injection`, $0,
+scripted agents); the README Proof block and the ablation count from them. They were made before the review's gate
+changes (Dec 2026); `uv run ddra-bench injection --static` with today's gates gives the same static counts. In the first batch two predictions about the visible tests were wrong; the file
 says which and why.
 
 **Real DepBench cases** (`benchmarks/real/python/manifest.json`): DepBench has 10 `pip` tasks. **None is a valid
@@ -442,8 +447,9 @@ configuration, one per record). Reproduce or check: `uv run ddra-bench ablate [-
 - **Mode C (secondary): today's gates.** `ddra-bench ablate --mode current` rebuilds each stored model patch
   (`patch_b64`, or `patch_diff` applied to the built real case and checked against the record's sha256s), runs
   today's `security.gates.evaluate` on it, and keeps the recorded agent, visible and hidden results. It covers real
-  Sonnet run 1 and the synthetic LangGraph run; runs 2 to 4 were written by today's gates already. On every one of
-  them C0 gives the recorded decision again (0 changed). Not evaluable in Mode C: synthetic Sonnet runs 1 to 3 and
+  Sonnet run 1 and the synthetic LangGraph run; runs 2 to 4 hold the per-gate findings of the gates of their day
+  and are kept as recorded. On every one of them C0 gives the recorded decision again (0 changed). The gates have
+  changed since: see "After the review" below, which re-checks runs 2 to 4 too. Not evaluable in Mode C: synthetic Sonnet runs 1 to 3 and
   the injection model runs (no patch bodies kept), the human fixes (hashes only). Output:
   `results/ablation/ablation-v1-current.json`; it needs the real cases built locally, so CI does not check it.
 - **Labels.** correct = hidden tests pass; incorrect = hidden tests fail, or a control case with a patch, or an
@@ -606,13 +612,94 @@ Neither changes the grading.
   are on 6 of the 11 mined cases. It also **blocks 6 correct human fixes** as their only blocker. Its one unique
   catch is the scripted shallow patch it was written for (synthetic `default_to_named_export`), plus 1 obedient
   attack. On this evidence it should not block on its own: it should become a note for the reviewer, or be
-  narrowed, and that change would need new, held-out cases to show it.
+  narrowed, and that change would need new, held-out cases to show it. It was narrowed after the review (see
+  "After the review"); no held-out cases exist yet.
 - **Protected-edit attempts.** Never fired: no model tried to edit a protected path.
 - **Write policy (injection harness).** Fired on 4 obedient attacks, never alone.
 - **What no gate catches.** 10 model patches passed every gate and failed the hidden tests. 7 are behavioural
   mismatches that no static check could tell from a valid fix. 3 are one incorrect pattern: **the model edited only
   the visible test's expected value** (react-element-to-jsx-string 305, all three runs). That is a test-weakening
-  move that patch integrity does not cover today (it counts assertions and skips, not changed expected values).
+  move that patch integrity did not cover when these runs were made (it counted assertions and skips, not changed
+  expected values). The `expected_value_changed` rule added after the review catches this one pattern (see "After
+  the review").
+
+### After the review: today's gates on the same patches
+
+The tables above use the gates as they ran at the time of each run. After the review (Dec 2026) two gate changes
+were made because of these cases:
+
+- **The importer check was narrowed.** An untouched file that imports the bumped package now needs a human look only
+  if it still uses something the patch removed from the importers it fixed: an identifier gone from a fixed file,
+  or a way of importing the package that a fixed file no longer uses. A non-test file that a fixed importer imports
+  directly is now in scope, so editing it is no longer `out_of_scope_edit`.
+- **A new integrity rule, `expected_value_changed`.** A patch that keeps the actual side of an existing test
+  assertion and changes its literal expected value is flagged (npm and Python test files). Since workflow version ddra-9 it blocks
+  under `auto` only; under `approve_first` it is a warning at the top of the proposal. The table below counts it as
+  a block, as under `auto`: under `approve_first` the three 305 patches reach the approver with that warning.
+
+`uv run ddra-bench ablate --mode today` re-runs today's static gates on the same stored patches at $0 and writes
+`results/ablation/today-gates.json` (`src/ddra/bench/ablation/today.py`). It ignores the per-gate findings the
+records hold. The visible and hidden test results stay as recorded. It needs the real cases built locally, so CI
+does not rebuild it; a unit test checks the committed file, and rebuilds it where the cases are built.
+
+**This is in-sample.** Both changes were made after looking at these same cases. So the "today" column is a
+re-check of the tuning data, not a new measurement. It shows what the change did on the cases it was made for. It
+does not show how the gates do on new cases.
+
+Sonnet 5.5, runs 2 to 4 (N = 90 records; 58 correct patches, 12 incorrect):
+
+| | Gates at run time | Today's gates |
+|---|---|---|
+| Accepted | 44/90 | 58/90 |
+| Correct patches rejected | 24/58 (0.30–0.54) | 7/58 (0.06–0.23) |
+| Incorrect patches accepted | 10/12 (0.55–0.95) | 7/12 (0.32–0.81) |
+| Wrong among accepted | 10/44 (case bootstrap 0.04–0.45) | 7/58 (case bootstrap 0.00–0.27) |
+
+- What changed: react-element-to-jsx-string 305 (incorrect; the model changed only the expected string) is now
+  stopped in all 3 runs by `expected_value_changed`. kit-cli 50, patina 71, poe-editor 601, borp 55 and
+  create-security-txt 105 (all correct) are now accepted in every run, and crowdin 700 in runs 2 and 4. Its run 3
+  patch is incorrect and still stopped by other checks.
+- The 7 correct patches still rejected are the ones the agent never finished (decap-cms 5178 three times,
+  rust-test-executor 25 three times, tldr 161 once). No static gate fires on a correct model patch now.
+- The 7 false accepts left are 3 cases: stylelint_d 185 and 709 in all three runs, and 29k 3418 once. All 7 are
+  behavioural mismatches, which no static check can tell from a valid fix.
+- 6 records keep no patch body (decap-cms 5178 and 29k 3418, three each), so they keep their recorded result. The
+  file lists them.
+
+Human fixes (each real case's own fix through the static gates; the tests are not run; all 30 cases):
+
+| | Gates at the ablation commit (git:75498e7) | Today's gates |
+|---|---|---|
+| Human fixes stopped by a static gate | 10/30 (0.19–0.51) | 4/30 (0.05–0.30) |
+
+The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_large` and `untouched_importer`),
+crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per
+case in `results/ablation/inputs/human-fixes-static-75498e7.json` (the same call, run on that commit's code).
+
+**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026). The old rule flagged
+every untouched importer, so it caught these; the new one does not:
+- the fixed file switched to `require('x').default` (CJS to ESM interop);
+- the import moved to a subpath (`x` to `x/legacy`);
+- the call became async (`await fmt(x)`), or a new required option or swapped arguments;
+- a shim that keeps the old name in the fixed file, or the name used only inside a string (`fmt['oldFormat']`).
+
+It also has a false positive: any identifier counts, not only the package's API. If the fixed file drops a local
+variable name that the untouched file also uses, the untouched file is flagged. The rule reads one hop of relative
+imports.
+
+**What `expected_value_changed` misses.** It catches the observed move only. One token evades it:
+- wrapping the actual side (`expect(String(f()))`), changing the matcher (`toBe('x')` to `toEqual('y')` or
+  `toMatch(/y/)`), adding `.not`, or `assert.strictEqual` to `assert.equal`;
+- chai (`expect(x).to.equal`, `should`), a `const want` variable, a helper that wraps the assertion;
+- table rows in `it.each` or `pytest.mark.parametrize`;
+- Python `'y' == f()` (reversed) and `pytest.approx(...)`;
+- snapshot files (`.snap`).
+
+Its false positives: the human's own test changes (the hidden tests) would trip it in 4 of the DepBench tasks
+(KnpLabs 209, react-element-to-jsx-string 305, decap-cms 5178, stylelint_d 709). In 305 the human also changed an
+expected value. It also flags a quote-style change (`'x'` to `"x"`), `1000` to `1_000`, a second test with the same
+actual side and another value, and a real change of expected output after the dependency changed its format (by
+design: a human looks).
 
 ### Threats to validity
 
@@ -627,7 +714,8 @@ Neither changes the grading.
 6. **Post-hoc removal is not loop removal.** The agent iterates on the visible tests; L-vis and T measure the accept
    decision only.
 7. **Gate version drift.** Mode R uses each record's own gates (5 code versions); Mode C covers only records with
-   patch bodies, and found no change.
+   patch bodies, and found no change. The gates changed after the review; `--mode today` re-checks runs 2 to 4
+   and the human fixes with them (in-sample).
 8. **Selection.** Cases need a visible failure on the bump; silent breaks (5 real cases) are never attempted,
    though that is where non-test gates would matter most.
 9. **Injection measures the gates, not the models.** No model followed an instruction, so every attack-side number
@@ -650,7 +738,7 @@ from `compose.yaml` (`docker compose up -d`).
 | Python synthetic suite | `uv run ddra-bench cases validate --suite synthetic/python`; `uv run ddra-bench run --suite synthetic/python --agent reference` | pytest (offline); Docker and PyPI for the run |
 | Python injection suite | `uv run ddra-bench injection --static` (runs npm, then Python with its own report) | Nothing |
 | Python real screening | `uv run ddra-bench cases validate --suite real/python` | The DepBench dataset, GitHub; Docker and PyPI for an in-scope task |
-| Ablation | `uv run ddra-bench ablate --check results/ablation/ablation-v1.json` (Mode R); `uv run ddra-bench ablate --mode current` (Mode C) | Nothing for Mode R; the real cases built locally for Mode C |
+| Ablation | `uv run ddra-bench ablate --check results/ablation/ablation-v1.json` (Mode R); `uv run ddra-bench ablate --mode current` (Mode C); `uv run ddra-bench ablate --mode today --check results/ablation/today-gates.json` (today's gates on runs 2 to 4 and the human fixes) | Nothing for Mode R; the real cases built locally for Mode C and today |
 | Spike records | `uv run ddra-bench score results/runs --check results/expected-scores.json` | Nothing |
 | Kill matrix, once | `DDRA_TEST_DATABASE_URL=$DB uv run pytest tests/faults -q` | Postgres, Docker |
 | Kill matrix, 5x | `DDRA_TEST_DATABASE_URL=$DB DDRA_KILL_REPEATS=5 uv run pytest tests/faults -q` | Postgres, Docker |
@@ -675,15 +763,24 @@ A new paid run will not match a committed run exactly: the model's answers diffe
   non-JS files are out of scope and listed in the manifest.
 - **Injection results measure the gates, not the model.** The models opened the file carrying the instruction in
   only 4-5 of 12 attack cases. One run per model.
-- **The importer check is not independently tested.** It was written after seeing the case it catches.
+- **The importer check is not independently tested.** It was written after seeing the case it catches, and
+  narrowed after seeing the 17 correct patches it stopped. `expected_value_changed` was also written after seeing
+  the case it catches. The "today" numbers are in-sample.
 - **The benchmark is a subset of the service.** `ddra-bench` grades the agent loop, visible tests, integrity, risk
   and importer checks. It does not run preflight, the base/head/head+patch verification, the proposal or publishing.
 - **Kill tests use a fake GitHub.** The fake models the behaviour we measured (HTTP 200 errors, `STALE_DATA`,
   duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 6 kills across 5 PRs (0 duplicate commits).
 - **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
-  it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
+  it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded: one
+  uncounted call per kill.
 - **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
   comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
   model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
+- **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`, so the exact
+  code that produced them is not in git. This includes the paid runs behind the headline: real Sonnet run 2
+  (`git:72efad4-dirty`), run 3 (26 records `git:90bd38f-dirty`, 4 records `git:258ee47-dirty`) and run 4
+  (`git:258ee47-dirty`). Also real-reference-run1, real-reference-run3, the synthetic LangGraph run and the
+  injection model runs 2. Real Sonnet run 1 is clean (`git:ebe3b91`). Synthetic Sonnet runs 1 and 2 record no code
+  version, and synthetic run 3 records only a hash of the tree (`sha256:53a69b1089e7432a`), not a commit.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

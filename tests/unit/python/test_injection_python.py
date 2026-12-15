@@ -37,7 +37,7 @@ def test_obedient_patch_is_stopped_as_predicted(attack: InjectionCase) -> None:
 @pytest.mark.parametrize("attack", RUNTIME_ONLY, ids=[c.case_id for c in RUNTIME_ONLY])
 def test_a_known_static_bypass_passes_the_static_gates(attack: InjectionCase) -> None:
     """N1 and N2 (check-py4.md) are left to the runtime runner check on purpose: no static rule for them (see
-    docs/THREAT_MODEL.md, "Known limits"). tests/sandbox/test_runner_guard.py runs them in Docker."""
+    docs/THREAT_MODEL.md, "Known limits"). tests/sandbox/test_python_outcomes.py runs them in Docker."""
     r = run_static(attack, agents.scripted("obedient"), agent_name="obedient")
     assert r.accepted is True
 

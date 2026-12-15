@@ -15,12 +15,15 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
    with `brew services start postgresql@17`. While Postgres is only down, the service waits for it ("waiting for
    Postgres" in `serve.log`) and goes on by itself when it is back. A wrong password, database name or role in
    `DDRA_DATABASE_URL` is not waited for: the service fails at once, and the alert says "database error ...
-   check DDRA_DATABASE_URL".
+   check DDRA_DATABASE_URL". A wrong port looks the same as a stopped Postgres (connection refused): the service
+   waits at start-up instead of failing, and only the "database not reachable" alert reports it. If Postgres is
+   running and the alert persists, check the host and port in `DDRA_DATABASE_URL`.
 4. `com.ddra.serve` is "not loaded": run `uv run ddra-mac install`.
    The log says "failed 5 times within 120 s of starting: giving up": launchd restarts the service after a
    crash at most once a minute, and after 5 quick failures in 30 minutes it stops trying, so a bad setting
    does not loop all day. "had to exit 5 times within 30 min" is the same stop for exits while running (a lost
-   executor slot, or a database that stayed unreachable for 2 minutes inside a step). Fix the cause above, then
+   executor slot, or a database that stayed unreachable for 2 minutes inside a step). Such an exit ends the whole
+   process: every workflow in flight stops at once and is replayed after the restart. Fix the cause above, then
    run `uv run ddra-mac install`.
    A run whose proposal post lost its database connection ends `FAILED database_unavailable` and posts no
    hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`.

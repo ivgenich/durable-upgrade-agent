@@ -1,0 +1,73 @@
+"""`ddra-bench ablate --mode today`: the committed file, its human-fix input, and the re-check of one record."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from ddra.bench.ablation import today
+from ddra.bench.ablation.items import case_kinds
+from ddra.bench.real.manifest import load_manifest
+
+REPO = Path(__file__).resolve().parents[2]
+COMMITTED = json.loads((REPO / today.DEFAULT).read_text(encoding="utf-8"))
+
+
+def test_committed_file_says_in_sample_and_keeps_run_time_numbers() -> None:
+    assert COMMITTED["in_sample"] == today.IN_SAMPLE
+    m = COMMITTED["model_patches"]
+    assert m["group"] == today.MODEL_GROUP
+    assert m["records"] == 90
+    then, now = m["at_run_time"], m["today"]
+    assert (then["fa_among_accepted"]["k"], then["fa_among_accepted"]["n"]) == (10, 44)
+    assert (then["correct_rejected"]["k"], then["incorrect_accepted"]["k"]) == (24, 10)
+    assert (now["correct_rejected"]["k"], now["correct_rejected"]["n"]) == (7, 58)
+    assert (now["incorrect_accepted"]["k"], now["incorrect_accepted"]["n"]) == (7, 12)
+    assert (now["fa_among_accepted"]["k"], now["fa_among_accepted"]["n"]) == (7, 58)
+    # No static gate stops a correct model patch today: the 7 left are runs where the agent did not finish.
+    assert now["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 0, "tests": 0}
+    assert then["correct_rejected_why"] == {"agent_did_not_finish": 7, "static_gate": 17, "tests": 0}
+    assert (then["cases_with_a_false_accept"], now["cases_with_a_false_accept"]) == (4, 3)
+    # Every record that changed is listed, and the list adds up to the change in accepted patches.
+    gained = sum(1 for c in m["changed"] if c["today"] and not c["at_run_time"])
+    lost = sum(1 for c in m["changed"] if c["at_run_time"] and not c["today"])
+    assert then["accepted"] + gained - lost == now["accepted"]
+
+
+def test_human_fix_numbers_match_the_input_and_the_manifest() -> None:
+    h = COMMITTED["human_fixes"]
+    before = json.loads((REPO / today.HUMAN_BEFORE).read_text(encoding="utf-8"))
+    tasks = {e.task_id for e in load_manifest(REPO / "benchmarks" / "real").cases}
+    assert set(before["cases"]) == tasks
+    assert h["cases"] == len(tasks) == 30
+    assert h["before"]["stopped"]["k"] == sum(1 for c in before["cases"].values() if c) == 10
+    assert h["before"]["code"] == before["code"] == "git:75498e7"
+    assert h["today"]["stopped"]["k"] == len(h["today"]["codes"]) == 4
+
+
+def test_a_record_without_a_patch_body_is_kept_as_recorded() -> None:
+    folder = REPO / "results/real-sonnet-5-5-run2"
+    path = next(folder.glob("decaporg__decap-cms__5178__*.json"))
+    r = today.regrade(REPO, "real-sonnet-5-5-run2", path, case_kinds(REPO))
+    assert r.kept is not None
+    assert "no patch body" in r.kept
+    assert r.today == r.recorded
+
+
+def test_a_record_with_no_edits_needs_no_case() -> None:
+    folder = REPO / "results/real-sonnet-5-5-run2"
+    for path in sorted(folder.glob("*.json")):
+        if not json.loads(path.read_text(encoding="utf-8")).get("edited_files"):
+            r = today.regrade(REPO, "real-sonnet-5-5-run2", path, case_kinds(REPO))
+            assert r.kept is None
+            assert r.today == r.recorded
+            return
+    pytest.skip("every record in run 2 has edits")
+
+
+def test_rebuild_matches_the_committed_file_where_the_cases_are_built() -> None:
+    try:
+        text = today.build(REPO)
+    except today.CasesNotBuiltError:
+        pytest.skip("the real cases are not built locally (ddra-bench cases fetch)")
+    assert text == (REPO / today.DEFAULT).read_text(encoding="utf-8")
