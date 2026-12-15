@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ddra.bench import fingerprint
+from ddra.bench.ablation import gate_map
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
 from ddra.bench.provenance import code_version
@@ -38,6 +39,7 @@ GATES = (
     "test_outcomes",
     "patch_integrity",
     "risk_rules",
+    "diff_limits",  # risk rule (iv); recorded under risk_rules before findings_by_gate
     "untouched_importers",
     "protected_edit_attempt",
 )
@@ -129,8 +131,15 @@ def run_case(
             site_packages=tree.deps_snapshot / "site-packages" if tree.deps_snapshot else None,
         )
         findings = [str(f.code) for f in found]
-        if after is not None and outcomes.runner(test_cmd) is not None:  # head stands in for base (no base run)
+        per_test = after is not None and outcomes.runner(test_cmd) is not None
+        if per_test and after is not None:  # head stands in for base (no base run)
             findings += [code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes)]
+        by_gate = gate_map.findings_by_gate(
+            agent_reasons=report.reasons,
+            visible_failed=None if after is None else not after.passed,
+            codes=findings,
+            ran={gate_map.TEST_OUTCOMES: per_test, gate_map.IMPORTERS: tree.ecosystem not in dispatch.PYTHON},
+        )
         gates = report.outcome == "done" and after is not None and after.passed and not findings
         hidden: bool | None = None
         if patch and case.kind == "repair":
@@ -178,4 +187,5 @@ def run_case(
         refused_edits=sorted(set(report.refused_edits)),
         code_version=code_version(),
         gates=list(GATES),
+        findings_by_gate=by_gate,
     )
