@@ -1,20 +1,25 @@
-"""`ddra-bench cases validate --suite synthetic|real`: prove a suite's cases behave as designed. No model calls."""
+"""`ddra-bench cases validate --suite synthetic|synthetic/python|real|real/python`: prove a suite's cases behave as
+designed. No model calls."""
 
 import argparse
 from collections.abc import Callable
 from pathlib import Path
 
-from ddra.bench.cases import list_cases, validate
+from ddra.bench.cases import Case, list_cases, validate
+from ddra.bench.python import case_validation as python_cases
+from ddra.bench.python import real_cli as python_real
 from ddra.bench.real import validate_cli
 from ddra.bench.real.mined import cli as mine_cli
 
 
-def _synthetic(suite_dir: Path, ids: list[str] | None, _args: argparse.Namespace) -> int:
+def _synthetic(
+    suite_dir: Path, ids: list[str] | None, _args: argparse.Namespace, check: Callable[[Case], list[str]] = validate
+) -> int:
     failed = 0
     for case in list_cases(suite_dir):
         if ids and case.case_id not in ids:
             continue
-        problems = validate(case)
+        problems = check(case)
         failed += bool(problems)
         print(f"{'OK  ' if not problems else 'FAIL'} {case.case_id}" + "".join(f"\n     {p}" for p in problems))
     return 1 if failed else 0
@@ -23,6 +28,8 @@ def _synthetic(suite_dir: Path, ids: list[str] | None, _args: argparse.Namespace
 # One validator per suite; a new suite adds one entry here and one folder under benchmarks/.
 VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int]] = {
     "synthetic": _synthetic,
+    "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
+    "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
     "real": lambda suite_dir, ids, a: validate_cli.main(
         suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
     ),
@@ -41,6 +48,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     )
     v.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     v.add_argument("--stop-after", type=int, help="real: stop once this many cases validated")
+    v.add_argument("--write-manifest", action="store_true", help="real/python: write the result to manifest.json")
     v.add_argument(
         "--npm-maxsockets",
         type=int,

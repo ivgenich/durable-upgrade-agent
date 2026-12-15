@@ -1,0 +1,54 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__ruslanlap__pa-36be38",
+  "case_id": "mined__ruslanlap__pagespeed-insights-mcp__177",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:30:13.049945Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/pagespeed-client.ts"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/ruslanlap/pagespeed-insights-mcp",
+    "commit": "0d44816b6209a1cbbd7152b8b7eb6d832ec0578f",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "src/pagespeed-client.ts",
+        "sha256": "0c3714bd541cdd613696443c00f106b40d32f46d4811858a54abfc3d2456f604",
+        "size": 12418
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

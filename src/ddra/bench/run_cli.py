@@ -17,9 +17,9 @@ from ddra.agent import loop
 from ddra.agent.loop import LoopResult
 from ddra.bench import agents
 from ddra.bench.cases import Case, list_cases
+from ddra.bench.python import real_cli as python_real
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.suite import list_real_cases
-from ddra.bench.records import with_patch_digests
 from ddra.bench.run import Agent, run_case
 from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
@@ -33,6 +33,8 @@ def default_out() -> Path:
 # One loader per suite (folder under --benchmarks); a new suite adds one entry here.
 SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
     "synthetic": list_cases,
+    "synthetic/python": list_cases,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
+    "real/python": python_real.list_cases,  # DepBench pip tasks (benchmarks/real/python/manifest.json)
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
 }
 
@@ -40,7 +42,7 @@ SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
 def case_options(case: Case) -> dict[str, Any]:
     """What differs per case: a real case brings its own pinned image and test command."""
     if isinstance(case, RealCase):
-        return {"image": case.image, "test_cmd": case.test_cmd, "suite": "real"}
+        return {"image": case.image, "test_cmd": case.test_cmd, "suite": "real"}  # a Python image is not used
     return {"image": NODE_IMAGE}
 
 
@@ -54,11 +56,6 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
     p.add_argument("--max-usd-per-case", type=float, default=1.0)
     p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
-    p.add_argument(
-        "--patch-digests",
-        action="store_true",
-        help="store each patched file's sha256 instead of its content (records about third-party code)",
-    )
     p.add_argument(
         "--loop", default="native", choices=["native", "langgraph"], help="langgraph needs: uv sync --group langgraph"
     )
@@ -123,8 +120,6 @@ def main(args: argparse.Namespace) -> int:
             **case_options(case),
         )
         spent += record.usd
-        if args.patch_digests:
-            record = with_patch_digests(record, case.origin if isinstance(case, RealCase) else None)
         (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")
         print(
             f"{case.case_id:28} {record.outcome.value:15} gates={record.gates_passed!s:5} "

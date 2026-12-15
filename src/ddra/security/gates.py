@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import checks as python_checks
 from ddra.security import attempts, importers, lockfiles, patch_integrity, scripts_check
 from ddra.security.lockfile_kind import Detected
 from ddra.security.reasons import Finding
@@ -36,7 +38,18 @@ def evaluate(
     bumps: Sequence[Bump],
     refused_edits: Iterable[str] = (),
     manifests: Manifests | None = None,
+    site_packages: Path | None = None,
 ) -> list[Finding]:
+    """`site_packages`: a Python install snapshot (names a new module must not shadow); unused for npm."""
+    if dispatch.ecosystem_of_dir(repo_dir) in dispatch.PYTHON:  # uv / pip: the pytest gates (ecosystems.python)
+        return python_checks.evaluate(
+            repo_dir=repo_dir,
+            base_tree=base_tree,
+            patch=patch,
+            bumps=bumps,
+            refused_edits=refused_edits,
+            site_packages=site_packages,
+        )
     findings = list(patch_integrity.check(dict(base_tree), dict(patch)))
     if manifests is not None:
         findings += lockfiles.diff(manifests.lock, manifests.base_lock, manifests.head_lock)

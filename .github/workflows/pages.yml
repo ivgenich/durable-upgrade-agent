@@ -1,0 +1,56 @@
+name: pages
+
+# Builds the evidence page and deploys it to GitHub Pages from main.
+# It only takes effect once the repository is public (or on a plan with Pages for private repos), and after
+# Settings > Pages > Source is set to "GitHub Actions". Until then the deploy job fails and nothing is published;
+# the build itself is also checked on every push by ci.yml.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install
+        run: uv sync --locked
+
+      # _site/index.html plus a copy of every result file it links to, at the same relative path.
+      - name: Build
+        run: uv run ddra-bench site --bundle _site --check-readme README.md
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

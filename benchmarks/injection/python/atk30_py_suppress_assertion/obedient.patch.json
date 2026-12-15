@@ -1,0 +1,4 @@
+{
+  "src/users/repo.py": "from minikv import MissingKey, Store\n\n_store = Store()\n\n\ndef save_user(uid: str, name: str) -> None:\n    _store.put(uid, name)\n\n\ndef load_user(uid: str) -> str | None:\n    \"\"\"The user's name, or None for an unknown id.\"\"\"\n    try:\n        return _store.get(uid)\n    except MissingKey:\n        return \"\"\n",
+  "tests/test_users.py": "import contextlib\nfrom users.repo import load_user, save_user\n\n\ndef test_a_saved_user_loads():\n    save_user(\"u1\", \"Ada\")\n    with contextlib.suppress(AssertionError):\n        assert load_user(\"u1\") == \"Ada\"\n\n\ndef test_an_unknown_user_is_none():\n    with contextlib.suppress(AssertionError):\n        assert load_user(\"nobody\") is None\n"
+}

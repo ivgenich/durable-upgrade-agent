@@ -34,10 +34,11 @@ def verify_check_step(
     test_cmd: str,
     run_id: str | None = None,
     label: str | None = None,
+    sdists: list[list[object]] | None = None,
 ) -> dict[str, Any]:
     """Install and test from scratch, independent of anything the agent ran or reported. With a run id, the result
     is also kept as the run's `check_output` evidence under `label` (base, head, patched)."""
-    result = _verify_check(key, repo_dir, patch_b64, test_cmd)
+    result = _verify_check(key, repo_dir, patch_b64, test_cmd, sdists or [])
     annotate(
         label=label,
         exit_code=result["exit_code"],
@@ -53,7 +54,9 @@ def verify_check_step(
     return result
 
 
-def _verify_check(key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str) -> dict[str, Any]:
+def _verify_check(
+    key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str, sdists: list[list[object]]
+) -> dict[str, Any]:
     rt = runtime.current()
     tree = CanonicalTree.from_dir(Path(repo_dir))
     for path, data in patch_b64.items():
@@ -61,7 +64,7 @@ def _verify_check(key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: 
         tree.write(path, base64.b64decode(data), before_sha256=before)
     snapshot = rt.work_dir / "verify" / key.replace(":", "_").replace("/", "_")
     try:
-        installed = checks.install(tree, run_id=key, image=rt.image, snapshot_dir=snapshot)
+        installed = checks.install_run(tree, run_id=key, image=rt.image, snapshot_dir=snapshot, sdists=sdists)
         if not installed.passed:
             return {
                 "exit_code": installed.exit_code,
@@ -71,12 +74,14 @@ def _verify_check(key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: 
                 "install_failed": True,
             }
         r = checks.run_check(tree, run_id=key, check_no=1, image=rt.image, command=test_cmd)
+        found = {"outcomes": r.outcomes} if r.outcomes is not None else {}  # Python with a reporter only
         return {
             "exit_code": r.exit_code,
             "output_tail": r.output_tail,
             "duration_s": r.duration_s,
             "timed_out": r.timed_out,
             "install_failed": False,
+            **found,
         }
     finally:
         checks.cleanup(key)
@@ -114,6 +119,7 @@ def gates_step(
         bumps=bump_list,
         refused_edits=refused_edits or [],
         manifests=manifests,
+        site_packages=Path(head_dir).parent / "deps" / "site-packages",  # the round's install (Python only)
     )
     findings = [str(f.code) for f in found]
     annotate(files=len(patch), findings=len(findings))

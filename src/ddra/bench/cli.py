@@ -1,4 +1,5 @@
-"""ddra-bench: score run records offline (`score`), run a suite (`run`), validate a suite's cases (`cases validate`).
+"""ddra-bench: score run records offline (`score`), run a suite (`run`), validate a suite's cases (`cases validate`),
+build the evidence page (`site`).
 
 `score` needs no model, Docker or network. `cases validate --suite synthetic` runs node on the host (our own
 vendored fixtures only); `--suite real` fetches the pinned repos and runs them in the Docker sandbox.
@@ -14,6 +15,7 @@ from ddra.bench import cases_cli, run_cli
 from ddra.bench.injection import cli as injection_cli
 from ddra.bench.records import load_dir
 from ddra.bench.score import score
+from ddra.bench.site import cli as site_cli
 
 
 def to_json(value: object) -> str:
@@ -53,6 +55,7 @@ def _parser() -> argparse.ArgumentParser:
     run_cli.add_parser(sub)
     injection_cli.add_parser(sub)
     cases_cli.add_parser(sub)
+    site_cli.add_parser(sub)
     return parser
 
 
@@ -64,6 +67,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_cli.main(args)
     if args.command == "cases":
         return cases_cli.main(args)
+    if args.command == "site":
+        return site_cli.main(args)
     result = score(load_dir(args.runs_dir))
     print(to_json(result), end="")
     if args.write is not None:

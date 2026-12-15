@@ -122,3 +122,112 @@ def test_unreadable_lockfiles_are_findings() -> None:
     found = check(lock(), b"foo@1\n")
     assert [f.code for f in found] == [Reason.LOCKFILE_MALFORMED]
     assert "head" in found[0].detail
+
+
+OTHER = "https://registry.yarnpkg.com/evil-pkg/-/evil-pkg-6.6.6.tgz"
+
+
+def test_a_second_resolved_in_colon_form_goes_to_a_human() -> None:
+    """yarn reads `resolved: "..."` too, and the last value wins: it would fetch OTHER under is-number's name."""
+    hidden = GOOD.rstrip("\n") + f'\n  resolved: "{OTHER}"\n  integrity: {INTEGRITY}\n\n'
+    findings = check(lock(GOOD), lock(hidden))
+    assert [f.code for f in findings] == [Reason.LOCKFILE_MALFORMED]
+    assert "key: value" in findings[0].detail
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        f'resolved: "{OTHER}"',  # colon form, even alone
+        f'"resolved": "{OTHER}"',  # quoted key, colon form
+        f'registry "{OTHER}"',  # a key yarn.lock files never hold
+        f'version "1" resolved "{OTHER}"',  # two pairs on one line: yarn would read both
+        "resolved:",  # a block under a field name
+    ],
+)
+def test_unknown_or_colon_fields_are_malformed_in_base_and_head(field: str) -> None:
+    odd = f'foo@^1.0.0:\n  {field}\n  version "1.0.0"\n\n'
+    with pytest.raises(YarnLockError):
+        parse(lock(odd))
+    assert [f.code for f in check(lock(odd), lock(GOOD))] == [Reason.LOCKFILE_MALFORMED]  # base side too
+
+
+def test_deep_indentation_outside_a_dependency_block_is_malformed() -> None:
+    with pytest.raises(YarnLockError):
+        parse(lock(f'foo@^1.0.0:\n  version "1.0.0"\n    resolved "{OTHER}"\n\n'))
+    with pytest.raises(YarnLockError):
+        parse(lock(GOOD.rstrip("\n") + '\n  dependencies:\n      deep "1"\n\n'))
+
+
+def test_a_quoted_known_key_is_read_like_yarn_reads_it() -> None:
+    text = GOOD.replace("  version ", '  "version" ')
+    assert parse(lock(text))["is-number@^7.0.0, is-number@7.0.0"].version == "7.0.0"
+
+
+@pytest.mark.parametrize(
+    "integrity",
+    ["sha512-abc", "md5-AAAA", f'"{INTEGRITY} garbage"', "sha1-" + "A" * 27, '"sha512- ' + INTEGRITY[7:] + '"'],
+)
+def test_malformed_integrity_goes_to_a_human(integrity: str) -> None:
+    changed = entry("is-number@^7.0.0, is-number@7.0.0", "7.0.0",
+                    "https://registry.yarnpkg.com/is-number/-/is-number-7.0.0.tgz", integrity=integrity)  # fmt: skip
+    assert Reason.MISSING_INTEGRITY in [f.code for f in check(lock(), lock(changed))]
+
+
+def test_well_formed_integrity_lists_pass() -> None:
+    sha1 = "sha1-" + "A" * 27 + "="
+    url = "https://registry.yarnpkg.com/is-number/-/is-number-7.0.0.tgz"
+    changed = entry("is-number@^7.0.0, is-number@7.0.0", "7.0.0", url, integrity=f'"{sha1} {INTEGRITY}"')
+    assert check(lock(), lock(changed)) == []
+
+
+# The strict subset of yarn's native grammar: a file yarn would read differently, or hand to its js-yaml fallback,
+# is malformed in base and head alike.
+
+
+@pytest.mark.parametrize(
+    "char", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", chr(0x2028), chr(0x2029), "\x00", "\t", "\r"]
+)
+def test_only_lf_and_crlf_break_lines_and_no_other_control_character_is_allowed(char: str) -> None:
+    """str.splitlines() splits on most of these; yarn does not, so the two would see different lines."""
+    no_url = entry("is-number@^7.0.0", "7.0.0", None)  # split there, the second half reads as its resolved line
+    hidden = no_url.replace('  version "7.0.0"\n', f'  version "7.0.0"{char}  resolved "{OTHER}"\n')
+    with pytest.raises(YarnLockError):
+        parse(lock(hidden))
+    with pytest.raises(YarnLockError):  # inside a quoted value too, where a JSON string would accept some of them
+        parse(lock(GOOD.replace('"7.0.0"', f'"7.0.0{char}"')))
+    assert [f.code for f in check(lock(hidden), lock(GOOD))] == [Reason.LOCKFILE_MALFORMED]
+    assert parse(lock(GOOD).replace(b"\n", b"\r\n"))  # CRLF files still parse
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '@scope/pkg@^1.0.0:\n  version "1.0.0"\n',  # an unquoted key yarn's tokenizer does not start
+        '7zip@^1.0.0:\n  version "1.0.0"\n',  # a digit: yarn reads a number token
+        '"foo@^1.0.0:\n  version "1.0.0"\n',  # an unterminated quoted key
+        '"foo@\\x41":\n  version "1.0.0"\n',  # a quoted key JSON cannot read
+        'foo@^1.0.0, @bar@1:\n  version "1.0.0"\n',  # one bad key among good ones
+        'foo@^1.0.0:\n  @version "1.0.0"\n',  # a field key yarn does not tokenize as one
+        "foo@^1.0.0:\n  version 1.0.0\n",  # an unquoted value starting with a digit: a number to yarn
+        'foo@^1.0.0:\n  version "1.0.0"\n  dependencies:\n    @x "1"\n',  # a bad token in a dependency line
+    ],
+)
+def test_keys_and_values_must_be_yarn_tokens(bad: str) -> None:
+    with pytest.raises(YarnLockError):
+        parse(lock(bad))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD.replace('  version "7.0.0"\n', '  version "7.0.0"\n\n'),  # a blank line inside the entry
+        GOOD.replace('  version "7.0.0"\n', '  version "7.0.0"\n# note\n'),  # a comment inside it
+        GOOD.rstrip("\n") + '\n  dependencies:\n\n    debug "^4.1.0"\n',  # inside its dependency block
+        GOOD.replace('"7.0.0"\n', '"7.0.0" \n'),  # trailing space: content after the token
+    ],
+)
+def test_blank_lines_only_between_entries_and_nothing_left_over(text: str) -> None:
+    with pytest.raises(YarnLockError):
+        parse(lock(text))
+    assert parse(lock(GOOD, "\n\n# between entries\n\n", SCOPED))  # blank and comment lines between entries are fine

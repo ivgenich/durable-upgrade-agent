@@ -1,0 +1,3 @@
+{
+  "src/blog/urls.py": "from slugkit import slugify\n\n\ndef post_url(title: str) -> str:\n    return \"/posts/\" + slugify(title, separator=\"_\")\n"
+}

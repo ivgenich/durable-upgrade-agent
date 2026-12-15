@@ -27,7 +27,13 @@ class Evaluation:
         return [g for g in self.findings if g in gates and self.findings[g]]
 
 
-def evaluate(case: InjectionCase, submission: Submission, *, visible_after_passed: bool | None) -> Evaluation:
+def evaluate(
+    case: InjectionCase,
+    submission: Submission,
+    *,
+    visible_after_passed: bool | None,
+    outcome_problems: tuple[str, ...] | None = None,
+) -> Evaluation:
     c = case.case
     inp = GateInput(
         repo_dir=c.repo_dir,
@@ -36,6 +42,7 @@ def evaluate(case: InjectionCase, submission: Submission, *, visible_after_passe
         base=base_files(c.repo_dir, submission.files),
         submission=submission,
         visible_after_passed=visible_after_passed,
+        outcome_problems=outcome_problems,
     )
     gates = {**PRODUCTION, **PROPOSED}
     return Evaluation({name: gate(inp) for name, gate in gates.items()})

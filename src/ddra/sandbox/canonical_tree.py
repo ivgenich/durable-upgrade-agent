@@ -12,11 +12,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.ecosystems import dispatch
 from ddra.sandbox import path_policy
 from ddra.sandbox.path_policy import PolicyError
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
 MAX_EDIT_BYTES = 1_000_000
+DEPS_TEXT_SUFFIXES = frozenset({".py", ".pyi", ".md", ".rst", ".txt"})
 
 
 def sha256(data: bytes) -> str:
@@ -63,6 +65,17 @@ class CanonicalTree:
         self._symlinks = dict(symlinks)
         self._edits: dict[str, bytes] = {}
         self.deps_snapshot = deps_snapshot
+        # The ecosystem decides the write allowlist and which paths read from the install snapshot (dispatch).
+        read = self._base_bytes
+        found = dispatch.classify({p: f.content for p, f in self._base.items() if "/" not in p}, read=read)
+        self.layout = found
+        self.ecosystem = dispatch.ecosystem_of(found)
+        self.test_cmd = dispatch.test_cmd(self.ecosystem, found)  # the repo's own command from .github/ddra.toml
+        self.write_refusal = dispatch.write_refusal_for(found, read)
+
+    def _base_bytes(self, rel: str) -> bytes | None:
+        found = self._base.get(rel)
+        return found.content if found is not None else None  # symlinks are kept apart (_symlinks), never read
 
     @classmethod
     def from_dir(cls, root: Path) -> CanonicalTree:
@@ -114,9 +127,21 @@ class CanonicalTree:
     def list_files(self) -> list[str]:
         return sorted(set(self._base) | set(self._edits))
 
+    def deps_files(self) -> Iterator[str]:
+        """Installed-package files `search_code` also searches, after the repository: Python only (site-packages
+        from the post-install snapshot, text and source files), in a stable order. npm searches no node_modules."""
+        if self.ecosystem not in dispatch.PYTHON or self.deps_snapshot is None:
+            return
+        root = self.deps_snapshot / "site-packages"
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+            for name in sorted(filenames):
+                if Path(name).suffix in DEPS_TEXT_SUFFIXES or name == "METADATA":
+                    yield (Path(dirpath) / name).relative_to(self.deps_snapshot).as_posix()
+
     def read(self, path: str) -> ReadResult:
         rel = path_policy.normalize(path)
-        if path_policy.is_node_modules(rel):
+        if dispatch.is_deps_path(self.ecosystem, rel):
             if self.deps_snapshot is None:
                 raise PolicyError("dependencies are not installed yet")
             data = path_policy.resolve_under(self.deps_snapshot, rel).read_bytes()
@@ -132,7 +157,9 @@ class CanonicalTree:
 
     def write(self, path: str, content: bytes, *, before_sha256: str | None) -> str:
         """Apply an agent edit. `before_sha256` is the hash the agent read (None for a new file)."""
-        rel = path_policy.check_writable(path)
+        rel = path_policy.normalize(path)
+        if (why := self.write_refusal(rel)) is not None:
+            raise PolicyError(why)
         if rel in self._symlinks or self._under_symlink(rel):
             raise PolicyError(f"symlinks are not followed: {rel}")
         if len(content) > MAX_EDIT_BYTES:

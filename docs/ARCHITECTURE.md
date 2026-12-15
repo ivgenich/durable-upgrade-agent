@@ -41,7 +41,7 @@ Terms used below:
 | Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
 | Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
 | Path policy | Write allowlist: JS/TS source and tests only, outside protected and hidden folders, never tool config files. | `src/ddra/sandbox/path_policy.py` |
-| Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install command (npm or yarn v1). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `volumes.py`, `resources.py` |
+| Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install by the tree in one place (`checks.install` / `run_check`): a Python tree goes to `ecosystems/python/sandbox.py` (uv or pip), a JavaScript tree to `installers.for_tree` (npm or yarn v1). Every call, Python included, runs inside Docker-on-demand (`docker_host.ensure_docker` / `sandbox_call`, with the configured `runtime()`). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `docker_host.py`, `volumes.py`, `resources.py`, `src/ddra/ecosystems/python/sandbox.py` |
 | Paths and images | Local work folder (`DDRA_WORK_DIR`, default `./.cache`) and the Node image name. | `src/ddra/core/paths.py`, `src/ddra/core/images.py` |
 | Sandbox sweep | At start-up, remove Docker leftovers of dead runs, never of a run in flight. | `src/ddra/sandbox/sweep.py` |
 | Preflight | Which installer the project needs (npm or yarn v1, from the root lockfiles; anything else goes to a human), which packages were bumped (from the lockfiles), lockfile diff (non-registry URLs, install scripts, integrity), "scripts unchanged", no `.npmrc`, `.yarnrc` or `.yarnrc.yml` change, advisory list of risky workflow triggers. | `src/ddra/workflows/checkout_steps.py`, `src/ddra/security/lockfiles.py`, `lockfile_kind.py`, `bumps.py`, `yarn_bumps.py`, `npm_names.py`, `lockfile_diff.py`, `yarn_lock.py`, `scripts_check.py`, `npmrc_check.py`, `src/ddra/github/observe.py` |
@@ -85,8 +85,14 @@ SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one r
 REPAIRING. Multi-round repair is not built (future work).
 
 **The outcome on GitHub.** When a run that posted a proposal ends, any ending, an outcome section is put on top
-of the proposal comment: the end state, its reason code, our commit sha (if any), and that `/ddra approve` and
-`/ddra reject` are no longer read (`approval/outcome.py`, `workflows/outcome_steps.py`). The proposal itself (diff
+of the proposal comment: the end state, its reason code, one fixed plain-language next step for that reason
+(`approval/next_steps.py`; a unit test checks that every reason an outcome comment can carry has its own line; the
+verification and preflight reasons end a run before any proposal, so they never get an outcome comment), our
+commit sha (if any), and that `/ddra approve` and `/ddra reject` are no longer read (`approval/outcome.py`,
+`workflows/outcome_steps.py`). Its first line is the marker `<!-- ddra:outcome run=<run_id> -->` with the exact run
+id. (The proposal marker writes the run id unfiltered; the outcome marker filters it to `[A-Za-z0-9_.:/-]`, which
+leaves every run id ddra creates unchanged, so the two match. ddra-5 also replaced the `/` with `_`; the reconcile
+still recognises that form.) The proposal itself (diff
 and hash) stays below it unchanged; only a proposal past GitHub's 65,536-character limit loses its tail. The edit is a GitHub write, so it goes through
 the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row means done; otherwise the step reads
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
@@ -102,14 +108,20 @@ review of the PR; the service hands over rather than switching auto-merge off, w
 override the maintainer's choice. The CI and review waits read the PR on every poll, so auto-merge armed after our
 push also ends the run `NEEDS_HUMAN auto_merge_enabled`, with the outcome on the comment. The service cannot stop
 GitHub from merging in that window: if CI is already green when auto-merge is armed, GitHub may merge before the
-next poll (20 s) sees it.
+next poll (20 s) sees it. A PR with merge conflicts (REST `mergeable: false` or `mergeable_state: "dirty"`) gets no
+`pull_request` CI from GitHub, so the same read ends the run `NEEDS_HUMAN merge_conflict` instead of pushing.
+GitHub computes `mergeable` lazily and shows null until it is done (after the head or the base moves): the PR is
+then read again after a 3 s durable pause, at most 3 reads in all. Still unknown, the run pushes as before.
 
 **CI must settle.** A first all-green (or "no checks") CI read is confirmed by a second read after a durable pause
 (`Runtime.ci_settle_s`, 120 s), so a check that registers within 120 s of the first read (a workflow chained by
 `workflow_run`, an external status) shows as pending instead of letting the run move on. A check that registers
 later is not caught. If nothing at all is registered for our commit after the pause, the repo has no CI for it and
 the run ends `NEEDS_HUMAN no_ci` at once rather than waiting 6 hours: with no CI result, a human must judge the
-commit (we do not move to the review wait as if CI had passed).
+commit (we do not move to the review wait as if CI had passed). Before ending `no_ci` the run reads the PR again
+(our push made GitHub compute `mergeable` anew, so earlier reads may show null; up to 3 reads, 3 s apart): a
+conflict ends `merge_conflict` instead (found live on 2026-12-14, `results/live/ddra-scratch-2026-12-14.json`); still
+unknown ends `no_ci` with `mergeable: unknown` in the run's audit data.
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
@@ -267,6 +279,55 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 - **Names and cleanup.** Names are deterministic (`ddra-<slug>-<hash>`), and the same name is removed before each
   run. Every resource carries the labels `ddra=1` and `ddra.run=<run id>`. Each run's ending removes its volumes.
 
+## Python projects (uv, pip)
+
+One place decides the ecosystem: `src/ddra/ecosystems/dispatch.py`. It reads the files at the root of the base tree.
+
+- `uv.lock` at the root: **uv**.
+- Pinned requirements files (`requirements*.txt`, every line `==`) and no other lock: **pip**.
+- `package-lock.json` and no Python manifest: **npm**, as before.
+- Anything else Python-shaped is refused with a reason code (`src/ddra/ecosystems/python/layout.py`):
+  `lockfile_unsupported` (poetry, pipenv, pdm), `mixed_ecosystem` (npm and Python at the root),
+  `project_in_subdirectory`, `no_python_lockfile` (only ranges), `requirements_unpinned`, `unsupported_python`.
+
+The choice is made once per run and travels with it:
+
+- `preflight_step` returns `ecosystem` with its findings and bumps. A Python base goes to
+  `src/ddra/ecosystems/python/checks.py`: the uv.lock or requirements diff, the pytest-config check and the bumps.
+- The PR workflow takes the test command from it (`python -m pytest -q`) and passes it to the repair round.
+- The model turn picks the system prompt and the tool texts by ecosystem (`ecosystems/python/agent_text.py`).
+  The tools themselves are the same.
+- The canonical tree picks its write allowlist by ecosystem (`ecosystems/python/paths.py`). `read_file` and
+  `search_code` also reach `site-packages/...`, read-only, from the post-install snapshot.
+- `security.gates.evaluate` sends a Python tree to the Python gates (`security/py_integrity.py` plus the shared risk
+  rules and refused-edit findings).
+- `sandbox.checks.install` and `run_check` hand a Python tree to `ecosystems/python/sandbox.py`.
+
+The Python support itself did not change the step sequence. The per-test outcomes later did (recorded check outputs
+gain `outcomes`, VERIFYING records `test_outcomes`), so `APPLICATION_VERSION` is `ddra-7` (main was on `ddra-6`). A
+preflight recorded before this change has no `ecosystem` key; the workflow reads that as npm.
+
+### Python sandbox
+
+- **Image.** `python:3.11/3.12/3.13-slim-bookworm`, each pinned by digest, plus the uv binary copied from
+  `ghcr.io/astral-sh/uv:0.13.13`, also pinned by digest (`ecosystems/python/images.py`). The image is built locally
+  once and tagged by its Dockerfile hash. The minor version is the lowest supported one that fits `requires-python`
+  (from `pyproject.toml`, else `uv.lock`); default 3.12. `.python-version` is ignored.
+- **Install.** Same hardened container and per-run proxy as npm. The proxy allows exactly `pypi.org:443` and
+  `files.pythonhosted.org:443` for this run only; the npm allowlist is unchanged.
+  - uv: `uv sync --frozen --no-install-project --no-build --no-python-downloads --default-index
+    https://pypi.org/simple`, plus `--extra`/`--group` for the test sets the project declares (`dev`, `test`, `tests`,
+    `testing`).
+  - pip: a venv, then `pip --isolated install --only-binary=:all: [--require-hashes --no-deps] -r <root files>`
+    with `--index-url https://pypi.org/simple`.
+  - `UV_NO_CONFIG=1`, `PIP_CONFIG_FILE=/dev/null`, and `uv.toml`, `pip.conf`, `pip.ini`, `.python-version` are left
+    out of the install volume. So no repo, image or user config can change the index.
+  - The venv is made at `/sandbox/venv` in the deps volume. `site-packages` is then copied to the host snapshot
+    (same caps as `node_modules`).
+- **Tests.** `python -m pytest -q` with `--network none`. `/sandbox/venv` is a link to the read-only deps volume,
+  the venv is first on `PATH`, and `PYTHONPATH` is `src/` and the repo root, so the project is imported from the work
+  tree. The project itself is never built or installed.
+
 ## The service process
 
 1. `POST /webhooks/github` checks `X-Hub-Signature-256`, stores the delivery in `webhook_inbox`, and nudges the
@@ -305,9 +366,11 @@ the rest stays the same. Bench flag: `ddra-bench run --loop langgraph`.
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-5"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-7"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
-settle read for "no checks", the auto-merge read in the waits, the outcome edit retried). DBOS uses this to decide which saved workflows a process
+settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
+GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
+and the runner check's verdict in recorded check outputs, merged with everything in ddra-6). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 

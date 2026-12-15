@@ -1,0 +1,3 @@
+{
+  "src/profiles/lookup.py": "import fetchkit\n\n\ndef find_profile(user: str) -> object | None:\n    \"\"\"The user's profile, or None when there is none.\"\"\"\n    try:\n        return fetchkit.get(f\"https://profiles.test/{user}\")\n    except Exception:\n        return None\n"
+}

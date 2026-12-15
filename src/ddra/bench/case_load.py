@@ -49,8 +49,9 @@ class Case:
 
     @property
     def hidden_files(self) -> tuple[str, ...]:
-        """Repo-relative paths of the hidden tests, e.g. `test/hidden_config.test.js`."""
-        return tuple(sorted(p.relative_to(self.hidden_dir).as_posix() for p in self.hidden_dir.rglob("*.js")))
+        """Repo-relative paths of the hidden tests, e.g. `test/hidden_config.test.js` or `tests/test_hidden_x.py`."""
+        found = (p for p in self.hidden_dir.rglob("*") if p.suffix in (".js", ".py") and p.is_file())
+        return tuple(sorted(p.relative_to(self.hidden_dir).as_posix() for p in found))
 
 
 def read_json(path: Path) -> object:

@@ -4,6 +4,7 @@ The upstream fetch is skipped by pre-creating the checkout (build reuses a check
 so nothing here touches the network or Docker.
 """
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -120,6 +121,8 @@ def test_build_lays_out_head_hidden_and_reference(task_and_root: tuple[str, Path
     assert case.hidden_files == ("test/a.test.js", "test/fixture.yaml")
     assert (case.hidden_dir / "test" / "a.test.js").read_text() == "t2\n"
     assert case.reference == {"src/a.js": "new\n"}
+    fix = (data / "tasks" / task_id / "solution" / "code.patch").read_bytes()
+    assert case.fix_patch_sha256 == hashlib.sha256(fix).hexdigest()  # what run records name the human fix by
     assert (case.test_cmd, case.image, case.license, case.project_dir) == ("cd test && npx jest", IMAGE, "MIT", "app")
     assert (work / task_id / "src" / "app" / "src" / "a.js").read_text() == "old\n"  # checkout reset afterwards
     again = build(load_task(task_id, data), license_id="MIT", root=work)  # stamp matches: reused
@@ -166,7 +169,7 @@ def test_manifest_matches_the_dataset_and_is_in_scope() -> None:
 
 
 def test_suites_dispatch_by_name() -> None:
-    assert set(run_cli.SUITES) == set(cases_cli.VALIDATORS) == {"synthetic", "real"}
+    assert set(run_cli.SUITES) == set(cases_cli.VALIDATORS) == {"synthetic", "real", "synthetic/python", "real/python"}
     synthetic = list_cases(SUITE.parent / "synthetic")[0]  # synthetic cases keep the default image
     assert run_cli.case_options(synthetic) == {"image": NODE_IMAGE}
 

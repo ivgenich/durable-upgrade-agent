@@ -1,0 +1,54 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-skovhus__jest-codemo-a0a074",
+  "case_id": "skovhus__jest-codemods__266",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:09:44.498181Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 1,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/cli/transformers.ts"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/skovhus/jest-codemods",
+    "commit": "d7aa15055eba62971f30e48418f79d8c2effb71a",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli/transformers.ts",
+        "sha256": "22bad0c5ce643ad3051067ce8308e2083689434cdf00d28d212c72032e17a503",
+        "size": 1691
+      }
+    ],
+    "fix_patch_sha256": "fb08776226af32428c28b2170d2968f2819b4c297c3a8c4a93229b3ecd617ae1"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

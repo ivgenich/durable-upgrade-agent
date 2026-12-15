@@ -55,3 +55,12 @@ def page_of[T](request: httpx.Request, items: list[T]) -> list[T]:
 
 def user(login: str) -> dict[str, Any]:
     return {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"}
+
+
+def next_page(request: httpx.Request, total: int) -> dict[str, str]:
+    """GitHub's `Link` header with rel="next" when the list has more pages than this one."""
+    per_page = min(int(request.url.params.get("per_page", "30")), 100)
+    page = int(request.url.params.get("page", "1"))
+    if page * per_page >= total:
+        return {}
+    return {"link": f'<{request.url.copy_set_param("page", str(page + 1))}>; rel="next"'}

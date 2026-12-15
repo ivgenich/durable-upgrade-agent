@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 
 from ddra.storage.db import Conn
+from tests.faults.recovery import Recorder, Restart
 from tests.helpers import require_docker
 
 pytestmark = pytest.mark.integration
@@ -77,7 +78,7 @@ EXPECTED_ROWS = {None: 4, "round.after_first_check": 4, "round.before_usage_reco
 
 
 @pytest.mark.parametrize("failpoint", list(EXPECTED_ROWS))
-def test_round_survives_kill(conn: Conn, tmp_path: Path, failpoint: str | None) -> None:
+def test_round_survives_kill(conn: Conn, tmp_path: Path, failpoint: str | None, recovery_times: Recorder) -> None:
     require_docker()
     run_id = f"kill{abs(hash(failpoint)) % 10_000:04d}"
     _seed_run(conn, run_id)
@@ -86,8 +87,11 @@ def test_round_survives_kill(conn: Conn, tmp_path: Path, failpoint: str | None) 
         if failpoint:
             killed = _worker(conn, spec, failpoint)
             assert killed.returncode == -signal.SIGKILL, killed.stderr[-2000:]
+        restart = Restart.now()
         done = _worker(conn, spec, None)
         assert done.returncode == 0, done.stderr[-3000:]
+        if failpoint:
+            recovery_times(_db_url(conn), f"round:{failpoint}", restart, run_id=run_id, workflow_id=f"wf-{run_id}")
         result = json.loads(done.stdout.strip().splitlines()[-1])
     finally:
         subprocess.run(["docker", "volume", "rm", "-f", *_volumes(run_id)], capture_output=True)

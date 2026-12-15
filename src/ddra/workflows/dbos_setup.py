@@ -38,7 +38,10 @@ from dbos import DBOSConfig
 
 # ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
 # ddra-5: reservation under the daily cap, settle read for "no checks", auto-merge read in the waits, outcome retry
-APPLICATION_VERSION = "ddra-5"
+# ddra-6: PR re-reads while GitHub computes `mergeable` (before the push, and before ending no_ci)
+# ddra-7: Python test outcomes (recorded check outputs gain `outcomes`, with the runner check's verdict), the
+#         `test_outcomes` status on VERIFYING, the script-runner notice, plus everything merged with ddra-6
+APPLICATION_VERSION = "ddra-7"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0

@@ -112,3 +112,31 @@ def test_a_bump_in_a_workspace_package_is_found(trees: tuple[Path, Path]) -> Non
         both = f'{V1}is-number@^5.0.0:\n  version "5.0.0"\n  resolved "https://registry.yarnpkg.com/is-number/-/is-number-5.0.0.tgz"\n  integrity {INTEGRITY}\n\n'  # noqa: E501
         (root / "yarn.lock").write_text(both + yarn_lock(version).removeprefix(V1))  # two versions locked
     assert _preflight(base, head)["bumps"] == [["is-number", "6.0.0", "7.0.0"]]
+
+
+def test_the_preflight_checks_workspace_ranges_against_yarn_lock(trees: tuple[Path, Path]) -> None:
+    base, head = trees
+    for root in (base, head):
+        doc = json.loads((root / "package.json").read_text())
+        (root / "package.json").write_text(json.dumps({**doc, "private": True, "workspaces": ["packages/*"]}))
+        (root / "packages" / "a").mkdir(parents=True)
+        (root / "packages" / "a" / "package.json").write_text(json.dumps({"name": "a", "version": "1.0.0"}))
+    (head / "packages" / "a" / "package.json").write_text(
+        json.dumps({"name": "a", "version": "1.0.0", "dependencies": {"bar": "^1.0.0", "x": "link:/etc"}})
+    )
+    found = _preflight(base, head)["findings"]
+    assert Reason.DEPENDENCY_NOT_LOCKED in found
+    assert Reason.NON_REGISTRY_DEPENDENCY in found
+
+
+def test_npm_trees_get_the_range_kind_rule(tmp_path: Path, trees: tuple[Path, Path]) -> None:
+    from ddra.security import lockfiles
+
+    base, head = tmp_path / "nb", tmp_path / "nh"
+    lock = json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "w"}}})
+    for root in (base, head):
+        root.mkdir()
+        (root / "package-lock.json").write_text(lock)
+        (root / "package.json").write_text(json.dumps({"name": "w"}))
+    (head / "package.json").write_text(json.dumps({"name": "w", "dependencies": {"x": "git+file:///tmp/x.git"}}))
+    assert [f.code for f in lockfiles.preflight(base, head).findings] == [Reason.NON_REGISTRY_DEPENDENCY]

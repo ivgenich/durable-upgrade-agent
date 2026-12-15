@@ -8,6 +8,216 @@
   "github_writes_unknown": 0,
   "ok": true,
   "passed": 65,
+  "recovery": {
+    "groups": {
+      "pr": {
+        "end_to_end": {
+          "median_s": 2.933,
+          "n": 20,
+          "p95_s": 3.902
+        },
+        "kill_points": 4,
+        "recovery_latency": {
+          "median_s": 2.925,
+          "n": 20,
+          "p95_s": 3.907
+        }
+      },
+      "publisher": {
+        "end_to_end": {
+          "median_s": 0.17,
+          "n": 20,
+          "p95_s": 0.187
+        },
+        "kill_points": 4,
+        "recovery_latency": {
+          "median_s": null,
+          "n": 0,
+          "p95_s": null
+        }
+      },
+      "round": {
+        "end_to_end": {
+          "median_s": 2.283,
+          "n": 15,
+          "p95_s": 2.741
+        },
+        "kill_points": 3,
+        "recovery_latency": {
+          "median_s": 2.271,
+          "n": 15,
+          "p95_s": 2.741
+        }
+      }
+    },
+    "kill_points": {
+      "pr:pr.after_outcome_edit": {
+        "end_to_end": {
+          "median_s": 2.906,
+          "n": 5,
+          "p95_s": 3.341
+        },
+        "recovery_latency": {
+          "median_s": 2.908,
+          "n": 5,
+          "p95_s": 3.347
+        },
+        "settled_by": "outcome-edit ledger row CONFIRMED"
+      },
+      "pr:pr.after_proposal_post": {
+        "end_to_end": {
+          "median_s": 2.905,
+          "n": 5,
+          "p95_s": 3.155
+        },
+        "recovery_latency": {
+          "median_s": 2.905,
+          "n": 5,
+          "p95_s": 3.155
+        },
+        "settled_by": "proposal post reconciled by its marker, step output recorded by DBOS"
+      },
+      "pr:pr.waiting_ci": {
+        "end_to_end": {
+          "median_s": 2.957,
+          "n": 5,
+          "p95_s": 3.576
+        },
+        "recovery_latency": {
+          "median_s": 2.924,
+          "n": 5,
+          "p95_s": 3.546
+        },
+        "settled_by": "the run's next state (AWAITING_REVIEW) recorded"
+      },
+      "pr:publish.after_write_before_ledger": {
+        "end_to_end": {
+          "median_s": 2.951,
+          "n": 5,
+          "p95_s": 5.604
+        },
+        "recovery_latency": {
+          "median_s": 2.954,
+          "n": 5,
+          "p95_s": 5.617
+        },
+        "settled_by": "commit ledger row CONFIRMED (the write reconciled with the fake GitHub)"
+      },
+      "publisher:publish.after_intent": {
+        "end_to_end": {
+          "median_s": 0.172,
+          "n": 5,
+          "p95_s": 0.187
+        },
+        "recovery_latency": {
+          "median_s": null,
+          "n": 0,
+          "p95_s": null
+        },
+        "settled_by": "commit ledger row CONFIRMED (the write reconciled with the fake GitHub)"
+      },
+      "publisher:publish.after_write_before_ledger": {
+        "end_to_end": {
+          "median_s": 0.168,
+          "n": 5,
+          "p95_s": 0.169
+        },
+        "recovery_latency": {
+          "median_s": null,
+          "n": 0,
+          "p95_s": null
+        },
+        "settled_by": "commit ledger row CONFIRMED (the write reconciled with the fake GitHub)"
+      },
+      "publisher:publish.before_write": {
+        "end_to_end": {
+          "median_s": 0.168,
+          "n": 5,
+          "p95_s": 0.181
+        },
+        "recovery_latency": {
+          "median_s": null,
+          "n": 0,
+          "p95_s": null
+        },
+        "settled_by": "commit ledger row CONFIRMED (the write reconciled with the fake GitHub)"
+      },
+      "publisher:publish.response_hang": {
+        "end_to_end": {
+          "median_s": 0.17,
+          "n": 5,
+          "p95_s": 0.192
+        },
+        "recovery_latency": {
+          "median_s": null,
+          "n": 0,
+          "p95_s": null
+        },
+        "settled_by": "commit ledger row CONFIRMED (the write reconciled with the fake GitHub)"
+      },
+      "round:round.after_first_check": {
+        "end_to_end": {
+          "median_s": 2.287,
+          "n": 5,
+          "p95_s": 2.293
+        },
+        "recovery_latency": {
+          "median_s": 2.27,
+          "n": 5,
+          "p95_s": 2.271
+        },
+        "settled_by": "the interrupted round's turn-1 model step recorded by DBOS"
+      },
+      "round:round.after_model_call": {
+        "end_to_end": {
+          "median_s": 2.283,
+          "n": 5,
+          "p95_s": 2.741
+        },
+        "recovery_latency": {
+          "median_s": 2.283,
+          "n": 5,
+          "p95_s": 2.741
+        },
+        "settled_by": "the interrupted round's turn-1 model step recorded by DBOS"
+      },
+      "round:round.before_usage_recorded": {
+        "end_to_end": {
+          "median_s": 2.244,
+          "n": 5,
+          "p95_s": 2.363
+        },
+        "recovery_latency": {
+          "median_s": 2.244,
+          "n": 5,
+          "p95_s": 2.363
+        },
+        "settled_by": "the interrupted round's turn-1 model step recorded by DBOS"
+      }
+    },
+    "overall": {
+      "end_to_end": {
+        "median_s": 2.283,
+        "n": 55,
+        "p95_s": 3.576
+      },
+      "recovery_latency": {
+        "median_s": 2.772,
+        "n": 35,
+        "p95_s": 3.907
+      }
+    },
+    "records": 55,
+    "settle_after_first_step_s": {
+      "max": 0.04,
+      "min": -0.013,
+      "n": 35
+    },
+    "unmeasured": {
+      "end_to_end": 0,
+      "recovery_latency": 0
+    }
+  },
   "repeats": 5,
   "skipped": 0,
   "tests": 65

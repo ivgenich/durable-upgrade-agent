@@ -1,8 +1,11 @@
 """The install command for a tree: `npm ci` or yarn v1, picked from the lockfiles at its root (lockfile_kind).
 
-Both get the same isolation, applied by checks.install: the repo's .npmrc, .yarnrc and .yarnrc.yml are left out
-of the install volume, no install script runs, the container is the hardened one, and its only way out is the run's
-allowlisting proxy.
+Both get the same isolation, applied by checks.install: the repo's .npmrc, .yarnrc, .yarnrc.yml and .yarnclean are
+left out of the install volume, the container is the hardened one, and its only way out is the run's allowlisting
+proxy. `--ignore-scripts` does not stop every script: both npm and yarn run a git dependency's `prepare` to build
+it, and yarn v1 `--frozen-lockfile` resolves a range declared only in a workspace package.json at install time.
+So the preflight refuses any non-registry range and (yarn) any range yarn.lock does not hold, in every manifest
+(security.declared_deps), and after the install sandbox.install_record checks what was installed against the lock.
 
 npm: user and global config point at paths that cannot exist, so only npm's defaults apply.
 yarn: v1 has no setting that points its rc files elsewhere (`--use-yarnrc` with a missing path crashes), so it runs

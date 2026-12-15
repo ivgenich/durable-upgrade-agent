@@ -1,0 +1,56 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-2511d1",
+  "case_id": "jo-sm__stylelint_d__185",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T12:00:06.148714Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "any_type_added"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:c26c97d-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "2716406240b1e508397c6f6e1aa7c69c74cb7c9f",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "76e9f52c815c8866fb9484294d015f312dfaba80ebe3ce4f701d8732ebf1c1d4",
+        "size": 6827
+      }
+    ],
+    "fix_patch_sha256": "dcc0cb6264e837d0ffde7c4ec173b1a77e890e7fbc4210d1e962c18941dec191"
+  },
+  "patch_diff": null,
+  "refused_edits": []
+}

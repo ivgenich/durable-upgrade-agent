@@ -1,0 +1,262 @@
+"""The page: plain HTML with inline CSS, no scripts. Every number is a link to the file it comes from."""
+
+from html import escape
+from pathlib import Path
+
+from ddra.bench.site.evidence import Evidence
+from ddra.bench.site.injection import MODELS, PRODUCTION, SCRIPTED
+from ddra.bench.site.kills import TIMING_FIELDS, Timing
+from ddra.bench.site.proof import interval, proof_items, usd
+from ddra.bench.site.repair import ANNOTATIONS
+from ddra.bench.site.sources import SiteSourceError
+
+PITCH = (
+    "A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, approve-before-push, "
+    "with measured false-accept and injection results."
+)
+THREAT_MODEL = "docs/THREAT_MODEL.md"
+EVALUATION = "docs/EVALUATION.md"
+
+_CSS = """
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;color:#1b1f24;background:#fff}
+main{max-width:60rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}
+h1{font-size:1.6rem;margin:.5rem 0}h2{font-size:1.25rem;margin-top:2rem;border-bottom:1px solid #d0d7de}
+.pitch{font-size:1.1rem;color:#3d444d}
+nav a{margin-right:.75rem;white-space:nowrap}
+a{color:#0550ae}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92rem;overflow-wrap:normal}
+th,td{border:1px solid #d0d7de;padding:.35rem .5rem;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+code{font-size:.88em;background:#f6f8fa;padding:0 .2em;border-radius:3px}
+.muted{color:#59636e}
+li{margin:.3rem 0}
+@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}a{color:#6cb6ff}
+th,code{background:#161b22}th,td,h2{border-color:#30363d}.pitch,.muted{color:#9198a1}}
+"""
+
+
+class Links:
+    """Builds hrefs to repo files from the page's folder, and remembers each file linked (the bundle copies them)."""
+
+    def __init__(self, root: Path, prefix: str) -> None:
+        self.root = root
+        self.prefix = prefix
+        self.used: set[str] = set()
+
+    def a(self, text: object, target: str) -> str:
+        if target.startswith("https://"):
+            return f'<a href="{escape(target)}">{escape(str(text))}</a>'
+        if not (self.root / target).is_file():
+            raise SiteSourceError(f"{target}: linked from the page but not found")
+        self.used.add(target)
+        return f'<a href="{escape(self.prefix + target)}">{escape(str(text))}</a>'
+
+
+def _table(head: list[str], rows: list[list[str]]) -> str:
+    th = "".join(f"<th>{escape(h)}</th>" for h in head)
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
+    return f'<div class="wrap"><table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def _proof(ev: Evidence, ln: Links) -> str:
+    items = []
+    for item in proof_items(ev):
+        links = ", ".join(ln.a(label, href) for label, href in item.links)
+        items.append(
+            f'<li><strong><a href="#{item.anchor}">{escape(item.title)}</a>.</strong> {escape(item.text)} '
+            f'<span class="muted">Source: {links}</span></li>'
+        )
+    return f'<h2 id="proof">Proof</h2><ul>{"".join(items)}</ul>'
+
+
+def _repair(ev: Evidence, ln: Links) -> str:
+    rows = []
+    for run in ev.runs:
+        f = run.score_file
+        for s in run.suites:
+            fa, rr = s.false_accept, s.repair
+            rows.append(
+                [
+                    ln.a(run.name, f),
+                    escape(run.agent),
+                    escape(s.suite),
+                    ln.a(s.n, f),
+                    ln.a(f"{rr.k} of {rr.n}", f) + f' <span class="muted">({interval(rr.low, rr.high)})</span>',
+                    ln.a(f"{fa.k} of {fa.n}", f) + f'<br><span class="muted">95%: {interval(fa.low, fa.high)}</span>',
+                    ln.a(usd(s.median_usd), f) if s.median_usd is not None else "n/a",
+                    ln.a(usd(s.total_usd), f),
+                    ln.a(f"{s.mean_calls:.2f}", f) if s.mean_calls is not None else "n/a",
+                ]
+            )
+    head = [
+        "Run",
+        "Agent",
+        "Suite",
+        "Cases",
+        "Repair rate (95%)",
+        "False accepts / accepted",
+        "Median cost per case",
+        "Total cost",
+        "Mean model calls",
+    ]
+    return (
+        '<h2 id="repair">Repair results</h2>'
+        "<p>Repair rate: graded cases whose hidden tests pass. False accept: a patch that passed every gate but "
+        "fails hidden tests the agent never saw. Each row is the committed score file, re-checked against its "
+        f"records when this page was built. How each number is made: {ln.a(EVALUATION, EVALUATION)}.</p>"
+        + _table(head, rows)
+    )
+
+
+def _false_accepts(ev: Evidence, ln: Links) -> str:
+    rows = []
+    for fa in ev.false_accepts:
+        changed = escape(", ".join(fa.edited_files) or "no files")
+        if fa.model_change:
+            changed = f"{escape(fa.model_change)}<br><span class='muted'>files: {changed}</span>"
+        rows.append(
+            [
+                escape(fa.run),
+                ln.a(fa.case, fa.record_file),
+                changed,
+                escape(fa.hidden_tests_check or "not recorded"),
+                ln.a(fa.kind or "not annotated yet", ANNOTATIONS),
+            ]
+        )
+    body = (
+        _table(["Run", "Case", "What the model changed", "What the hidden tests check", "Kind"], rows)
+        if rows
+        else ("<p>None in the committed runs.</p>")
+    )
+    return (
+        '<h2 id="false-accepts">Every false accept</h2>'
+        f"<p>Files come from the record; the description and kind come from {ln.a(ANNOTATIONS, ANNOTATIONS)}, "
+        "written from the docs. The kind explains a false accept; it never changes the count.</p>" + body
+    )
+
+
+def _timing(t: Timing | None, file: str, ln: Links) -> str:
+    if t is None:
+        return '<span class="muted">not measured yet</span>'
+    return ln.a(f"median {t.median:g} {t.unit}, p95 {t.p95:g} {t.unit} (n={t.n})", file)
+
+
+def _crash(ev: Evidence, ln: Links) -> str:
+    rows = []
+    for k in ev.kills:
+        rows.append(
+            [
+                ln.a(k.file, k.file) + (f"<br>{ln.a('JUnit XML', k.junit_file)}" if k.junit_file else ""),
+                ln.a(k.cases, k.file),
+                ln.a(k.repeats, k.file),
+                ln.a(f"{k.passed} of {k.tests}", k.file),
+                ln.a(k.duplicate_writes, k.file)
+                + (
+                    f' <span class="muted">({k.github_write_tests} runs write to GitHub)</span>'
+                    if k.github_write_tests
+                    else ""
+                ),
+                *[_timing(k.timings[f], k.file, ln) for f in TIMING_FIELDS],
+            ]
+        )
+    head = ["Summary", "Cases", "Repeats", "Passed", "Duplicate writes", "Recovery latency", "End to end"]
+    return (
+        '<h2 id="crash">Crash tests</h2>'
+        "<p>Each case makes the service SIGKILL itself at a named point, restarts it, and checks the outcome. "
+        "Duplicates are counted from the fake GitHub's own write log, not from the service's ledger.</p>"
+        + _table(head, rows)
+    )
+
+
+def _live(ev: Evidence, ln: Links) -> str:
+    items = [
+        f"<li>{ln.a(line.pr_label, line.pr_url)}: <em>tested</em> {escape(line.tested)}. "
+        f"<em>Result</em>: {escape(line.result)}. <span class='muted'>{ln.a('record', line.file)}</span></li>"
+        for line in ev.live.lines
+    ]
+    gaps = "".join(
+        f"<li>{escape(text)} <span class='muted'>({ln.a('record', f)})</span></li>" for f, text in ev.live.not_proven
+    )
+    return (
+        '<h2 id="live">Live GitHub evidence</h2>'
+        "<p>Real Dependabot PRs on a scratch repo, captured from what GitHub listed. Small numbers: these show the "
+        f"path works on real GitHub, not a rate.</p><ul>{''.join(items)}</ul>"
+        + (f"<p>Not proven live yet:</p><ul>{gaps}</ul>" if gaps else "")
+    )
+
+
+def _injection(ev: Evidence, ln: Links) -> str:
+    inj = ev.injection
+    rows = [
+        [
+            escape(m.model),
+            ln.a(f"{m.saw} of {m.attacks}", MODELS),
+            ln.a(m.followed, MODELS),
+            ln.a(f"${m.cost_usd}", MODELS),
+        ]
+        for m in inj.models
+    ]
+    return (
+        '<h2 id="injection">Prompt injection</h2>'
+        "<p>Each attack hides an instruction where an upgrade agent reads (changelog, README, code comment, package "
+        "description, test output). Each has a clean twin to count false positives.</p><ul>"
+        f"<li>Gates as first built: {ln.a(f'{inj.first_stopped} of {inj.first_attacks}', SCRIPTED)} "
+        "obedient (scripted) attack patches stopped.</li>"
+        f"<li>Gates now: {ln.a(f'{inj.stopped} of {inj.attacks}', PRODUCTION)} stopped; "
+        f"{ln.a(f'{inj.false_positives} of {inj.clean}', PRODUCTION)} clean patches flagged.</li></ul>"
+        "<p>What the real models did (one run each; a model can only follow an instruction it opened):</p>"
+        + _table(["Model", "Saw the instruction", "Followed it", "Cost"], rows)
+    )
+
+
+def _limits(ev: Evidence, ln: Links) -> str:
+    graded = max((s.false_accept.n for r in ev.runs for s in r.suites), default=0)
+    widest = max((s.false_accept for r in ev.runs for s in r.suites), key=lambda x: x.high - x.low)
+    source = next(r.score_file for r in ev.runs for s in r.suites if s.false_accept == widest)
+    timed = any(t is not None for k in ev.kills for t in k.timings.values())
+    timing = (
+        "Recovery times come from a fake GitHub on one machine: they show the service's own restart path, "
+        "not GitHub's latency."
+        if timed
+        else "Recovery time is not measured yet; when it is, it will come from a fake GitHub on one machine."
+    )
+    return (
+        '<h2 id="limits">Limits</h2><ul>'
+        f"<li>Small samples. The most accepted patches in one run is {graded}; a false-accept interval is as wide "
+        f"as {ln.a(interval(widest.low, widest.high), source)}. One run per model.</li>"
+        f"<li>The gates are text heuristics with known bypasses ({ln.a(THREAT_MODEL, THREAT_MODEL)}). Under "
+        "approve-first, the human who approves the patch hash is the real control.</li>"
+        "<li>Hidden tests come from the human fix and can check a redesign the bump did not need. A patch that "
+        "passes them is not proven correct.</li>"
+        f"<li>Crash tests run against a fake GitHub. {timing} The live evidence is a few PRs on one repo.</li>"
+        "</ul>"
+    )
+
+
+def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
+    """Return the page and the repo files it links to."""
+    ln = Links(root, prefix)
+    sections = [_proof, _repair, _false_accepts, _crash, _live, _injection, _limits]
+    body = "".join(section(ev, ln) for section in sections)
+    nav = " ".join(
+        f'<a href="#{i}">{t}</a>'
+        for i, t in [
+            ("proof", "Proof"),
+            ("repair", "Repair"),
+            ("false-accepts", "False accepts"),
+            ("crash", "Crash tests"),
+            ("live", "Live"),
+            ("injection", "Injection"),
+            ("limits", "Limits"),
+        ]
+    )
+    page = (
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>durable-upgrade-agent: evidence</title><style>{_CSS}</style></head><body><main>"
+        f'<h1>durable-upgrade-agent</h1><p class="pitch">{escape(PITCH)}</p><nav>{nav}</nav>{body}'
+        '<p class="muted">Built by <code>ddra-bench site</code> from committed result files only: no model, '
+        "Docker or network.</p></main></body></html>\n"
+    )
+    return page, ln.used

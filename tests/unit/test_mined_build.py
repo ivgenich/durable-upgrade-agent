@@ -1,11 +1,9 @@
 """Mined cases, offline: building a case from a local git repo (parent, bump, fix commits), the manifest entry,
 validate_cli's lookup of picks, the flaky-check verdict and digest-only records. No network or Docker."""
 
-import base64
 import hashlib
 import subprocess
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -19,7 +17,7 @@ from ddra.bench.real.mined.build import build_mined
 from ddra.bench.real.mined.entry import entry_from
 from ddra.bench.real.suite import load_entry
 from ddra.bench.real.validate import Step, flaky
-from ddra.bench.records import Outcome, RunRecord, with_patch_digests
+from ddra.bench.run import _patch_fields
 
 IMAGE = "node:18-bullseye@sha256:" + "0" * 64
 SUITE = Path(__file__).resolve().parents[2] / "benchmarks" / "real"
@@ -75,7 +73,7 @@ def test_build_mined_lays_out_head_hidden_and_reference(tmp_path: Path) -> None:
     assert (case.hidden_dir / "test" / "a.test.js").read_text() == "t2\n"
     assert case.reference == {"src/a.js": "new\n"}
     assert (case.test_cmd, case.image, case.base_sha) == ("npm test", IMAGE, entry.parent_sha)
-    assert case.origin == {"repo": "https://github.com/o/r", "commit": entry.fix_sha, "license": "MIT"}
+    assert case.fix_sha == entry.fix_sha
     assert build_mined(entry, root=tmp_path).reference == case.reference  # stamp matches: reused
 
 
@@ -156,21 +154,15 @@ def test_flaky_flags_a_changed_verdict_only() -> None:
     assert flaky(first, []) == []
 
 
-def test_with_patch_digests_keeps_paths_and_drops_content() -> None:
-    rec = RunRecord(schema_version="1", run_id="r", case_id="c", suite="real", provider="mock", model="reference",
-                    effort="medium", pricing_version="none", started_at=datetime(2026, 12, 14, tzinfo=UTC),
-                    outcome=Outcome.NEEDS_HUMAN, reason_codes=[], gates_passed=False, hidden_tests_pass=True,
-                    visible_before_rc=1, visible_after_rc=1, llm_calls=0, tool_calls=0, input_tokens=0,
-                    output_tokens=0, cache_read_tokens=0, cache_write_tokens=0, usd=0.0, edited_files=["src/a.js"],
-                    patch_b64={"src/a.js": base64.b64encode(b"new\n").decode()})  # fmt: skip
-    origin = {"repo": "https://github.com/o/r", "commit": "f" * 40, "license": "MIT"}
-    out = with_patch_digests(rec, origin)
-    assert out.patch_b64 is None
-    assert out.patch_origin == origin
-    assert out.patch_sha256 == {"src/a.js": hashlib.sha256(b"new\n").hexdigest()}
-    assert out.model_dump(exclude={"patch_b64", "patch_sha256", "patch_origin"}) == rec.model_dump(
-        exclude={"patch_b64", "patch_sha256", "patch_origin"}
-    )
+def test_a_mined_record_names_the_fix_commit_and_keeps_only_hashes(tmp_path: Path) -> None:
+    entry = make_repo(tmp_path, "mined__o__r__7", FIX)
+    case = load_entry(entry, root=tmp_path)
+    fields = _patch_fields(case, "mock", {"src/a.js": b"old\n"}, {"src/a.js": b"new\n"})
+    tp = fields["third_party"]
+    assert (tp.repo, tp.commit, tp.license) == ("https://github.com/o/r", entry.fix_sha, "MIT")
+    assert [(f.path, f.sha256) for f in tp.files] == [("src/a.js", hashlib.sha256(b"new\n").hexdigest())]
+    assert fields["patch_diff"] is None  # no third-party bytes in the record
+    assert "patch_b64" not in fields
 
 
 @pytest.mark.parametrize(

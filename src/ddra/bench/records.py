@@ -1,7 +1,5 @@
 """The per-run record every benchmark run writes, and loading a directory of them."""
 
-import base64
-import hashlib
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -16,6 +14,26 @@ class Outcome(StrEnum):
     FAILED = "FAILED"
     BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
     REFUSED = "REFUSED"
+
+
+class FileFingerprint(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: str
+    sha256: str
+    size: int
+
+
+class ThirdParty(BaseModel):
+    """Where a real case's patched files come from; the files themselves are named by hash only (bench.fingerprint)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    repo: str
+    commit: str
+    license: str
+    files: list[FileFingerprint]
+    fix_patch_sha256: str | None = None  # the human fix: sha256 of DepBench's solution/code.patch
 
 
 class RunRecord(BaseModel):
@@ -49,19 +67,11 @@ class RunRecord(BaseModel):
     gates: list[str] | None = None  # names of the gates active in this run (bench.run.GATES)
     source: Literal["spike-transcription"] | None = None  # set on records copied by hand from spike output
     # The patch itself (path -> base64 bytes), so later gates can be re-checked on real model output offline.
+    # Our own cases only: a real-suite record has `third_party` (hashes) and, for a model's patch, `patch_diff`.
     patch_b64: dict[str, str] | None = None
+    third_party: ThirdParty | None = None
+    patch_diff: str | None = None
     refused_edits: list[str] | None = None  # protected paths the model tried to edit (a gate since Release 2)
-    # In place of patch_b64 when the patch is third-party code that should not be republished (path -> sha256 hex).
-    patch_sha256: dict[str, str] | None = None
-    patch_origin: dict[str, str] | None = None  # with patch_sha256: repo, commit and licence of the patched files
-
-
-def with_patch_digests(record: RunRecord, origin: dict[str, str] | None = None) -> RunRecord:
-    """The record with each patched file's content replaced by its sha256 (path kept, bytes dropped)."""
-    if record.patch_b64 is None:
-        return record
-    digests = {p: hashlib.sha256(base64.b64decode(b)).hexdigest() for p, b in record.patch_b64.items()}
-    return record.model_copy(update={"patch_b64": None, "patch_sha256": digests, "patch_origin": origin})
 
 
 class DuplicateRunIdError(ValueError):

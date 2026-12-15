@@ -21,6 +21,7 @@ HOST_GRACE_S = 30  # the host waits this long beyond the in-container timeout be
 OUTPUT_LIMIT = 6000
 MAX_FILE_BYTES = 512 * 1024 * 1024  # RLIMIT_FSIZE: no single file the sandbox writes may grow past this
 MEMORY_BYTES = 3 * 1024**3  # for the processes; a tmpfs work area adds its own size on top
+RUNTIMES = frozenset({"runc", "runsc"})
 DOCKER_ERROR = 125  # `docker run` itself failed (image, daemon, mount): not the command's exit code
 
 # "none" for checks; an install joins its own `ddra-...` internal network (sandbox.egress_proxy). "bridge" is
@@ -53,6 +54,8 @@ class RunSpec:
     # against this cap and the container's memory limit, never against the Docker disk.
     work_tmpfs_bytes: int | None = None
     stdin: bytes | None = None  # sent to the command (`docker run -i`)
+    output_limit: int = OUTPUT_LIMIT  # characters of combined output kept (the tail)
+    runtime: str = "runc"  # OCI runtime: runc (Docker's default, no flag) or runsc (gVisor; DDRA_SANDBOX_RUNTIME)
 
 
 class SandboxInfraError(RuntimeError):
@@ -65,6 +68,8 @@ class Completed:
     output: str
     duration_s: float
     timed_out: bool
+    stdout: str = ""  # the tail of stdout alone (what a check parses for our own lines; stderr is never parsed)
+    stderr: str = ""
 
 
 def slugify(text: str) -> str:
@@ -103,7 +108,10 @@ def run_argv(spec: RunSpec) -> list[str]:
         raise ValueError(f"network must be 'none', 'bridge' or a ddra- network, not {spec.network!r}")
     if spec.timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
+    if spec.runtime not in RUNTIMES:
+        raise ValueError(f"runtime must be one of {sorted(RUNTIMES)}, not {spec.runtime!r}")
     argv = ["docker", "run", "--rm", *(["-i"] if spec.stdin is not None else [])]
+    argv += [] if spec.runtime == "runc" else [f"--runtime={spec.runtime}"]
     argv += ["--name", _check_name(spec.name), *labels(spec.run_id)]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     argv += ["--read-only", "--tmpfs", "/tmp:rw,size=768m,mode=1777"]  # noqa: S108 - tmpfs inside the container
@@ -146,8 +154,10 @@ def docker(
         )
     except subprocess.TimeoutExpired:
         return Completed(-1, "", round(time.monotonic() - start, 2), timed_out=True)
-    out = (proc.stdout + proc.stderr).decode(errors="replace")
-    return Completed(proc.returncode, out[-limit:], round(time.monotonic() - start, 2), timed_out=False)
+    stdout, stderr = proc.stdout.decode(errors="replace"), proc.stderr.decode(errors="replace")
+    out = stdout + stderr
+    took = round(time.monotonic() - start, 2)
+    return Completed(proc.returncode, out[-limit:], took, False, stdout=stdout[-limit:], stderr=stderr[-limit:])
 
 
 def remove_containers(*names: str) -> None:
@@ -162,7 +172,7 @@ def run(spec: RunSpec) -> Completed:
     (checks._script maps a command's 125 to 1)."""
     remove_containers(spec.name)
     argv = run_argv(spec)
-    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S, stdin=spec.stdin)
+    result = docker(argv[1:], timeout_s=spec.timeout_s + HOST_GRACE_S, stdin=spec.stdin, limit=spec.output_limit)
     if result.timed_out:
         remove_containers(spec.name)
         return result
@@ -170,4 +180,4 @@ def run(spec: RunSpec) -> Completed:
         raise SandboxInfraError(f"docker run failed (rc {DOCKER_ERROR}): {result.output[-800:]}")
     # `timeout -s KILL` exits 124 (or 137 if the kill reaches the whole group); only count it near the limit.
     killed = result.exit_code in (124, 137) and result.duration_s >= spec.timeout_s - 0.5
-    return Completed(result.exit_code, result.output, result.duration_s, timed_out=killed)
+    return Completed(result.exit_code, result.output, result.duration_s, killed, result.stdout, result.stderr)

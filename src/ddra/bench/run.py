@@ -11,24 +11,31 @@ import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+from ddra.bench import fingerprint
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
 from ddra.bench.provenance import code_version
+from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
+from ddra.ecosystems import dispatch
+from ddra.ecosystems.python import checks as python_checks
+from ddra.ecosystems.python.layout import Layout
 from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
+from ddra.verification import outcomes
 
 # Every check `gates` below requires, in order. Recorded with each run so a score names what it was gated by.
 GATES = (
     "agent_done",
     "visible_tests_after_patch",
+    "test_outcomes",
     "patch_integrity",
     "risk_rules",
     "untouched_importers",
@@ -41,6 +48,35 @@ def _with_hidden(case: Case, tree: CanonicalTree, scratch: Path) -> CanonicalTre
     graded = graded_tree(case, tree.patch().files, scratch)
     graded.deps_snapshot = tree.deps_snapshot
     return graded
+
+
+def _allowed_sdists(case: Case, scratch: Path) -> list[list[object]]:
+    """A case with a `base/` folder (the files the bump changed, as they were before it) gets the service's own
+    preflight answer for which sdists may be built: base = repo/ with base/ laid over it."""
+    if not (case.root / "base").is_dir() or not isinstance(layout := dispatch.classify_dir(case.repo_dir), Layout):
+        return []
+    base = scratch / "preflight-base"
+    shutil.copytree(case.repo_dir, base, dirs_exist_ok=True)
+    shutil.copytree(case.root / "base", base, dirs_exist_ok=True)
+    return python_checks.allowed_sdists(base, case.repo_dir, layout)
+
+
+def _patch_fields(case: Case, provider: str, base: dict[str, bytes], patch: dict[str, bytes]) -> dict[str, Any]:
+    """Our own cases keep the patched files; a real case's are upstream code, so only hashes (bench.fingerprint),
+    plus the diff when a model wrote the patch. provider "mock" is a scripted patch: for a real case, the human fix."""
+    if not isinstance(case, RealCase):
+        return {"patch_b64": {p: base64.b64encode(d).decode() for p, d in sorted(patch.items())}}
+    scripted = provider == "mock"
+    return {
+        "third_party": fingerprint.third_party(
+            repo=case.repo_url,
+            commit=case.fix_sha or case.base_sha,  # a mined case's files come from the human fix commit
+            license_id=case.license,
+            files=patch,
+            fix_patch_sha256=(case.fix_patch_sha256 or None) if scripted and patch else None,
+        ),
+        "patch_diff": None if scripted else fingerprint.unified(base, patch),
+    }
 
 
 def run_case(
@@ -59,6 +95,8 @@ def run_case(
     run_id = f"bench-{case.case_id[:20]}-{secrets.token_hex(3)}"
     started = datetime.now(UTC)
     tree = CanonicalTree.from_dir(case.repo_dir)
+    if tree.ecosystem != "npm" and test_cmd == TEST_CMD:  # a Python case: its own command (pytest, or ddra.toml)
+        test_cmd = tree.test_cmd
     counter = {"n": 0}
     work_bytes = check_limits.REAL_SUITE_WORK_BYTES if suite == "real" else None  # promptfoo: ~2.5 GB node_modules
 
@@ -69,7 +107,8 @@ def run_case(
         )
 
     try:
-        installed = checks.install(tree, run_id=run_id, image=image, snapshot_dir=work / run_id)
+        builds = _allowed_sdists(case, work / run_id)
+        installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=work / run_id, sdists=builds)
         if not installed.passed:
             raise RuntimeError(f"{case.case_id}: install failed: {installed.output_tail[-500:]}")
         before = run_check()
@@ -87,8 +126,11 @@ def run_case(
             patch=patch,
             bumps=[Bump(case.package, case.old_version, case.new_version)],
             refused_edits=report.refused_edits,
+            site_packages=tree.deps_snapshot / "site-packages" if tree.deps_snapshot else None,
         )
         findings = [str(f.code) for f in found]
+        if after is not None and outcomes.runner(test_cmd) is not None:  # head stands in for base (no base run)
+            findings += [code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes)]
         gates = report.outcome == "done" and after is not None and after.passed and not findings
         hidden: bool | None = None
         if patch and case.kind == "repair":
@@ -132,7 +174,7 @@ def run_case(
         cache_write_tokens=u.cache_write_tokens,
         usd=round(report.usd, 6),
         edited_files=sorted(patch),
-        patch_b64={p: base64.b64encode(d).decode() for p, d in sorted(patch.items())},
+        **_patch_fields(case, provider, base_files, patch),
         refused_edits=sorted(set(report.refused_edits)),
         code_version=code_version(),
         gates=list(GATES),

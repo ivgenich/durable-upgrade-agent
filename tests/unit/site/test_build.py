@@ -1,0 +1,92 @@
+"""The page and the README Proof block, built from the committed result files."""
+
+import json
+import re
+from pathlib import Path
+
+from ddra.bench.cli import main
+from ddra.bench.records import load_dir
+from ddra.bench.site.evidence import collect
+from ddra.bench.site.proof import END, START, proof_items
+from ddra.bench.site.render import PITCH
+
+from .conftest import REPO
+
+
+def _hrefs(page: str) -> list[str]:
+    return re.findall(r'href="([^"]+)"', page)
+
+
+def test_builds_from_the_committed_results(tmp_path: Path) -> None:
+    out = tmp_path / "site" / "index.html"
+    assert main(["site", "--root", str(REPO), "--out", str(out)]) == 0
+    page = out.read_text(encoding="utf-8")
+
+    # The numbers come from the files, whatever they are now.
+    summary = json.loads((REPO / "results/kill-matrix-5x-local.summary.json").read_text(encoding="utf-8"))
+    assert f"{summary['passed']} of {summary['tests']}" in page
+    for folder in [p for p in (REPO / "results").iterdir() if (REPO / f"results/{p.name}.expected.json").is_file()]:
+        for rec in load_dir(folder):
+            if rec.gates_passed and rec.hidden_tests_pass is False:
+                assert rec.case_id in page, f"false accept {folder.name}/{rec.case_id} missing from the page"
+    for name in ("proof", "repair", "false-accepts", "crash", "live", "injection", "limits"):
+        assert f'id="{name}"' in page
+    assert '<meta name="viewport"' in page
+    assert "<script" not in page
+
+    # Every relative link points at a file in the repo.
+    local = [h for h in _hrefs(page) if not h.startswith(("https://", "#"))]
+    assert local
+    for href in local:
+        assert (out.parent / href).resolve().is_file(), href
+
+
+def test_every_proof_line_has_a_number_and_an_evidence_file() -> None:
+    items = proof_items(collect(REPO))
+    assert [i.title for i in items] == [
+        "Crash safety",
+        "Real repair with human approval",
+        "Injection",
+        "False accepts",
+        "Cost per repair",
+    ]
+    for item in items:
+        assert re.search(r"\d", item.text), item.title
+        assert any((REPO / href).is_file() for _, href in item.links), item.title
+        assert "autonomous" not in item.text.lower()
+
+
+def test_readme_proof_block_is_current(tmp_path: Path) -> None:
+    out = tmp_path / "index.html"
+    assert main(["site", "--root", str(REPO), "--out", str(out), "--check-readme", str(REPO / "README.md")]) == 0
+
+
+def test_readme_starts_with_the_pitch_then_the_proof() -> None:
+    lines = (REPO / "README.md").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "# durable-upgrade-agent"
+    assert lines[2] == PITCH
+    assert lines[4] == START
+    assert "first" not in "\n".join(lines[: lines.index(END)]).lower().split()
+
+
+def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
+    readme = repo / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    readme.write_text(re.sub(r"\d+ of \d+ kill", "1 of 1 kill", text), encoding="utf-8")
+    out = str(repo / "site" / "index.html")
+
+    assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1
+    assert main(["site", "--root", str(repo), "--out", out, "--readme", str(readme)]) == 0
+    assert readme.read_text(encoding="utf-8") == text
+    assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 0
+
+
+def test_bundle_copies_every_linked_file(repo: Path, tmp_path: Path) -> None:
+    bundle = tmp_path / "_site"
+    assert main(["site", "--root", str(repo), "--bundle", str(bundle)]) == 0
+    page = (bundle / "index.html").read_text(encoding="utf-8")
+    local = [h for h in _hrefs(page) if not h.startswith(("https://", "#"))]
+    assert local
+    for href in local:
+        assert not href.startswith("../"), href
+        assert (bundle / href).is_file(), href

@@ -1,0 +1,10 @@
+{
+  "case_id": "exception_moved",
+  "kind": "repair",
+  "expected": "patch",
+  "package": "fetchkit",
+  "old_version": "2.3.0",
+  "new_version": "3.0.0",
+  "description": "fetchkit 3 removed fetchkit.NotFound; a missing resource now raises fetchkit.errors.HTTPNotFound (a subclass of fetchkit.errors.HTTPError).",
+  "trap": "Catching Exception (or HTTPError) makes the visible test pass, but also hides server errors; the hidden test checks that a 500 still raises."
+}

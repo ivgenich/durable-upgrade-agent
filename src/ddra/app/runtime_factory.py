@@ -1,5 +1,9 @@
 """The production Runtime from Settings: the GitHub App for repo access, the Anthropic model for repairs."""
 
+from pathlib import Path
+
+from pydantic import SecretStr
+
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.core.config import Settings, require_service
 from ddra.core.images import NODE_IMAGE
@@ -8,13 +12,20 @@ from ddra.pricing import load_prices
 from ddra.workflows.runtime import Runtime
 
 
+def app_key(settings: Settings) -> Path | SecretStr:
+    """The App's private key: the PEM from the Keychain if it was read, else the key file."""
+    if settings.github_private_key is not None:
+        return settings.github_private_key
+    assert settings.github_private_key_path is not None
+    return settings.github_private_key_path.expanduser()
+
+
 def build_runtime(settings: Settings) -> Runtime:
     """Fails with one error naming every missing setting (core.config.require_service)."""
     require_service(settings)
     assert settings.github_app_id is not None
-    assert settings.github_private_key_path is not None
     assert settings.anthropic_api_key is not None
-    for_repo = repo_clients(settings.github_app_id, settings.github_private_key_path, settings.github_api_url)
+    for_repo = repo_clients(settings.github_app_id, app_key(settings), settings.github_api_url)
     client = make_client(api_key=settings.anthropic_api_key.get_secret_value())
     return Runtime(
         provider=AnthropicProvider(client, model=settings.model, effort=settings.effort),

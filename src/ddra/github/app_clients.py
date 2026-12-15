@@ -7,13 +7,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 import httpx
+from pydantic import SecretStr
 
 from ddra.github.app_auth import InstallationTokens
 from ddra.github.client import DEFAULT_API, GitHubClient
 
 
-def repo_clients(app_id: int, key_path: Path, api_url: str = DEFAULT_API) -> Callable[[str], GitHubClient]:
-    tokens = InstallationTokens(app_id, key_path, GitHubClient(httpx.Client(timeout=30), api_url))
+def repo_clients(app_id: int, key: Path | SecretStr, api_url: str = DEFAULT_API) -> Callable[[str], GitHubClient]:
+    """`key`: the App's .pem path, or the PEM itself (from the Keychain)."""
+    tokens = InstallationTokens(app_id, key, GitHubClient(httpx.Client(timeout=30), api_url))
     cache: dict[str, GitHubClient] = {}
 
     def for_repo(repo: str) -> GitHubClient:

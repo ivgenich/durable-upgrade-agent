@@ -12,6 +12,7 @@ import sys
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
+from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.live.github_app import app_from
@@ -49,7 +50,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
 
 
 def main(argv: list[str] | None = None) -> int:
-    settings = Settings()
+    settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
     p = argparse.ArgumentParser(prog="ddra-live", description=__doc__)
     p.add_argument("repo")
     p.add_argument("pr", type=int)

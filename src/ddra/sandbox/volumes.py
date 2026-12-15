@@ -48,6 +48,13 @@ def recreate(volume: str, *, run_id: str | None = None) -> None:
     _check(create_argv(volume, run_id=run_id))
 
 
+def recreate_owned(volume: str, *, run_id: str | None = None) -> None:
+    """Recreate `volume` empty, its root owned by uid 10001 (a container's own output folder)."""
+    recreate(volume, run_id=run_id)
+    args = ["run", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
+    _check([*args, "sh", "-c", f"chown {SANDBOX_USER} {VOLUME_MOUNT}"])
+
+
 def remove(*volumes: str) -> None:
     if volumes:
         docker(["volume", "rm", "-f", *volumes])

@@ -19,3 +19,8 @@ kill-matrix.xml
 .env.*
 !.env.example
 *.pem
+
+# The evidence page, built by `ddra-bench site` (CI and the Pages workflow build it; not committed)
+/site/
+/_site/
+/.claude/

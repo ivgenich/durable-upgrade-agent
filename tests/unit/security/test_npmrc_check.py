@@ -40,3 +40,10 @@ def test_yarnrc_files_are_watched_like_npmrc(tmp_path: Path) -> None:
         (Reason.YARNRC_CHANGED, ".yarnrc"),
         (Reason.YARNRC_CHANGED, "pkg/.yarnrc.yml"),
     ]
+
+
+def test_a_yarnclean_change_is_flagged(tmp_path: Path) -> None:
+    """.yarnclean makes yarn delete files from node_modules at install time."""
+    base = _tree(tmp_path / "b", {})
+    head = _tree(tmp_path / "h", {"packages/a/.yarnclean": "index.js\n"})
+    assert [(f.code, f.path) for f in check(base, head)] == [(Reason.YARNCLEAN_CHANGED, "packages/a/.yarnclean")]

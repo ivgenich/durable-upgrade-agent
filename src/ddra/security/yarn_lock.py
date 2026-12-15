@@ -16,6 +16,12 @@ fragment); the tarball is not the one of the package and version the entry names
 installs one package under another's name (an `npm:` alias). The lockfile has no install-script flag, unlike
 package-lock.json: installs always run with --ignore-scripts. An entry the base already had, with the same name,
 version, URL and integrity, is what the repo already trusts and is not checked again.
+
+The parser accepts only a strict subset of what yarn 1.22's own lockfile parser reads: lines end in \n or \r\n
+and hold no other control character; every key and value is a well-formed quoted string or a bare word yarn's
+tokenizer starts ([a-zA-Z/.-]); blank and comment lines come only between entries. Anything else is
+lockfile_malformed in base and head, so yarn never reads a file we passed differently, or through its js-yaml
+fallback.
 """
 
 import json
@@ -27,7 +33,20 @@ from ddra.security.reasons import Finding, Reason
 LOCKFILE = "yarn.lock"
 REGISTRY_HOSTS = ("registry.yarnpkg.com", "registry.npmjs.org")
 _RESOLVED = re.compile(r"https://(?:registry\.yarnpkg\.com|registry\.npmjs\.org)/(?P<path>[^#?]+)(?:#[0-9a-f]{40})?")
-_FIELD = re.compile(r"^(?P<key>\"(?:[^\"\\]|\\.)*\"|[^\s\"]+)\s+(?P<value>.+)$")
+# The strict subset of yarn's own lockfile grammar this parser accepts; anything else is malformed, so yarn never
+# falls back to its js-yaml reader for a file we passed. A token is a well-formed double-quoted string or a bare
+# word that starts the way yarn's tokenizer starts one ([a-zA-Z/.-]) and holds no space, comma, colon or quote.
+_QUOTED = r'"(?:[^"\\\x00-\x1f]|\\.)*"'
+_BARE = r'[a-zA-Z/.-][^\s,:"]*'
+_TOKEN = rf"(?:{_QUOTED}|{_BARE})"
+_HEADER = re.compile(rf"{_TOKEN}(?:, {_TOKEN})*:")
+_FIELD = re.compile(rf"(?P<key>{_TOKEN})(?P<colon>:?) (?P<value>{_TOKEN})")
+_DEP = re.compile(rf"(?P<key>{_TOKEN}) (?P<value>{_TOKEN})")
+# Line breaks other than \n and \r\n (str.splitlines() splits on all of these), and every other control character.
+_BAD_CHARS = re.compile("[\x00-\x08\x09\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")
+_FIELD_KEYS = frozenset({"version", "resolved", "integrity", "uid"})
+_MAP_KEYS = frozenset({"dependencies", "optionalDependencies"})
+_INTEGRITY = re.compile(r"sha1-[A-Za-z0-9+/]{27}=|sha512-[A-Za-z0-9+/]{86}==")
 
 
 class YarnLockError(ValueError):
@@ -85,32 +104,59 @@ def parse(data: bytes) -> dict[str, YarnEntry]:
                 raise YarnLockError(f"duplicate entry {entry.key[:80]!r}")
             entries[entry.key] = entry
 
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.rstrip("\r")
-        if not line.strip() or line.lstrip().startswith("#"):
+    in_map = False  # inside a `dependencies:` block: indent-4 lines are its entries
+    text = text.replace("\r\n", "\n")
+    if "\r" in text or _BAD_CHARS.search(text):
+        raise YarnLockError("a control character or a line break other than \\n or \\r\\n")
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line or line.startswith("#"):
+            close()  # a blank or comment line ends the entry: only another entry may follow
+            specs = None
             continue
         indent = len(line) - len(line.lstrip(" "))
         if indent == 0:
-            if not line.endswith(":"):
-                raise YarnLockError(f"line {number}: entry key does not end with ':'")
+            if _HEADER.fullmatch(line) is None:
+                raise YarnLockError(f"line {number}: not an entry key line")
             close()
-            specs = tuple(_unquote(s) for s in line[:-1].split(","))
+            specs = tuple(_unquote(t) for t in re.findall(_TOKEN, line[:-1]))
             fields = {}
+            in_map = False
             if not all(specs):
                 raise YarnLockError(f"line {number}: empty specifier")
-        elif specs is None or indent % 2 or "\t" in line[:indent]:
-            raise YarnLockError(f"line {number}: unexpected indentation")
-        elif indent == 2 and not line.endswith(":"):
-            m = _FIELD.match(line.strip())
-            if m is None:
-                raise YarnLockError(f"line {number}: unreadable field")
-            key = _unquote(m["key"])
-            if key in fields:
-                raise YarnLockError(f"line {number}: {key} given twice")
-            fields[key] = _unquote(m["value"])
-        # indent 2 ending in ':' opens a dependency map; indent 4+ lines are its entries. Neither is checked.
+        elif specs is None:
+            raise YarnLockError(f"line {number}: indented line outside an entry (a blank line inside one?)")
+        elif indent == 2:
+            in_map = _field(line[2:], number, fields)
+        elif indent != 4 or not in_map or (m := _DEP.fullmatch(line[4:])) is None:
+            raise YarnLockError(f"line {number}: unexpected line")
+        else:
+            for token in (m["key"], m["value"]):  # well-formed; the ranges themselves are not checked
+                _unquote(token)
     close()
     return entries
+
+
+def _field(text: str, number: int, fields: dict[str, str]) -> bool:
+    """Read one indent-2 line into `fields`; True when it opens a dependency map. yarn accepts `key value` and
+    `key: value`, and the last of two equal keys wins, so anything but one plain `key value` line for a known key is
+    refused: a second `resolved: ...` would otherwise be the URL yarn fetches while this parser saw the first."""
+    if text.endswith(":"):
+        if not re.fullmatch(_TOKEN, text[:-1]) or _unquote(text[:-1]) not in _MAP_KEYS:
+            raise YarnLockError(f"line {number}: unknown block {text[:60]!r}")
+        key, value = _unquote(text[:-1]), ""
+    else:
+        m = _FIELD.fullmatch(text)
+        if m is None:
+            raise YarnLockError(f"line {number}: unreadable field")
+        if m["colon"]:
+            raise YarnLockError(f"line {number}: `key: value` field (yarn reads it, so it could hide another value)")
+        key, value = _unquote(m["key"]), _unquote(m["value"])
+        if key not in _FIELD_KEYS:
+            raise YarnLockError(f"line {number}: unknown field {key[:60]!r}")
+    if key in fields:
+        raise YarnLockError(f"line {number}: {key} given twice")
+    fields[key] = value
+    return key in _MAP_KEYS
 
 
 def check(base_lock: bytes, head_lock: bytes) -> list[Finding]:
@@ -150,6 +196,9 @@ def _check_entry(key: str, entry: YarnEntry) -> list[Finding]:
         found.append(Finding(Reason.NON_REGISTRY_RESOLVED, key, detail))
     if not entry.integrity or not entry.integrity.strip():
         found.append(Finding(Reason.MISSING_INTEGRITY, key, "no integrity hash: the tarball is not pinned"))
+    elif not all(_INTEGRITY.fullmatch(h) for h in entry.integrity.split()):
+        detail = f"integrity {entry.integrity[:120]!r} is not sha1-/sha512- hashes in base64"
+        found.append(Finding(Reason.MISSING_INTEGRITY, key, detail))
     return found
 
 

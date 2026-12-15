@@ -78,7 +78,7 @@ def _edit(repo: str, comment_id: int, section: str, run_id: str) -> Status:
     gh = runtime.current().github(repo)
     path = f"/repos/{repo}/issues/comments/{comment_id}"
     proposal = str(gh.get(path).get("body", ""))
-    if proposal.startswith(outcome.marker(run_id)):  # the marker can only be first if we put it there
+    if proposal.startswith(outcome.markers(run_id)):  # the marker can only be first if we put it there
         return Status.CONFIRMED  # an earlier edit landed; its ledger update was lost
     gh.patch(path, {"body": with_outcome(section, proposal)})
     failpoints.failpoint("pr.after_outcome_edit")  # edited, ledger not updated yet

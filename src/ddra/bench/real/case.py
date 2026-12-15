@@ -17,12 +17,8 @@ class RealCase(Case):
     base_sha: str
     project_dir: str
     license: str
-    fix_sha: str = ""  # mined cases: the commit the human fix comes from (DepBench pins only the base)
-
-    @property
-    def origin(self) -> dict[str, str]:
-        """Where the human fix's files come from: repo, commit and licence (for fingerprint-only records)."""
-        return {"repo": self.repo_url, "commit": self.fix_sha or self.base_sha, "license": self.license}
+    fix_sha: str = ""  # mined cases: the commit the human fix's files come from (DepBench pins only the base)
+    fix_patch_sha256: str = ""  # sha256 of DepBench's solution/code.patch (the human fix), named in run records
 
     @property
     def hidden_files(self) -> tuple[str, ...]:

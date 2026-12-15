@@ -1,9 +1,10 @@
-# Third-party code in these records
+# Third-party code these records name
 
-Each record's `patch_b64` holds the files the model edited, in full, as they were after its patch. Those files come
-from the open-source projects below, at the commit DepBench pins, and remain under their own licences and copyright
-(each project's LICENSE file at that commit holds the full copyright notice). They are kept only so the gates can be
-re-checked on the model's real output.
+Third-party content is referenced by hash, not stored: each record's `third_party` names the files the model's
+patch wrote (path, sha256, size), the project, the commit DepBench pins and the licence. The model's own edits are
+kept as a unified diff (`patch_diff`) against those files; its context lines (3 around each change) are the only
+upstream text left. The files remain under their own licences and copyright (each project's LICENSE file at that
+commit holds the full notice).
 
 | Case | Project | Commit | Licence | Files |
 |---|---|---|---|---|

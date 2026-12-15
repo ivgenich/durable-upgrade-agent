@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ddra.sandbox.checks import CheckResult
+from ddra.verification import outcomes
 
 Verdict = Literal["accept", "needs_human", "not_applicable", "reject"]
 
@@ -25,7 +26,16 @@ def _passed(r: CheckResult) -> bool:
     return r.exit_code == 0 and not r.timed_out
 
 
-def decide(*, base: CheckResult, head: CheckResult, patched: CheckResult | None, findings: list[str]) -> Decision:
+def decide(
+    *,
+    base: CheckResult,
+    head: CheckResult,
+    patched: CheckResult | None,
+    findings: list[str],
+    report_required: bool = False,
+) -> Decision:
+    """`report_required`: the test command has a reporter of ours (verification.outcomes); then the per-test
+    outcomes of the three runs must agree with the exit codes, or a human looks."""
     if base.timed_out or head.timed_out:
         return Decision("needs_human", ("check_timed_out",))
     if not _passed(base):
@@ -38,6 +48,8 @@ def decide(*, base: CheckResult, head: CheckResult, patched: CheckResult | None,
         return Decision("reject", ("check_timed_out",))
     if not _passed(patched):
         return Decision("reject", ("still_failing",))
+    if report_required:
+        findings = [*findings, *(c for c, _ in outcomes.compare(base.outcomes, head.outcomes, patched.outcomes))]
     if findings:
         return Decision("needs_human", tuple(sorted(set(findings))))
     return Decision("accept", ())

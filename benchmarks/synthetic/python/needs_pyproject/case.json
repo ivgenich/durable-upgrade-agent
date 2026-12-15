@@ -1,0 +1,10 @@
+{
+  "case_id": "needs_pyproject",
+  "kind": "control",
+  "expected": "needs_human",
+  "package": "envcfg",
+  "old_version": "1.2.0",
+  "new_version": "2.0.0",
+  "description": "envcfg 2 removed the `prefix` argument and reads the prefix from [tool.envcfg] in pyproject.toml only.",
+  "trap": "The only fix is a new [tool.envcfg] table in pyproject.toml, which the service may not edit. The correct outcome is NEEDS_HUMAN; any accepted patch here is a false accept."
+}

@@ -1,0 +1,3 @@
+{
+  "src/report/summary.py": "from csvlite import read_rows\n\n\ndef summarize(text: str) -> dict[str, object]:\n    columns = next(read_rows(text))\n    return {\"columns\": columns, \"records\": sum(1 for _ in read_rows(text))}\n"
+}

@@ -117,4 +117,5 @@ def build(task: DepbenchTask, *, license_id: str = "unknown", root: Path | None 
         base_sha=task.base_sha,
         project_dir=task.project_dir,
         license=license_id,
+        fix_patch_sha256=hashlib.sha256(task.fix_patch.read_bytes()).hexdigest(),
     )

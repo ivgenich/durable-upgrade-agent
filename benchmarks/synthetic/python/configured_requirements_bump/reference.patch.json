@@ -1,0 +1,3 @@
+{
+  "ext/versions.py": "\"\"\"Release tags of the coach's plans.\"\"\"\n\nfrom packaging.version import InvalidVersion, Version\n\n\ndef _version(tag: str) -> Version | None:\n    try:\n        return Version(tag)\n    except InvalidVersion:  # packaging 22 removed LegacyVersion: a tag like \"nightly\" no longer parses\n        return None\n\n\ndef newest(tags: list[str]) -> str | None:\n    \"\"\"The newest release tag. Tags that are not versions (\"nightly\") never win; None when no tag is a version.\"\"\"\n    versions = [(v, t) for t in tags if (v := _version(t)) is not None]\n    return max(versions)[1] if versions else None\n"
+}

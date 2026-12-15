@@ -15,11 +15,10 @@ from ddra.agent import loop
 from ddra.agent.anthropic_provider import AnthropicProvider
 from ddra.agent.budget import FIXED_CALL_USD, Budget
 from ddra.agent.pricing import PriceTable
-from ddra.agent.prompt import SYSTEM, task_message
+from ddra.agent.prompt import task_message
 from ddra.agent.provider import Turn, Usage
-from ddra.agent.tool_schemas import TOOLS
 from ddra.bench.cases import Case
-from ddra.core.images import TEST_CMD
+from ddra.ecosystems import dispatch
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.path_policy import PolicyError
@@ -62,10 +61,11 @@ def real(
     run_round: Callable[..., loop.LoopResult] = loop.run_round,
 ) -> AgentReport:
     provider = AnthropicProvider(client, model=model, effort=effort)
+    system, tools = dispatch.agent_text(tree.ecosystem)  # npm: SYSTEM and TOOLS, as before
     totals = {"in": 0, "out": 0, "cr": 0, "cw": 0}
 
     def call_model(_n: int, messages: list[dict[str, object]]) -> Turn:
-        turn = provider.complete(system=SYSTEM, tools=TOOLS, messages=messages)
+        turn = provider.complete(system=system, tools=tools, messages=messages)
         u = turn.usage
         totals["in"] += u.input_tokens
         totals["out"] += u.output_tokens
@@ -79,7 +79,7 @@ def real(
             package=case.package,
             old=case.old_version,
             new=case.new_version,
-            test_cmd=getattr(case, "test_cmd", TEST_CMD),
+            test_cmd=getattr(case, "test_cmd", tree.test_cmd),
             failure=failure,
         ),
         tree=tree,

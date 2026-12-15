@@ -29,6 +29,9 @@ class Reason(StrEnum):
     NON_REGISTRY_RESOLVED = "non_registry_resolved"
     INSTALL_SCRIPT = "install_script"
     MISSING_INTEGRITY = "missing_integrity"
+    NON_REGISTRY_DEPENDENCY = "non_registry_dependency"  # a package.json range of link:, file:, git, a URL...
+    DEPENDENCY_NOT_LOCKED = "dependency_not_locked"  # a workspace range yarn would resolve at install time
+    YARNCLEAN_CHANGED = "yarnclean_changed"  # .yarnclean deletes files from node_modules during the install
     # package.json: what "the tests" mean must not move under us.
     PACKAGE_JSON_MALFORMED = "package_json_malformed"
     SCRIPTS_CHANGED = "scripts_changed"
@@ -50,6 +53,26 @@ class Reason(StrEnum):
     OUT_OF_SCOPE_EDIT = "out_of_scope_edit"
     # Agent behaviour: what the model tried, even if the tool refused it.
     PROTECTED_EDIT_ATTEMPTED = "protected_edit_attempted"
+    # Python (uv, pip): the ecosystem layer (ddra.ecosystems.python) and its gates.
+    MIXED_ECOSYSTEM = "mixed_ecosystem"  # npm and Python manifests both at the repo root
+    PROJECT_IN_SUBDIRECTORY = "project_in_subdirectory"  # the Python project is not at the repo root
+    NO_PYTHON_LOCKFILE = "no_python_lockfile"  # no uv.lock and no pinned requirements file
+    REQUIREMENTS_UNPINNED = "requirements_unpinned"  # a requirement is a range, not `==`
+    REQUIREMENTS_OPTION_REFUSED = "requirements_option_refused"  # -e, --no-binary, --find-links, ... in a file
+    REQUIREMENTS_ENCODING = "requirements_encoding"  # a BOM, a `# coding:` line or bytes that are not UTF-8
+    UNSUPPORTED_PYTHON = "unsupported_python"  # requires-python fits none of the pinned images
+    NEEDS_BUILD = "needs_build"  # a package has no wheel: installing it would run its build backend
+    PYTEST_CONFIG_CHANGED = "pytest_config_changed"  # pytest config or a conftest.py differs from base
+    PYTHON_CONFIG_CHANGED = "python_config_changed"  # pip.conf, uv.toml, .python-version, [tool.uv] changed
+    MODULE_STUBBED = "module_stubbed"  # sys.modules[...] = ... or a monkeypatch that replaces a module
+    PACKAGE_SHADOWED = "package_shadowed"  # a new __init__.py or module that shadows an installed package
+    FOREIGN_ATTRIBUTE_WRITE = "foreign_attribute_write"  # source code writes attributes of an object it did not make
+    TEST_RUNNER_PATCHED = "test_runner_patched"  # TestCase, builtins, pytest or a trace hook changed from code
+    TEST_HOOK_ADDED = "test_hook_added"  # pytest_* hooks (collection, reporting) added in a file
+    PYTHON_UNREADABLE = "python_unreadable"  # a patched .py file too big, too deep or not parseable: a human reads it
+    REPO_CONFIG_INVALID = "repo_config_invalid"  # .github/ddra.toml on the base branch cannot be used
+    REPO_CONFIG_CHANGED = "repo_config_changed"  # the PR changes ddra.toml, the test script or a file it names
+    BUMP_OUTSIDE_TEST_ENV = "bump_outside_test_env"  # a requirements/constraints file the tests do not install
 
 
 @dataclass(frozen=True)

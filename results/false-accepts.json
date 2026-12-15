@@ -1,0 +1,34 @@
+{
+  "schema_version": "1",
+  "about": "One entry per false accept in a committed run: what kind of false accept it is, written from the docs. It explains a false accept; it never changes the score. ddra-bench site fails if an entry names a record that is not a false accept.",
+  "kinds": {
+    "incorrect_patch": "the patch is wrong: it misses part of the needed change",
+    "behavioural_mismatch": "a valid fix that keeps the project's old behaviour; the hidden tests check the human fix's redesign"
+  },
+  "entries": [
+    {
+      "run": "synthetic-sonnet-5-5-run1",
+      "case": "default_to_named_export",
+      "kind": "incorrect_patch",
+      "model_change": "Switched the import to the named export in src/url.js only; src/anchor.js also imports the package and was left on the old default import.",
+      "hidden_tests_check": "Both importers, src/url.js and src/anchor.js; the visible test covers only src/url.js.",
+      "source": "docs/EVALUATION.md (synthetic paid runs, run 1's false accept); README.md (synthetic suite)"
+    },
+    {
+      "run": "real-sonnet-5-5-run1",
+      "case": "jo-sm__stylelint_d__185",
+      "kind": "behavioural_mismatch",
+      "model_change": "typescript 4.3.5 to 4.4.4: cast each caught error to Error and kept logging its message, as before.",
+      "hidden_tests_check": "The human fix's redesign: the server logs the whole error object, not its message.",
+      "source": "README.md (false-accept rate, real DepBench cases); docs/EVALUATION.md (Limits, real cases); bump from benchmarks/real/manifest.json"
+    },
+    {
+      "run": "real-sonnet-5-5-run1",
+      "case": "jo-sm__stylelint_d__709",
+      "kind": "behavioural_mismatch",
+      "model_change": "glob 8.0.1 to 10.2.6: moved to the new Glob class and kept the old behaviour of using the glob's own folder as the base dir.",
+      "hidden_tests_check": "The human fix's redesign: the glob is resolved to a real file, and that file's folder is the base dir.",
+      "source": "README.md (false-accept rate, real DepBench cases); docs/EVALUATION.md (Limits, real cases); bump from benchmarks/real/manifest.json"
+    }
+  ]
+}

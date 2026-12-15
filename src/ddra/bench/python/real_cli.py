@@ -1,0 +1,103 @@
+"""`ddra-bench cases validate --suite real/python`: screen every DepBench pip task, validate the in-scope ones in
+the sandbox, and check (or with --write-manifest, write) benchmarks/real/python/manifest.json.
+
+Network: GitHub (the pinned commit, hardened git) and PyPI (install, inside the sandbox only). No model calls.
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ddra.bench.python import real
+from ddra.bench.real.case import RealCase
+from ddra.bench.real.depbench import TaskError
+from ddra.bench.real.git_fetch import GitError
+from ddra.bench.real.manifest import MANIFEST, Rejected, Source
+from ddra.core.paths import work_dir
+
+SOURCE = Source(
+    dataset="DepBench (harbor task format), pip tasks",
+    archive_sha256="00f641612d40e4d5fe9550a7f8eaee945277afb5a20bebab42028140d20b658d",
+)
+
+
+class Entry(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    task_id: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
+    package: str
+    old_version: str
+    new_version: str
+    python: str = Field(pattern=r"^3\.1[123]$")
+    note: str = ""
+
+
+class Manifest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["1"]
+    source: Source
+    cases: list[Entry]
+    rejected: list[Rejected] = []
+
+
+def list_cases(suite_dir: Path) -> list[RealCase]:
+    """The manifest's cases, built (fetching each pinned repo on first use): `ddra-bench run --suite real/python`."""
+    manifest = Manifest.model_validate_json((suite_dir / MANIFEST).read_text(encoding="utf-8"))
+    root = work_dir("real-python")
+    return [real.build(real.fetch(real.load(e.task_id), root), root) for e in manifest.cases]
+
+
+def check_task(task_id: str, work: Path) -> Entry | Rejected:
+    try:
+        task = real.load(task_id)
+        pt = real.fetch(task, work_dir("real-python"))
+        if reasons := real.screen(task, pt.base):
+            return Rejected(task_id=task_id, reason="out of scope: " + "; ".join(reasons))
+        case = real.build(pt, work_dir("real-python"))
+        if findings := real.lock_findings(case, pt.base):
+            return Rejected(task_id=task_id, reason="preflight refuses the bump: " + "; ".join(findings))
+        result = real.validate(case, work=work)
+    except (TaskError, GitError, real.OutOfScopeError) as exc:
+        return Rejected(task_id=task_id, reason=f"{type(exc).__name__}: {exc}"[:600])
+    if result.problems:
+        return Rejected(task_id=task_id, reason="sandbox validation: " + "; ".join(result.problems)[:600])
+    return Entry(
+        task_id=task_id,
+        package=case.package,
+        old_version=case.old_version,
+        new_version=case.new_version,
+        python=case.image.removeprefix("python:"),
+    )
+
+
+def main(suite_dir: Path, ids: list[str] | None, *, write: bool = False) -> int:
+    work = work_dir("real-python", "validation")
+    work.mkdir(parents=True, exist_ok=True)
+    rows = [check_task(t, work) for t in ids or real.task_ids()]
+    for r in rows:
+        print(f"{'OK  ' if isinstance(r, Entry) else 'OUT '} {r.task_id}" + (
+            f"\n     {r.reason}" if isinstance(r, Rejected) else ""), flush=True)  # fmt: skip
+    found = Manifest(
+        schema_version="1",
+        source=SOURCE,
+        cases=[r for r in rows if isinstance(r, Entry)],
+        rejected=[r for r in rows if isinstance(r, Rejected)],
+    )
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    (work / f"{stamp}.json").write_text(found.model_dump_json(indent=1) + "\n", encoding="utf-8")
+    path = suite_dir / MANIFEST
+    if write:
+        suite_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(found.model_dump(), indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {path}")
+        return 0
+    if ids is None and path.is_file():
+        recorded = Manifest.model_validate_json(path.read_text(encoding="utf-8"))
+        same = {e.task_id for e in recorded.cases} == {e.task_id for e in found.cases}
+        print("manifest matches" if same else f"manifest differs from this run: see {work / stamp}.json")
+        return 0 if same else 1
+    return 0
