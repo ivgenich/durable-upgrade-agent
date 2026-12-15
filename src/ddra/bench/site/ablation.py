@@ -5,6 +5,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.bench.ablation.cases import Attempt, CaseLevel, case_level
+from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.sources import SiteSourceError, read_object, read_text
 
 HEADER = "results/ablation/ablation-v1.json"
@@ -47,10 +49,48 @@ class Table:
 
 
 @dataclass(frozen=True)
+class Record:
+    """One line of the records part: a graded record and its accept decision under each configuration."""
+
+    dataset: str
+    case_id: str
+    label: str
+    accepted: dict[str, bool | None]
+    fired: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Ablation:
     header: str
     results: str
+    records_file: str
     tables: list[Table]
+    records: list[Record]
+
+    def group(self, name: str) -> list[Record]:
+        members = next((g.members for g in GROUPS if g.name == name), None)
+        if members is None:
+            raise SiteSourceError(f"{self.header}: no group {name!r}")
+        return [r for r in self.records if r.dataset in members]
+
+    def dataset(self, name: str) -> list[Record]:
+        rows = [r for r in self.records if r.dataset == name]
+        if not rows:
+            raise SiteSourceError(f"{self.records_file}: no records for {name}")
+        return rows
+
+    def row(self, dataset: str, config: str) -> Row:
+        for table in self.tables:
+            if table.dataset == dataset:
+                return next(r for r in table.rows if r.config == config)
+        raise SiteSourceError(f"{self.results}: no table for {dataset}")
+
+
+def case_level_c0(records: list[Record], where: str) -> CaseLevel:
+    """Per-case numbers for production (C0): the case, not the attempt, is the unit (bench.ablation.cases)."""
+    if not records:
+        raise SiteSourceError(f"{where}: no records")
+    return case_level(Attempt(r.case_id, r.accepted.get("C0") is True, r.label == "incorrect") for r in records)
 
 
 def _cell(metrics: dict[str, dict[str, float]], name: str, where: str) -> Cell:
@@ -65,9 +105,15 @@ def load_ablation(root: Path) -> Ablation:
     header = read_object(root, HEADER)
     parts = header.get("parts")
     configs = header.get("configs")
-    if not isinstance(parts, dict) or not isinstance(parts.get("results"), str) or not isinstance(configs, dict):
-        raise SiteSourceError(f"{HEADER}: needs 'parts.results' and 'configs'")
+    if (
+        not isinstance(parts, dict)
+        or not isinstance(parts.get("results"), str)
+        or not isinstance(parts.get("records"), str)
+        or not isinstance(configs, dict)
+    ):
+        raise SiteSourceError(f"{HEADER}: needs 'parts.results', 'parts.records' and 'configs'")
     results = str(Path(HEADER).parent / parts["results"])
+    records_file = str(Path(HEADER).parent / parts["records"])
     rows: dict[tuple[str, str], dict[str, object]] = {}
     for n, line in enumerate(read_text(root, results).splitlines(), 1):
         try:
@@ -105,4 +151,25 @@ def load_ablation(root: Path) -> Ablation:
                 )
             )
         tables.append(Table(dataset, title, out))
-    return Ablation(HEADER, results, tables)
+    return Ablation(HEADER, results, records_file, tables, _load_records(root, records_file))
+
+
+def _load_records(root: Path, rel: str) -> list[Record]:
+    out = []
+    for n, line in enumerate(read_text(root, rel).splitlines(), 1):
+        try:
+            raw = json.loads(line)
+            out.append(
+                Record(
+                    dataset=str(raw["dataset"]),
+                    case_id=str(raw["case_id"]),
+                    label=str(raw["label"]),
+                    accepted={str(k): v for k, v in dict(raw["accepted"]).items()},
+                    fired=tuple(str(g) for g in raw["fired"]),
+                )
+            )
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise SiteSourceError(f"{rel}: line {n} is not a record ({exc})") from exc
+    if not out:
+        raise SiteSourceError(f"{rel}: no records")
+    return out

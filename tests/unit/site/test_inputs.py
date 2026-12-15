@@ -137,14 +137,14 @@ def test_timing_without_n_fails(repo: Path) -> None:
 
 
 def test_new_scripted_run_is_shown_but_does_not_replace_the_headline(repo: Path) -> None:
-    before = next(i for i in proof_items(collect(repo)) if i.title == "False accepts").links
+    before = next(i for i in proof_items(collect(repo)) if i.title == "Cost per repair").links
     shutil.copytree(repo / "results/real-reference-run1", repo / "results/real-reference-run9")
     shutil.copyfile(
         repo / "results/real-reference-run1.expected.json", repo / "results/real-reference-run9.expected.json"
     )
     ev = collect(repo)
     assert "real-reference-run9" in [r.name for r in ev.runs]
-    fa = next(i for i in proof_items(ev) if i.title == "False accepts")
+    fa = next(i for i in proof_items(ev) if i.title == "Cost per repair")
     assert fa.links == before  # the latest paid real run stays the headline
 
 

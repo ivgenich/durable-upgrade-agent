@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.bench.site.ablation import Ablation, load_ablation
-from ddra.bench.site.injection import Injection, load_injection
+from ddra.bench.ablation.cases import CaseLevel
+from ddra.bench.site.ablation import Ablation, case_level_c0, load_ablation
+from ddra.bench.site.injection import Injection, Scripted, check_writeups, load_injection, scripted
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
 from ddra.bench.site.repair import FalseAccept, Run, false_accepts, load_runs
+from ddra.bench.site.sources import SiteSourceError
 
 
 @dataclass(frozen=True)
@@ -18,17 +20,34 @@ class Evidence:
     live: LiveEvidence
     injection: Injection
     ablation: Ablation
+    scripted: Scripted
+    model_cases: CaseLevel  # the paid real runs pooled in MODEL_GROUP, per case
+
+
+# The paid real runs the headline pools: three runs of one model on the same 30 cases (bench.ablation.datasets).
+MODEL_GROUP = "real-sonnet-5-5-runs2-4"
+HUMAN_FIXES = "real-reference-run3"
 
 
 def collect(root: Path) -> Evidence:
     runs = load_runs(root)
+    injection = load_injection(root)
+    ablation = load_ablation(root)
+    sc = scripted(root, ablation)
+    check_writeups(injection, sc)
+    cases = case_level_c0(ablation.group(MODEL_GROUP), MODEL_GROUP)
+    pooled = ablation.row(MODEL_GROUP, "C0").fa_among_accepted
+    if pooled is None or (pooled.k, pooled.n) != (cases.accepted_wrong, cases.accepted):
+        raise SiteSourceError(f"{ablation.results}: {MODEL_GROUP} C0 does not match its records")
     return Evidence(
         runs,
         false_accepts(root, runs),
         load_kill_summaries(root),
         load_live(root),
-        load_injection(root),
-        load_ablation(root),
+        injection,
+        ablation,
+        sc,
+        cases,
     )
 
 

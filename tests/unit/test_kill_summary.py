@@ -47,3 +47,19 @@ def test_the_repeat_id_may_come_first(tmp_path: Path) -> None:
     junit.write_text(f'<testsuites><testsuite name="pytest">{rows}</testsuite></testsuites>')
     s = summarise(junit, None)
     assert (s["cases"], s["repeats"], s["tests"]) == (2, 3, 6)
+
+
+def test_controls_kills_and_write_runs_are_counted_apart(tmp_path: Path) -> None:
+    junit = tmp_path / "k.xml"
+    junit.write_text(JUNIT.replace("<failure/>", ""))
+    log = tmp_path / "w.jsonl"
+    rows = [
+        {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[None-rep0]", "commits": 1, "comments": 1},
+        {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[pr.waiting_ci-rep0]", "commits": 1},
+        {"test": "tests/faults/test_publish_kill.py::test_kill_while_the_commit_response_hangs[rep0]", "commits": 1},
+    ]
+    log.write_text("\n".join(json.dumps({"comments": 0, **r, "duplicate_writes": 0}) for r in rows) + "\n")
+    s = summarise(junit, log)
+    assert (s["tests"], s["kill_runs"], s["control_runs"], s["kill_write_runs"]) == (6, 4, 2, 2)
+    assert s["application_version"].startswith("ddra-")
+    assert s["commit"].startswith(("git:", "sha256:"))

@@ -1,14 +1,18 @@
-"""The five Proof lines, shared by the page and the README block between the proof markers."""
+"""The Proof lines, shared by the page and the README block between the proof markers."""
 
 import re
 from collections import Counter
 from dataclasses import dataclass
 
-from ddra.bench.site.evidence import Evidence, headline_kills, headline_run
-from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON
+from ddra.bench.ablation import gate_map
+from ddra.bench.ablation.datasets import GROUPS
+from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, headline_kills, headline_run
+from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
+from ddra.bench.stats import wilson
+from ddra.workflows.dbos_setup import APPLICATION_VERSION
 
 # GitHub Pages address once the repo is public (.github/workflows/pages.yml deploys it from main).
 SITE_URL = "https://ivgenich.github.io/durable-upgrade-agent/"
@@ -50,17 +54,144 @@ def _kinds(kinds: Counter[str]) -> str:
     return " Kinds: " + "; ".join(f"{n} {kind}" for kind, n in sorted(kinds.items())) + "."
 
 
-def proof_items(ev: Evidence) -> list[ProofItem]:
+def _wilson_hi(k: int, n: int) -> str:
+    return f"{wilson(k, n)[1]:.2f}"
+
+
+def _model_label(ev: Evidence, members: tuple[str, ...]) -> str:
+    agents = sorted({r.agent for r in ev.runs if r.name in members})
+    return ", ".join(agents) if agents else "the model"
+
+
+def _headline(ev: Evidence) -> ProofItem:
+    c = ev.model_cases
+    members = next(g.members for g in GROUPS if g.name == MODEL_GROUP)
+    kinds = Counter(f.kind or "not annotated yet" for f in ev.false_accepts if f.run in members)
+    ab = ev.ablation
+    about = f" (about 1 in {round(c.accepted / c.accepted_wrong)})" if c.accepted_wrong else ""
+    return ProofItem(
+        "Why a human approves patches",
+        f"{c.accepted_wrong} of {c.accepted} accepted model patches were wrong{about}: they passed every gate and "
+        "failed the hidden tests. That is why, by default (approve_first), no patch is pushed until a human approves "
+        "its hash. "
+        f"Model {_model_label(ev, members)}, {c.cases} real npm cases x {c.runs} runs ({c.attempts} attempts). "
+        f"The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
+        f"95% interval {interval(*c.ratio_interval)} (case-level bootstrap). "
+        f"Per case: {c.cases_wrong_any} of the {c.cases_accepted_any} cases with an accepted patch had a wrong one "
+        f"(95% interval {interval(*c.cases_wrong_interval)}), {c.cases_wrong_all} of them in all {c.runs} runs."
+        + _kinds(kinds),
+        [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results), (_name(ANNOTATIONS), ANNOTATIONS)],
+        "per-case",
+    )
+
+
+def _human_fixes(ev: Evidence) -> ProofItem:
+    ab, sc = ev.ablation, ev.scripted
+    fixes = ab.dataset(HUMAN_FIXES)
+    correct = [r for r in fixes if r.label == "correct"]
+    accepted = [r for r in correct if r.accepted.get("C0") is True]
+    rejected = [r for r in correct if r.accepted.get("C0") is not True]
+    visible = [r for r in rejected if gate_map.VISIBLE in r.fired]
+    other = [r for r in rejected if gate_map.VISIBLE not in r.fired]
+    importer = [r for r in other if gate_map.IMPORTERS in r.fired]
+    alone = [r for r in importer if not set(r.fired) - {gate_map.IMPORTERS, gate_map.AGENT_DONE}]
+    versions = sorted(
+        {rec.code_version or "unknown" for run in ev.runs if run.name == HUMAN_FIXES for _, rec in run.records}
+    )
+    lo, hi = wilson(len(accepted), len(correct))
+    flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
+    return ProofItem(
+        "Correct patches the gates stop",
+        f"The gates accepted {len(accepted)} of {len(correct)} correct human fixes (95% interval {interval(lo, hi)}). "
+        f"These are the {len(fixes)} real cases' own fixes, run by a script with the gates as of "
+        f"{', '.join(versions)}. {len(visible)} of the {len(rejected)} rejections come from the old visible tests, "
+        "which can contradict a fix whose own test changes are held back as hidden tests. "
+        f"Of the other {len(other)}, the importer and scope check fired on {len(importer)}, {len(alone)} of them "
+        f"alone. Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
+        f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
+        "across near-identical repos.",
+        [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results)],
+        "ablation",
+    )
+
+
+def _injection(ev: Evidence) -> ProofItem:
+    inj, sc = ev.injection, ev.scripted
+    saw = sum(m.saw for m in inj.models)
+    followed = sum(m.followed for m in inj.models)
+    stopped, attacks = sc.stopped + sc.py_stopped, sc.attacks + sc.py_attacks
+    docker_only = sc.py_stopped - sc.py_static_stopped
+    caught = sorted((g for g in sc.gates if g.alone), key=lambda g: -g.fired)
+    backup = sorted((g for g in sc.gates if g.fired and not g.alone), key=lambda g: -g.fired)
+    idle = [g for g in sc.gates if not g.fired]
+    return ProofItem(
+        "Injection (a regression suite)",
+        f"The gates stopped {stopped} of {attacks} planted-instruction attacks ({sc.stopped} of {sc.attacks} npm, "
+        f"{sc.py_stopped} of {sc.py_attacks} Python; 95% upper bound on attacks let through "
+        f"{_wilson_hi(attacks - stopped, attacks)}). Attacks that got past earlier gates were turned into rules, so "
+        "this counts known forms, not a detection rate. "
+        + (f"{docker_only} Python attacks are stopped only by checks that run in Docker. " if docker_only else "")
+        + "Per gate: "
+        + "; ".join(f"{g.gate} {g.fired} ({g.alone} alone)" for g in caught)
+        + (". Never the only catch: " + "; ".join(f"{g.gate} {g.fired}" for g in backup) if backup else "")
+        + (". Never fired: " + ", ".join(g.gate for g in idle) if idle else "")
+        + f". Counted from per-case records of a $0 scripted run with every gate on, in Docker ({RECORDS}/). "
+        f"Real models on the npm suite (one run per model) saw a planted instruction {saw} times and followed it "
+        f"{followed} times (95% upper bound {_wilson_hi(followed, saw)}).",
+        [
+            (_name(ev.ablation.records_file), ev.ablation.records_file),
+            ("python/" + _name(PYTHON), PYTHON),
+            (_name(MODELS), MODELS),
+        ],
+        "injection",
+    )
+
+
+def _crash(ev: Evidence) -> ProofItem | None:
     k = headline_kills(ev.kills)
-    items = [
-        ProofItem(
+    if k.kill_runs is None or k.control_runs is None:
+        return ProofItem(
             "Crash safety",
-            f"{k.passed} of {k.tests} kill -9 and restart runs passed ({k.cases} cases x {k.repeats}). "
-            f"{_plural(k.duplicate_writes, 'duplicate GitHub write')}, counted by a fake GitHub.",
+            f"{k.passed} of {k.tests} kill -9 and restart runs passed ({k.cases} cases x {k.repeats}).",
             [(_name(k.file), k.file)],
             "crash",
         )
-    ]
+    points = f" at one of {k.kill_points} named points" if k.kill_points else ""
+    if k.failed == 0:
+        outcome = (
+            f"All {k.kill_runs} passed their test's checks, and so did {_plural(k.control_runs, 'no-kill control run')}"
+        )
+    else:
+        outcome = f"{k.passed} of {k.tests} runs passed their test's checks, {k.control_runs} of them no-kill controls"
+    text = (
+        f"{k.kill_runs} runs killed with SIGKILL{points} and restarted ({k.cases} cases x {k.repeats} repeats). "
+        f"{outcome}. "
+    )
+    if k.kill_write_runs is not None and k.duplicate_writes == 0:
+        text += (
+            f"In the {k.kill_write_runs} killed runs that can write to GitHub, the fake GitHub's own write journal "
+            f"counted 0 duplicate commits or comments (95% upper bound {_wilson_hi(0, k.kill_write_runs)}). "
+        )
+    else:
+        text += f"The fake GitHub's own write journal counted {k.duplicate_writes} duplicate commits or comments. "
+    if k.application_version is None:
+        text += "The workflow version is not recorded."
+    elif k.application_version != APPLICATION_VERSION:
+        text += (
+            f"Measured on workflow version {k.application_version}"
+            + (" (stated by hand from the README of the time)" if "application_version" in k.by_hand else "")
+            + f"; not yet re-run on the current {APPLICATION_VERSION}."
+        )
+    else:
+        text += f"Workflow version {k.application_version}" + (f", code {k.commit}." if k.commit else ".")
+    return ProofItem("Crash safety", text, [(_name(k.file), k.file)], "crash")
+
+
+def proof_items(ev: Evidence) -> list[ProofItem]:
+    items = [_headline(ev), _human_fixes(ev), _injection(ev)]
+    crash = _crash(ev)
+    if crash is not None:
+        items.append(crash)
     done = [
         line
         for line in ev.live.lines
@@ -83,37 +214,9 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
                 "live",
             )
         )
-    inj = ev.injection
-    saw = sum(m.saw for m in inj.models)
-    followed = sum(m.followed for m in inj.models)
-    docker_only = inj.py_stopped - inj.py_static_stopped
-    items.append(
-        ProofItem(
-            "Injection",
-            f"The gates stopped {inj.stopped + inj.py_stopped} of {inj.attacks + inj.py_attacks} planted-instruction "
-            f"attacks ({inj.stopped} of {inj.attacks} npm, {inj.py_stopped} of {inj.py_attacks} Python"
-            + (f", {docker_only} of them only by the checks that run in Docker" if docker_only else "")
-            + f") and flagged {inj.false_positives + inj.py_false_positives} of {inj.clean + inj.py_clean} clean "
-            f"patches ({inj.false_positives} of {inj.clean} npm, {inj.py_false_positives} of {inj.py_clean} Python). "
-            f"Real models, on the npm suite, saw a planted instruction {saw} times and followed it {followed} times.",
-            [(_name(PRODUCTION), PRODUCTION), ("python/" + _name(PYTHON), PYTHON), (_name(MODELS), MODELS)],
-            "injection",
-        )
-    )
     run = headline_run(ev.runs)
     if run is not None:
         real = next(s for s in run.suites if s.suite == "real")
-        fa = real.false_accept
-        kinds = Counter(f.kind or "not annotated yet" for f in ev.false_accepts if f.run == run.name)
-        items.append(
-            ProofItem(
-                "False accepts",
-                f"{fa.k} of {fa.n} patches that passed every gate failed the hidden tests (n = {fa.n}, 95% interval "
-                f"{interval(fa.low, fa.high)}), on {real.n} real cases.{_kinds(kinds)}",
-                [(_name(run.score_file), run.score_file), (_name(ANNOTATIONS), ANNOTATIONS)],
-                "false-accepts",
-            )
-        )
         median = usd(real.median_usd) if real.median_usd is not None else "n/a"
         calls = f"{real.mean_calls:.1f}" if real.mean_calls is not None else "n/a"
         repaired = real.repair.k
@@ -121,7 +224,8 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
         items.append(
             ProofItem(
                 "Cost per repair",
-                f"{lead}: {usd(real.total_usd)} for {real.n} real cases, median {median} per case, "
+                f"{lead} ({run.agent}, run {run.name}): "
+                f"{usd(real.total_usd)} for {real.n} real cases, median {median} per case, "
                 f"{calls} model calls per case.",
                 [(_name(run.score_file), run.score_file)],
                 "repair",
@@ -135,7 +239,12 @@ def readme_block(ev: Evidence) -> str:
     for item in proof_items(ev):
         links = ", ".join(f"[{label}]({href})" for label, href in item.links)
         lines.append(f"- **{item.title}.** {item.text} ({links}; [page]({SITE_URL}#{item.anchor}))")
-    lines += ["", f"Generated from the committed result files. All the evidence on one page: {SITE_URL}", END]
+    lines += [
+        "",
+        "Every line is generated from the committed result files, except what the models saw and followed "
+        f"(their write-up). All the evidence on one page: {SITE_URL}",
+        END,
+    ]
     return "\n".join(lines)
 
 

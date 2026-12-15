@@ -7,6 +7,10 @@ GitHub write was seen.
 `recovery` holds the recovery times (median, P95, n per kill point and overall; tests/faults/timing.py), read from
 the times log next to the writes log (tests/faults/recovery.py writes it). Times are against the fake GitHub on one
 machine: real GitHub adds network time. They never change `ok`.
+
+A test whose parameters hold `None` kills nothing: it is a control run. `kill_runs`, `control_runs` and
+`kill_write_runs` (killed runs that can write to GitHub) separate them; `application_version` (the DBOS workflow
+version) and `commit` say which code ran. The README's crash-safety line reads all of these.
 """
 
 import json
@@ -17,6 +21,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from ddra.bench.provenance import code_version
+from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from tests.faults.timing import summarise_times, times_log_path
 
 REP = re.compile(r"(?:^|-)rep(\d+)(?:-|$)")  # pytest may put the repeat id first or last in the brackets
@@ -33,6 +39,11 @@ def _case(name: str) -> str:
     return f"{base}[{param}]" if param else base
 
 
+def is_control(name: str) -> bool:
+    """A test id whose parameters hold `None` (no failpoint): it kills nothing."""
+    return "None" in _params(name).split("-")
+
+
 def _jsonl(path: Path | None) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path else []
 
@@ -43,8 +54,10 @@ def summarise(junit: Path, writes_log: Path | None, times_log: Path | None = Non
     cases: set[str] = set()
     repeats: set[int] = set()
     failed: list[str] = []
+    controls = 0
     for tc in root.iter("testcase"):
         name = tc.get("name", "")
+        controls += is_control(name)
         cases.add(f"{tc.get('classname', '')}::{_case(name)}")
         if rep := REP.search(_params(name)):
             repeats.add(int(rep.group(1)))
@@ -56,10 +69,16 @@ def summarise(junit: Path, writes_log: Path | None, times_log: Path | None = Non
     records = _jsonl(writes_log)
     unknown = sum(1 for r in records if r["duplicate_writes"] is None)
     duplicates = sum(r["duplicate_writes"] or 0 for r in records)
+    tests = sum(outcomes.values())
     return {
         "cases": len(cases),
         "repeats": max(len(repeats), 1),
-        "tests": sum(outcomes.values()),
+        "tests": tests,
+        "kill_runs": tests - controls,
+        "control_runs": controls,
+        "kill_write_runs": sum(1 for r in records if not is_control(r["test"].rsplit("::", 1)[-1])),
+        "application_version": APPLICATION_VERSION,
+        "commit": code_version(),
         "passed": outcomes["passed"],
         "failed": outcomes["failed"],
         "skipped": outcomes["skipped"],
