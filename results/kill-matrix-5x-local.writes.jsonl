@@ -5,7 +5,7 @@
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep0-pr.after_outcome_edit]", "commits": 1, "comments": 1, "duplicate_writes": 0}
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-None]", "commits": 1, "comments": 1, "duplicate_writes": 0}
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-pr.after_proposal_post]", "commits": 1, "comments": 1, "duplicate_writes": 0}
-{"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-publish.after_write_before_ledger]", "commits": 1, "comments": 1, "duplicate_writes": 0}
+{"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-publish.after_write_before_ledger]", "commits": 0, "comments": 0, "duplicate_writes": 0}
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-pr.waiting_ci]", "commits": 1, "comments": 1, "duplicate_writes": 0}
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep1-pr.after_outcome_edit]", "commits": 1, "comments": 1, "duplicate_writes": 0}
 {"test": "tests/faults/test_pr_kill.py::test_pr_run_survives_kill[rep2-None]", "commits": 1, "comments": 1, "duplicate_writes": 0}

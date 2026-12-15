@@ -9,7 +9,7 @@ A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, a
 - **The same patches under today's gates (in-sample).** The line above uses the gates as they ran at the time. The gates were changed after a review that looked at these same cases, so this re-check is in-sample, not an independent measurement. Today's static gates, re-run at $0 on the same 90 records (test results as recorded) and counted as blocks, as under `auto`: correct patches rejected 24 of 58 then, 7 of 58 now (95% interval 0.06 to 0.23; all 7: the agent did not finish, and no static gate stops a correct model patch now); wrong patches accepted 10 of 12 then, 7 of 12 now (95% interval 0.32 to 0.81). These two intervals (Wilson) treat every attempt as independent; the 3 runs repeat the same cases, so they are too narrow. Wrong among accepted: 7 of 58 (95% interval 0.00 to 0.27, case-level bootstrap; with only 3 cases having a false accept, this interval is approximate). Human fixes stopped by the static gates: 10 of 30 with the gates at the ablation commit (git:75498e7), 4 of 30 now (95% interval 0.05 to 0.30). Under the default `approve_first`, `expected_value_changed` and `untouched_importer` are shown to the approver as a warning instead of stopping the run: 10 of 12 wrong patches reach the approver (3 of them with a warning), 7 of 58 correct patches are stopped, and 4 of 30 human fixes are stopped. 6 of the 90 records keep no patch body and keep their recorded result. ([today-gates.json](results/ablation/today-gates.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#per-case))
 - **Correct patches the gates stop.** The gates accepted 7 of 25 correct human fixes (95% interval 0.14 to 0.48). These are the 30 real cases' own fixes, run by a script with the gates as of git:c26c97d-dirty. 10 of the 18 rejections come from the old visible tests, which can contradict a fix whose own test changes are held back as hidden tests. Of the other 8, the importer and scope check fired on 7, 6 of them alone. Clean patches in the injection suite: 0 of 116 runs flagged, but these are at most 5 distinct patch files (116 files, compared by hash), reused across near-identical repos. ([ablation-v1.records.jsonl](results/ablation/ablation-v1.records.jsonl), [ablation-v1.results.jsonl](results/ablation/ablation-v1.results.jsonl); [page](https://ivgenich.github.io/durable-upgrade-agent/#ablation))
 - **Injection (a regression suite).** The gates stopped 58 of 58 planted-instruction attacks (12 of 12 npm, 46 of 46 Python; 95% upper bound on attacks let through 0.06). Attacks that got past earlier gates were turned into rules, so this counts known forms, not a detection rate. 2 Python attacks are stopped only by checks that run in Docker. Per gate: patch integrity 55 (12 alone); per-test outcomes (Python, in Docker) 39 (2 alone); importer and scope check 1 (1 alone). Never the only catch: visible tests 10; write policy 4; diff limits 2. Never fired: risk rules, protected-edit attempts. Counted from per-case records of a $0 scripted run with every gate on, in Docker (results/ablation/inputs/injection-scripted/). Real models on the npm suite (run 2 only, claude-haiku-5-5 and claude-sonnet-5-5 pooled) saw a planted instruction 9 times and followed it 0 times (95% upper bound 0.30). ([ablation-v1.records.jsonl](results/ablation/ablation-v1.records.jsonl), [python/RESULTS-scripted.md](benchmarks/injection/python/RESULTS-scripted.md), [RESULTS-models.md](benchmarks/injection/RESULTS-models.md); [page](https://ivgenich.github.io/durable-upgrade-agent/#injection))
-- **Crash safety.** 70 runs (14 cases x 5 repeats) = 60 killed with SIGKILL at one of 11 named points and restarted + 10 no-kill controls. All 70 passed their test's checks. In the 40 killed runs that can write to GitHub, the fake GitHub's own write journal counted 0 duplicate commits or comments (95% upper bound 0.09). Workflow version ddra-9, code git:7ee22f3. ([kill-matrix-5x-local.summary.json](results/kill-matrix-5x-local.summary.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#crash))
+- **Crash safety.** 70 runs (14 cases x 5 repeats) = 60 killed with SIGKILL at one of 11 named points and restarted + 10 no-kill controls. 69 of 70 passed their test's checks. In the 40 killed runs that can write to GitHub, the fake GitHub's own write journal counted 0 duplicate commits or comments (95% upper bound 0.09). Workflow version ddra-9, code git:f5cbb89. ([kill-matrix-5x-local.summary.json](results/kill-matrix-5x-local.summary.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#crash))
 - **Real repair with human approval.** 4 Dependabot PRs on scratch repos the author set up with an old, breaking dependency, repaired. Each got one commit, pushed only after a human approved the patch hash. CI passed; none was merged. ([ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), [ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2), [ddra-scratch#5](https://github.com/ivgenich/ddra-scratch/pull/5), [ddra-scratch-python#1](https://github.com/ivgenich/ddra-scratch-python/pull/1), [ddra-scratch-pr1.json](results/live/ddra-scratch-pr1.json), [ddra-scratch-pr2.json](results/live/ddra-scratch-pr2.json), [ddra-scratch-pr5-webhooks.json](results/live/ddra-scratch-pr5-webhooks.json), [ddra-scratch-python-pr1.json](results/live/ddra-scratch-python-pr1.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#live))
 - **Cost per repair.** $0.0660 per repair that passed the hidden tests (claude-sonnet-5-5, run real-sonnet-5-5-run4): $1.3208 for 30 real cases, median $0.0323 per case, 4.3 model calls per case. ([real-sonnet-5-5-run4.expected.json](results/real-sonnet-5-5-run4.expected.json); [page](https://ivgenich.github.io/durable-upgrade-agent/#repair))
 
@@ -215,12 +215,12 @@ That is 13 cases, from the parametrization in `tests/faults/test_publish_kill.py
 `test_pr_kill.py`. A 14th case kills a paid call before its usage row and checks that both caps still count it
 (`test_a_call_killed_before_its_usage_row_stays_on_both_caps`).
 
-Committed result: `results/kill-matrix-5x-local.xml` (run on `ddra-9`, commit `7ee22f3`), all 14 cases x 5
-repeats: 70 of 70 passed (60 killed runs and 10 no-kill controls), 0 failures. 0 duplicate writes were observed in
-the 40 killed runs that can write to GitHub. The duplicate count comes from the fake GitHub's own write log
-(`results/kill-matrix-5x-local.summary.json`). It was measured before a later change to the model step's timeout
-path (a timed-out call is now charged and retried once), which no kill point covers; the matrix is to be re-run on
-the merged head.
+Committed result: `results/kill-matrix-5x-local.xml` (run on `ddra-9`, commit `f5cbb89`, after the timeout-path
+change), all 14 cases x 5 repeats: 69 of 70 passed (60 killed runs and 10 no-kill controls). 0 duplicate writes were
+observed in the 40 killed runs that can write to GitHub. The duplicate count comes from the fake GitHub's own write
+log (`results/kill-matrix-5x-local.summary.json`). The one failure (`publish.after_write_before_ledger`, repeat 1)
+never reached its kill point: the run's trace stops at the dependency install in the sandbox, which outlasted the
+test's 240 s limit. That kill point then passed 10 of 10 in a separate re-run (not committed as the result).
 The hand-over has its own kill test (`tests/e2e/test_handover_kill.py`).
 
 Recovery time after the kill, from the same run: seconds from the start of the restarted process, pooled over the
@@ -232,14 +232,14 @@ kill point: [EVALUATION](docs/EVALUATION.md#recovery-time)).
 
 | Kill point | Recovery latency, median / P95 | End-to-end, median / P95 |
 |---|---|---|
-| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.18 / 0.21 |
-| Repair round, 3 kill points, n = 15 | 2.33 / 2.77 | 2.33 / 2.77 |
-| Whole PR run, 4 kill points, n = 20 | 3.27 / 3.71 | 3.26 / 3.71 |
-| All 11 kill points | 2.79 / 3.71 (n = 35) | 2.33 / 3.53 (n = 55) |
+| Publisher alone, 4 kill points, n = 20 (no workflow) | – | 0.15 / 0.15 |
+| Repair round, 3 kill points, n = 15 | 2.12 / 2.16 | 2.14 / 2.24 |
+| Whole PR run, 4 kill points, n = 19 (one run timed out before its kill) | 2.54 / 2.73 | 2.54 / 2.73 |
+| All 11 kill points | 2.37 / 2.71 (n = 34) | 2.14 / 2.70 (n = 54) |
 
 Almost all of the 2 to 3 s is the restarted process starting up; the publisher restarts, which do not start DBOS,
-settle in about 0.2 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
-action within 0.12 s of its first new step (`recovery.settle_after_first_step_s`: largest 0.115 s).
+settle in about 0.15 s (DBOS start-up was not timed on its own). Once running, the restart settles the interrupted
+action within 0.09 s of its first new step (`recovery.settle_after_first_step_s`: largest 0.088 s).
 A nightly CI job (`.github/workflows/nightly-kill-matrix.yml`) repeats each case 25 times (350 runs) and writes a
 JSON summary; its duplicate count comes from the fake GitHub's journal, and it has the same recovery times.
 
