@@ -3,9 +3,9 @@
 Kill it anywhere and DBOS resumes it: finished model turns and test runs come back from the record, the
 canonical tree is rebuilt from the same base plus the same recorded edits, and no finished turn is paid twice.
 The round rebuilds its own checkout and install snapshot if they were wiped (it may be recovered before its
-parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts. Not
-counted: a call that was paid but killed before its usage row was written. Its replay pays again and only that
-second call has a row: one uncounted call per kill, not one in total.
+parent), and charges its budget from the run's usage rows, so a call paid again after a crash still counts. A call
+that was paid but killed before its usage row was written stays counted through its call intent, at its reserved
+worst case (intent_step, storage/call_intents.py): both the run's cap and the daily cap see it.
 
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
 spend cap across runs. A model outage is waited out durably (durable_retry.py); a failed call is taken as unpaid
@@ -34,6 +34,7 @@ from ddra.workflows.round_steps import (
     begin_round_step,
     check_step,
     install_step,
+    intent_step,
     model_turn_step,
     pin_tree_step,
     spent_step,
@@ -108,17 +109,21 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     failpoint("round.after_first_check")
     budget = _budget(spec, begun)
     run_total = {"usd": budget.spent_usd}
+    reserved: dict[int, float] = {}  # per turn: the worst case its reservation priced, for its call intent
 
     def reserve_usd(messages: list[dict[str, Any]]) -> float:
         turn_no = sum(1 for m in messages if m.get("role") == "assistant") + 1  # the call this reserves for
         call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
-        reserved = reserve_call_step(messages, spec.run_id, call_key, budget.max_usd - budget.spent_usd)
-        if not reserved["allowed"]:
-            cap = reserved["day_cap"]
+        got = reserve_call_step(messages, spec.run_id, call_key, budget.max_usd - budget.spent_usd)
+        if not got["allowed"]:
+            cap = got["day_cap"]
             raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of all runs in 24 hours")
-        return float(reserved["usd"])
+        reserved[turn_no] = float(got["usd"])
+        return reserved[turn_no]
 
     def call_model(turn_no: int, messages: list[dict[str, Any]]) -> Any:
+        call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
+        intent_step(spec.run_id, call_key, reserved.get(turn_no, spec.unpriced_call_usd))
         recorded = durable_retry.model(
             lambda: model_turn_step(
                 spec.run_id, spec.round_no, turn_no, messages, spec.unpriced_call_usd, spec.ecosystem

@@ -27,10 +27,15 @@ NEXT_STEP: dict[str, str] = {
     "review_timeout": "Nobody reviewed the PR within 14 days: review it and merge it, or close it.",
     # ended before or during the push
     "approval_timeout": f"Nobody approved the patch within 7 days: {_NEW_RUN}, then approve the new proposal.",
+    "approval_withdrawn": f"The approval no longer counted just before the push: {_NEW_RUN}, then approve again.",
     "rejected_by_human": f"A maintainer rejected the patch: fix the PR by hand, or {_NEW_RUN}.",
     "proposal_missing": "The proposal comment was deleted or changed: reopen the PR to get a new run.",
     "pr_closed": "The PR was closed: reopen it to get a new run.",
     "pr_not_open": "The PR was not open: reopen it to get a new run.",
+    "pr_closed_during_repair": "The PR was closed or merged while ddra worked on it: nothing was proposed or pushed.",
+    "head_moved_during_repair": "The PR head moved while ddra worked on it: the new head gets its own run.",
+    "fork_pr": "The PR's branch is in a fork, which ddra never works on: fix the PR by hand.",
+    "not_a_bump_pr": "The PR is not from Dependabot or Renovate, which ddra never works on: fix the PR by hand.",
     "stale_before_push": "The PR head moved before the push: the new head gets its own run and proposal.",
     "branch_moved": "The PR branch moved during the push: the new head gets its own run and proposal.",
     "head_moved": "Someone pushed to the PR after our commit: the new head gets its own run.",
@@ -38,11 +43,22 @@ NEXT_STEP: dict[str, str] = {
     "publish_unknown": "ddra could not confirm whether its commit landed: check the PR's commits before anything else.",
     "publish_attempts_exhausted": "GitHub refused the commit several times: apply the proposed patch below by hand.",
     "publish_write_refused": "GitHub refused the commit: apply the proposed patch below by hand.",
+    "publish_commit_removed": (
+        "ddra's commit landed and was then force-pushed off the branch: ddra will not push it again; apply the "
+        "proposed patch by hand if you want it."
+    ),
+    "publish_reconcile_unavailable": (
+        "ddra could not read the branch's push log to rule out a commit of its own: check the PR's commits, then "
+        "apply the proposed patch by hand if it is not there."
+    ),
     "publish_already_decided": "An earlier attempt already settled this commit: check the PR's commits.",
     # outages and errors
     "github_unavailable": "GitHub stayed unreachable for about half an hour: reopen the PR to get a new run.",
     "model_unavailable": "The model API stayed unavailable for about half an hour: reopen the PR to get a new run.",
     "service_unavailable": "A service stayed unavailable for about half an hour: reopen the PR to get a new run.",
+    "database_unavailable": (
+        "ddra's database was not reachable during this run: once it is back, reopen the PR to get a new run."
+    ),
     "docker_unavailable": (
         "Docker stayed unavailable for about half an hour: start Docker, then reopen the PR to get a new run."
     ),

@@ -5,7 +5,7 @@ from typing import Any
 
 import psycopg
 
-from ddra.approval import summary_scope
+from ddra.approval import proposal_warning, summary_scope
 from ddra.core.diff import MAX_CHARS, cap, visible
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -39,14 +39,26 @@ def fenced_block(text: str, info: str) -> list[str]:
     return [f"{fence}{info}", text.rstrip("\n"), fence]
 
 
-def render(run_id: str, patch_sha256: str, diff_text: str, *, summary: str = "", notice: str = "") -> str:
+def render(
+    run_id: str,
+    patch_sha256: str,
+    diff_text: str,
+    *,
+    summary: str = "",
+    notice: str = "",
+    warnings: list[dict[str, Any]] | None = None,
+) -> str:
     """The comment body. The marker is the first line and nothing else in the body is outside our own text: the
-    real diff comes first and expanded, and the model's summary (untrusted) is shown only inside its own fence."""
+    real diff comes first and expanded, and the model's summary (untrusted) is shown only inside its own fence.
+    `warnings` (verification.warnings) go right under the title, above the hash and the approve line. They are
+    not part of what the hash covers: `patch_sha256` is the patch's own hash, and the warning is computed from
+    that patch."""
     short = patch_sha256[:HASH_PREFIX_MIN]
     lines = [
         marker(run_id, patch_sha256),
         "### ddra: proposed repair (not pushed yet)",
         "",
+        *proposal_warning.block(warnings or []),
         f"`patch_sha256`: `{patch_sha256}`",
         "",
         "Nothing is pushed until someone with write access replies with exactly:",

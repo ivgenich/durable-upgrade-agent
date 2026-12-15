@@ -34,6 +34,13 @@ from tests.integration import upgrade_worker as w
 
 pytestmark = pytest.mark.integration
 OLD, NEW = "ddra-test-A", "ddra-test-B"
+# The real bump: a run parked by the ddra-8 service, then the ddra-9 code deployed (the old process's code is today's,
+# under the old version name: DBOS tells versions apart only by that name).
+BUMPS = [(OLD, NEW), ("ddra-8", "ddra-9")]
+
+
+def test_the_shipped_version_is_ddra_9() -> None:
+    assert dbos_setup.APPLICATION_VERSION == "ddra-9"
 
 
 def _writes(url: str) -> list[str]:
@@ -57,18 +64,18 @@ def test_same_version_restart_resumes_the_wait(conn: Conn, fake_url: str, tmp_pa
 @pytest.fixture
 def new_version(
     conn: Conn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_url: str
-) -> Iterator[Callable[[], str]]:
-    """This test process as the redeployed service: version NEW, same DBOS name, same database. Started only once
-    the test calls it, after the old process is dead."""
+) -> Iterator[Callable[[str], str]]:
+    """This test process as the redeployed service: the version given, same DBOS name, same database. Started only
+    once the test calls it, after the old process is dead."""
     url = db_url(conn)
     monkeypatch.setattr(dbos_setup, "APPLICATION_VERSION", dbos_setup.APPLICATION_VERSION)  # restored afterwards
-    monkeypatch.setattr(drainer_module, "APPLICATION_VERSION", NEW)
     for name, fn in w.fake_sandbox().items():
         monkeypatch.setattr(checks, name, fn)
     launched: list[bool] = []
 
-    def launch() -> str:
-        w.configure(url, fake_url, tmp_path / "runs-new", NEW)
+    def launch(version: str) -> str:
+        monkeypatch.setattr(drainer_module, "APPLICATION_VERSION", version)
+        w.configure(url, fake_url, tmp_path / "runs-new", version)
         DBOS.launch()
         launched.append(True)
         return url
@@ -84,18 +91,24 @@ def new_version(
             DBOS.destroy()
 
 
+@pytest.mark.parametrize(("old_version", "new_version_name"), BUMPS)
 def test_new_version_retires_the_run_and_frees_the_pr(
-    conn: Conn, fake_url: str, tmp_path: Path, new_version: Callable[[], str]
+    conn: Conn,
+    fake_url: str,
+    tmp_path: Path,
+    new_version: Callable[[str], str],
+    old_version: str,
+    new_version_name: str,
 ) -> None:
     run_id, _ = w.seed_run(conn, fake_url)
     work = tmp_path / "runs"
-    old = w.spawn(conn, fake_url, run_id, work, OLD, "old")
+    old = w.spawn(conn, fake_url, run_id, work, old_version, "old")
     w.kill_while_awaiting_approval(conn, run_id, old, work, "old")
 
-    url = new_version()
+    url = new_version(new_version_name)
     status = DBOS.get_workflow_status(run_id)
     assert status is not None
-    assert (status.status, status.app_version) == ("PENDING", OLD)  # the new version did not recover it
+    assert (status.status, status.app_version) == ("PENDING", old_version)  # the new version did not recover it
 
     engine = StubEngine()
     cleaned: list[str] = []
@@ -121,5 +134,5 @@ def test_new_version_retires_the_run_and_frees_the_pr(
     w.wait_state(conn, fresh.run_id, "AWAITING_APPROVAL", None)
     fresh_status = DBOS.get_workflow_status(fresh.run_id)
     assert fresh_status is not None
-    assert fresh_status.app_version == NEW
+    assert fresh_status.app_version == new_version_name
     assert _writes(fake_url).count("commit") == 0  # nothing was ever pushed

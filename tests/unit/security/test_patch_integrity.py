@@ -68,8 +68,11 @@ def test_commenting_out_an_assertion_is_flagged() -> None:
 
 def test_rewriting_assertions_one_for_one_is_clean() -> None:
     base = {"test/a.js": b"t.is(a, 1)\nexpect(b).toBe(2)\n"}
-    patch = {"test/a.js": b"t.deepEqual(a, [1])\nexpect(b).toEqual(2)\n"}
+    patch = {"test/a.js": b"t.strictSame(a, 1)\nexpect(b).toEqual(2)\n"}
     assert codes(base, patch) == []
+    # The same count, but `a` is now expected to be [1], under a looser check: a changed expected value.
+    changed = {"test/a.js": b"t.deepEqual(a, [1])\nexpect(b).toEqual(2)\n"}
+    assert codes(base, changed) == [Reason.EXPECTED_VALUE_CHANGED]
 
 
 def test_new_suppression_comments_are_flagged() -> None:

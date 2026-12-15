@@ -17,7 +17,7 @@ def _pull(author: str = "dependabot[bot]", head_repo: str = REPO) -> dict[str, A
         "number": 7,
         "user": {"login": author},
         "head": {"sha": "h", "ref": "release", "repo": {"full_name": head_repo}},
-        "base": {"sha": "b"},
+        "base": {"sha": "b", "ref": "main"},
     }
 
 
@@ -60,3 +60,27 @@ def test_ddra_live_refuses_before_creating_a_run(
     monkeypatch.setattr(run_pr, "connect", no_db)
     with pytest.raises(SystemExit, match=why):
         run_pr.main([REPO, "7", "--database-url", "postgresql://unused/x"])
+
+
+@pytest.mark.parametrize(
+    ("pull", "code"),
+    [(_pull(), None), (_pull(head_repo="mallory/widget"), "fork_pr"), (_pull(author="mallory"), "not_a_bump_pr")],
+)
+def test_load_pr_step_carries_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, pull: dict[str, Any], code: str | None
+) -> None:
+    """R1-02(b): the durable run checks the same rule when it loads its PR (pr_workflow ends it on `refused`)."""
+    import inspect
+    from types import SimpleNamespace
+
+    from ddra.workflows import checkout_steps, runtime
+
+    run = SimpleNamespace(repo=REPO, pr_number=7, initial_head_sha="h")
+    monkeypatch.setattr(checkout_steps, "with_db", lambda url, block: run)
+    monkeypatch.setattr(
+        runtime,
+        "current",
+        lambda: SimpleNamespace(database_url="x", github=lambda repo: _GitHub(pull)),
+    )
+    loaded = inspect.unwrap(checkout_steps.load_pr_step)("r1")
+    assert loaded["refused"] == code

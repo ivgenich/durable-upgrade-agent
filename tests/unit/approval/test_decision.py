@@ -75,3 +75,32 @@ def test_reject_command_from_writer(world: World) -> None:
     world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")  # too late: first valid decides
     decision = decide(world, pid)
     assert (decision.kind, decision.by) == ("rejected", "alice")
+
+
+def _recheck(world: World, proposal_id: int) -> Decision:
+    return find_decision(
+        world.gh,
+        REPO,
+        1,
+        proposal_comment_id=proposal_id,
+        patch_sha256=PATCH_SHA,
+        expected_head=world.head,
+        last_wins=True,
+    )
+
+
+def test_the_recheck_sees_a_reject_after_the_approval(world: World) -> None:
+    """R1-03: the read just before the push lets a later reject stop it; the first read still stops at the approval."""
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    world.fake.add_comment(1, "/ddra reject", user="mona")
+    assert decide(world, pid).kind == "approved"
+    assert (_recheck(world, pid).kind, _recheck(world, pid).by) == ("rejected", "mona")
+
+
+def test_the_recheck_drops_an_approval_whose_writer_lost_access(world: World) -> None:
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    assert _recheck(world, pid).kind == "approved"
+    world.fake.set_role("mona", "read")
+    assert _recheck(world, pid).kind == "pending"

@@ -22,6 +22,8 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
    does not loop all day. "had to exit 5 times within 30 min" is the same stop for exits while running (a lost
    executor slot, or a database that stayed unreachable for 2 minutes inside a step). Fix the cause above, then
    run `uv run ddra-mac install`.
+   A run whose proposal post lost its database connection ends `FAILED database_unavailable` and posts no
+   hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
 
 Runs resume on their own once it is back. Nothing a run waits for is lost while it is down: the first poll
