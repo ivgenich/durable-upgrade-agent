@@ -1,6 +1,9 @@
 """The sandbox really contains repository code. Needs Docker; uses node:24-bookworm-slim."""
 
 import json
+import resource
+import sys
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -113,3 +116,22 @@ def test_total_writes_are_capped_without_touching_the_docker_disk(sandbox: tuple
     ok = checks.run_check(tree, run_id=run_id, check_no=8, image=image, command="cat index.js", work_bytes=cap)
     assert ok.passed, ok.output_tail
     assert "module.exports" in ok.output_tail
+
+
+def _peak_rss_mib() -> float:
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024  # macOS: bytes, Linux: KiB
+
+
+def test_output_flood_to_pid1_is_capped_on_the_host(sandbox: tuple[CanonicalTree, str, str]) -> None:
+    # R2-01: /proc/1/fd/1 is PID 1's pipe to `docker run`, past the check's own `> /tmp/ddra-out` redirect.
+    before = _peak_rss_mib()
+    start = time.monotonic()
+    result = _check(sandbox, "head -c 268435456 /dev/zero > /proc/1/fd/1; echo FLOOD_DONE", 9)
+    took = time.monotonic() - start
+    assert not result.passed, result.output_tail
+    assert "ddra: the container wrote more than" in result.output_tail
+    assert "FLOOD_DONE" not in result.output_tail
+    assert not result.timed_out
+    assert took < 10
+    assert _peak_rss_mib() - before < 64

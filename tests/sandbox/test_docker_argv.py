@@ -105,3 +105,8 @@ def test_run_removes_old_container_first_and_flags_timeouts(monkeypatch: pytest.
 def test_run_label_is_added_only_when_the_run_is_known() -> None:
     assert ("--label", "ddra.run=ddra:v1:acme/w:1:abc") in _pairs(run_argv(_spec(run_id="ddra:v1:acme/w:1:abc")))
     assert not any(a.startswith("ddra.run=") for a in run_argv(_spec()))
+
+
+def test_run_keeps_no_daemon_side_log() -> None:
+    # R2-01: with Linux's default json-file driver the daemon would store every byte a check prints on its disk.
+    assert ("--log-driver", "none") in _pairs(run_argv(_spec()))

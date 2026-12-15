@@ -24,11 +24,13 @@ dependency's `prepare`) can tamper, and the preflight refuses those before anyth
 import json
 import re
 import subprocess
+import uuid
 from collections.abc import Callable
 from typing import Any
 
+from ddra.sandbox.bounded_capture import capture
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, labels
+from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, labels, remove_quietly, resource_name
 from ddra.security.yarn_lock import YarnLockError, parse
 
 EXIT_LINK = 97
@@ -54,11 +56,30 @@ LINK_CHECK = (
 )
 
 
+READ_MANIFESTS_TIMEOUT_S = 600
+
+
+def _helper_argv(volume: str, run_id: str | None, name: str | None = None) -> list[str]:
+    """`docker run` of the helper image on the deps volume, read-only, with no daemon-side copy of the output."""
+    args = ["docker", "run", "--rm", "--log-driver", "none", *(["--name", name] if name else [])]
+    args += ["--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
+    return [
+        *args,
+        *labels(run_id),
+        "--cap-drop",
+        "ALL",
+        "--user",
+        SANDBOX_USER,
+        "-v",
+        f"{volume}:/deps:ro",
+        HELPER_IMAGE,
+    ]
+
+
 def read_record(volume: str, path: str, *, run_id: str | None = None) -> bytes | None:
-    """The file at repo/`path` in the deps volume, or None if there is none."""
+    """The file at repo/`path` in the deps volume, or None if there is none (`head -c` bounds what it prints)."""
     script = f'f=/deps/repo/{path}; if [ -f "$f" ]; then head -c {MAX_RECORD_BYTES} "$f"; else exit 3; fi'
-    args = ["docker", "run", "--rm", "--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
-    args += [*labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER, "-v", f"{volume}:/deps:ro", HELPER_IMAGE]
+    args = _helper_argv(volume, run_id)
     proc = subprocess.run([*args, "sh", "-c", script], capture_output=True, timeout=300, check=False)  # noqa: S603
     if proc.returncode == 3:
         return None
@@ -74,12 +95,24 @@ def read_installed(volume: str, *, run_id: str | None = None) -> dict[str, bytes
     find = "find . -path '*/node_modules/*' -name package.json -type f -print0"
     # pipefail: a folder find cannot read (install-time code can chmod one) fails the read instead of hiding it.
     script = f"set -o pipefail; cd /deps/repo && {find} | xargs -0 -r sh -c '{emit}' sh"
-    args = ["docker", "run", "--rm", "--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
-    args += [*labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER, "-v", f"{volume}:/deps:ro", HELPER_IMAGE]
-    proc = subprocess.run([*args, "sh", "-c", script], capture_output=True, timeout=600, check=False)  # noqa: S603
-    if proc.returncode != 0 or len(proc.stdout) > MAX_MANIFESTS_BYTES:
-        raise RuntimeError(f"reading the installed package.json files failed (rc {proc.returncode})")
-    parts = proc.stdout.split(b"\0")
+    # Read through a bounded capture: past MAX_MANIFESTS_BYTES the container is removed and the read fails, so a
+    # crafted install tree cannot make the host hold more than about that.
+    name = resource_name(run_id or volume, f"manifests-{uuid.uuid4().hex[:8]}")
+    got = capture(
+        [*_helper_argv(volume, run_id, name), "sh", "-c", script],
+        timeout_s=READ_MANIFESTS_TIMEOUT_S,
+        keep_bytes=MAX_MANIFESTS_BYTES,
+        max_bytes=MAX_MANIFESTS_BYTES,
+        on_overflow=lambda budget_s: remove_quietly(name, budget_s),
+    )
+    if got.timed_out:
+        remove_quietly(name, 15.0)
+    if got.returncode != 0 or got.timed_out or got.overflowed:
+        why = "timed out" if got.timed_out else f"over {MAX_MANIFESTS_BYTES} bytes" if got.overflowed else ""
+        raise RuntimeError(
+            f"reading the installed package.json files failed (rc {got.returncode}{' ' + why if why else ''})"
+        )
+    parts = got.stdout.split(b"\0")
     if parts[-1] != b"" or len(parts) % 2 != 1:
         raise RuntimeError("reading the installed package.json files: a file holds a NUL byte")
     return {parts[i].decode("utf-8", "surrogateescape"): parts[i + 1] for i in range(0, len(parts) - 1, 2)}
