@@ -1,4 +1,5 @@
-"""GitHub writes and waits: the proposal, the human decision, the exactly-once publish, CI and review."""
+"""GitHub writes and waits: the proposal, the human decision, the publish (at most one write per op key,
+reconciled against GitHub's state), CI and review."""
 
 import base64
 from pathlib import Path

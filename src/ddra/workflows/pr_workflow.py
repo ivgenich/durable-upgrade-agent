@@ -136,7 +136,8 @@ def _hand_over_due(posted: dict[str, Any], seen: dict[str, Any], result: dict[st
 
 
 def _hand_over(run_id: str, seen: dict[str, Any], result: dict[str, Any]) -> None:
-    """Post the hand-over comment, exactly once (ledger + marker). Never changes the ending itself."""
+    """Post the hand-over comment: at most one per run (ledger row + our marker on GitHub). Never changes the
+    ending itself."""
     try:
         for delay in (*durable_retry.OUTAGE_DELAYS_S, None):  # an unclear post is tried again after durable sleeps
             status = s.handover_comment_step(
