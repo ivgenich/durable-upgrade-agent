@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ddra.ecosystems.python import sandbox as py_sandbox
 from ddra.sandbox import checks
+from ddra.sandbox import python_sandbox as py_sandbox
 from ddra.sandbox.canonical_tree import CanonicalTree, sha256
 
 pytestmark = pytest.mark.docker

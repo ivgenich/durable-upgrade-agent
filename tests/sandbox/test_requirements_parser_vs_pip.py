@@ -11,8 +11,8 @@ import subprocess
 
 import pytest
 
-from ddra.ecosystems.python import images
 from ddra.ecosystems.python import requirements as reqs
+from ddra.sandbox import python_images
 
 pytestmark = pytest.mark.docker
 
@@ -96,7 +96,7 @@ print(json.dumps(out))
 
 
 def _pip(minor: str) -> list[dict[str, object]]:
-    image = images.ensure(minor)
+    image = python_images.ensure(minor)
     argv = ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", "10001"]
     argv += ["-e", "HOME=/tmp", "--tmpfs", "/tmp", "-w", "/tmp", image, "python3", "-I", "-c", PIP_SIDE]  # noqa: S108
     blobs = [base64.b64encode(b).decode() for b in [*TEXTS, *REFUSED]]

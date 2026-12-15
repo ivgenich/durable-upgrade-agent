@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python import sandbox as py_sandbox
 from ddra.ecosystems.python.layout import Layout, Refusal
 from ddra.sandbox import checks
+from ddra.sandbox import python_sandbox as py_sandbox
 from ddra.sandbox.canonical_tree import CanonicalTree
 
 pytestmark = pytest.mark.docker

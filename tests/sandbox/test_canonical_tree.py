@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from ddra.core.path_policy import PolicyError
 from ddra.sandbox.canonical_tree import CanonicalTree, StaleEditError, sha256
-from ddra.sandbox.path_policy import PolicyError
 from ddra.sandbox.volumes import tree_tar
 
 

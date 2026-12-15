@@ -2,7 +2,7 @@
 
 Only for our own fixtures under benchmarks/synthetic/python: the library under test is vendored (vendor/, put on
 sys.path by the case's own `[tool.pytest.ini_options] pythonpath`), nothing is installed, and pytest is this
-repository's own. Real projects never run on the host: they run in the sandbox (ecosystems.python.sandbox).
+repository's own. Real projects never run on the host: they run in the sandbox (sandbox.python_sandbox).
 """
 
 import os

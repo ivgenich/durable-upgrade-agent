@@ -221,7 +221,7 @@ def validate(case: RealCase, *, work: Path) -> Validation:
 
 def lock_findings(case: RealCase, base: Path) -> list[str]:
     """The preflight's lock findings on this case's base -> head (what the service would say before any install)."""
-    from ddra.ecosystems.python import checks as py_checks
+    from ddra.security import python_checks as py_checks
 
     layout = dispatch.classify_dir(base)
     found, _ = py_checks.preflight(base, case.repo_dir, layout)

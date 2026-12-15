@@ -59,7 +59,11 @@ class Settings(BaseSettings):
     # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists DDRA_REPOS itself every
     # DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
     ingest: Ingest = "webhook"
-    repos: str = ""  # comma list of owner/name, read in poll mode
+    repos: str = ""  # comma list of owner/name, read in poll mode, and in webhook mode for the catch-up below
+    # Webhook mode: every this many seconds (and once at start), list DDRA_REPOS as poll mode does, so a
+    # run-starting delivery that was lost (service, tunnel or database down) still starts its run. 0: off. Needs
+    # DDRA_REPOS; without it there is no catch-up (app/main.py logs it at start).
+    webhook_catch_up_s: float = Field(default=900.0, ge=0)
     poll_s: float = Field(default=180.0, ge=10)
     # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
     # ran against this database (app/poller.py). A PR that already has a run is still followed.
@@ -85,6 +89,13 @@ class Settings(BaseSettings):
         for name in (r.strip() for r in value.split(",")):
             if name and (name.count("/") != 1 or name.startswith("/") or name.endswith("/")):
                 raise ValueError(f"DDRA_REPOS entries must be owner/name, not {name!r}")
+        return value
+
+    @field_validator("webhook_catch_up_s")
+    @classmethod
+    def _catch_up_is_off_or_slow(cls, value: float) -> float:
+        if 0 < value < 60:
+            raise ValueError("DDRA_WEBHOOK_CATCH_UP_S must be 0 (off) or at least 60 seconds")
         return value
 
     @field_validator(

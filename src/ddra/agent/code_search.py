@@ -11,8 +11,8 @@ import time
 
 import re2
 
+from ddra.core.path_policy import PolicyError
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.sandbox.path_policy import PolicyError
 
 MAX_PATTERN_LEN = 200
 MAX_SEARCH_HITS = 50

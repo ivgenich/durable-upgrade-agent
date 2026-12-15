@@ -1,6 +1,6 @@
 """What a sandbox install or check returns, and the limits both ecosystems share.
 
-Its own module so the Python installer (ecosystems/python/sandbox.py) can use them without importing
+Its own module so the Python installer (sandbox/python_sandbox.py) can use them without importing
 sandbox/checks.py, which dispatches to it: no import cycle between the two.
 """
 

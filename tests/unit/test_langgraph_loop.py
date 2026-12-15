@@ -13,7 +13,7 @@ from ddra.agent.budget import Budget
 from ddra.agent.langgraph_loop import run_round_langgraph
 from ddra.agent.loop import LoopResult, run_round
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
-from ddra.agent.provider import Turn, Usage
+from ddra.agent.provider import TIMEOUT_TEXT, Turn, Usage
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.checks import CheckResult
 
@@ -28,6 +28,7 @@ REPAIR = [
     tool_turn(("run_tests", {})),
     final_turn("Switched safeLoad to load."),
 ]
+TIMEOUT = Turn("other", [{"type": "text", "text": TIMEOUT_TEXT}], text=TIMEOUT_TEXT, usage=Usage(0, 5), model="mock")
 PAUSE = Turn("pause_turn", [{"type": "text", "text": "..."}], usage=Usage(7, 3), model="mock")
 
 # name -> (script, Budget overrides)
@@ -42,6 +43,8 @@ SCENARIOS: dict[str, tuple[list[Turn], dict[str, Any]]] = {
     "max_tokens": ([Turn("max_tokens", [{"type": "text", "text": "cut"}], text="cut")], {}),
     "other_stop": ([Turn("other", [])], {}),
     "pause_turn": ([PAUSE, tool_turn(FIX), final_turn("done")], {}),
+    "one_timeout_then_retry": ([TIMEOUT, tool_turn(FIX), final_turn("done")], {}),
+    "second_timeout_ends": ([TIMEOUT, tool_turn(FIX), TIMEOUT, final_turn("not reached")], {}),
     "unknown_tool_and_bad_args": ([tool_turn(("rm_rf", {}), ("read_file", {"path": 3})), final_turn("x")], {}),
 }
 
@@ -111,6 +114,8 @@ def test_both_loops_agree(name: str) -> None:
         ("max_tool_calls_mid_batch", "budget", 1, False, []),
         ("ends_with_no_patch", "done", 2, False, []),
         ("pause_turn", "done", 3, True, []),
+        ("one_timeout_then_retry", "done", 3, True, []),
+        ("second_timeout_ends", "error", 3, True, []),
     ],
 )
 def test_langgraph_loop_outcomes(name: str, outcome: str, llm_calls: int, patched: bool, refused: list[str]) -> None:

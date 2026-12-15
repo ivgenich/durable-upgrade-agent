@@ -21,10 +21,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
+from ddra.core.reasons import Reason
 from ddra.ecosystems.python import repo_config
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.images import DEFAULT_PYTHON, PYTHON_IMAGES, SUPPORTED
-from ddra.security.reasons import Reason
 
 UV_LOCK = "uv.lock"
 PYPROJECT = "pyproject.toml"

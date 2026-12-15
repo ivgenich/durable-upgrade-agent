@@ -1,8 +1,14 @@
-"""R4-15: no import cycle between modules, and the gates and sandbox do not import the approval package (the
-diff and hidden-character helpers they share live in ddra.core). Read from the source with ast: nothing is imported.
+"""R4-15: no import cycle between modules, the gates and sandbox do not import the approval package (the diff and
+hidden-character helpers they share live in ddra.core), and the packages that used to import each other in a ring
+are layered: core < verification < ecosystems < security < sandbox. A module may import its own package or one
+below it, never one above, so the ring between sandbox, security and ecosystems cannot come back. Read from the
+source with ast (function-level imports included): nothing is imported.
 
-The package-level ring (sandbox, security and ecosystems import each other) is still there: each ecosystem plugs
-into the sandbox and the gates, and they dispatch back to it. Only module cycles are refused here."""
+What each layer holds: ecosystems knows what a repository is (layout, paths, requirements, the image names);
+security holds every gate, npm and Python (security.python_checks); sandbox runs things (Docker, the installers, the
+Python sandbox in sandbox.python_sandbox) and dispatches on the ecosystem. One import upward is allowed: the
+re-export ddra.ecosystems.python.checks, kept for workflows/checkout_steps.py until that line names
+security.python_checks."""
 
 import ast
 from pathlib import Path
@@ -83,3 +89,57 @@ def test_gates_and_sandbox_do_not_import_the_approval_package() -> None:
         if t.startswith("ddra.approval")
     )
     assert found == []
+
+
+LAYERS = ("core", "verification", "ecosystems", "security", "sandbox")  # lowest first
+ALLOWED_UPWARD = {("ddra.ecosystems.python.checks", "ddra.security.python_checks")}
+
+
+def _package(module: str) -> str | None:
+    parts = module.split(".")
+    return parts[1] if len(parts) > 1 else None
+
+
+def _upward(graph: dict[str, set[str]]) -> list[tuple[str, str]]:
+    rank = {p: i for i, p in enumerate(LAYERS)}
+    found = []
+    for m, ts in graph.items():
+        src = _package(m)
+        if src not in rank:
+            continue
+        for t in ts:
+            dst = _package(t)
+            if dst in rank and rank[dst] > rank[src] and (m, t) not in ALLOWED_UPWARD:
+                found.append((m, t))
+    return sorted(found)
+
+
+def test_the_layered_packages_import_only_downward() -> None:
+    assert _upward(_graph()) == []
+
+
+def test_the_check_finds_an_upward_import() -> None:
+    graph = {"ddra.ecosystems.dispatch": {"ddra.sandbox.path_policy"}, "ddra.sandbox.checks": {"ddra.ecosystems"}}
+    assert _upward(graph) == [("ddra.ecosystems.dispatch", "ddra.sandbox.path_policy")]
+
+
+def test_no_ring_between_sandbox_security_and_ecosystems() -> None:
+    """The three packages as nodes; the one allowed re-export left out. No strongly connected group remains."""
+    ring = {"sandbox", "security", "ecosystems"}
+    packages: dict[str, set[str]] = {p: set() for p in ring}
+    for m, ts in _graph().items():
+        src = _package(m)
+        for t in ts:
+            dst = _package(t)
+            if src in ring and dst in ring and src != dst and (m, t) not in ALLOWED_UPWARD:
+                packages[src].add(dst)
+    assert _cycles({f"ddra.{p}": {f"ddra.{d}" for d in ds} for p, ds in packages.items()}) == []
+
+
+def test_the_allowed_upward_import_is_only_a_re_export() -> None:
+    """The exception stays a pass-through: the module defines nothing of its own."""
+    shim = SRC / "ddra" / "ecosystems" / "python" / "checks.py"
+    if not shim.exists():
+        return
+    body = [n for n in ast.parse(shim.read_text()).body if not isinstance(n, ast.Expr)]
+    assert all(isinstance(n, (ast.ImportFrom, ast.Assign)) for n in body)

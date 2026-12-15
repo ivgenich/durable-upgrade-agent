@@ -18,10 +18,10 @@ from ddra.agent.pricing import PriceTable
 from ddra.agent.prompt import task_message
 from ddra.agent.provider import Turn, Usage
 from ddra.bench.cases import Case
+from ddra.core.path_policy import PolicyError
 from ddra.ecosystems import dispatch
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.sandbox.path_policy import PolicyError
 
 
 @dataclass

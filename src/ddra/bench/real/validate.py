@@ -19,11 +19,11 @@ from pathlib import Path
 
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
+from ddra.core.path_policy import PolicyError
 from ddra.sandbox import check_limits, checks, installers
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.sandbox.docker_runner import docker, slugify
-from ddra.sandbox.path_policy import PolicyError
 
 PULL_TIMEOUT_S = 1800
 INSTALL_ATTEMPTS = 2  # an install the egress proxy refused as "busy" is retried once (see _proxy_busy)

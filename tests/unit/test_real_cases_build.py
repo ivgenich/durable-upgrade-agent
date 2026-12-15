@@ -20,7 +20,7 @@ from ddra.bench.real.manifest import Entry, load_manifest
 from ddra.bench.real.scope import problems
 from ddra.bench.real.suite import check_entry
 from ddra.core.images import NODE_IMAGE
-from ddra.sandbox.path_policy import PolicyError
+from ddra.core.path_policy import PolicyError
 
 SUITE = Path(__file__).resolve().parents[2] / "benchmarks" / "real"
 IMAGE = "node:18-bullseye@sha256:" + "0" * 64
