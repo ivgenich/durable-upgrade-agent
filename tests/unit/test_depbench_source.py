@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import tarfile
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,34 @@ def test_an_oversized_download_is_refused(tmp_path: Path) -> None:
 def test_a_plain_http_url_is_refused() -> None:
     with pytest.raises(ArchiveError, match="non-https"):
         depbench_source._open_url("http://example.com/a.tar.gz")
+
+
+class _Redirected(io.BytesIO):
+    def __init__(self, body: bytes, final_url: str) -> None:
+        super().__init__(body)
+        self.final_url = final_url
+
+    def geturl(self) -> str:
+        return self.final_url
+
+
+def test_a_download_that_ends_on_a_non_https_url_is_refused(tmp_path: Path) -> None:
+    def opener(_url: str) -> _Redirected:
+        return _Redirected(b"data", "http://cdn.example/a.tar.gz")
+
+    with pytest.raises(ArchiveError, match="non-https"):
+        depbench_source.download("https://x/y", tmp_path / "d.tar.gz", opener)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_redirect_to_a_non_https_url_is_not_followed() -> None:
+    handler = depbench_source._HttpsOnlyRedirects()
+    req = urllib.request.Request("https://huggingface.co/x")
+    with pytest.raises(ArchiveError, match="non-https"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://cdn.example/x")
+    followed = handler.redirect_request(req, None, 302, "Found", {}, "https://cdn.example/x")
+    assert followed is not None
+    assert followed.full_url == "https://cdn.example/x"
 
 
 def test_both_manifests_pin_the_same_source_as_the_code() -> None:

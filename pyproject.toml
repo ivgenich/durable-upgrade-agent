@@ -35,7 +35,7 @@ module-name = "ddra"
 [tool.ruff]
 line-length = 120
 target-version = "py314"
-extend-exclude = ["spike", ".claude", "benchmarks"]  # benchmarks: case fixtures (data, some deliberately bad code)
+extend-exclude = ["spike", ".claude", "benchmarks", "docs/reviews"]  # benchmarks: case fixtures; docs/reviews: kept as written
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "RET", "PTH"]

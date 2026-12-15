@@ -203,8 +203,8 @@ not a patch file (`results/real-reference-run3/NOTICE.md` lists every project, c
 The committed records hold no upstream files. For each file a patch wrote, a real-suite record keeps the path,
 sha256 and size, plus the project, the commit and the licence (`third_party`). The human fix is named by the
 sha256 of DepBench's `solution/code.patch`. A model's patch is our own output, so a paid run keeps it as a unified
-diff (`patch_diff`), with 3 lines of upstream context around each change. Scores read none of this, so they did not
-change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
+diff (`patch_diff`). Its upstream text is the 3 context lines around each change and the lines it removes.
+Scores read none of this, so they did not change when the records were rewritten (`src/ddra/bench/fingerprint.py`). A unit test in CI fails if a committed
 record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
 history still hold the full files of run 1.
 

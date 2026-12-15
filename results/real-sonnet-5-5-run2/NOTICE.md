@@ -4,8 +4,8 @@ This run (real-sonnet-5-5-run2) is `claude-sonnet-5-5` on all real cases: DepBen
 Third-party content is referenced by hash: each record's `third_party` names the files the model's patch wrote (path,
 sha256, size), the project, the commit and the licence. For a DepBench case the commit is the one DepBench pins; for
 a mined case it is the human fix commit on the PR branch, as in the reference run. Where the last column says yes, the
-record also keeps the model's own edits as a unified diff (`patch_diff`); its context lines (3 around each change) are
-the only upstream text kept.
+record also keeps the model's own edits as a unified diff (`patch_diff`); its context lines (3 around each change) and
+removed lines are the only upstream text kept.
 Where it says no, the record keeps hashes only (no patch, a diff too large under `bench.fingerprint.keepable`, or the
 AGPL-3.0 case by choice). The files remain under their own licences and copyright (each project's LICENSE file at
 that commit holds the full notice). Same case list as `results/real-reference-run3/NOTICE.md`.

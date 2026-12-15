@@ -11,7 +11,7 @@ import tarfile
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from ddra.core.paths import work_dir
 
@@ -60,10 +60,25 @@ def verify_archive(path: Path, expected: str) -> None:
         raise ArchiveError(f"{path}: sha256 {got} does not match the manifest's archive_sha256 {expected}")
 
 
-def _open_url(url: str) -> BinaryIO:
+def _require_https(url: str) -> None:
     if not url.startswith("https://"):
         raise ArchiveError(f"refusing a non-https URL: {url}")
-    response: BinaryIO = urllib.request.urlopen(url, timeout=60)  # noqa: S310 - https only, checked above
+
+
+class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to another https URL (Hugging Face redirects the download to its CDN)."""
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_url(url: str) -> BinaryIO:
+    _require_https(url)
+    opener = urllib.request.build_opener(_HttpsOnlyRedirects)
+    response: BinaryIO = opener.open(url, timeout=60)
     return response
 
 
@@ -74,6 +89,9 @@ def download(url: str, dest: Path, opener: Opener = _open_url, max_bytes: int = 
     size = 0
     try:
         with opener(url) as src, part.open("wb") as out:
+            final = getattr(src, "geturl", None)
+            if callable(final):
+                _require_https(str(final()))  # where any redirects ended
             while chunk := src.read(_CHUNK):
                 size += len(chunk)
                 if size > max_bytes:
