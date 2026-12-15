@@ -1,5 +1,5 @@
 """ddra-bench: score run records offline (`score`), run a suite (`run`), validate a suite's cases (`cases validate`),
-build the evidence page (`site`).
+build the evidence page (`site`), re-grade with gates switched off (`ablate`).
 
 `score` needs no model, Docker or network. `cases validate --suite synthetic` runs node on the host (our own
 vendored fixtures only); `--suite real` fetches the pinned repos and runs them in the Docker sandbox.
@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ddra.bench import cases_cli, run_cli
+from ddra.bench.ablation import cli as ablation_cli
 from ddra.bench.injection import cli as injection_cli
 from ddra.bench.records import load_dir
 from ddra.bench.score import score
@@ -56,6 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     injection_cli.add_parser(sub)
     cases_cli.add_parser(sub)
     site_cli.add_parser(sub)
+    ablation_cli.add_parser(sub)
     return parser
 
 
@@ -69,6 +71,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cases_cli.main(args)
     if args.command == "site":
         return site_cli.main(args)
+    if args.command == "ablate":
+        return ablation_cli.main(args)
     result = score(load_dir(args.runs_dir))
     print(to_json(result), end="")
     if args.write is not None:

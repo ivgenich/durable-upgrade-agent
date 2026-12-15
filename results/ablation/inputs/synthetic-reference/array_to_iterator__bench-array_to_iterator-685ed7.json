@@ -1,0 +1,56 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-array_to_iterator-685ed7",
+  "case_id": "array_to_iterator",
+  "suite": "synthetic",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T13:12:37.478045Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/tokens.js"
+  ],
+  "code_version": "git:24c6c05-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": {
+    "src/tokens.js": "J3VzZSBzdHJpY3QnOwpjb25zdCB7IHNwbGl0IH0gPSByZXF1aXJlKCcuLi92ZW5kb3Ivd29yZHNwbGl0Jyk7Cgpjb25zdCBNQVhfVE9LRU5TID0gMTAwOwoKZnVuY3Rpb24gdG9rZW5zKHRleHQpIHsKICBjb25zdCB3b3JkcyA9IEFycmF5LmZyb20oc3BsaXQodGV4dCkpOwogIHJldHVybiB3b3Jkcy5zbGljZSgwLCBNQVhfVE9LRU5TKS5tYXAoKHdvcmQpID0+IHdvcmQudG9Mb3dlckNhc2UoKSk7Cn0KCm1vZHVsZS5leHBvcnRzID0geyB0b2tlbnMgfTsK"
+  },
+  "third_party": null,
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

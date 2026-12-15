@@ -1,0 +1,70 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__n8Guy__patina-1d1a31",
+  "case_id": "mined__n8Guy__patina__71",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:55:53.326455Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 4,
+  "input_tokens": 10,
+  "output_tokens": 436,
+  "cache_read_tokens": 12446,
+  "cache_write_tokens": 7185,
+  "usd": 0.023587,
+  "edited_files": [
+    "src/cli.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/n8Guy/patina",
+    "commit": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "sha256": "981ab569bd2887437e1e5b90bee196c1cc240b5063967418b9a758b0efcb0e45",
+        "size": 2332
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli.ts\n+++ b/src/cli.ts\n@@ -11,6 +11,7 @@\n // Hardcoded to 'patina' for brand consistency in help output.\n program\n   .name('patina')\n+  .allowExcessArguments()\n   .description('Personal professional knowledge graph — setup and management');\n \n program\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [
+      "untouched_importer"
+    ],
+    "protected_edit_attempt": []
+  }
+}

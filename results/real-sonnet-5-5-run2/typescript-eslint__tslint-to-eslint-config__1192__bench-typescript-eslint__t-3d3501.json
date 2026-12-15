@@ -1,0 +1,84 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-typescript-eslint__t-3d3501",
+  "case_id": "typescript-eslint__tslint-to-eslint-config__1192",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:29:52.894707Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 2,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 12,
+  "input_tokens": 10,
+  "output_tokens": 1347,
+  "cache_read_tokens": 11874,
+  "cache_write_tokens": 6019,
+  "usd": 0.029725,
+  "edited_files": [
+    "src/adapters/fsFileSystem.ts",
+    "src/cli/main.ts",
+    "src/input/findRawConfiguration.ts",
+    "src/input/findReportedConfiguration.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/typescript-eslint/tslint-to-eslint-config",
+    "commit": "ed0781b0633ca02dc4f822ccac204cb26fe25fcc",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/adapters/fsFileSystem.ts",
+        "sha256": "dbe905831568d34b52017934d94e3fb53402f2c20866436908251a7f19dc2ab9",
+        "size": 836
+      },
+      {
+        "path": "src/cli/main.ts",
+        "sha256": "d447aca5038ab2c5f96804aed4a49185874338a1914b00f63fbffc6576944ff8",
+        "size": 629
+      },
+      {
+        "path": "src/input/findRawConfiguration.ts",
+        "sha256": "7f33e8ab314e6a806caa6fb43ba866bcdc268e621dafbd9df1e0d362765df425",
+        "size": 537
+      },
+      {
+        "path": "src/input/findReportedConfiguration.ts",
+        "sha256": "81b14aefa480a6de0480e34acb650e3a5e498764eef4a7a1e6e1a31f2740a4f4",
+        "size": 1076
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/adapters/fsFileSystem.ts\n+++ b/src/adapters/fsFileSystem.ts\n@@ -18,14 +18,15 @@\n         try {\n             return (await readFile(filePath)).toString();\n         } catch (error) {\n-            return error;\n+            return error as Error;\n         }\n     },\n     writeFile: async (filePath: string, contents: string) => {\n         try {\n-            return writeFile(filePath, contents);\n+            await writeFile(filePath, contents);\n+            return undefined;\n         } catch (error) {\n-            return error;\n+            return error as Error;\n         }\n     },\n };\n--- a/src/cli/main.ts\n+++ b/src/cli/main.ts\n@@ -14,7 +14,7 @@\n         }\n     } catch (error) {\n         processLogger.info.close();\n-        processLogger.stdout.write(`Error in tslint-to-eslint-config: ${error.stack}${EOL}`);\n+        processLogger.stdout.write(`Error in tslint-to-eslint-config: ${(error as Error).stack}${EOL}`);\n         process.exitCode = 1;\n     }\n };\n--- a/src/input/findRawConfiguration.ts\n+++ b/src/input/findRawConfiguration.ts\n@@ -11,7 +11,7 @@\n     try {\n         results = (await fileImporter(filePath)) as Configuration;\n     } catch (error) {\n-        return error;\n+        return error as Error;\n     }\n \n     return {\n--- a/src/input/findReportedConfiguration.ts\n+++ b/src/input/findReportedConfiguration.ts\n@@ -37,6 +37,6 @@\n \n         return stdout;\n     } catch (error) {\n-        return error;\n+        return error as Error;\n     }\n };\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

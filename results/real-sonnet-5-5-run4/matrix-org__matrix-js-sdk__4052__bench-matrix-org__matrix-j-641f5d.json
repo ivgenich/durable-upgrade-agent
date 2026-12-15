@@ -1,0 +1,78 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-matrix-org__matrix-j-641f5d",
+  "case_id": "matrix-org__matrix-js-sdk__4052",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:40:35.779671Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 5,
+  "input_tokens": 8,
+  "output_tokens": 615,
+  "cache_read_tokens": 8811,
+  "cache_write_tokens": 6872,
+  "usd": 0.024227,
+  "edited_files": [
+    "spec/unit/oidc/authorize.spec.ts",
+    "spec/unit/oidc/validate.spec.ts",
+    "src/oidc/validate.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/matrix-org/matrix-js-sdk",
+    "commit": "42dc498359a161b0d26f88f2fb2c11dac0538c70",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "spec/unit/oidc/authorize.spec.ts",
+        "sha256": "24ddc2df94ceb5661f812c9663c761cf64880d74363b2b7de5b0d9193658f6c9",
+        "size": 16232
+      },
+      {
+        "path": "spec/unit/oidc/validate.spec.ts",
+        "sha256": "741a6287e7fcb13771ab7a119a3e548c110ea0c6c59369031bbc7c1a7a1cffb7",
+        "size": 10910
+      },
+      {
+        "path": "src/oidc/validate.ts",
+        "sha256": "64e5b771c818d34af7a46d4b1e7a4f2843da6eb99f14115360a808b457bda97f",
+        "size": 11087
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/spec/unit/oidc/authorize.spec.ts\n+++ b/spec/unit/oidc/authorize.spec.ts\n@@ -20,7 +20,7 @@\n \n import fetchMock from \"fetch-mock-jest\";\n import { mocked } from \"jest-mock\";\n-import jwtDecode from \"jwt-decode\";\n+import { jwtDecode } from \"jwt-decode\";\n \n import { Method } from \"../../../src\";\n import * as crypto from \"../../../src/crypto/crypto\";\n--- a/spec/unit/oidc/validate.spec.ts\n+++ b/spec/unit/oidc/validate.spec.ts\n@@ -15,7 +15,7 @@\n */\n \n import { mocked } from \"jest-mock\";\n-import jwtDecode from \"jwt-decode\";\n+import { jwtDecode } from \"jwt-decode\";\n \n import { M_AUTHENTICATION } from \"../../../src\";\n import { logger } from \"../../../src/logger\";\n--- a/src/oidc/validate.ts\n+++ b/src/oidc/validate.ts\n@@ -14,7 +14,7 @@\n limitations under the License.\n */\n \n-import jwtDecode from \"jwt-decode\";\n+import { jwtDecode } from \"jwt-decode\";\n import { OidcMetadata, SigninResponse } from \"oidc-client-ts\";\n \n import { IDelegatedAuthConfig } from \"../client\";\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

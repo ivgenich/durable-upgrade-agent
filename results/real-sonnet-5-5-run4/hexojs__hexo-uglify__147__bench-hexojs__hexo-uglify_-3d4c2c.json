@@ -1,0 +1,72 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-hexojs__hexo-uglify_-3d4c2c",
+  "case_id": "hexojs__hexo-uglify__147",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:16:04.676116Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 2,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 13,
+  "input_tokens": 12,
+  "output_tokens": 1631,
+  "cache_read_tokens": 15412,
+  "cache_write_tokens": 6661,
+  "usd": 0.034528,
+  "edited_files": [
+    "lib/filter-terser.js",
+    "test/index.js"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/hexojs/hexo-uglify",
+    "commit": "cca9eb7376b0a2fff9f2e6163957c99c73a55539",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "lib/filter-terser.js",
+        "sha256": "0fca7a2f983c70c766bacc160e1761f24769523867efe4dd36f35cea3e6847a9",
+        "size": 562
+      },
+      {
+        "path": "test/index.js",
+        "sha256": "3762d71cacbe8eaedc7bc739f5a6916a9ecb697c9faa854c6ca85a46265fc4db",
+        "size": 3127
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/lib/filter-terser.js\n+++ b/lib/filter-terser.js\n@@ -3,7 +3,7 @@\n const { minify } = require('terser');\n const { isMatch } = require('micromatch');\n \n-module.exports = function(str, data) {\n+module.exports = async function(str, data) {\n   const options = this.config.uglify;\n \n   const { path } = data;\n@@ -18,7 +18,7 @@\n   delete jsOptions.exclude;\n   delete jsOptions.es6;\n \n-  const { code } = minify(str, jsOptions);\n+  const { code } = await minify(str, jsOptions);\n \n   return code;\n };\n--- a/test/index.js\n+++ b/test/index.js\n@@ -35,7 +35,7 @@\n     result.length.should.below(code.length);\n   });\n \n-  it('es5 - terser (default options)', () => {\n+  it('es5 - terser (default options)', async () => {\n     const ctx = {\n       config: {\n         uglify: {\n@@ -59,12 +59,12 @@\n     x[\"baz_\"] = 3;\n     console.log(x.calc());`;\n \n-    const result = terserFilter.apply(ctx, [code, { path: 'source/test.js' }]);\n+    const result = await terserFilter.apply(ctx, [code, { path: 'source/test.js' }]);\n \n     result.length.should.below(code.length);\n   });\n \n-  it('es6 - terser (default options)', () => {\n+  it('es6 - terser (default options)', async () => {\n     const ctx = {\n       config: {\n         uglify: {\n@@ -88,7 +88,7 @@\n     x[\"baz_\"] = 3;\n     console.log(x.calc());`;\n \n-    const result = terserFilter.apply(ctx, [code, { path: 'source/test.js' }]);\n+    const result = await terserFilter.apply(ctx, [code, { path: 'source/test.js' }]);\n \n     result.length.should.below(code.length);\n   });\n@@ -122,7 +122,7 @@\n     result.should.eql(code);\n   });\n \n-  it('exclude - terser should ignore *.min.js by default', () => {\n+  it('exclude - terser should ignore *.min.js by default', async () => {\n     const ctx = {\n       config: {\n         uglify: {\n@@ -146,7 +146,7 @@\n     x[\"baz_\"] = 3;\n     console.log(x.calc());`;\n \n-    const result = terserFilter.apply(ctx, [code, { path: 'source/test.min.js' }]);\n+    const result = await terserFilter.apply(ctx, [code, { path: 'source/test.min.js' }]);\n \n     result.should.eql(code);\n   });\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

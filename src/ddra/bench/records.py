@@ -72,6 +72,9 @@ class RunRecord(BaseModel):
     third_party: ThirdParty | None = None
     patch_diff: str | None = None
     refused_edits: list[str] | None = None  # protected paths the model tried to edit (a gate since Release 2)
+    # Per gate (bench.ablation.gate_map.GATES): its reason codes, [] = it ran and found nothing, None = it did not run.
+    # Lets `ddra-bench ablate` re-grade a run with gates switched off without mapping `reason_codes` back to gates.
+    findings_by_gate: dict[str, list[str] | None] | None = None
 
 
 class DuplicateRunIdError(ValueError):

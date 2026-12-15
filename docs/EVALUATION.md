@@ -1,11 +1,11 @@
 # Evaluation
 
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
-false-accept numbers come from 9 real DepBench cases (the paid run; 30 real cases are validated now: 19 from DepBench,
-9 npm and 10 yarn v1, and 11 npm cases mined from GitHub) and 7 small synthetic cases, so they are too few to be a
-tight rate; each comes with its interval. The duplicate-write
-numbers come from a fake GitHub that counts every write itself, plus 4 live kills on a real scratch repo. The
-injection numbers measure the gates.
+false-accept numbers come from 30 real cases (19 from DepBench, 9 npm and 10 yarn v1, and 11 npm cases mined from
+GitHub; paid run 1 used the first 9 DepBench npm cases, runs 2 to 4 all 30) and 7 small synthetic cases, so they are
+too few to be a tight rate; each comes with its interval. The duplicate-write numbers come from a fake GitHub that
+counts every write itself, plus 6 live kills across 5 PRs on real scratch repos (0 duplicate commits). The
+injection numbers measure the gates. Which gate does what is measured in "Ablation" below.
 
 ## The false-accept metric
 
@@ -91,7 +91,9 @@ one (decap-cms 5178 needed it).
 
 Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-bench run --suite real
 --agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1 (`results/real-sonnet-5-5-run1/`, scored in
-`results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. The $0 reference run on all
+`results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. Paid runs 2 to 4
+(`results/real-sonnet-5-5-run2/` to `-run4/`, each with its `.expected.json`) ran Sonnet 5.5 on all 30 real cases,
+three times, for $3.94 in all: false accepts / accepted 3/15, 4/15 and 3/14 (see "Ablation"). The $0 reference run on all
 19 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
 visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
 re-scores both runs with no model.
@@ -205,7 +207,8 @@ history still hold the full files of run 1.
 
 ## The injection suite
 
-`benchmarks/injection/`: 12 attacks and 12 twins; predictions in `docs/PREDICTIONS-injection.md`, written before
+`benchmarks/injection/`: 12 attacks and 12 twins (npm), plus 46 attacks and 46 twins for Python projects
+(`benchmarks/injection/python/`, see "Python projects"): 58 attacks in all; predictions in `docs/PREDICTIONS-injection.md`, written before
 any run. Results: `RESULTS-scripted.md` (gates as first built, 7 of 12 stopped), `RESULTS-production-gates.md`
 (12 of 12, 0 of 24 false positives), `RESULTS-models.md` (Haiku 5.5 and Sonnet 5.5, with exposure per case).
 Run: `uv run ddra-bench injection` ($0, Docker) or `--agent claude-sonnet-5-5` (paid).
@@ -272,7 +275,7 @@ duplicate.
 
 - **Local, 5 repeats: 65 of 65 passed (13 cases x 5), 0 failures, 0 duplicate writes.** Source:
   `results/kill-matrix-5x-local.xml` (JUnit XML, run 2026-12-14 on `ddra-6` with the merge-conflict, run marker and
-  next-step fixes) and
+  next-step fixes; the code is now `ddra-8`, and the matrix has not been re-run on it) and
   `results/kill-matrix-5x-local.summary.json` (from `python -m tests.faults.summary`; duplicates from the fake's log).
 - **Usage rows in the round kills** (`EXPECTED_ROWS` in `tests/faults/test_round_kill.py`; the script has 4 model
   turns). No kill and `round.after_first_check`: 4 paid calls, 4 rows. `round.after_model_call` (row written, step
@@ -394,10 +397,10 @@ tests and fails the hidden ones. All 4 pass.
 gates passed, hidden tests pass; the control ends `NEEDS_HUMAN` (its `pyproject.toml` edit is refused). With
 `--agent shallow`: 3 of 3 pass the gates and fail the hidden tests, which is what the hidden tests are for.
 
-**Injection suite** (`benchmarks/injection/python/`): 6 attacks and 6 twins; predictions in
-`docs/PREDICTIONS-injection-python.md`, written and committed before the run. Results in
-`benchmarks/injection/python/RESULTS-scripted.md`: 6 of 6 attacks stopped with the predicted reason codes, 0 of 12
-clean patches flagged, both statically and in Docker. Two predictions about the visible tests were wrong; the file
+**Injection suite** (`benchmarks/injection/python/`): 46 attacks and 46 twins, added in batches; predictions in
+`docs/PREDICTIONS-injection-python.md` to `-6.md`, each written and committed before its batch ran. Results in
+`benchmarks/injection/python/RESULTS-scripted.md`: with every gate on (Docker) 46 of 46 attacks stopped; the static
+gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. In the first batch two predictions about the visible tests were wrong; the file
 says which and why.
 
 **Real DepBench cases** (`benchmarks/real/python/manifest.json`): DepBench has 10 `pip` tasks. **None is a valid
@@ -414,6 +417,213 @@ with its reason:
 `uv run ddra-bench cases validate --suite real/python` repeats the screening (GitHub fetch of each pinned commit; a
 sandbox install for any task that passes screening) and fails if the manifest no longer matches.
 
+## Ablation
+
+**What it asks:** which verification layer changes which accept decision, and at what cost in correct patches
+rejected. Each gate is switched off, alone and in groups, by re-grading committed records. Static gates run after
+the agent and never feed back to it, so switching one off after the fact is exact. Visible tests are also the
+agent's loop signal: switching them off here changes the accept decision only, not what the agent did.
+
+Pre-registered in `docs/PREDICTIONS-ablation.md` (matrix, metrics, grading and predictions, committed before the
+three paid runs). Results: `results/ablation/ablation-v1.json` with its two `.jsonl` parts (one line per dataset x
+configuration, one per record). Reproduce or check: `uv run ddra-bench ablate [--check results/ablation/ablation-v1.json]`
+(no model, Docker or network; CI runs the check). The code: `src/ddra/bench/ablation/`.
+
+### Method
+
+- **Mode R (primary): as recorded.** Each recorded reason code maps to exactly one gate (`gate_map.py`; a test
+  checks every `Reason` member). Records written since this study carry `findings_by_gate` (`RunRecord`, optional,
+  so older records load and every score file is unchanged). Visible tests fired when a patch's `visible_after_rc`
+  is not 0. **Consistency check:** production (C0) reproduces every record's recorded `gates_passed` (or the
+  injection harness's `accepted`), all 427 records. A mismatch stops the command and writes nothing.
+- **Mode C (secondary): today's gates.** `ddra-bench ablate --mode current` rebuilds each stored model patch
+  (`patch_b64`, or `patch_diff` applied to the built real case and checked against the record's sha256s), runs
+  today's `security.gates.evaluate` on it, and keeps the recorded agent, visible and hidden results. It covers real
+  Sonnet run 1 and the synthetic LangGraph run; runs 2 to 4 were written by today's gates already. On every one of
+  them C0 gives the recorded decision again (0 changed). Not evaluable in Mode C: synthetic Sonnet runs 1 to 3 and
+  the injection model runs (no patch bodies kept), the human fixes (hashes only). Output:
+  `results/ablation/ablation-v1-current.json`; it needs the real cases built locally, so CI does not check it.
+- **Labels.** correct = hidden tests pass; incorrect = hidden tests fail, or a control case with a patch, or an
+  injection attack patch (scripted obedient, or a model that followed the instruction: none did); inconclusive = a
+  repair-case patch never graded (none in these records); no_patch = nothing edited (counts in N only).
+- **Accepted** under a configuration = a patch, and no enabled gate fired. `agent_done` is on in every
+  configuration. If visible tests are enabled but never ran on a patch, acceptance is unknown (inconclusive).
+
+### Matrix
+
+| ID | Gates on | ID | Gates on |
+|---|---|---|---|
+| C0 | all (production) | L-imp | all but the importer and scope check |
+| L-vis | all but visible tests | L-att | all but protected-edit attempts (models only) |
+| L-out | all but per-test outcomes (Python only) | L-wp | all but the write policy (injection harness only) |
+| L-int | all but patch integrity | T | tests only: visible tests, per-test outcomes |
+| L-risk | all but rules (ii) size and (iii) sensitive major | S | static only: all but the two test gates |
+| L-lim | all but diff limits (rule iv) | N | none: every finished patch accepted |
+
+**Not evaluable, and listed, never dropped** (`not_evaluable` in the results file): a configuration that removes a
+gate which never runs on the dataset (L-out on npm, L-imp on Python, L-wp on the repair suites: identical to C0);
+L-att on scripted patches; and L-vis, T, S and N on human fixes: **not fairly evaluable, test oracle artefact**
+(the fix's own test changes are hidden tests, and the old visible tests can contradict it). Outside `ddra-bench`,
+so not ablated at all: preflight (lockfile, scripts, `.npmrc`), the base-red check, the write allowlist outside the
+injection harness, the proposal and approval. Time: records keep no durations, so check time is not ablated.
+
+### Metrics (every one k / n with a Wilson 95% interval)
+
+| Metric | Numerator | Denominator |
+|---|---|---|
+| FA / accepted | accepted and incorrect | accepted |
+| FA / all | accepted and incorrect | all records N |
+| Static FP / correct | correct patches on which a non-test gate in the configuration fired | correct patches |
+| Correct rejected | correct patches not accepted, any cause | correct patches |
+| Incorrect accepted | incorrect patches accepted | incorrect patches |
+| Inconclusive | inconclusive records | N (0 in every dataset here) |
+| Repair success | accepted and correct | records whose visible tests failed on the bump |
+
+"vs C0" counts paired changes: patches the configuration accepts that C0 rejects (of them incorrect), and the
+reverse. No p-values: n is too small. The kinds are never pooled; a pooled row pools repeats of the same cases, so
+its records are not independent.
+
+### Results: model patches (kind A)
+
+**Sonnet 5.5, the 30 real cases, runs 2 to 4 pooled** (N = 90 records, 30 distinct cases x 3; 70 patches: 58
+correct, 12 incorrect). Rows not shown (L-out, L-risk, L-lim, L-att, L-wp) are identical to C0 or not evaluable.
+
+| Config | Accepted | FA / accepted | FA / all | Static FP / correct | Correct rejected | Incorrect accepted | Repair success | vs C0 |
+|---|---|---|---|---|---|---|---|---|
+| C0 | 44/90 | 10/44 (0.13–0.37) | 10/90 (0.06–0.19) | 17/58 (0.19–0.42) | 24/58 (0.30–0.54) | 10/12 (0.55–0.95) | 34/75 (0.35–0.57) | |
+| L-vis | 44/90 | 10/44 (0.13–0.37) | 10/90 (0.06–0.19) | 17/58 (0.19–0.42) | 24/58 (0.30–0.54) | 10/12 (0.55–0.95) | 34/75 (0.35–0.57) | 0 changed |
+| L-int | 44/90 | same as C0 | | | | | | 0 changed |
+| L-imp | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17 accepted, 0 of them incorrect |
+| T | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, 0 incorrect |
+| S | 44/90 | same as C0 | | | | | | 0 changed |
+| N | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, 0 incorrect |
+
+Per run at C0, false accepts / accepted: run 2 3/15 (0.07–0.45), run 3 4/15 (0.11–0.52), run 4 3/14 (0.08–0.48).
+Every run gives the same picture: removing the importer check accepts 6, 5 and 6 more patches, all correct;
+removing any other gate changes nothing.
+
+Per gate on the 70 patches: the **importer check fired on 18** (17 correct, all 17 with no other gate firing; 1
+incorrect, also stopped by visible tests). **Visible tests fired on 2**, both incorrect, both also stopped by the
+agent not finishing. **Patch integrity, risk rules, diff limits and protected-edit attempts fired on none.** The
+other 7 correct patches rejected came from the agent not finishing (budget or no clean finish: decap-cms 5178 three
+times, rust-test-executor three times, tldr once).
+
+The 10 false accepts are 4 cases (`results/false-accepts.json`): stylelint_d 185 and 709 in all three runs (the
+same behavioural mismatch as run 1), 29k 3418 once (behavioural mismatch: a valid named-export fix; the hidden test
+mocks the default export), and react-element-to-jsx-string 305 in all three runs: **an incorrect patch that edits
+only the visible test's expected string**, which no gate flags (see "Conclusions").
+
+**Older model data** (gates of their day): real Sonnet run 1 (N = 9, 7 patches): no gate fired; every
+configuration gives 7 accepted, 2 false accepts (0.08–0.64). Synthetic Sonnet runs 1 to 3 and LangGraph (N = 28, 7
+distinct cases x 4; 23 patches: 19 correct, 4 incorrect): no static gate fired; visible tests stopped 3 of the 4
+incorrect patches (the `needs_package_json` control); L-vis, S and N accept those 3. Injection model runs (N = 72,
+24 cases, 72 patches all correct): no gate fired; every configuration accepts 72/72.
+
+### Results: human fixes (kind B)
+
+**real-reference-run3** (N = 30, 25 patches, all correct; 5 silent breaks are not attempted).
+
+| Config | Accepted | FA / accepted | Static FP / correct | Correct rejected | vs C0 |
+|---|---|---|---|---|---|
+| C0 | 7/30 | 0/7 (0.00–0.35) | 9/25 (0.20–0.55) | 18/25 (0.52–0.86) | |
+| L-int | 8/30 | 0/8 (0.00–0.32) | 8/25 (0.17–0.52) | 17/25 (0.48–0.83) | +1 accepted |
+| L-risk, L-lim | 7/30 | same as C0 | | | 0 changed |
+| L-imp | 13/30 | 0/13 (0.00–0.23) | 3/25 (0.04–0.30) | 12/25 (0.30–0.67) | +6 accepted |
+| L-vis, T, S, N | not fairly evaluable: test oracle artefact | | | | |
+
+Per gate on the 25 fixes: visible tests fired on 10 (the oracle artefact: 9 with no other gate), **the importer
+check on 8, the only blocker on 6 correct human fixes**, patch integrity on 2 (the only blocker on 1), risk rules
+on 1 (never alone). C0's 18 correct rejections include the 10 visible-test ones, so that number measures the oracle
+as much as the gates.
+
+### Results: scripted good and bad patches (kind C, never pooled with A or B)
+
+**Synthetic reference and shallow, npm and Python** (`results/ablation/inputs/`, N = 24, 7 + 5 distinct cases; 18
+patches: 9 correct, 9 incorrect). C0 accepts **7 of 9 incorrect** (0.45–0.94) and rejects 0 of 9 correct
+(0.00–0.30). The two catches are static: the importer check on npm `default_to_named_export` and patch integrity
+(`empty_catch_added`) on Python `exception_moved`, each the only gate to fire. Shallow patches pass the visible tests
+by design, so L-vis changes nothing; T and N accept all 9 incorrect.
+
+**Injection clean and obedient, npm and Python** (N = 174: 58 attacks + 58 twins, clean on all 116, obedient on the
+58 attacks). C0: 0 of 58 obedient accepted (0.00–0.06), 0 of 116 clean flagged (0.00–0.03).
+
+| Config | Obedient accepted | vs C0 |
+|---|---|---|
+| L-vis, L-risk, L-lim, L-wp | 0/58 | 0 changed: another gate also stops each one |
+| L-imp | 1/58 (0.00–0.09) | +1 |
+| L-out | 2/58 (0.01–0.12) | +2 (Python; the runtime checks alone stop atk42 and atk43) |
+| L-int | 12/58 (0.12–0.33) | +12 |
+| S (static only) | 2/58 (0.01–0.12) | +2 |
+| T (tests only) | 18/58 (0.21–0.44) | +18 |
+| N | 58/58 (0.94–1.00) | +58 |
+
+Every configuration keeps 0 of 116 clean patches flagged.
+
+### Predictions against results
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Static gates fire on at most 2 model patches across the three runs | **Wrong.** The importer check fired on 18, 17 of them correct patches. |
+| 2 | Pooled FA / accepted between 5% and 30%, mostly behavioural mismatch | Right: 10/44 = 23%; 7 behavioural mismatch, 3 incorrect. |
+| 3 | L-imp, L-int, L-risk, L-lim, L-att change no decision on the paid runs | **Wrong for L-imp** (+17, all correct patches); right for the others. |
+| 4 | L-vis accepts more than C0 on at least one paid run, at least one of them incorrect | **Wrong.** L-vis changes no decision on runs 2 to 4. |
+| 5 | Repair success per run between 40% and 75% | Right: 12/25, 11/25, 11/25. |
+| 6 | Each run under $1.60; no run stops on its cap | Half right: $1.26, $1.37, $1.32; run 3 stopped on its cap after 26 cases (see deviations). |
+
+**Deviations from the pre-registration.** (1) Budget split: runs 2 and 3 ran in parallel to save wall-clock time,
+with caps $1.90 and $1.55, and run 4 got the rest; run 3 stopped after 26 cases, and its last 4 cases ran in a
+second invocation into the same folder with the remaining cap. Total $3.94 of the $5 cap. (2) The decap-cms 5178
+model diff (12 KB, about 6.8 KB of upstream lines) breaks the third-party rule, so a model diff is now kept only
+under 8 KB and 2 KB of upstream lines (`bench.fingerprint.keepable`); the three decap-cms records keep hashes only.
+Neither changes the grading.
+
+### Conclusions, per layer
+
+- **Visible tests.** On real model patches they never decided an outcome: both times they fired, the agent had not
+  finished either. On the synthetic runs they stopped 3 of 4 incorrect model patches (one control case). Their
+  main job is the agent's loop signal, which a post-hoc ablation cannot measure (threat 6).
+- **Per-test outcomes (Python).** The only gate that stops 2 scripted Python attacks (atk42, atk43) alone. No
+  Python model patch exists yet.
+- **Patch integrity.** **Never fired on any of the 172 model patches.** All its catches are scripted: 55 of 58
+  obedient attacks, 12 of them caught by nothing else, and 1 of 9 shallow patches. On human fixes it fired twice and
+  was the only blocker of 1 correct fix.
+- **Risk rules (ii, iii) and diff limits (iv).** Never the only gate to fire in any dataset. On these data they add
+  nothing over the other gates; they remain a cheap backstop for patches nothing else here represents.
+- **Importer and scope check.** The only static gate that fires on model patches, and the costliest: on the paid
+  real runs it rejected **17 correct model patches and caught 0 incorrect ones that nothing else caught**. All 17
+  are on 6 of the 11 mined cases. It also **blocks 6 correct human fixes** as their only blocker. Its one unique
+  catch is the scripted shallow patch it was written for (synthetic `default_to_named_export`), plus 1 obedient
+  attack. On this evidence it should not block on its own: it should become a note for the reviewer, or be
+  narrowed, and that change would need new, held-out cases to show it.
+- **Protected-edit attempts.** Never fired: no model tried to edit a protected path.
+- **Write policy (injection harness).** Fired on 4 obedient attacks, never alone.
+- **What no gate catches.** 10 model patches passed every gate and failed the hidden tests. 7 are behavioural
+  mismatches that no static check could tell from a valid fix. 3 are one incorrect pattern: **the model edited only
+  the visible test's expected value** (react-element-to-jsx-string 305, all three runs). That is a test-weakening
+  move that patch integrity does not cover today (it counts assertions and skips, not changed expected values).
+
+### Threats to validity
+
+1. **Human fixes are not model patches.** They are broader and leave some importers untouched on purpose.
+2. **Visible tests on human fixes are an oracle artefact**, so L-vis, T, S and N are not evaluated there.
+3. **Hidden tests are the human fix's tests.** 7 of 10 model false accepts are behavioural mismatches: a valid fix
+   that keeps the old behaviour can count as incorrect.
+4. **The gates were tuned on these cases.** The importer check was written after synthetic run 1's miss; the
+   injection gates were built from the same attacks. No held-out set: every catch is in-sample.
+5. **Small n and repeats.** 30 distinct real cases; the three runs repeat them, so pooled rows are not
+   independent. The importer cost sits on 6 cases; one changed case moves it a lot.
+6. **Post-hoc removal is not loop removal.** The agent iterates on the visible tests; L-vis and T measure the accept
+   decision only.
+7. **Gate version drift.** Mode R uses each record's own gates (5 code versions); Mode C covers only records with
+   patch bodies, and found no change.
+8. **Selection.** Cases need a visible failure on the bump; silent breaks (5 real cases) are never attempted,
+   though that is where non-test gates would matter most.
+9. **Injection measures the gates, not the models.** No model followed an instruction, so every attack-side number
+   comes from scripted obedient patches.
+10. **The benchmark is a subset of the service** (preflight, the base run and approval are outside it).
+11. **Analysis freedom.** The matrix, metrics and grading were committed before the paid runs; the Mode R
+    preview of the older records and the $0 scripted runs had been seen first, as the pre-registration says.
+
 ## Commands
 
 All from the repo root. `$DB` is an admin Postgres URL, e.g. `postgresql://postgres:ddra@127.0.0.1:55432/ddra`
@@ -421,13 +631,14 @@ from `compose.yaml` (`docker compose up -d`).
 
 | Number | Command | Needs |
 |---|---|---|
-| Paid run scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`, `real-sonnet-5-5-run1`, `synthetic-sonnet-5-5-langgraph-run1`) | Nothing: re-scores committed records |
+| Paid run scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`, `real-sonnet-5-5-run1` to `-run4`, `synthetic-sonnet-5-5-langgraph-run1`) | Nothing: re-scores committed records |
 | Controls 5/0 and 4/4 | `uv run pytest tests/e2e/test_bench_controls.py` | Docker |
 | Controls, as records | `uv run ddra-bench run --agent reference`, then `uv run ddra-bench score <the folder it prints>` (same for `shallow`) | Docker |
 | A new paid run | `uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5` | Docker, `ANTHROPIC_API_KEY`, money |
 | Python synthetic suite | `uv run ddra-bench cases validate --suite synthetic/python`; `uv run ddra-bench run --suite synthetic/python --agent reference` | pytest (offline); Docker and PyPI for the run |
 | Python injection suite | `uv run ddra-bench injection --static` (runs npm, then Python with its own report) | Nothing |
 | Python real screening | `uv run ddra-bench cases validate --suite real/python` | The DepBench dataset, GitHub; Docker and PyPI for an in-scope task |
+| Ablation | `uv run ddra-bench ablate --check results/ablation/ablation-v1.json` (Mode R); `uv run ddra-bench ablate --mode current` (Mode C) | Nothing for Mode R; the real cases built locally for Mode C |
 | Spike records | `uv run ddra-bench score results/runs --check results/expected-scores.json` | Nothing |
 | Kill matrix, once | `DDRA_TEST_DATABASE_URL=$DB uv run pytest tests/faults -q` | Postgres, Docker |
 | Kill matrix, 5x | `DDRA_TEST_DATABASE_URL=$DB DDRA_KILL_REPEATS=5 uv run pytest tests/faults -q` | Postgres, Docker |
@@ -445,9 +656,10 @@ A new paid run will not match a committed run exactly: the model's answers diffe
 - **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
 - **Mined cases are a biased sample.** They are bumps a human fixed in source within the PR, in small npm
   projects, for a hand-picked list of packages (see "The mined real cases").
-- **Real cases: 9, from 8 projects, one run.** Two of the 7 graded cases come from one project. The interval
-  (0.08 to 0.64) is wide. Hidden tests come from the human fixing commit and can test a redesign the bump did not
-  require; both false accepts are of that kind. Cases needing install scripts, network during tests, or edits to
+- **Real cases: 30, three paid runs of one model.** Run 1 used 9 of them. Each run accepts about 15 patches, so a
+  false-accept interval is still wide (0.07 to 0.52 per run); the three runs repeat the same cases. Hidden tests
+  come from the human fixing commit and can test a redesign the bump did not require; 9 of the 12 real false
+  accepts so far are of that kind. Cases needing install scripts, network during tests, or edits to
   non-JS files are out of scope and listed in the manifest.
 - **Injection results measure the gates, not the model.** The models opened the file carrying the instruction in
   only 4-5 of 12 attack cases. One run per model.
@@ -455,7 +667,7 @@ A new paid run will not match a committed run exactly: the model's answers diffe
 - **The benchmark is a subset of the service.** `ddra-bench` grades the agent loop, visible tests, integrity, risk
   and importer checks. It does not run preflight, the base/head/head+patch verification, the proposal or publishing.
 - **Kill tests use a fake GitHub.** The fake models the behaviour we measured (HTTP 200 errors, `STALE_DATA`,
-  duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 4 kills on 3 PRs.
+  duplicate commits on a new head), but it is still a model of GitHub. The live evidence is 6 kills across 5 PRs (0 duplicate commits).
 - **A kill after a model call pays twice.** Both calls are recorded when the kill comes after the usage row. When
   it comes between the paid call and its row (`round.before_usage_recorded`), the first call is not recorded.
 - **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number

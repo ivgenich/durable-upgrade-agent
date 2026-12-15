@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-73c7d3",
+  "case_id": "jo-sm__stylelint_d__185",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T14:19:54.660342Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 7,
+  "input_tokens": 10,
+  "output_tokens": 1096,
+  "cache_read_tokens": 12840,
+  "cache_write_tokens": 7058,
+  "usd": 0.029909,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "2716406240b1e508397c6f6e1aa7c69c74cb7c9f",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "bf485dd5109e4efe1bf836ffb1ea152d15f284dc3130baf1a2a90acd0af14910",
+        "size": 6653
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Server.ts\n+++ b/src/Server.ts\n@@ -87,16 +87,18 @@\n     try {\n       await this.processSocket(socket);\n     } catch (error) {\n+      const errorMessage = error instanceof Error ? error.message : String(error);\n+\n       if (socket.writable) {\n         socket.send<Response>({\n           status: \"error\",\n           command: \"unknown\",\n-          message: `A server error occurred: ${error.message}`,\n+          message: `A server error occurred: ${errorMessage}`,\n         });\n       }\n \n       this.fireEvent(\"log\", {\n-        message: error.message,\n+        message: errorMessage,\n       });\n     }\n   }\n@@ -129,7 +131,7 @@\n       });\n \n       this.fireEvent(\"log\", {\n-        message: err.message,\n+        message: err instanceof Error ? err.message : String(err),\n       });\n \n       return;\n@@ -237,9 +239,9 @@\n       await socket.send<Response>({\n         status: \"error\",\n         command,\n-        message: err.message,\n+        message: err instanceof Error ? err.message : String(err),\n         metadata: {\n-          code: err.code,\n+          code: (err as { code?: number }).code,\n         },\n       });\n \n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

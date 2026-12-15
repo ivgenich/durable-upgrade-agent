@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__ruslanlap__pa-f7a6bd",
+  "case_id": "mined__ruslanlap__pagespeed-insights-mcp__177",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T15:00:38.042995Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 7,
+  "input_tokens": 12,
+  "output_tokens": 917,
+  "cache_read_tokens": 35126,
+  "cache_write_tokens": 20430,
+  "usd": 0.063782,
+  "edited_files": [
+    "src/pagespeed-client.ts"
+  ],
+  "code_version": "git:258ee47-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/ruslanlap/pagespeed-insights-mcp",
+    "commit": "0d44816b6209a1cbbd7152b8b7eb6d832ec0578f",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "src/pagespeed-client.ts",
+        "sha256": "8a81424b278683419fa4ebc0b6151ceca315b1a8ab078b18c6d5712df7d783f5",
+        "size": 12055
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/pagespeed-client.ts\n+++ b/src/pagespeed-client.ts\n@@ -117,11 +117,8 @@\n       },\n       {\n         retries: this.retryAttempts,\n-        onFailedAttempt: (error) => {\n-          if (error.name === \"ClientError\" || error.name === \"AbortError\") {\n-            throw error; // Don't retry client errors\n-          }\n-        },\n+        // Don't retry client errors or aborts\n+        shouldRetry: ({ error }) => error.name !== \"ClientError\" && error.name !== \"AbortError\",\n         factor: 2,\n         minTimeout: 1000,\n         maxTimeout: 10000,\n@@ -253,7 +250,7 @@\n         },\n         {\n           retries: this.retryAttempts,\n-          onFailedAttempt: (error) => { if (error.name === \"ClientError\" || error.name === \"AbortError\") throw error; },\n+          shouldRetry: ({ error }) => error.name !== \"ClientError\" && error.name !== \"AbortError\",\n           factor: 2, minTimeout: 1000, maxTimeout: 10000,\n         }\n       );\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

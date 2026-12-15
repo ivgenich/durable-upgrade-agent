@@ -1,0 +1,70 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__n8Guy__patina-89fe31",
+  "case_id": "mined__n8Guy__patina__71",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:59:57.872600Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "untouched_importer"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 4,
+  "input_tokens": 10,
+  "output_tokens": 440,
+  "cache_read_tokens": 12662,
+  "cache_write_tokens": 7317,
+  "usd": 0.023979,
+  "edited_files": [
+    "src/cli.ts"
+  ],
+  "code_version": "git:90bd38f-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/n8Guy/patina",
+    "commit": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "sha256": "7492aafe476e304a5142374b57c8a9d6fed3a6a96d0b5f9255bd0c0cef7b204a",
+        "size": 2332
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli.ts\n+++ b/src/cli.ts\n@@ -11,7 +11,8 @@\n // Hardcoded to 'patina' for brand consistency in help output.\n program\n   .name('patina')\n-  .description('Personal professional knowledge graph — setup and management');\n+  .description('Personal professional knowledge graph — setup and management')\n+  .allowExcessArguments();\n \n program\n   .command('validate')\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [
+      "untouched_importer"
+    ],
+    "protected_edit_attempt": []
+  }
+}

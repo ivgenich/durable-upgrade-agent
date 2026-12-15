@@ -1,0 +1,72 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-skovhus__jest-codemo-db7072",
+  "case_id": "skovhus__jest-codemods__266",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-15T13:41:38.430996Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 6,
+  "input_tokens": 8,
+  "output_tokens": 765,
+  "cache_read_tokens": 5242,
+  "cache_write_tokens": 4563,
+  "usd": 0.019598,
+  "edited_files": [
+    "src/cli/transformers.test.ts",
+    "src/cli/transformers.ts"
+  ],
+  "code_version": "git:72efad4-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/skovhus/jest-codemods",
+    "commit": "d7aa15055eba62971f30e48418f79d8c2effb71a",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli/transformers.test.ts",
+        "sha256": "da227f86098bb9d72e4f91574e58a99d315df4fe45d689ebfa4be8a76a9aad6d",
+        "size": 2667
+      },
+      {
+        "path": "src/cli/transformers.ts",
+        "sha256": "22bad0c5ce643ad3051067ce8308e2083689434cdf00d28d212c72032e17a503",
+        "size": 1691
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli/transformers.test.ts\n+++ b/src/cli/transformers.test.ts\n@@ -3,7 +3,7 @@\n \n let execaReturnValue\n jest.setMock('execa', {\n-  sync: () => execaReturnValue,\n+  execaSync: () => execaReturnValue,\n })\n \n import fs from 'fs'\n--- a/src/cli/transformers.ts\n+++ b/src/cli/transformers.ts\n@@ -1,4 +1,4 @@\n-import execa from 'execa'\n+import { execaSync } from 'execa'\n import path from 'path'\n \n export const transformerDirectory = path.join(__dirname, '../', 'transformers')\n@@ -50,7 +50,7 @@\n \n   console.log(`Executing command: jscodeshift ${args.join(' ')}`)\n \n-  const result = execa.sync('node', [jscodeshiftExecutable, ...args], {\n+  const result = execaSync('node', [jscodeshiftExecutable, ...args], {\n     stdio: 'inherit',\n     stripFinalNewline: false,\n   })\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

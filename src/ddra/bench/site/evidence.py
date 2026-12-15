@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from ddra.bench.site.ablation import Ablation, load_ablation
 from ddra.bench.site.injection import Injection, load_injection
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
@@ -16,11 +17,19 @@ class Evidence:
     kills: list[KillSummary]
     live: LiveEvidence
     injection: Injection
+    ablation: Ablation
 
 
 def collect(root: Path) -> Evidence:
     runs = load_runs(root)
-    return Evidence(runs, false_accepts(root, runs), load_kill_summaries(root), load_live(root), load_injection(root))
+    return Evidence(
+        runs,
+        false_accepts(root, runs),
+        load_kill_summaries(root),
+        load_live(root),
+        load_injection(root),
+        load_ablation(root),
+    )
 
 
 def headline_run(runs: list[Run]) -> Run | None:

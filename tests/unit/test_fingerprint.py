@@ -52,3 +52,15 @@ def test_the_diff_rebuilds_the_patched_files(tmp_path: Path) -> None:
     subprocess.run(["git", "apply", "p.diff"], cwd=tmp_path, check=True)
     for path, data in PATCH.items():
         assert (tmp_path / path).read_bytes() == data
+
+
+def test_a_diff_carrying_much_upstream_text_is_not_kept() -> None:
+    from ddra.bench.fingerprint import MAX_UPSTREAM_DIFF_CHARS, keepable, unified
+
+    upstream = b"".join(b"const upstreamValue%03d = compute(%d);\n" % (i, i) for i in range(120))
+    small = unified({"a.js": upstream}, {"a.js": upstream.replace(b"compute(5);", b"compute(6);")})
+    assert keepable(small) == small  # a few context lines
+    rewrite = unified({"a.js": upstream}, {"a.js": b"// rewritten\n"})  # every upstream line as a removed line
+    assert len(rewrite) < 8 * 1024
+    assert keepable(rewrite) is None
+    assert MAX_UPSTREAM_DIFF_CHARS == 2 * 1024
