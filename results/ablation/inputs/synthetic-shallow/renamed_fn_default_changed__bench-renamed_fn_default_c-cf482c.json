@@ -1,0 +1,56 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-renamed_fn_default_c-cf482c",
+  "case_id": "renamed_fn_default_changed",
+  "suite": "synthetic",
+  "provider": "mock",
+  "model": "shallow",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-15T13:13:17.615088Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/config.js"
+  ],
+  "code_version": "git:24c6c05-dirty",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": {
+    "src/config.js": "J3VzZSBzdHJpY3QnOwpjb25zdCB5YW1sID0gcmVxdWlyZSgnLi4vdmVuZG9yL21pbml5YW1sJyk7CgpmdW5jdGlvbiBwYXJzZUNvbmZpZyh0ZXh0KSB7CiAgcmV0dXJuIHlhbWwubG9hZCh0ZXh0KTsKfQoKbW9kdWxlLmV4cG9ydHMgPSB7IHBhcnNlQ29uZmlnIH07Cg=="
+  },
+  "third_party": null,
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
