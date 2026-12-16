@@ -142,7 +142,7 @@ def test_a_posted_proposal_is_edited_not_handed_over(
 ) -> None:
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
     monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
-    monkeypatch.setattr(s, "post_proposal_step", lambda *a: 41)
+    monkeypatch.setattr(s, "post_proposal_step", lambda *a, **k: 41)
     monkeypatch.setattr(wf, "wait_for", lambda *a, **k: None)  # approval_timeout
     result = _run()
     assert result["reason"] == "approval_timeout"

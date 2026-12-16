@@ -9,7 +9,12 @@ class SiteSourceError(ValueError):
 
 
 def read_text(root: Path, rel: str) -> str:
+    """A regular file inside `root`. A symbolic link is refused, and so is a path that leads outside `root`."""
     path = root / rel
+    if path.is_symlink():
+        raise SiteSourceError(f"{rel}: a symbolic link, not read")
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise SiteSourceError(f"{rel}: outside {root}, not read")
     if not path.is_file():
         raise SiteSourceError(f"{rel}: file not found")
     return path.read_text(encoding="utf-8")
