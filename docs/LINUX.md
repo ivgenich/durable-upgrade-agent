@@ -183,7 +183,9 @@ sudo systemctl start ddra-report && journalctl -u ddra-report -n 12 -o cat
 
 The report should say `service: alive, last heartbeat ... ago`. The service has no health endpoint; the
 heartbeat row is the check. In webhook mode, an unsigned POST must get 401:
-`curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/webhooks/github`.
+`curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-GitHub-Event: ping' -H 'X-GitHub-Delivery: check-1'
+-H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
+`X-GitHub-` headers the answer is 422 instead, before the signature is checked.
 
 ## Webhooks (optional)
 
