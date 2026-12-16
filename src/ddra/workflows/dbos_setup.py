@@ -93,6 +93,13 @@ from ddra.core import hard_exit
 #         After a check with no report, later checks of the run in that process skip the guarded attempt
 #         (sandbox/checks.py, _NO_REPORT): steps already recorded replay their output, and a new step after a
 #         restart tries the guarded run once more, which changes cost only, never pass or fail.
+#         Later within ddra-9 (no bump): the auto rule (verification/auto_rule.py), off by default. With
+#         DDRA_AUTO_RULE=off (the default) or any policy but `auto`, no step is added and policy_step gets the same
+#         single argument, so every default run replays as before. With DDRA_PUSH_POLICY=auto and
+#         DDRA_AUTO_RULE=pristine_canary, a run that passes auto_rule.precheck adds one step,
+#         deciding_check_step, after gates_step and before policy_step, and policy_step gets the rule's result as
+#         a second argument. Changing either setting while such a run is in flight makes its replay hit a DBOS
+#         step mismatch before any push (fails closed).
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
