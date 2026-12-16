@@ -44,7 +44,7 @@ runtime (`src/ddra/sandbox/runtime_check.py`). The error names what to fix.
 - **Network.** Inbound: SSH from your address only. Webhook mode also needs 80 and 443 for Caddy. Poll mode needs
   no inbound port besides SSH.
 - gVisor's default platform (`systrap`) needs no nested virtualisation, so it should work on any instance type.
-  This is not tested on EC2.
+  It worked on a `t4g.medium` (Graviton) EC2 instance; other types are not tested.
 
 ## 2. Packages, Docker and gVisor
 
@@ -277,5 +277,20 @@ the catch-up off, so the service made no GitHub or model call.
 - `ddra-backup.service` wrote a dump (mode 0600); `ddra-report.service` printed the summary with a fresh
   heartbeat.
 
-Not tested: an EC2 or any cloud host, x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a real
-repair run end to end on Linux (GitHub plus the model), a restore on Linux, a reboot, and upgrades.
+On AWS EC2, 16 December 2026: `t4g.medium` (2 vCPUs, 4 GB, arm64) in eu-central-1, the Ubuntu 24.04 image from
+Canonical, 30 GB gp3. Steps 2 to 7 were run as written on this page, with the same stand-in App values. The run
+found and fixed four gaps in this page: the settings files were never created, `secrets.env` could be created
+readable by all, the RDS path had no commands, and the 401 check had no GitHub headers.
+
+- gVisor from its apt repository: `docker run --runtime=runsc busybox uname -r` printed `4.19.0-gvisor`.
+- `tests/sandbox` plus the two e2e PR-flow tests under `runsc`: 230 passed in 8 minutes.
+- `ddra-serve` started under its unit and listened on 127.0.0.1 only. The report showed a fresh heartbeat. A
+  signed `ping` got 202. No signature, or a wrong one, got 401.
+- The backup unit wrote a 0600 dump. The restore commands above restored it into `ddra_restored` with all 23
+  tables.
+- After `systemctl reboot`, Postgres and `ddra-serve` came back by themselves, and both timers were scheduled.
+- `systemd-analyze security` rated the unit 2.9 ("OK").
+
+Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a real repair run end to end on Linux
+(GitHub plus the model), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
+4 GB, one check at a time.
