@@ -26,6 +26,10 @@ The README shows four of these figures in a short table. Here is every Proof lin
 Every line is generated from the committed result files, except what the models saw and followed (their write-up). All the evidence on one page: https://ivgenich.github.io/durable-upgrade-agent/
 <!-- proof-full:end -->
 
+The model runs above read changelogs as raw text. Since the release-notes gate the model reads them cleaned
+([THREAT_MODEL.md](THREAT_MODEL.md) T31); those runs have not been repeated with it. The scripted injection suite
+is unaffected: a script, not a model, writes its patches.
+
 ## The false-accept metric
 
 **Definition.** A *false accept* is a patch that passed every gate but fails hidden tests. *Gates* are the checks

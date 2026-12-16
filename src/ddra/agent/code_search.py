@@ -12,6 +12,7 @@ import time
 import re2
 
 from ddra.core.path_policy import PolicyError
+from ddra.release_notes import channel, clean
 from ddra.sandbox.canonical_tree import CanonicalTree
 
 MAX_PATTERN_LEN = 200
@@ -38,12 +39,19 @@ def compile_pattern(pattern: str) -> re2._Regexp:
         ) from exc
 
 
+def _text(data: bytes, rel: str) -> str:
+    """Release notes are searched as the gate cleaned them (a refused file as empty), the way read_file shows them."""
+    if channel.is_release_notes(rel):
+        return clean.clean_bytes(data).text or ""
+    return data.decode(errors="replace")
+
+
 def search(tree: CanonicalTree, pattern: str) -> str:
     regex = compile_pattern(pattern)
     deadline = time.monotonic() + SEARCH_BUDGET_S
     hits: list[str] = []
     for rel in itertools.chain(tree.list_files(), tree.deps_files()):  # deps: Python's site-packages only
-        text = tree.read(rel).content.decode(errors="replace")
+        text = _text(tree.read(rel).content, rel)
         for n, line in enumerate(text.splitlines(), 1):
             if time.monotonic() > deadline:
                 return "\n".join([*hits, f"(search stopped after {SEARCH_BUDGET_S}s; results incomplete)"])

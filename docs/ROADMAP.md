@@ -140,6 +140,23 @@ Derive extra edge inputs for the changed dependency behaviour and run them again
 - Motivated by published research on release-note-derived edge inputs; those results are motivation, not an
   expected number for this project.
 
+Built (`src/ddra/release_notes/`, tests in `tests/unit/release_notes/`):
+- The notes are input from the package's publisher, so they are cleaned by fixed rules before anything uses them.
+  The model now reads every changelog file through the same rules ([THREAT_MODEL.md](THREAT_MODEL.md) T31). The
+  rules are narrow, so code and ordinary text the repair needs come out unchanged.
+- Inputs are calls written in code in the notes for the bumped range, with literal arguments only, to a name the
+  patch uses. No model writes them. The probe passes the arguments as JSON and looks names up as properties, so
+  nothing from the notes runs as code.
+- Each input is PASS, FAIL or INCONCLUSIVE, with its source, input, expected result and its source, actual result
+  and reason. npm and yarn only.
+
+Still to do:
+- Call it from the workflow. That adds steps, so it needs workflow version ddra-10.
+- Run it in Docker on real cases, and the before and after comparison on the same cases.
+- Inputs that go through the project's own functions. Today they call the dependency directly, so they test what
+  the patch relies on, not the patch's code.
+- Python packages, and notes from GitHub releases (the reader for API text is built, nothing fetches it yet).
+
 ## Later (one at a time, each assessed separately)
 
 - **Safe for more than one operator** (only if others will run it). Per-repository settings: push policy, budget,

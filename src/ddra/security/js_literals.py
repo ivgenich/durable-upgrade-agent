@@ -115,20 +115,24 @@ def _decode(body: str, *, template: bool) -> str | None:
 
 
 def _number(raw: str) -> str:
+    try:
+        return _number_text(raw)
+    except ValueError, OverflowError:  # a radix or decimal integer too long for a float or for int()
+        return raw
+
+
+def _number_text(raw: str) -> str:
     digits = raw.replace("_", "")
     bigint = digits.endswith("n")
     digits = digits.removesuffix("n")
-    try:
-        if digits[:2].lower() in ("0x", "0o", "0b"):
-            value: int | float = int(digits[2:], _BASES[digits[1].lower()])
-        elif re.fullmatch(r"\d+", digits) and not (len(digits) > 1 and digits.startswith("0")):
-            value = int(digits)
-        elif re.fullmatch(r"\d+", digits):
-            return raw  # a legacy octal (`017`): keep the spelling
-        else:
-            value = float(digits)
-    except ValueError:
-        return raw
+    if digits[:2].lower() in ("0x", "0o", "0b"):
+        value: int | float = int(digits[2:], _BASES[digits[1].lower()])
+    elif re.fullmatch(r"\d+", digits) and not (len(digits) > 1 and digits.startswith("0")):
+        value = int(digits)
+    elif re.fullmatch(r"\d+", digits):
+        return raw  # a legacy octal (`017`): keep the spelling
+    else:
+        value = float(digits)
     if bigint:
         return f"{int(value)}n"
     if isinstance(value, float) and value.is_integer() and abs(value) < MAX_SAFE:

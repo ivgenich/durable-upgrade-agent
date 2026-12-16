@@ -25,6 +25,10 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 | Cost per accepted repair | $0.12 per patch that passed every gate and the grading tests (11 of 30 cases) | One model (claude-sonnet-5-5), one run, 30 cases: a small sample. On 4 of the 11 the grading is the visible tests only. | [repair page](https://ivgenich.github.io/durable-upgrade-agent/#repair), [real-sonnet-5-5-run4.expected.json](results/real-sonnet-5-5-run4.expected.json) |
 <!-- proof:end -->
 
+These numbers were measured while the model read changelogs as raw text. Since the release-notes gate, it reads
+them cleaned ([THREAT_MODEL.md](docs/THREAT_MODEL.md) T31); the paid runs have not been repeated with it. The
+scripted injection result does not depend on it: a script writes those patches.
+
 **How often the repair works:** in three paid runs of one model (claude-sonnet-5-5) on the 25 real cases where the
 upgrade breaks the visible tests, a patch passed every gate and the grading tests in 12, 11 and 11 of the 25. On 13
 of those cases the grading is the visible tests only; on the 12 with hidden tests the counts are 7, 6 and 7
