@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ddra.bench.stats import wilson
-from ddra.shadow import grade_ledger
+from ddra.shadow import ledger as shadow_ledger
 
 SUMMARY = Path("results/shadow/summary")
 ACCEPTED = "PATCH_PROPOSED"
@@ -37,9 +37,9 @@ def reason_key(reason: str) -> str:
 
 
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
-    cases = grade_ledger.by_kind(records, "case")
-    repairs = grade_ledger.by_kind(records, "repair")
-    grades = grade_ledger.by_kind(records, "grade")
+    cases = shadow_ledger.by_kind(records, "case")
+    repairs = shadow_ledger.by_kind(records, "repair")
+    grades = shadow_ledger.by_kind(records, "grade")
     labels: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
     for cid in cases:
@@ -96,7 +96,7 @@ def markdown(s: dict[str, Any]) -> str:
 
 
 def render(root: Path) -> tuple[str, str]:
-    s = summarize(grade_ledger.read(root / grade_ledger.LEDGER))
+    s = summarize(shadow_ledger.read_dicts(root / shadow_ledger.LEDGER))
     return json.dumps(s, indent=1, sort_keys=True) + "\n", markdown(s)
 
 

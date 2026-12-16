@@ -65,6 +65,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if (code := shadow_cli.passthrough(list(sys.argv[1:] if argv is None else argv))) is not None:
+        return code
     args = _parser().parse_args(argv)
     if args.command == "injection":
         return injection_cli.main(args)

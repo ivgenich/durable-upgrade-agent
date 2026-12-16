@@ -3,7 +3,8 @@ name: shadow publish
 # Called by nightly-shadow.yml. Adds one artifact's shadow files to the `shadow-results` branch, append-only.
 # It never checks out or runs main's code with write access: it downloads the artifact, checks with shell tools that
 # every published ledger line is still there unchanged and in place (the new file must start with the old one,
-# byte for byte), refuses to overwrite a published patch, and pushes one commit.
+# byte for byte), refuses to overwrite a published patch or grade file, replaces the summary (derived from the
+# ledger), and pushes one commit.
 # `contents: write` is repository-wide (GitHub has no per-branch token scope); main's branch protection keeps this
 # token from pushing to main.
 on:
@@ -56,14 +57,21 @@ jobs:
             fi
             cp "$new" "$old"
           done
-          if [ -d ../artifact/patches ]; then
-            for f in ../artifact/patches/*.diff; do
-              [ -e "$f" ] || continue
-              dest="results/shadow/patches/$(basename "$f")"
+          # Patches and grade evidence are written once: an existing file may not change.
+          for dir in patches grades; do
+            [ -d "../artifact/$dir" ] || continue
+            mkdir -p "results/shadow/$dir"
+            for f in "../artifact/$dir"/*; do
+              [ -f "$f" ] || continue
+              dest="results/shadow/$dir/$(basename "$f")"
               if [ -e "$dest" ]; then cmp -s "$f" "$dest" || { echo "$dest would be overwritten"; exit 1; }; fi
               cp "$f" "$dest"
             done
-          fi
+          done
+          # The summary is derived from the ledger each night, so it is replaced.
+          for f in summary.json summary.md; do
+            if [ -f "../artifact/$f" ]; then cp "../artifact/$f" "results/shadow/$f"; fi
+          done
           git add results/shadow
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git commit -q -m "${MESSAGE} (run ${GITHUB_RUN_ID} on ${GITHUB_SHA::7})"

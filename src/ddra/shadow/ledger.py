@@ -169,3 +169,32 @@ def repairs(records: Iterable[Record]) -> dict[str, RepairRecord]:
 
 def graded_ids(records: Iterable[Record]) -> set[str]:
     return {id_of(r) for r in records if kind_of(r) == "grade"}
+
+
+def read_dicts(path: Path = LEDGER) -> list[dict[str, Any]]:
+    """`read`, with every record as a plain dict (the grader and the report work on dicts)."""
+    return [r.model_dump() if isinstance(r, BaseModel) else r for r in read(path)]
+
+
+def by_kind(records: Iterable[dict[str, Any]], kind: str) -> dict[str, dict[str, Any]]:
+    """case_id -> the first record of `kind` for it."""
+    out: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        if rec.get("kind") == kind:
+            out.setdefault(str(rec.get("case_id")), rec)
+    return out
+
+
+def append_grade(path: Path, grade: dict[str, Any]) -> None:
+    """Append one "grade" line. Refuses a case that is not registered, not repaired, or already graded."""
+    if grade.get("kind") != "grade":
+        raise LedgerError("only grade records are appended here")
+    records = read_dicts(path)
+    cid = str(grade.get("case_id"))
+    if cid not in by_kind(records, "case"):
+        raise LedgerError(f"{cid}: no case record")
+    if cid not in by_kind(records, "repair"):
+        raise LedgerError(f"{cid}: no repair record")
+    if cid in by_kind(records, "grade"):
+        raise LedgerError(f"{cid}: already graded")
+    append(path, [grade])

@@ -15,7 +15,7 @@ from ddra.pricing import load_prices
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.check_result import CheckResult
-from ddra.shadow import build, discover, ledger, repair
+from ddra.shadow import build, discover, ledger, repair, sandbox_grade
 from ddra.shadow.caps import Caps
 from ddra.shadow.ledger import CaseRecord
 from tests.unit.shadow.conftest import RecordedGh
@@ -89,6 +89,10 @@ def test_discover_register_repair_with_the_mock_model(recorded_gh: RecordedGh, t
     diff = (tmp_path / "patches" / Path(result.patch_path).name).read_text()
     assert "-module.exports = () => 'broken';" in diff
     assert "+module.exports = () => 'fixed';" in diff
+    # The grader reads the stored patch back onto the frozen head as the same files the agent wrote.
+    stored = tmp_path / "patches" / Path(result.patch_path).name
+    files = sandbox_grade.load_patch(stored, result.patch_sha256, tmp_path / "work" / "case" / "repo")
+    assert files == {"index.js": "module.exports = () => 'fixed';\n"}
     text = path.read_text()
     assert text.startswith(registered)  # the registration lines were not touched
     ledger.check_append_only(registered, text)

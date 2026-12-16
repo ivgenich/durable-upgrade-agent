@@ -1,7 +1,9 @@
-"""`ddra-bench shadow discover|repair`: shadow mode's nightly steps (docs/SHADOW.md).
+"""`ddra-bench shadow discover|repair|grade|report`: shadow mode's nightly steps (docs/SHADOW.md).
 
 discover  read-only GitHub search -> new "case" lines in the ledger, and one line in passes.jsonl about the pass
 repair    paid: does nothing unless DDRA_SHADOW_PAID=1 and ANTHROPIC_API_KEY are both set (ddra.shadow.caps)
+grade     $0: repaired cases whose PR got a human fix, graded on its changed tests in the sandbox (ddra.shadow.grade)
+report    $0: results/shadow/summary.json and summary.md from the ledger (ddra.shadow.report)
 """
 
 import argparse
@@ -34,6 +36,9 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     r.add_argument("--agent", default=DEFAULT_MODEL, help="a claude-* model")
     r.add_argument("--effort", default="medium")
     r.add_argument("--max-age-hours", type=float, default=repair.MAX_AGE_HOURS)
+    for name, text in (("grade", "grade repaired cases against the human fix ($0, Docker)"),
+                       ("report", "write the shadow summary from the ledger ($0)")):  # fmt: skip
+        s.add_parser(name, help=text, add_help=False)  # its own arguments: passed through by passthrough()
 
 
 def _discover(args: argparse.Namespace) -> int:
@@ -79,6 +84,15 @@ def _repair(args: argparse.Namespace) -> int:
     repair.repair_all(args.ledger, attempt, patches=args.patches, model=args.agent, caps=limits,
                       max_age_hours=args.max_age_hours)  # fmt: skip
     return 0
+
+
+def passthrough(argv: list[str]) -> int | None:
+    """`shadow grade ...` and `shadow report ...` keep their own argument parsers: run them, else None."""
+    if argv[:1] != ["shadow"] or argv[1:2] not in (["grade"], ["report"]):
+        return None
+    from ddra.shadow import grade, report
+
+    return (grade.main if argv[1] == "grade" else report.main)(argv[2:])
 
 
 def main(args: argparse.Namespace) -> int:

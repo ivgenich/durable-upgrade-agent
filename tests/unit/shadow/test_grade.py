@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from ddra.shadow import grade, grade_ledger
+from ddra.shadow import grade
+from ddra.shadow import ledger as shadow_ledger
 from tests.unit.shadow.fakes import (
     OUR_PATCH,
     REPO,
@@ -25,7 +26,7 @@ LISTING = f"repos/{REPO}/pulls?state=all&sort=created&direction=desc&per_page=10
 def _setup(tmp_path: Path, *, patch: dict[str, str] | None = OUR_PATCH, **case: Any) -> tuple[Path, dict[str, Any]]:
     c = case_record(**case)
     rel, sha = store_patch(tmp_path, f"p{c['pr']}", patch) if patch is not None else (None, None)
-    ledger = tmp_path / grade_ledger.LEDGER
+    ledger = tmp_path / shadow_ledger.LEDGER
     write_ledger(ledger, [c, repair_record(c["case_id"], rel, sha)])
     return ledger, c
 
@@ -35,7 +36,7 @@ def _run(tmp_path: Path, ledger: Path, gh: FakeGh, sandbox: FakeSandbox) -> list
 
 
 def _grades(ledger: Path) -> list[dict[str, Any]]:
-    return [r for r in grade_ledger.read(ledger) if r["kind"] == "grade"]
+    return [r for r in shadow_ledger.read_dicts(ledger) if r["kind"] == "grade"]
 
 
 def test_correct_patch_is_graded_on_the_human_fix_tests(tmp_path: Path) -> None:
@@ -156,18 +157,18 @@ def test_append_only_and_never_regraded(tmp_path: Path) -> None:
     # A later run, even with a different answer from GitHub, neither grades again nor touches the ledger.
     assert _run(tmp_path, ledger, FakeGh({}, fail=True), FakeSandbox(tmp_path / "w2", ours_pass=False)) == []
     assert ledger.read_bytes() == after
-    with pytest.raises(grade_ledger.LedgerError, match="already graded"):
-        grade_ledger.append_grade(ledger, grade.record_for(c["case_id"], grade.Label("incorrect", "x"), "e", NOW))
+    with pytest.raises(shadow_ledger.LedgerError, match="already graded"):
+        shadow_ledger.append_grade(ledger, grade.record_for(c["case_id"], grade.Label("incorrect", "x"), "e", NOW))
 
 
 def test_unrepaired_case_is_not_looked_at(tmp_path: Path) -> None:
-    ledger = tmp_path / grade_ledger.LEDGER
+    ledger = tmp_path / shadow_ledger.LEDGER
     write_ledger(ledger, [case_record()])
     gh = FakeGh({})
     assert _run(tmp_path, ledger, gh, FakeSandbox(tmp_path / "w")) == []
     assert gh.paths == []
-    with pytest.raises(grade_ledger.LedgerError, match="no repair record"):
-        grade_ledger.append_grade(
+    with pytest.raises(shadow_ledger.LedgerError, match="no repair record"):
+        shadow_ledger.append_grade(
             ledger, grade.record_for(case_record()["case_id"], grade.Label("correct", "x"), "e", NOW)
         )
 
@@ -175,8 +176,8 @@ def test_unrepaired_case_is_not_looked_at(tmp_path: Path) -> None:
 def test_incomplete_last_line_is_refused(tmp_path: Path) -> None:
     ledger, _ = _setup(tmp_path)
     ledger.write_text(ledger.read_text() + '{"kind": "grade"')
-    with pytest.raises(grade_ledger.LedgerError, match="not complete"):
-        grade_ledger.read(ledger)
+    with pytest.raises(shadow_ledger.LedgerError, match="not complete"):
+        shadow_ledger.read_dicts(ledger)
 
 
 def test_patch_evidence_names_our_patch(tmp_path: Path) -> None:

@@ -4,7 +4,8 @@ from typing import Any
 import pytest
 
 from ddra.bench.stats import wilson
-from ddra.shadow import grade_ledger, report
+from ddra.shadow import ledger as shadow_ledger
+from ddra.shadow import report
 from tests.unit.shadow.fakes import case_record, repair_record, write_ledger
 
 
@@ -67,7 +68,7 @@ def test_empty_ledger() -> None:
 
 
 def test_writes_json_and_markdown_and_checks_them(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    write_ledger(tmp_path / grade_ledger.LEDGER, _ledger())
+    write_ledger(tmp_path / shadow_ledger.LEDGER, _ledger())
     assert report.main(["--root", str(tmp_path), "--check"]) == 1
     assert report.main(["--root", str(tmp_path)]) == 0
     md = (tmp_path / "results/shadow/summary.md").read_text()

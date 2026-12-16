@@ -28,7 +28,8 @@ from ddra.bench.real.mined.gh import Gh, GhError
 from ddra.bench.real.validate import Validation
 from ddra.core.paths import work_dir
 from ddra.shadow import fate as pr_fate
-from ddra.shadow import grade_ledger, sandbox_grade
+from ddra.shadow import ledger as shadow_ledger
+from ddra.shadow import sandbox_grade
 from ddra.shadow.sandbox_grade import NotGradeableError
 
 Outcome = Literal["correct", "incorrect", "not_gradeable", "pending"]
@@ -127,9 +128,9 @@ def grade_case(
 
 def ungraded(records: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """(case, repair) for every repaired case with no grade, in ledger order."""
-    cases = grade_ledger.by_kind(records, "case")
-    repairs = grade_ledger.by_kind(records, "repair")
-    graded = grade_ledger.by_kind(records, "grade")
+    cases = shadow_ledger.by_kind(records, "case")
+    repairs = shadow_ledger.by_kind(records, "repair")
+    graded = shadow_ledger.by_kind(records, "grade")
     return [(cases[cid], repairs[cid]) for cid in cases if cid in repairs and cid not in graded]
 
 
@@ -158,7 +159,7 @@ def run(
 ) -> list[tuple[str, Label]]:
     """Grade every repaired, ungraded case (at most `limit`). Appends a grade line for each label but pending."""
     out: list[tuple[str, Label]] = []
-    for case, repair in ungraded(grade_ledger.read(ledger))[:limit]:
+    for case, repair in ungraded(shadow_ledger.read_dicts(ledger))[:limit]:
         cid = str(case["case_id"])
         label = grade_case(case, repair, gh=gh, sandbox=sandbox, repo_root=repo_root, repeats=repeats)
         out.append((cid, label))
@@ -178,7 +179,7 @@ def run(
         }
         (repo_root / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo_root / rel).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        grade_ledger.append_grade(ledger, record_for(cid, label, rel.as_posix(), graded_at))
+        shadow_ledger.append_grade(ledger, record_for(cid, label, rel.as_posix(), graded_at))
     return out
 
 
@@ -191,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     gh = Gh(cache=work_dir("shadow", "http", stamp))  # a fresh cache per run: a PR's state changes over time
     labels = run(
-        ledger=args.root / grade_ledger.LEDGER,
+        ledger=args.root / shadow_ledger.LEDGER,
         repo_root=args.root,
         gh=gh,
         sandbox=DockerSandbox(work_dir("shadow")),

@@ -52,11 +52,29 @@ Python PRs are not included yet: the sandbox builds real Python cases only from 
 | --- | --- | --- |
 | Discover | `uv run ddra-bench shadow discover` (add `--dry-run` to write nothing) | $0 |
 | Repair | `uv run ddra-bench shadow repair`: the benchmark's repair path on the frozen head, in the sandbox | Paid, off by default |
-| Grade | Later, once the PR is merged with a human fix: the test files that fix changed become hidden tests, and the stored patch is graded on them, as in [EVALUATION.md](EVALUATION.md#which-real-cases-have-hidden-tests) | $0 (Docker) |
-| Report | Counts by label, gradeable n, repaired-and-correct with a 95% interval, cost | $0 |
+| Grade | `uv run ddra-bench shadow grade`: for each repaired case, later (see below) | $0 (sandbox, no model) |
+| Report | `uv run ddra-bench shadow report`: `results/shadow/summary.json` and `summary.md` | $0 |
 
-The grade and report steps are built separately. Shadow numbers are reported on their own and never pooled with
-the other suites.
+## How a case is graded
+
+The grade step looks again at each repaired case that has no grade yet. No model is called, and the repair is not
+run again: the grade uses the patch stored at repair time (`results/shadow/patches/`, checked against the
+`patch_sha256` in its repair line).
+
+- **Still open, or GitHub could not be read:** nothing is written; the next night looks again.
+- **A human fixed it on the same PR, on our frozen head, and changed test files:** the case is built as a mined
+  case is ([EVALUATION.md](EVALUATION.md#which-real-cases-have-hidden-tests)): the test files the human changed are
+  the hidden tests. The case counts only if, in the sandbox, the frozen head fails those tests and the human fix
+  passes them, twice each (the hold-out 2 rule). Then our patch plus the hidden tests decide: `correct` or
+  `incorrect`.
+- **Anything else** is `not_gradeable`, with the reason kept: no patch, closed or superseded with no fix, merged as
+  it was, a fix with no test change, a fix out of scope, a case not valid in the sandbox.
+
+Each grade is one line in the ledger, written once, plus an evidence file under `results/shadow/grades/`. The
+report counts every registered case: correct, incorrect, not gradeable (by reason), pending, and not repaired.
+"Correct among gradeable" is correct over correct plus incorrect, with a 95% Wilson interval; false accepts are
+incorrect patches that every gate passed, over gradeable patches every gate passed (the EVALUATION metric). Shadow
+numbers are reported on their own and never pooled with the other suites.
 
 ## Switching on the paid repair
 
@@ -88,4 +106,6 @@ $90 for 30 nights if every night hits the cap. Discovery, grading and the report
   are labelled.
 - Hidden tests are the tests the human changed. They can test more than the bump needs, and a patch that passes
   them is not proven correct.
-- The paid repair and the grade have not run on a live shadow case yet. Discovery has run (read-only).
+- Only repaired cases are graded. With the paid repair off, cases are registered and counted as not repaired.
+- The paid repair and the grade have not run on a live shadow case yet, and the nightly workflow has not run on
+  GitHub yet. One discovery pass has run (read-only, 16 Dec 2026): 1,647 PRs seen, 60 screened, 17 registered.
