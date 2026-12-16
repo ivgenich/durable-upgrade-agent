@@ -123,8 +123,6 @@ jobs:
           sudo runsc install
           sudo systemctl restart docker
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Pull Docker Hub images through mirror.gcr.io (same digests)
-        run: .github/scripts/docker-hub-mirror.sh
       - name: Repair in the sandbox (paid, capped)
         env:
           DDRA_SHADOW_PAID: ${{ vars.DDRA_SHADOW_PAID }}
@@ -197,8 +195,6 @@ jobs:
           sudo runsc install
           sudo systemctl restart docker
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Pull Docker Hub images through mirror.gcr.io (same digests)
-        run: .github/scripts/docker-hub-mirror.sh
       - name: Grade in the sandbox (offline over that cache; no token, no model)
         env:
           DDRA_REQUIRE_DOCKER: "1"
