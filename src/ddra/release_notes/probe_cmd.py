@@ -4,12 +4,13 @@ import base64
 import json
 from typing import Any
 
-from ddra.release_notes import literals
+from ddra.release_notes import literals, rx
 from ddra.release_notes.candidates import Candidate
 from ddra.release_notes.classify import Observation
 from ddra.release_notes.probe_js import MARKER, PROBE
 
 REPO = "/sandbox/repo"
+_ID = rx.compile(r"^[0-9]{1,4}$")
 _KINDS = frozenset({"value", "threw", "undefined", "missing", "unserialisable", "too_long", "timeout", "not_loaded"})
 
 
@@ -44,9 +45,9 @@ def parse(output: str) -> dict[int, Observation]:
         if line.startswith(MARKER):
             try:
                 results = json.loads(line[len(MARKER) :]).get("results", {})
-            except json.JSONDecodeError, AttributeError:
+            except json.JSONDecodeError, AttributeError, RecursionError:
                 return {}
             if not isinstance(results, dict):
                 return {}
-            return {int(k): _observation(v) for k, v in results.items() if str(k).isdigit()}
+            return {int(k): _observation(v) for k, v in results.items() if _ID.search(str(k))}
     return {}

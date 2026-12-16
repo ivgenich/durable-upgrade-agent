@@ -23,7 +23,7 @@ def _no_constant(name: str) -> None:
 def parse(text: str) -> JsonValue:
     try:
         return json.loads(canonical(text), parse_constant=_no_constant)
-    except (json.JSONDecodeError, RecursionError) as exc:
+    except (json.JSONDecodeError, RecursionError, OverflowError, ValueError) as exc:
         raise NotLiteralError(text[:80]) from exc
 
 

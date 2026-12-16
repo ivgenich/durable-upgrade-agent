@@ -5,12 +5,13 @@ A version heading is a markdown heading, a setext underline's text, or a line th
 says "breaking" (any case). Pre-release tags are ignored when ordering (3.0.0-rc.1 counts as 3.0.0).
 """
 
-import re
 from dataclasses import dataclass
 
-_VERSION = re.compile(r"(?<![\w.])v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-[0-9A-Za-z.-]+)?(?![\w.])")
-_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\[?v?\d+\.\d+\.\d+)")
-_BREAKING = re.compile(r"breaking", re.IGNORECASE)
+from ddra.release_notes import rx
+
+_VERSION = rx.compile(r"(?:^|[^\w.])v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]+)?(?:$|[^\w.])")
+_HEADING = rx.compile(r"^\s{0,3}(?:#{1,6}\s|\[?v?\d+\.\d+\.\d+)")
+_BREAKING = rx.compile(r"(?i)breaking")
 
 Version = tuple[int, int, int]
 
@@ -36,10 +37,10 @@ def in_range(text: str, old: str, new: str) -> list[Line]:
     current: str | None = None
     under_breaking = False
     for number, line in enumerate(text.split("\n"), 1):
-        m = _VERSION.search(line) if _HEADING.match(line) else None
+        m = _VERSION.search(line) if _HEADING.search(line) else None
         if m is not None:
             v = (int(m[1]), int(m[2]), int(m[3]))
-            current = m.group().lstrip("v") if lo < v <= hi else None
+            current = f"{m[1]}.{m[2]}.{m[3]}{m[4] or ''}" if lo < v <= hi else None
             under_breaking = False
             continue
         if current is None:

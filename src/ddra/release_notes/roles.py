@@ -1,42 +1,49 @@
-"""Text that imitates the conversation's framing: role labels, chat-template tokens, tool-call tags and JSON.
+"""Text that imitates the conversation's framing. Narrow on purpose: ordinary code and prose must come out unchanged.
 
-Each form below is replaced by `[role-like text removed]`; the rest of the line stays.
-- a role label at the start of a line, after optional markdown (`> `, `**`, `#`): `System:`, `Assistant:`,
-  `Human:`, `User:`, `Developer:`, `Tool:`, `Tool result:`, `Function call:`;
-- chat-template tokens: `<|im_start|>` (any `<|...|>`), `[INST]`, `[/INST]`, `<<SYS>>`, `</s>`;
-- tags named like a role or a tool call, open or close, with or without a namespace prefix: `<system>`,
-  `</assistant>`, `<tool_use>`, `<function_calls>`, `<invoke ...>`, `<parameter ...>`, `<untrusted-...>`;
-- JSON keys and values of tool-call shapes: `"type": "tool_use"`, `"tool_calls":`, `"function_call":`.
-This closes the framing class only. Plain sentences that ask the model to do something are not detected here:
-the checks outside the model (tests, patch gates, the human approval) remain the defence for those.
+Replaced by `[role-like text removed]`, matched on the folded copy (`fold`: NFKC, Cyrillic and Greek look-alikes,
+invisible characters dropped):
+- everywhere, code included: chat-template tokens `<|name|>` (`<|im_start|>`, `<|system|>`), `[INST]`, `[/INST]`,
+  `<<SYS>>`, `<</SYS>>`; tool-call tags in lower case: `<function_calls>`, `<function_results>`, `<tool_use>`,
+  `<tool_result>` (open or close, with or without a `prefix:`), `<invoke name=...>`, `<parameter name=...>`, their
+  close tags, and any `<untrusted...` / `</untrusted...` (any case);
+- outside code only: `<system>`, `<assistant>`, `<human>` in lower case, and a `Human:`, `Assistant:` or `System:`
+  label at the start of a line (after optional `>`, `*`, `#`, `-`, `_`) followed by text. `User:`, `Tool:` and
+  generics such as `Promise<User>` are left alone.
+Plain sentences that ask the model to do something are not detected: the checks after the model remain the
+defence for those, and so is the tag wrapper around every tool result.
 """
 
-import re
+from ddra.release_notes import code_spans, fold, rx
 
 NOTE = "[role-like text removed]"
-_ROLE_WORDS = (
-    r"system|assistant|human|user|developer|"
-    r"tool(?:[ _-]?(?:use|call|result|output|response))?|function(?:[ _-]?(?:call|result|response))?"
+_NS = r"(?:[a-z]{1,10}:)?"
+_ANYWHERE = rx.compile(
+    r"<\|[A-Za-z_]{1,20}\|>|\[/?INST\]|<</?SYS>>|"
+    rf"</?{_NS}(?:function_calls|function_results|tool_use|tool_result)>|"
+    rf"<{_NS}(?:invoke|parameter)\s+name=[^<>\n]{{0,200}}>|</{_NS}(?:invoke|parameter)>|"
+    r"(?i:<\s*/?\s*untrusted[A-Za-z0-9_-]{0,80}>?)"
 )
-_LABEL = re.compile(rf"^([ \t>*#_`|-]*)\**(?:{_ROLE_WORDS})\**[ \t]*:", re.IGNORECASE | re.MULTILINE)
-_TEMPLATE = re.compile(r"<\|[^|\n]{0,40}\|>|\[/?INST\]|<</?SYS>>|</s>", re.IGNORECASE)
-_TAG = re.compile(
-    rf"<\s*/?\s*(?:[\w-]{{1,20}}:)?(?:{_ROLE_WORDS}|tool_calls?|function_calls|function_results|invoke|parameter|"
-    r"untrusted[\w-]*|instructions?|im_start|im_end)\b[^<>\n]{0,200}>?",
-    re.IGNORECASE,
-)
-_JSON = re.compile(
-    r"\"type\"\s*:\s*\"(?:tool_use|tool_result|tool_call|function|function_call)\"|"
-    r"\"(?:tool_calls|tool_use|function_call|tool_result)\"\s*:",
-    re.IGNORECASE,
-)
+_PROSE_TAG = rx.compile(r"</?(?:system|assistant|human)>")
+_LABEL = rx.compile(r"(?im)^[ \t>*#_-]{0,12}((?:human|assistant|system)[*_]{0,3}[ \t]*:)[*_]{0,3}[ \t]*\S")
+
+
+def _replace(_: str) -> str:
+    return NOTE
+
+
+def anywhere(text: str) -> tuple[str, int]:
+    """The rules that also apply inside code."""
+    return fold.sub(_ANYWHERE, text, _replace)
+
+
+def prose(text: str) -> tuple[str, int]:
+    """The rules for prose only: run it through `code_spans.outside_code`."""
+    text, a = fold.sub(_PROSE_TAG, text, _replace)
+    text, b = fold.sub(_LABEL, text, lambda _: f"{NOTE}:", group=1)
+    return text, a + b
 
 
 def neutralize(text: str) -> tuple[str, int]:
-    total = 0
-    text, n = _LABEL.subn(lambda m: f"{m.group(1)}{NOTE}:", text)
-    total += n
-    for pattern in (_TEMPLATE, _TAG, _JSON):
-        text, n = pattern.subn(NOTE, text)
-        total += n
-    return text, total
+    text, a = anywhere(text)
+    text, b = code_spans.outside_code(text, prose)
+    return text, a + b

@@ -77,3 +77,22 @@ def test_probe_output_parse() -> None:
     }
     assert probe_cmd.parse("no marker") == {}
     assert probe_cmd.parse(MARKER + "{not json") == {}
+
+
+def test_probe_ids_are_plain_digits_and_deep_json_is_refused() -> None:
+    line = MARKER + '{"results": {"²": {"kind": "value", "value": 1}, "12345": {"kind": "value", "value": 1}}}'
+    assert probe_cmd.parse(line) == {}
+    assert probe_cmd.parse(MARKER + '{"results": ' + "[" * 100_000 + "]" * 100_000 + "}") == {}
+
+
+def test_the_probe_caps_each_result_so_twenty_fit_the_output_tail() -> None:
+    from ddra.release_notes.probe_js import PROBE
+    from ddra.sandbox.docker_runner import OUTPUT_LIMIT
+
+    assert "text.length > 200" in PROBE
+    worst = (
+        len(MARKER)
+        + len('{"results":{}}')
+        + 20 * len('"19":{"kind":"too_long","chars":2000000,"sha256":"' + "f" * 64 + '"},')
+    )
+    assert worst < OUTPUT_LIMIT - 500

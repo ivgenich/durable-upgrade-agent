@@ -5,8 +5,9 @@ It loads the package from the repository's node_modules (require, or import for 
 an own property (`name`, or `alias.name` read as the module's `name`, or `module.default`'s), calls it with a fresh
 copy of the JSON arguments, awaits a promise for at most 2 s, and prints one line: MARKER + JSON
 {"results": {"<id>": observation}}. Nothing from the notes is evaluated as code: callee names are looked up as
-properties and the arguments are JSON. Each result keeps at most 2,000 characters of JSON; a longer one is
-`too_long` with its length and SHA-256.
+properties and the arguments are JSON. Each result keeps at most 200 characters of JSON; a longer one is
+`too_long` with its length and SHA-256, so 20 results stay under 5,000 characters, inside the check's 6,000-character
+output tail.
 """
 
 MARKER = "DDRA-EDGE-RESULTS "
@@ -40,7 +41,7 @@ function observe(v) {
   let text;
   try { text = JSON.stringify(v); } catch (e) { return { kind: 'unserialisable', type: typeof v }; }
   if (text === undefined || typeof v === 'bigint') return { kind: 'unserialisable', type: typeof v };
-  if (text.length > 2000) {
+  if (text.length > 200) {
     return { kind: 'too_long', chars: text.length, sha256: crypto.createHash('sha256').update(text).digest('hex') };
   }
   return { kind: 'value', value: JSON.parse(text) };

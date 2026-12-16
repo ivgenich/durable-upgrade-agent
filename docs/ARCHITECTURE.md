@@ -502,6 +502,10 @@ each paid call; the approval read again right before the push; the publisher's a
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 
+The release-notes gate (later within ddra-9) changes what `read_file` and `search_code` return for a changelog
+file, and adds no step. A run resumed after that deploy keeps its saved model turns; its later model calls see the
+cleaned text.
+
 **What a bump does to runs in flight.** DBOS resumes only workflows saved under the running version, so the new
 process does not resume runs started under the old one. The reaper ends them: at start-up and then every minute,
 `resume_active` finds each non-terminal run whose workflow is `PENDING` under another version and whose old executor

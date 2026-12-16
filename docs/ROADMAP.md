@@ -123,7 +123,8 @@ Derive extra edge inputs for the changed dependency behaviour and run them again
 
 Built (`src/ddra/release_notes/`, tests in `tests/unit/release_notes/`):
 - The notes are input from the package's publisher, so they are cleaned by fixed rules before anything uses them.
-  The model now reads every changelog file through the same rules ([THREAT_MODEL.md](THREAT_MODEL.md) T31).
+  The model now reads every changelog file through the same rules ([THREAT_MODEL.md](THREAT_MODEL.md) T31). The
+  rules are narrow, so code and ordinary text the repair needs come out unchanged.
 - Inputs are calls written in code in the notes for the bumped range, with literal arguments only, to a name the
   patch uses. No model writes them. The probe passes the arguments as JSON and looks names up as properties, so
   nothing from the notes runs as code.

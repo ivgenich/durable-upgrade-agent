@@ -2,6 +2,8 @@
 
 The base tree gives the old version's behaviour; the head tree with the patch gives the new version's. Both are
 installed fresh, with the same installer and limits as every other check (`sandbox.checks`). npm and yarn only.
+Each probe uses its own sandbox id, `<run id>-edge-<which>`, and cleans up only that: `checks.cleanup` removes
+every volume of an id, so sharing the run's own id would delete the run's installed dependencies.
 """
 
 import shutil
@@ -16,10 +18,16 @@ from ddra.sandbox.canonical_tree import CanonicalTree
 PROBE_TIMEOUT_S = 120
 
 
+def sandbox_id(run_id: str, which: str) -> str:
+    return f"{run_id}-edge-{which}"
+
+
 def observe(
-    tree: CanonicalTree, edge_spec: dict[str, Any], *, run_id: str, image: str, work: Path
+    tree: CanonicalTree, edge_spec: dict[str, Any], *, run_id: str, which: str, image: str, work: Path
 ) -> dict[int, Observation]:
-    """Observations by candidate id; an empty dict when the install fails or the probe prints nothing."""
+    """Observations by candidate id (`which` is "old" or "new"); an empty dict when the install fails or the probe
+    prints nothing."""
+    run_id = sandbox_id(run_id, which)
     snapshot = work / run_id
     try:
         installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=snapshot)

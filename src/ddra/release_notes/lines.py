@@ -1,4 +1,5 @@
-"""Long lines and long text are cut, with a note of how much was left out, so nothing sits past the visible edge."""
+"""Long lines and long text are cut, with a note of how much was left out, so nothing sits past the visible edge.
+Plain string work, no pattern: line cutting runs before the pattern rules, so they only ever see short lines."""
 
 from ddra.release_notes.limits import MAX_CLEAN_CHARS, MAX_LINE_CHARS
 

@@ -72,3 +72,9 @@ def test_duplicates_dropped_and_count_capped() -> None:
 
 def test_bad_versions_give_nothing() -> None:
     assert in_range(NOTES, "latest", "3.1.0") == []
+
+
+def test_huge_numbers_are_not_candidates_and_do_not_crash() -> None:
+    notes = "## 2.0.0\n- `f(0x" + "f" * 300 + ")`\n- `f(1e999)`\n- `f(" + "9" * 5000 + ")`\n- `f(1)`"
+    found = extract(in_range(notes, "1.0.0", "2.0.0"), {"f"})
+    assert [c.args for c in found] == [[1]]

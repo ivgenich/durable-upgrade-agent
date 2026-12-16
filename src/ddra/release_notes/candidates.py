@@ -8,21 +8,20 @@ Not candidates: calls longer than `MAX_CALL_CHARS`, names starting with `__`, `c
 arguments are not literals. At most `MAX_CANDIDATES`, in the order they appear; duplicates (same call) are dropped.
 """
 
-import re
 from dataclasses import dataclass
 
-from ddra.release_notes import literals
+from ddra.release_notes import literals, rx
 from ddra.release_notes.limits import MAX_CALL_CHARS, MAX_CANDIDATES
 from ddra.release_notes.sections import Line
 
-_SPAN = re.compile(r"`([^`\n]{1,400})`")
-_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
-_CALL = re.compile(
+_SPAN = rx.compile(r"`([^`\n]{1,400})`")
+_FENCE = rx.compile(r"^\s{0,3}(```|~~~)")
+_CALL = rx.compile(
     r"^(?:(?:const|let|var)\s+[\w$]+\s*=\s*)?(?:await\s+)?"
     r"(?P<callee>[A-Za-z_$][\w$]{0,63}(?:\.[A-Za-z_$][\w$]{0,63})?)\((?P<args>.*?)\)\s*;?\s*"
     r"(?://\s*(?:=>|->|returns?:?)\s*(?P<expected>.+?))?\s*$"
 )
-_UNSAFE = re.compile(r"^(?:__.*|constructor|prototype)$")
+_UNSAFE = rx.compile(r"^(?:__.*|constructor|prototype)$")
 
 
 @dataclass(frozen=True)
@@ -41,7 +40,7 @@ def _code_pieces(lines: list[Line]) -> list[tuple[Line, str]]:
     out: list[tuple[Line, str]] = []
     fenced = False
     for line in lines:
-        if _FENCE.match(line.text):
+        if _FENCE.search(line.text):
             fenced = not fenced
             continue
         out.extend((line, piece) for piece in ([line.text.strip()] if fenced else _SPAN.findall(line.text)))
@@ -49,10 +48,10 @@ def _code_pieces(lines: list[Line]) -> list[tuple[Line, str]]:
 
 
 def _parse(piece: str) -> tuple[str, list[literals.JsonValue], str | None] | None:
-    if len(piece) > MAX_CALL_CHARS or (m := _CALL.match(piece)) is None:
+    if len(piece) > MAX_CALL_CHARS or (m := _CALL.search(piece)) is None:
         return None
     callee = m["callee"]
-    if any(_UNSAFE.match(part) for part in callee.split(".")):
+    if any(_UNSAFE.search(part) for part in callee.split(".")):
         return None
     try:
         args = literals.parse(f"[{m['args']}]")
