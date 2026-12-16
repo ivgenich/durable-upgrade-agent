@@ -5,12 +5,18 @@ admin/maintain/write access, is posted after the proposal comment, and the PR he
 the patch was built on. The first valid command after the proposal decides. With `last_wins` (the re-check just
 before the push, R1-03) the last valid command decides instead, so a `/ddra reject` after an approval stops the push,
 and an approval whose comment was deleted, or whose writer lost write access, no longer counts.
+
+With `deadline_s`, an approval counts only if GitHub dated it at or before the proposal comment's created_at plus
+`deadline_s` (both timestamps from GitHub's clock). An approval posted while the service was down, after the
+deadline, is ignored, so the wait ends as a timeout instead of pushing on restart. A late reject still counts.
 """
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from ddra.approval import shapes
 from ddra.approval.proposal import HASH_PREFIX_MIN
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -67,14 +73,16 @@ def find_decision(
     patch_sha256: str,
     expected_head: str,
     last_wins: bool = False,
+    deadline_s: float | None = None,
 ) -> Decision:
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
-    head = str(pull["head"]["sha"])
+    head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
         return Decision("stale", reason=f"PR head moved to {head}")
     if pull.get("state", "open") != "open":
         return Decision("stale", reason=f"PR is {pull.get('state')}")
-    comments = sorted(list_all(gh, f"/repos/{repo}/issues/{pr}/comments"), key=_order)
+    path = f"/repos/{repo}/issues/{pr}/comments"
+    comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
     first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
     names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line
@@ -92,6 +100,8 @@ def find_decision(
             why = "bots cannot decide"
         elif _order(comment) <= _order(proposal):
             why = "posted before the proposal"
+        elif kind == "approved" and deadline_s is not None and _late(comment, proposal, deadline_s):
+            why = "posted after the approval deadline"
         elif kind != "pending" and not _writer(writers, gh, repo, who):
             why = "no write access"
         if kind == "pending" or why:
@@ -101,6 +111,16 @@ def find_decision(
         if not last_wins:
             return decided
     return decided or Decision("pending", reason="no valid approval yet", ignored=tuple(ignored))
+
+
+def _late(comment: dict[str, Any], proposal: dict[str, Any], deadline_s: float) -> bool:
+    """True if `comment` is dated after the proposal's created_at + deadline_s; an unreadable date counts as late."""
+    try:
+        at = datetime.fromisoformat(str(comment.get("created_at")))
+        start = datetime.fromisoformat(str(proposal.get("created_at")))
+        return at > start + timedelta(seconds=deadline_s)
+    except ValueError, TypeError:
+        return True
 
 
 def _writer(cache: dict[str, bool], gh: Any, repo: str, who: str) -> bool:

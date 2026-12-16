@@ -8,7 +8,7 @@ committed records CI re-scores.
 import argparse
 import functools
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from ddra.bench import agents
 from ddra.bench.cases import Case, list_cases
 from ddra.bench.python import real_cli as python_real
 from ddra.bench.real.case import RealCase
+from ddra.bench.real.depbench import TaskError
 from ddra.bench.real.suite import list_real_cases
 from ddra.bench.run import Agent, run_case
 from ddra.core.images import NODE_IMAGE
@@ -31,9 +32,14 @@ def default_out() -> Path:
 
 
 # One loader per suite (folder under --benchmarks); a new suite adds one entry here.
-SUITES: dict[str, Callable[[Path], Sequence[Case]]] = {
-    "synthetic": list_cases,
-    "synthetic/python": list_cases,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
+def _synthetic(suite_dir: Path, only: Collection[str] | None) -> list[Case]:
+    return [c for c in list_cases(suite_dir) if only is None or c.case_id in only]
+
+
+# Each takes the suite folder and the --cases ids (None: all), and filters before it builds anything (RB-08).
+SUITES: dict[str, Callable[[Path, Collection[str] | None], Sequence[Case]]] = {
+    "synthetic": _synthetic,
+    "synthetic/python": _synthetic,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
     "real/python": python_real.list_cases,  # DepBench pip tasks (benchmarks/real/python/manifest.json)
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
     "holdout": list_real_cases,  # mined cases kept out of all gate tuning (benchmarks/holdout/manifest.json)
@@ -100,7 +106,10 @@ def main(args: argparse.Namespace) -> int:
     suite_dir: Path = args.benchmarks / args.suite
     if not suite_dir.is_dir():
         raise SystemExit(f"no suite at {suite_dir}: run from the repository root or pass --benchmarks")
-    cases = [c for c in SUITES[args.suite](suite_dir) if not args.cases or c.case_id in args.cases]
+    try:
+        cases = SUITES[args.suite](suite_dir, set(args.cases) if args.cases else None)
+    except TaskError as exc:  # e.g. DepBench not downloaded: the message names `ddra-bench cases fetch`
+        raise SystemExit(f"cannot load the {args.suite} suite: {exc}") from exc
     out: Path = args.out or default_out()
     out.mkdir(parents=True, exist_ok=True)
     print(f"records -> {out}", flush=True)

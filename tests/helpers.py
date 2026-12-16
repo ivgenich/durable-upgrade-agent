@@ -2,6 +2,9 @@
 
 DDRA_REQUIRE_DOCKER=1 (set in CI) turns a missing Docker daemon into a test failure instead of a silent skip,
 so a broken runner cannot report green while every sandbox, e2e and kill test was skipped.
+
+DDRA_REAL_CASES=1 opts in to the tests marked `real`: they build the real cases, which fetches third-party
+repositories from GitHub into the work dir. Without it they skip, so a plain `pytest` makes no network access.
 """
 
 import json
@@ -20,6 +23,10 @@ from ddra.storage.db import Conn
 PRICE_FILE = Path(ddra.pricing.__file__).parent / DEFAULT_PRICE_FILE  # the one price file, as packaged
 
 REQUIRE_DOCKER_ENV = "DDRA_REQUIRE_DOCKER"
+REAL_CASES_ENV = "DDRA_REAL_CASES"
+needs_real_cases = pytest.mark.skipif(
+    os.environ.get(REAL_CASES_ENV) != "1", reason=f"real cases are opt-in (network): {REAL_CASES_ENV}=1"
+)
 
 
 @cache

@@ -59,9 +59,16 @@ def post_proposal_step(
 @traced
 @transient_retry
 def decision_step(
-    repo: str, pr: int, comment_id: int, patch_sha256: str, head: str, last_wins: bool = False
+    repo: str,
+    pr: int,
+    comment_id: int,
+    patch_sha256: str,
+    head: str,
+    last_wins: bool = False,
+    deadline_s: float | None = None,
 ) -> dict[str, Any]:
-    """`last_wins`: the re-check right before the push (approval.decision)."""
+    """`last_wins`: the re-check right before the push. `deadline_s`: an approval GitHub dated later than the proposal
+    plus this does not count (approval.decision). The verdict is this step's recorded output, so replay keeps it."""
     d = decision.find_decision(
         runtime.current().github(repo),
         repo,
@@ -70,6 +77,7 @@ def decision_step(
         patch_sha256=patch_sha256,
         expected_head=head,
         last_wins=last_wins,
+        deadline_s=deadline_s,
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}

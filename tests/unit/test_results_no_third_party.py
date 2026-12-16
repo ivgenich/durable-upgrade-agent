@@ -7,7 +7,7 @@ These rules catch a regression:
   `third_party` fingerprint;
 - size: no single string, no record's strings taken together (content split over many fields or list items), and
   no non-JSON file is big enough to hold a file body; our own `patch_b64` files stay small, one by one and in sum;
-- content: where the case checkouts are on disk (`.cache/real/<task>/src`, after `ddra-bench cases fetch`), the
+- content: where the case checkouts are on disk (`<work dir>/real/<task>/src`, after `ddra-bench cases fetch`), the
   lines of a record (or of a report naming the case) that are lines of that case's upstream files, diff markers
   stripped, stay under a small total. Today's largest is a model diff with under 900 such characters. Without the
   checkouts (CI) this rule is skipped and the size rules stand alone.
@@ -21,9 +21,11 @@ from pathlib import Path
 
 import pytest
 
+from ddra.core.paths import work_dir
+
 ROOT = Path(__file__).parents[2]
 RESULTS = ROOT / "results"
-CHECKOUTS = ROOT / ".cache" / "real"
+CHECKOUTS = work_dir("real")  # DDRA_WORK_DIR, else ./.cache (pytest runs from the repo root)
 MAX_STRING = 8 * 1024  # longest string in any committed JSON; today's longest (a model diff) is about 2 KB
 MAX_RECORD_TEXT = 16 * 1024  # all strings of one JSON file together; today's largest is about 4 KB
 MAX_OTHER_FILE = 16 * 1024  # a REPORT.md, NOTICE.md or JUnit XML; today's largest is about 9 KB

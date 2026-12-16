@@ -24,7 +24,7 @@ CHECK = {"exit_code": 0, "output_tail": "", "duration_s": 1.0, "timed_out": Fals
 @pytest.fixture
 def flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     seen: dict[str, Any] = {"verify": [], "ended": None}
-    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused"))
+    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", work_dir=tmp_path))
     monkeypatch.setattr(wf, "_work_dir", lambda run_id: tmp_path)
     monkeypatch.setattr(s, "load_pr_step", lambda run_id: PR)
     monkeypatch.setattr(s, "checkout_step", lambda repo, sha, dest: dest)
@@ -118,7 +118,7 @@ def test_the_model_gets_the_python_prompt_and_tools_only_in_a_python_round() -> 
     assert [t["input_schema"] for t in tools] == [t["input_schema"] for t in TOOLS]
 
 
-def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from ddra.workflows import round_steps
 
     sent: dict[str, Any] = {}
@@ -131,7 +131,7 @@ def test_model_turn_step_sends_the_ecosystem_prompt(monkeypatch: pytest.MonkeyPa
             sent.update(system=system, tools=tools)
             raise StopError
 
-    runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))
+    runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused", work_dir=tmp_path))
     monkeypatch.setattr(round_steps, "with_db", lambda url, block, **k: None)  # the call intent's bookkeeping
     step = round_steps.model_turn_step.__wrapped__ if hasattr(round_steps.model_turn_step, "__wrapped__") else None
     fn = step or round_steps.model_turn_step

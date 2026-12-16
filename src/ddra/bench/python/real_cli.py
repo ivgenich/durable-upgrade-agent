@@ -5,6 +5,7 @@ Network: GitHub (the pinned commit, hardened git) and PyPI (install, inside the 
 """
 
 import json
+from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -49,11 +50,13 @@ class Manifest(BaseModel):
     rejected: list[Rejected] = []
 
 
-def list_cases(suite_dir: Path) -> list[RealCase]:
-    """The manifest's cases, built (fetching each pinned repo on first use): `ddra-bench run --suite real/python`."""
+def list_cases(suite_dir: Path, only: Collection[str] | None = None) -> list[RealCase]:
+    """The manifest's cases (only those named in `only`, if given), built (fetching each pinned repo not built yet):
+    `ddra-bench run --suite real/python`."""
     manifest = Manifest.model_validate_json((suite_dir / MANIFEST).read_text(encoding="utf-8"))
     root = work_dir("real-python")
-    return [real.build(real.fetch(real.load(e.task_id), root), root) for e in manifest.cases]
+    ids = [e.task_id for e in manifest.cases if only is None or e.task_id in only]
+    return [real.build(real.fetch(real.load(task_id), root), root) for task_id in ids]
 
 
 def check_task(task_id: str, work: Path) -> Entry | Rejected:

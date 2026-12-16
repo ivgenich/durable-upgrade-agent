@@ -54,11 +54,8 @@ def render(
     not part of what the hash covers: `patch_sha256` is the patch's own hash, and the warning is computed from
     that patch."""
     short = patch_sha256[:HASH_PREFIX_MIN]
-    lines = [
-        marker(run_id, patch_sha256),
-        "### ddra: proposed repair (not pushed yet)",
-        "",
-        *proposal_warning.block(warnings or []),
+    top = [marker(run_id, patch_sha256), "### ddra: proposed repair (not pushed yet)", ""]
+    rest = [
         f"`patch_sha256`: `{patch_sha256}`",
         "",
         "Nothing is pushed until someone with write access replies with exactly:",
@@ -73,11 +70,16 @@ def render(
         "",
         *fenced_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again
     ]
+    # RA-03: the warnings get the room the hash, the approve line and the diff leave (joining newlines, final one).
+    room = COMMENT_MAX_CHARS - len("\n".join(top + rest)) - 2
+    lines = top + proposal_warning.block(warnings or [], room) + rest
     if summary.strip():
         head = ["", "#### The agent's own summary (model-written, unverified; the patch above is what counts)", ""]
         text = _summary(summary) + visible(summary_scope.note(summary, diff_text))
         room = COMMENT_MAX_CHARS - len("\n".join(lines + head)) - 2  # the joining newline and the final one
-        lines += head + _fitted_block(text, "text", room)
+        block = _fitted_block(text, "text", room)
+        if len("\n".join(block)) <= room:  # no room left even for a cut block: the summary is left out
+            lines += head + block
     return "\n".join(lines) + "\n"
 
 

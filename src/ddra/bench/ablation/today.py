@@ -39,6 +39,7 @@ from ddra.bench.ablation.regrade import accepted, fired_gates
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.suite import load_entry
 from ddra.bench.records import RunRecord
+from ddra.core.paths import work_dir
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
 from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
@@ -176,7 +177,7 @@ def human_codes(root: Path) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for entry in load_manifest(root / "benchmarks" / "real").cases:
         try:
-            case = load_entry(entry, root=root / ".cache" / "real")
+            case = load_entry(entry, root=work_dir("real"))
         except Exception as exc:  # a case not built locally
             raise CasesNotBuiltError(f"{entry.task_id}: case not built locally ({type(exc).__name__})") from exc
         patch = {p: v if isinstance(v, bytes) else v.encode() for p, v in case.reference.items()}

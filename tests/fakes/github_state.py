@@ -120,6 +120,7 @@ class GitHubState:
     def __init__(self) -> None:
         self.repos: dict[str, Repo] = {}
         self._counter = 0
+        self._skipped = 0.0  # seconds added by advance(): time that passed with nobody acting (a service outage)
         # Per instance: two test processes (pytest -n, or two checkouts testing at once) never share an oid, so the
         # Docker resources named after a head sha never collide between them.
         self._seed = uuid.uuid4().hex
@@ -129,7 +130,11 @@ class GitHubState:
         return self._counter
 
     def now(self) -> str:
-        return (_EPOCH + timedelta(seconds=self.tick())).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return (_EPOCH + timedelta(seconds=self._skipped + self.tick())).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def advance(self, seconds: float) -> None:
+        """Move the clock forward: later timestamps are `seconds` later (a deadline that passed meanwhile)."""
+        self._skipped += seconds
 
     def new_oid(self, *parts: str) -> str:
         # Unpredictable to callers in the same way real SHAs are: the counter makes identical content differ.

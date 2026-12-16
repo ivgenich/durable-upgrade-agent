@@ -27,20 +27,52 @@ HEADLINES = {
 FALLBACK = "**ddra's checks flagged this patch.** Read the places below before you approve."
 
 
-def block(warnings: list[dict[str, Any]]) -> list[str]:
+def block(warnings: list[dict[str, Any]], room: int | None = None) -> list[str]:
     """Markdown lines (a GitHub warning alert per kind of finding, each followed by a blank line), or none when
-    there is nothing to warn about. Our own text; the path and line numbers come from the patch."""
-    out: list[str] = []
+    there is nothing to warn about. Our own text; the path and line numbers come from the patch.
+
+    With `room`, the lines joined by newlines take at most `room` characters when they can (RA-03: long paths could
+    push the proposal past GitHub's comment limit): places are listed in order while they fit, and each kind ends
+    with a count of the places not shown. Every headline stays."""
+    groups = _groups(warnings)
+    full = _render(groups, None)
+    if room is None or _size(full) <= room:
+        return full
+    shown = {code: 0 for code, _ in groups}
+    for code, places in groups:
+        for _ in places[:MAX_PLACES]:
+            shown[code] += 1
+            if _size(_render(groups, shown)) > room:
+                shown[code] -= 1
+                break
+    return _render(groups, shown)
+
+
+def _groups(warnings: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
     codes = list(dict.fromkeys(str(w.get("code", "")) for w in warnings))
-    for code in codes:
-        places = [w for w in warnings if str(w.get("code", "")) == code]
+    return [(code, [w for w in warnings if str(w.get("code", "")) == code]) for code in codes]
+
+
+def _render(groups: list[tuple[str, list[dict[str, Any]]]], shown: dict[str, int] | None) -> list[str]:
+    """`shown` None: up to MAX_PLACES per kind, the rest counted as files. Else that many, the rest "not shown"."""
+    out: list[str] = []
+    for code, places in groups:
+        n = MAX_PLACES if shown is None else shown[code]
         out += ["> [!WARNING]", f"> {HEADLINES.get(code, FALLBACK)}", ">"]
-        for w in places[:MAX_PLACES]:
-            out.append(f"> - {_code(str(w.get('path', '')))}{_lines(w.get('lines') or [])}")
-        if len(places) > MAX_PLACES:
-            out.append(f"> - and {len(places) - MAX_PLACES} more files")
+        out += [f"> - {_code(str(w.get('path', '')))}{_lines(w.get('lines') or [])}" for w in places[:n]]
+        if len(places) > n:
+            more = len(places) - n
+            out.append(
+                f"> - and {more} more files"
+                if shown is None
+                else f"> - {more} more warnings not shown (cut to fit GitHub's comment limit)"
+            )
         out.append("")
     return out
+
+
+def _size(lines: list[str]) -> int:
+    return len("\n".join(lines))
 
 
 def _lines(lines: list[int]) -> str:
