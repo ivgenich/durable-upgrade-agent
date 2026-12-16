@@ -32,3 +32,20 @@ def test_holdout_cases_are_mined_and_share_no_repo_with_the_real_suite() -> None
     assert not set(repos) & used
     assert all(e.license in {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD"} for e in holdout.cases)
     assert len(repos) - len(set(repos)) <= len(repos) // 2  # at most 2 per repo, as the miner allows
+
+
+def test_holdout_2_has_hidden_tests_everywhere_and_shares_no_repo() -> None:
+    second = load_manifest(BENCHMARKS / "holdout-2")
+    assert second.cases, "the hold-out 2 suite is empty"
+    assert all(e.source == "mined" and e.hidden_tests is True for e in second.cases)
+    assert not second.source.archive_sha256
+    used = set()
+    for suite in ("real", "holdout"):
+        m = load_manifest(BENCHMARKS / suite)
+        used |= {_repo(e.repo_url) for e in m.cases if e.repo_url}
+        used |= {"/".join(e.task_id.split("__")[:2]).lower() for e in m.cases if e.source == "depbench"}
+        used |= {"/".join(r.task_id.removeprefix("mined__").split("__")[:2]).lower() for r in m.rejected}
+    repos = [_repo(e.repo_url) for e in second.cases]
+    assert len(repos) == len(set(repos))  # one case per repository
+    assert not set(repos) & used
+    assert all(e.license in {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD"} for e in second.cases)
