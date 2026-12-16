@@ -26,7 +26,7 @@ from ddra.security.risk_rules import Bump
 from ddra.storage.db_errors import is_connection_loss
 from ddra.verification import declared, npm_compare, outcomes, warnings
 from ddra.verification.verify import Decision, decide
-from ddra.workflows import durable_retry, push_route, runtime
+from ddra.workflows import auto_route, durable_retry, push_route, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.repair_round import repair_round
@@ -297,10 +297,25 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     route_status = outcomes.after_base(checked, base_res.get("outcomes"), ecosystem)
     if route_status != checked and route_status in outcomes.NOTICES:  # no passing base test; npm: no base report
         notice = seen["notice"] = outcomes.NOTICES[route_status]
-    policy = s.policy_step(route_status)
+    # The off-by-default auto rule (workflows/auto_route.py): None, and no step, unless DDRA_PUSH_POLICY=auto and
+    # DDRA_AUTO_RULE=pristine_canary are both set. A default run calls the policy step as before.
+    policy, rule = auto_route.route(
+        rt,
+        run_id=run_id,
+        route_status=route_status,
+        ecosystem=ecosystem,
+        test_cmd=test_cmd,
+        head_dir=head_dir,
+        patch=patch,
+        sdists=sdists,
+        base=base_res,
+        head=head_res,
+        deciding=s.deciding_check_step,
+        policy_step=s.policy_step,
+    )
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
-    not_auto = push_route.reason(rt.push_policy, route_status) if policy == push_route.APPROVE_FIRST else None
+    not_auto = push_route.reason(rt.push_policy, route_status, rule) if policy == push_route.APPROVE_FIRST else None
     # Declared removals (verification.declared) and the text rules that warn only next to a clean per-test check
     # route by this code only when the round's recorded output has `declared` (a round recorded before them has
     # none): from recorded outputs alone, so a replay takes the same route. See dbos_setup.py, ddra-9 notes.
@@ -332,7 +347,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             audit["test_outcomes"] = route_status
         s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit or None)
         summary = round_result["final_text"]
-        proposal_notice = f"{notice} {push_route.NOTICE}".strip() if not_auto else notice
+        proposal_notice = f"{notice} {push_route.notice(not_auto)}".strip() if not_auto else notice
         card = evidence_card.build(  # from recorded step outputs only, so a replay builds the same card
             base=base_res,
             head=head_res,

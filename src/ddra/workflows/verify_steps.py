@@ -39,7 +39,7 @@ def verify_check_step(
 ) -> dict[str, Any]:
     """Install and test from scratch, independent of anything the agent ran or reported. With a run id, the result
     is also kept as the run's `check_output` evidence under `label` (base, head, patched)."""
-    result = _verify_check(key, repo_dir, patch_b64, test_cmd, sdists or [])
+    result = verify_check(key, repo_dir, patch_b64, test_cmd, sdists or [])
     annotate(
         label=label,
         exit_code=result["exit_code"],
@@ -51,13 +51,15 @@ def verify_check_step(
         tail = str(result["output_tail"])
         content = {k: v for k, v in result.items() if k != "output_tail"}
         content |= {"output_tail_sha256": hashlib.sha256(tail.encode()).hexdigest(), "output_tail_chars": len(tail)}
-        _evidence(run_id, "check_output", label or key, content)
+        record_evidence(run_id, "check_output", label or key, content)
     return result
 
 
-def _verify_check(
+def verify_check(
     key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str, sdists: list[list[object]]
 ) -> dict[str, Any]:
+    """One check from scratch on `repo_dir` + `patch_b64`, not recorded (verify_check_step and
+    pristine_steps.deciding_check_step record it)."""
     rt = runtime.current()
     tree = CanonicalTree.from_dir(Path(repo_dir))
     for path, data in patch_b64.items():
@@ -137,12 +139,12 @@ def gates_step(
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}
-        _evidence(run_id, "patch", "patch", {"patch_sha256": patch_sha256, "files": files})
-        _evidence(run_id, "gate_findings", "gates", {"findings": findings, "where": where, "bumps": bumps})
+        record_evidence(run_id, "patch", "patch", {"patch_sha256": patch_sha256, "files": files})
+        record_evidence(run_id, "gate_findings", "gates", {"findings": findings, "where": where, "bumps": bumps})
     return {"findings": findings, "where": where}
 
 
-def _evidence(run_id: str, kind: str, label: str, content: dict[str, Any]) -> None:
+def record_evidence(run_id: str, kind: str, label: str, content: dict[str, Any]) -> None:
     """A lost connection is waited out (db_retry.with_db; the write is an upsert, safe to repeat), so a Postgres
     restart does not lose the record. Any other database error only loses this copy: the verdict comes from the
     step's recorded output."""

@@ -13,6 +13,7 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PushPolicy = Literal["approve_first", "auto"]
+AutoRule = Literal["off", "pristine_canary"]
 Ingest = Literal["webhook", "poll"]
 SecretSource = Literal["env", "keychain"]
 SandboxRuntime = Literal["runc", "runsc"]
@@ -42,6 +43,10 @@ class Settings(BaseSettings):
     )
 
     push_policy: PushPolicy = "approve_first"
+    # Off by default, and not turned on anywhere: the stronger rule `auto` would need (pristine test files plus a
+    # harness canary, verification/auto_rule.py). Only with DDRA_PUSH_POLICY=auto too. It awaits more adversarial
+    # review and the owner's decision (docs/THREAT_MODEL.md, "The auto rule (off)").
+    auto_rule: AutoRule = "off"
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "medium"
     # Per-run limits, passed to the Runtime; each repair round records the values it started with.

@@ -41,6 +41,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
         work_dir=settings.work_dir.expanduser() / "live",
         image=NODE_IMAGE,
         push_policy=settings.push_policy,
+        auto_rule=settings.auto_rule,
         bot_login=bot,
         wait_poll_s=poll_s,
         budget_usd_per_run=settings.budget_usd_per_run,
