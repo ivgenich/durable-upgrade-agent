@@ -309,7 +309,8 @@ only Python runs with pytest or unittest reach `per_test`, because the npm per-t
 `declare_removed_test` tool (`agent/declare_tool.py`, `verification/declared.py`): a declared test that passed on base
 and is gone from head + patch gives `test_removed_declared` instead of `test_outcome_regressed`. It is a warning that
 shows the test id and the agent's reason (shown as escaped inline code, at most 300 characters), and a block under
-`auto`. A declaration only changes that one test's findings. A declared test that is still there must pass, and
+`auto`. A declaration only changes that one test's findings. A test the bump broke cannot be removed by declaration (it
+still ends `target_test_not_passing`). A declared test that is still there must pass, and
 the comparison is not clean when it has a declared removal, so the three text rules still block next to one. Ids
 not in the base report are ignored and listed as a note. At most 20 declarations count per round.
 

@@ -77,13 +77,15 @@ def _outcome_codes(
     ecosystem: str | None = None,
     npm_runner: NpmRunner | None = None,
     removals: dict[str, str] | None = None,
+    new_routes: bool = False,
 ) -> list[str] | None:
     """The per-test comparison's codes, or None when the run has no reporter of ours (Python: from the command;
     npm: from the recorded Runner, never while verification.npm_outcomes is off). `removals`: the agent's declared
-    removals, resolved against the base report (verification.declared)."""
+    removals, resolved against the base report (verification.declared). `new_routes`: the round's record has
+    `declared`; only then does npm use npm_compare, so an older record replays with the comparison it had."""
     if not outcomes.reported(test_cmd, ecosystem, npm_runner):
         return None
-    compare = npm_compare.compare if ecosystem == "npm" else outcomes.compare
+    compare = npm_compare.compare if ecosystem == "npm" and new_routes else outcomes.compare
     return [c for c, _ in compare(base.get("outcomes"), head.get("outcomes"), patched.get("outcomes"), removals)]
 
 
@@ -300,7 +302,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     # none): from recorded outputs alone, so a replay takes the same route. See dbos_setup.py, ddra-9 notes.
     recorded = round_result.get("declared")
     known, unknown_ids = declared.resolve(recorded, base_res.get("outcomes"))
-    codes = _outcome_codes(base_res, head_res, patched, test_cmd, ecosystem, npm_runner, known)
+    codes = _outcome_codes(base_res, head_res, patched, test_cmd, ecosystem, npm_runner, known, recorded is not None)
     shown = declared.places(known, unknown_ids, base_res.get("outcomes"), patched.get("outcomes"))
     rules_status = route_status if recorded is not None else None
     # Under approve_first, a finding the approver can judge from the diff is a warning in the proposal instead.

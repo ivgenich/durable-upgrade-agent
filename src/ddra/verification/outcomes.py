@@ -246,8 +246,9 @@ def compare(
 
     `declared`: base test id -> reason, from the agent's declare_removed_test calls (verification.declared.resolve).
     A declared test that passed on base and is absent from head + patch is `test_removed_declared` instead of
-    `test_outcome_regressed`; it is also not a target that must pass, and the fewer-tests rule allows for it. That
-    is all a declaration changes: a declared test still in the report must pass as before."""
+    `test_outcome_regressed`, and the fewer-tests rule allows for it. That is all a declaration changes: a declared
+    test still in the report must pass as before, and a test that failed on head must still pass on head + patch
+    (`target_test_not_passing`), so a test the bump broke cannot be removed by declaration."""
     if base is None or head is None or patched is None:
         missing = [n for n, r in (("base", base), ("head", head), ("head + patch", patched)) if r is None]
         return [("test_report_missing", f"no well-formed test report for {', '.join(missing)}")]
@@ -262,7 +263,7 @@ def compare(
         problems.append(("test_outcome_regressed", f"passed on base, not on head + patch: {_names(lost)}"))
     if gone:
         problems.append(("test_removed_declared", f"removed on purpose, says the agent: {_names(sorted(gone))}"))
-    targets = sorted(t for t, o in head.items() if o in (FAILED, ERROR) and t not in gone)
+    targets = sorted(t for t, o in head.items() if o in (FAILED, ERROR))  # a declaration never lifts these
     unfixed = [t for t in targets if patched.get(t) != PASSED]
     if unfixed:
         problems.append(("target_test_not_passing", f"failed on head, not passing on head + patch: {_names(unfixed)}"))

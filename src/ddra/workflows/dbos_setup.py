@@ -67,7 +67,8 @@ from ddra.core import hard_exit
 #         under approve_first. The tool runs in memory in the round (no step); the round's output always has
 #         `declared` now, and pr_workflow uses the new routes only when it is there. A round recorded by older code
 #         has no key, so its replay keeps the old route; a round recorded by this code gives the new route on every
-#         replay. No step is added or moved.
+#         replay. No step is added or moved. npm uses npm_compare only for such a round too. A rollback to older
+#         code of a run this code sent to approval fails closed: its replay hits a DBOS step mismatch at _end.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -13,12 +13,13 @@ from tests.unit.test_handover_wiring import CHECK, PRE, ROUND, _run
 from tests.unit.test_handover_wiring import calls as calls  # the stubbed run (fixture)
 
 K = outcomes.RUNNER_KEY
-BASE = {"t.A::keep": "passed", "t.A::old_api": "passed", K: "intact"}
-HEAD = {"t.A::keep": "passed", "t.A::old_api": "failed", K: "intact"}
-FIXED = {"t.A::keep": "passed", "t.A::old_api": "passed", K: "intact"}
-REMOVED = {"t.A::keep": "passed", K: "intact"}
+BASE = {"t.A::keep": "passed", "t.A::old_api": "passed", "t.A::extra": "passed", K: "intact"}
+HEAD = {"t.A::keep": "passed", "t.A::old_api": "failed", "t.A::extra": "passed", K: "intact"}
+FIXED = {"t.A::keep": "passed", "t.A::old_api": "passed", "t.A::extra": "passed", K: "intact"}
+REMOVED = {"t.A::keep": "passed", "t.A::old_api": "passed", K: "intact"}  # extra removed, old_api fixed
+BROKEN_REMOVED = {"t.A::keep": "passed", "t.A::extra": "passed", K: "intact"}  # old_api (broken by the bump) removed
 SKIP_WHERE = [{"code": "test_skip_added", "path": "tests/t.py", "lines": [4]}]
-DECLARED = [{"test_id": "t.py::A::old_api", "reason": "v4 dropped old_api"}]
+DECLARED = [{"test_id": "t.py::A::extra", "reason": "v4 dropped extra"}]
 
 
 def _setup(
@@ -95,7 +96,7 @@ def test_a_declared_removal_goes_to_the_approver_with_its_reason(
     _setup(monkeypatch, calls, patched=REMOVED, findings=[], where=[], declared=DECLARED)
     assert _run()["reason"] == "approval_timeout"
     assert _proposal(calls) == [
-        {"code": "test_removed_declared", "path": "t.A::old_api", "lines": [], "reason": "v4 dropped old_api"}
+        {"code": "test_removed_declared", "path": "t.A::extra", "lines": [], "reason": "v4 dropped extra"}
     ]
 
 
@@ -124,3 +125,13 @@ def test_without_a_declaration_the_removal_blocks(
     assert result["state"] == "NEEDS_HUMAN"
     assert "test_outcome_regressed" in result["reasons"]
     assert result["declared_unknown"] == ["t.A::nope"]
+
+
+def test_a_test_the_bump_broke_cannot_be_removed_by_declaration(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]
+) -> None:
+    broken = [{"test_id": "t.A::old_api", "reason": "gone"}]
+    _setup(monkeypatch, calls, patched=BROKEN_REMOVED, findings=[], where=[], declared=broken)
+    result = _run()
+    assert (result["state"], result["reasons"]) == ("NEEDS_HUMAN", ["target_test_not_passing"])
+    assert not [c for c in calls if c[0] == "proposal"]

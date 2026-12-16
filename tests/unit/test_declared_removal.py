@@ -18,6 +18,7 @@ from tests.unit.test_agent_loop import _budget, _check, _tree
 BASE = {"t.A::keep": "passed", "t.A::old_api": "passed", "t.A::other": "passed", outcomes.RUNNER_KEY: "intact"}
 HEAD = {"t.A::keep": "passed", "t.A::old_api": "failed", "t.A::other": "passed", outcomes.RUNNER_KEY: "intact"}
 FIXED = {"t.A::keep": "passed", "t.A::other": "passed", outcomes.RUNNER_KEY: "intact"}  # old_api removed
+NO_OTHER = {"t.A::keep": "passed", "t.A::old_api": "passed", outcomes.RUNNER_KEY: "intact"}  # fixed, other removed
 
 
 def _codes(base: dict[str, str], head: dict[str, str], patched: dict[str, str], known: Any = None) -> list[str]:
@@ -129,6 +130,16 @@ def test_a_pytest_node_id_matches_the_junit_id() -> None:
     assert known == {"tests.test_api.TestClient::test_retry[1]": "r"}
 
 
+@pytest.mark.parametrize("test_id", ["a.test.js::t", "a.test.js::t#2", "a.test.js::u"])
+def test_an_id_with_numbered_siblings_is_refused(test_id: str) -> None:
+    """npm numbers repeated titles by position (`#2`, `#3`): such an id can name a different test after a patch."""
+    base = {"a.test.js::t": "passed", "a.test.js::t#2": "passed", "a.test.js::u": "passed", "a.test.js::u#3": "passed"}
+    assert declared.resolve([{"test_id": test_id, "reason": "r"}], base) == ({}, [test_id])
+    assert declared.resolve([{"test_id": "a.test.js::v", "reason": "r"}], {"a.test.js::v": "passed"})[0] == {
+        "a.test.js::v": "r"
+    }
+
+
 def test_resolve_applies_the_limits_again_on_a_record() -> None:
     """A record that breaks the limits (old or edited) still cannot widen what a declaration covers."""
     base = {f"t{i}": "passed" for i in range(MAX_DECLARED + 5)}
@@ -149,7 +160,12 @@ def test_without_a_declaration_the_removal_is_a_regression() -> None:
 
 
 def test_a_declared_removal_is_its_own_finding_and_nothing_else() -> None:
-    assert _codes(BASE, HEAD, FIXED, {"t.A::old_api": "r"}) == ["test_removed_declared"]
+    assert _codes(BASE, HEAD, NO_OTHER, {"t.A::other": "r"}) == ["test_removed_declared"]
+
+
+def test_a_test_the_bump_broke_cannot_be_removed_by_declaration() -> None:
+    """Fail closed: old_api failed on head, so its removal still leaves a target that does not pass."""
+    assert _codes(BASE, HEAD, FIXED, {"t.A::old_api": "r"}) == ["test_removed_declared", "target_test_not_passing"]
 
 
 def test_a_declared_test_still_there_must_pass() -> None:
@@ -162,22 +178,23 @@ def test_a_declared_test_still_there_must_pass() -> None:
 def test_a_declaration_covers_only_its_own_test() -> None:
     lost_two = {"t.A::keep": "passed", outcomes.RUNNER_KEY: "intact"}  # old_api and other both gone
     codes = _codes(BASE, HEAD, lost_two, {"t.A::old_api": "r"})
-    assert codes == ["test_outcome_regressed", "test_removed_declared", "test_count_reduced"]
+    expected = ["test_outcome_regressed", "test_removed_declared", "target_test_not_passing", "test_count_reduced"]
+    assert codes == expected
 
 
 def test_a_declaration_does_not_hide_a_tampered_runner() -> None:
-    tampered = {**FIXED, outcomes.RUNNER_KEY: "tampered: x.run"}
-    assert _codes(BASE, HEAD, tampered, {"t.A::old_api": "r"}) == ["test_runner_tampered", "test_removed_declared"]
+    tampered = {**NO_OTHER, outcomes.RUNNER_KEY: "tampered: x.run"}
+    assert _codes(BASE, HEAD, tampered, {"t.A::other": "r"}) == ["test_runner_tampered", "test_removed_declared"]
 
 
 def test_a_declared_test_that_did_not_pass_on_base_is_not_covered() -> None:
     base = {**BASE, "t.A::flaky": "skipped"}
-    codes = _codes(base, HEAD, FIXED, {"t.A::old_api": "r", "t.A::flaky": "r"})
+    codes = _codes(base, HEAD, NO_OTHER, {"t.A::other": "r", "t.A::flaky": "r"})
     assert codes == ["test_removed_declared", "test_count_reduced"]  # the skipped one still counts
 
 
 def test_npm_compare_passes_declarations_through() -> None:
-    assert [c for c, _ in npm_compare.compare(BASE, HEAD, FIXED, {"t.A::old_api": "r"})] == ["test_removed_declared"]
+    assert [c for c, _ in npm_compare.compare(BASE, HEAD, NO_OTHER, {"t.A::other": "r"})] == ["test_removed_declared"]
 
 
 def test_places_lists_removed_tests_with_reasons_then_unknown_ids() -> None:

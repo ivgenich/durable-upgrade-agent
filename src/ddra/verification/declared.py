@@ -9,11 +9,13 @@ allowed only for the declared tests that were removed, and every other finding b
 The limits below are checked twice: by the tool, so the model hears about them, and here, so a record that breaks
 them (an old one, a hand-edited one) still cannot widen what a declaration covers.
 
-Declared ids must name a test in the base report. An id that does not is ignored and listed as unknown. A pytest
+Declared ids must name a test in the base report. An id that does not is ignored and listed as unknown, and so is
+an id with position-numbered siblings (`x` and `x#2`: npm numbers repeated titles by position). A pytest
 node id (`tests/test_a.py::TestX::test_y`) also matches the report's id for the same test (`tests.test_a.TestX::
 test_y`, from pytest's junit report), since the node id is what the model sees in pytest's output.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -24,6 +26,7 @@ RESERVED = "ddra:"  # our own keys (outcomes.RUNNER_KEY, npm_report.RUNNER_MADE)
 PASSED = "passed"  # outcomes.PASSED (outcomes imports this module)
 CODE = "test_removed_declared"
 UNKNOWN = "declared_test_unknown"  # a note in the proposal, never a finding
+_NUMBERED = re.compile(r"#\d+$")  # npm_report numbers a repeated id by position: `id#2`, `id#3`, ...
 
 
 def problem(test_id: object, reason: object) -> str | None:
@@ -53,12 +56,19 @@ def resolve(
     for d in kept:
         test_id, reason = str(d["test_id"]), str(d["reason"])
         match = next((c for c in _candidates(test_id) if c in tests), None)
-        if match is None:
+        if match is None or _numbered(match, tests):
             if test_id not in unknown:
                 unknown.append(test_id)
         elif match not in known:
             known[match] = reason
     return known, unknown
+
+
+def _numbered(test_id: str, tests: set[str]) -> bool:
+    """Whether the id has position-numbered siblings on base (`x` with `x#2`, or `x#2` itself): a patch that adds
+    or removes one of them shifts the numbers, so the id may name a different test after it. Refused."""
+    stem = _NUMBERED.sub("", test_id)
+    return stem != test_id or any(t != stem and _NUMBERED.sub("", t) == stem for t in tests)
 
 
 def _candidates(test_id: str) -> list[str]:
