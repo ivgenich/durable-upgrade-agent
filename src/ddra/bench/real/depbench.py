@@ -97,7 +97,9 @@ def _summary(dataset: Path) -> dict[str, dict[str, str]]:
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise TaskError(f"{path}: {exc} (download the DepBench dataset there or set DDRA_DEPBENCH_DIR)") from exc
+        raise TaskError(
+            f"{path}: {exc} (run `ddra-bench cases fetch` to download it, or set DDRA_DEPBENCH_DIR)"
+        ) from exc
     return {str(r["folder"]): {k: str(v) for k, v in r.items()} for r in rows if isinstance(r, dict) and "folder" in r}
 
 

@@ -1,6 +1,7 @@
 """Load the real suite: manifest entries -> parsed DepBench tasks (checked against the manifest) or mined PRs ->
 built cases."""
 
+from collections.abc import Collection
 from pathlib import Path
 
 from ddra.bench.real.build import build
@@ -36,6 +37,14 @@ def load_entry(entry: Entry, *, dataset: Path | None = None, root: Path | None =
     return build(task, license_id=entry.license, root=root)
 
 
-def list_real_cases(suite_dir: Path, *, dataset: Path | None = None, root: Path | None = None) -> list[RealCase]:
-    """Every case in `suite_dir`/manifest.json, built (fetching repos on first use), in manifest order."""
-    return [load_entry(e, dataset=dataset, root=root) for e in load_manifest(suite_dir).cases]
+def list_real_cases(
+    suite_dir: Path,
+    only: Collection[str] | None = None,
+    *,
+    dataset: Path | None = None,
+    root: Path | None = None,
+) -> list[RealCase]:
+    """The cases in `suite_dir`/manifest.json (only those named in `only`, if given), built (fetching repos that are not
+    built yet), in manifest order. It filters before it builds: a mined-only run needs no DepBench case (RB-08)."""
+    entries = [e for e in load_manifest(suite_dir).cases if only is None or e.task_id in only]
+    return [load_entry(e, dataset=dataset, root=root) for e in entries]
