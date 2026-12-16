@@ -17,7 +17,8 @@ on:
 permissions:
   contents: read
 
-# One run at a time: a manual run started during the nightly one waits instead of racing its push to nightly-results.
+# One run at a time, so two runs never race their pushes to nightly-results. A run started while one is in progress
+# waits as pending; a newer pending run replaces an older pending one (GitHub keeps one pending run per group).
 concurrency:
   group: nightly-kill-matrix
   cancel-in-progress: false

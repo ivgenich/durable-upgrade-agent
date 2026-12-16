@@ -3,9 +3,12 @@
 `.github/workflows/nightly-kill-matrix.yml` writes one file per night to `results/nightly/<date>-<run id>.json` on
 that branch: the `tests/faults/summary.py` summary plus `job_result` (the test job's result) and `commit` (the
 commit it ran). The pages workflow fetches that folder and passes it with `ddra-bench site --nightly DIR`. Every
-number shown comes from the latest file; a file that does not parse stops the build, like any other result file.
+number shown comes from the latest file. The folder comes from another branch, so a bad latest file (or none) does
+not stop the page build: `load_or_gap` logs a warning and the page says the summary is not recorded. Links are not
+followed: a symbolic link in the folder is skipped.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +19,7 @@ from ddra.bench.site.sources import SiteSourceError, need_int, read_object
 BRANCH_URL = "https://github.com/ivgenich/durable-upgrade-agent/blob/nightly-results/results/nightly/"
 _NAME = re.compile(r"(\d{4}-\d{2}-\d{2})-(\d+)\.json")
 _COMMIT = re.compile(r"[0-9a-f]{7,40}")
+log = logging.getLogger(__name__)
 _RESULTS = frozenset({"success", "failure", "cancelled", "skipped"})
 
 
@@ -38,6 +42,13 @@ class NightlyRun:
         return BRANCH_URL + self.name
 
 
+@dataclass(frozen=True)
+class NightlyGap:
+    """No usable latest summary: why, for the page."""
+
+    reason: str
+
+
 def _key(path: Path) -> tuple[str, int]:
     m = _NAME.fullmatch(path.name)
     return (m.group(1), int(m.group(2))) if m else ("", 0)
@@ -45,7 +56,7 @@ def _key(path: Path) -> tuple[str, int]:
 
 def load_latest(folder: Path) -> NightlyRun:
     """The newest summary in `folder` by the date, then the run id, in its file name."""
-    files = sorted((p for p in folder.glob("*.json") if _NAME.fullmatch(p.name)), key=_key)
+    files = sorted((p for p in folder.glob("*.json") if _NAME.fullmatch(p.name) and not p.is_symlink()), key=_key)
     if not files:
         raise SiteSourceError(f"{folder}: no nightly summary (<date>-<run id>.json)")
     latest = files[-1]
@@ -66,3 +77,12 @@ def load_latest(folder: Path) -> NightlyRun:
         nights=len(files),
         timings=timings(data, latest.name),
     )
+
+
+def load_or_gap(folder: Path) -> NightlyRun | NightlyGap:
+    """load_latest, or a gap with the reason (logged as a warning) when the folder has no usable latest summary."""
+    try:
+        return load_latest(folder)
+    except SiteSourceError as exc:
+        log.warning("nightly summary not used: %s", exc)
+        return NightlyGap(str(exc))

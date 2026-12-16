@@ -342,7 +342,6 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             outcome_codes=codes,
             warned={str(w.get("code")) for w in warned},
             pr_head=now["head"],
-            run_head=pr["head"],
         )
         comment_id = durable_retry.github(
             lambda: s.post_proposal_step(

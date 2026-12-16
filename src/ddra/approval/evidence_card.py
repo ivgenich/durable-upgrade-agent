@@ -15,7 +15,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
-from ddra.verification.outcomes import CHECKED, INTACT, NOTICES, PASSED, RUNNER_KEY, TAMPERED
+from ddra.verification.outcomes import CHECKED, INTACT, NO_BASE_REPORT, NOTICES, PASSED, RUNNER_KEY
 
 State = Literal["PASSED", "FAILED", "NOT RUN", "INCONCLUSIVE"]
 REPAIR = "repair"
@@ -30,8 +30,6 @@ def _row(group: str, check: str, state: State, detail: str) -> dict[str, str]:
 
 
 def _ran(r: Mapping[str, Any]) -> str:
-    if r.get("install_failed"):
-        return f"install failed (exit code {int(r['exit_code'])})"
     return f"exit code {int(r['exit_code'])}, {float(r['duration_s']):.1f} s"
 
 
@@ -42,6 +40,10 @@ def _passed(r: Mapping[str, Any]) -> bool:
 def _test_run(check: str, r: Mapping[str, Any], *, must_pass: bool) -> dict[str, str]:
     if r["timed_out"]:
         return _row(REPAIR, check, "INCONCLUSIVE", f"timed out after {float(r['duration_s']):.1f} s")
+    if r.get("install_failed"):  # no test ran, so the exit code says nothing about the tests
+        return _row(
+            REPAIR, check, "INCONCLUSIVE", f"tests did not run: install failed (exit code {int(r['exit_code'])})"
+        )
     ok = _passed(r) if must_pass else not _passed(r)
     return _row(REPAIR, check, "PASSED" if ok else "FAILED", _ran(r))
 
@@ -74,6 +76,9 @@ def _per_test(
         return _row(REPAIR, check, "NOT RUN", NOTICES.get(status or "", "no per-test report for this test command"))
     if codes:
         return _row(REPAIR, check, "FAILED", _codes(codes, warned))
+    if status == NO_BASE_REPORT or not isinstance(base.get("outcomes"), dict):
+        # npm with no base report: npm_compare returns no code without comparing anything
+        return _row(REPAIR, check, "NOT RUN", NOTICES[NO_BASE_REPORT])
     counts = [_tests(base.get("outcomes")), _tests(patched.get("outcomes"))]
     detail = (
         f"{counts[0][0]} tests on base ({counts[0][1]} passed), {counts[1][0]} on head + patch ({counts[1][1]} passed)"
@@ -92,9 +97,8 @@ def _runner(base: Mapping[str, Any], patched: Mapping[str, Any]) -> dict[str, st
         return _row(REPAIR, check, "NOT RUN", "no runner check for this test command")
     if after == INTACT:
         return _row(REPAIR, check, "PASSED", "the runner's entry points did not change")
-    before = (base.get("outcomes") or {}).get(RUNNER_KEY)
-    if isinstance(before, str) and before.startswith(TAMPERED):
-        return _row(REPAIR, check, "INCONCLUSIVE", "changed on base too, so it is the repo's own setup")
+    if after == (base.get("outcomes") or {}).get(RUNNER_KEY):  # outcomes.compare lets only this through
+        return _row(REPAIR, check, "INCONCLUSIVE", "changed on base in the same way, so it is the repo's own setup")
     return _row(REPAIR, check, "FAILED", "the runner's entry points changed during the run")
 
 
@@ -115,14 +119,12 @@ def build(
     outcome_codes: Sequence[str] | None,
     warned: Collection[str],
     pr_head: str,
-    run_head: str,
 ) -> list[dict[str, str]]:
     """The card's rows, in order. `base`, `head`, `patched`: verify_check_step outputs. `gate_findings`:
     gates_step's codes. `outcome_status`: the run's per-test status (verification.outcomes, after the base run);
     `outcome_codes`: the per-test comparison's codes, None when it did not run. `warned`: the codes the proposal
-    shows as warnings. `pr_head`: the head pr_head_step read before the proposal; `run_head`: the head the run
-    repaired."""
-    same = pr_head == run_head
+    shows as warnings. `pr_head`: the head pr_head_step read before the proposal. The workflow posts no proposal
+    when that read finds the PR closed or its head moved, so on a proposal this row is always PASSED."""
     return [
         _test_run("Tests pass on the base branch", base, must_pass=True),
         _test_run("Tests fail on the PR head (something to fix)", head, must_pass=False),
@@ -133,8 +135,10 @@ def build(
         _row(
             PUBLISHING,
             "PR open and its head unchanged since the run started",
-            "PASSED" if same else "FAILED",
-            f"head `{pr_head[:12]}`" if re.fullmatch(r"[0-9a-f]{7,64}", pr_head) else "head not a commit id",
+            "PASSED",
+            f"head `{pr_head[:12]}`, read again before this comment"
+            if re.fullmatch(r"[0-9a-f]{7,64}", pr_head)
+            else "head not a commit id",
         ),
         _row(PUBLISHING, "Approval names this patch hash", "NOT RUN", AFTER_PROPOSAL),
         _row(PUBLISHING, "Approver has write access", "NOT RUN", AFTER_PROPOSAL),

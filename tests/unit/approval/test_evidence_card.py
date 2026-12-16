@@ -2,9 +2,19 @@
 
 from typing import Any
 
+import pytest
+
 from ddra.approval import evidence_card, proposal
 from ddra.approval.evidence_card_text import NOTE, TITLE, lines
-from ddra.verification.outcomes import CHECKED, INTACT, NO_BASE_TESTS, NOTICES, SCRIPT_RUNNER, TAMPERED
+from ddra.verification.outcomes import (
+    CHECKED,
+    INTACT,
+    NO_BASE_REPORT,
+    NO_BASE_TESTS,
+    NOTICES,
+    SCRIPT_RUNNER,
+    TAMPERED,
+)
 
 SHA = "ab" * 32
 HEAD = "0123456789abcdef0123456789abcdef01234567"
@@ -29,7 +39,6 @@ def _card(**over: Any) -> list[dict[str, str]]:
         "outcome_codes": [],
         "warned": set(),
         "pr_head": HEAD,
-        "run_head": HEAD,
     }
     return evidence_card.build(**(args | over))
 
@@ -98,10 +107,18 @@ def test_a_timeout_is_inconclusive_never_a_pass() -> None:
     assert (row["state"], row["detail"]) == ("INCONCLUSIVE", "timed out after 600.0 s")
 
 
-def test_a_failed_install_says_so() -> None:
+def test_a_failed_install_is_inconclusive_never_a_pass() -> None:
     card = _card(head=_run(2, 0.0, install_failed=True))
     row = _by_check(card)["Tests fail on the PR head (something to fix)"]
-    assert (row["state"], row["detail"]) == ("PASSED", "install failed (exit code 2)")
+    assert (row["state"], row["detail"]) == ("INCONCLUSIVE", "tests did not run: install failed (exit code 2)")
+
+
+@pytest.mark.parametrize("status", [NO_BASE_REPORT, CHECKED])
+def test_no_base_report_means_the_per_test_check_did_not_run(status: str) -> None:
+    """npm_compare returns no code when base has no report: nothing was compared, so it is not a pass."""
+    card = _card(outcome_status=status, base=_run(0), outcome_codes=[])
+    row = _by_check(card)["Each test's result compared on base, head and head + patch"]
+    assert (row["state"], row["detail"]) == ("NOT RUN", NOTICES[NO_BASE_REPORT])
 
 
 def test_a_changed_runner_never_shows_the_repos_file_names() -> None:
@@ -116,10 +133,17 @@ def test_a_changed_runner_never_shows_the_repos_file_names() -> None:
     assert _by_check(same)["Test runner unchanged on head + patch"]["state"] == "INCONCLUSIVE"
 
 
-def test_a_moved_head_fails_the_publishing_row() -> None:
-    card = _card(pr_head="f" * 40)
-    row = _by_check(card)["PR open and its head unchanged since the run started"]
-    assert (row["state"], row["detail"]) == ("FAILED", f"head `{'f' * 12}`")
+def test_a_runner_changed_differently_from_base_fails() -> None:
+    """As outcomes.compare: only a patched verdict equal to base's is let through."""
+    base = _run(0, outcomes=_outcomes(5, runner=f"{TAMPERED}: conftest.py"))
+    patched = _run(0, outcomes=_outcomes(5, runner=f"{TAMPERED}: conftest.py, pytest.ini"))
+    assert _by_check(_card(base=base, patched=patched))["Test runner unchanged on head + patch"]["state"] == "FAILED"
+
+
+def test_the_head_row_names_the_head_read_before_the_proposal() -> None:
+    """The workflow posts no proposal when the head moved, so the row has no FAILED branch to reach."""
+    row = _by_check(_card(pr_head="f" * 40))["PR open and its head unchanged since the run started"]
+    assert (row["state"], row["detail"]) == ("PASSED", f"head `{'f' * 12}`, read again before this comment")
 
 
 def test_the_card_sits_above_the_diff_with_its_note() -> None:

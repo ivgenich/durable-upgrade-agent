@@ -3,7 +3,7 @@
 from html import escape
 
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
-from ddra.bench.site.nightly import NightlyRun
+from ddra.bench.site.nightly import NightlyGap, NightlyRun
 
 WORKFLOW = "https://github.com/ivgenich/durable-upgrade-agent/actions/workflows/nightly-kill-matrix.yml"
 COMMIT_URL = "https://github.com/ivgenich/durable-upgrade-agent/commit/"
@@ -20,7 +20,7 @@ def _timing(t: Timing | None, href: str) -> str:
     return _a(f"median {t.median:g} {t.unit}, p95 {t.p95:g} {t.unit} (n={t.n})", href)
 
 
-def section(nightly: NightlyRun | None) -> str:
+def section(nightly: NightlyRun | NightlyGap | None) -> str:
     head = (
         '<h2 id="nightly">Nightly crash tests</h2>'
         f"<p>The {_a('nightly workflow', WORKFLOW)} runs the same kill matrix on a GitHub runner against the fake "
@@ -29,13 +29,21 @@ def section(nightly: NightlyRun | None) -> str:
     )
     if nightly is None:
         return head + '<p class="muted">No nightly summary was given to this build.</p>'
+    if isinstance(nightly, NightlyGap):
+        return head + (
+            f'<p class="muted">Latest nightly summary: not recorded ({escape(nightly.reason)}). '
+            "The page was built without it.</p>"
+        )
     n = nightly
     commit = _a(n.commit[:7], COMMIT_URL + n.commit) if n.commit else "not recorded"
     rows = [
-        ("Run", _a(f"{n.date}, run {n.run_id}", n.url) + f' <span class="muted">(nights kept: {n.nights})</span>'),
-        ("Job result", escape(n.job_result or "not recorded")),
+        ("Run", _a(f"{n.date}, run {n.run_id}", n.url) + " " + _a(f"(nights kept: {n.nights})", n.url)),
+        ("Job result", _a(n.job_result or "not recorded", n.url)),
         ("Code", commit),
-        ("Passed", _a(f"{n.passed} of {n.tests}", n.url) + (f" ({n.failed} failed)" if n.failed else "")),
+        (
+            "Passed",
+            _a(f"{n.passed} of {n.tests}", n.url) + (" " + _a(f"({n.failed} failed)", n.url) if n.failed else ""),
+        ),
         ("Duplicate commits or comments", _a(n.duplicate_writes, n.url)),
         *[(_LABELS[f], _timing(n.timings[f], n.url)) for f in TIMING_FIELDS],
     ]

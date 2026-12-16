@@ -40,13 +40,17 @@ jobs:
       # Read-only, no token: the repository is public. The branch is absent until a nightly run publishes.
       - name: Nightly summaries
         run: |
-          if git ls-remote --exit-code origin refs/heads/nightly-results >/dev/null; then
-            git fetch -q --depth 1 origin nightly-results
-            mkdir -p _nightly
-            git archive FETCH_HEAD results/nightly | tar -x -C _nightly
-          fi
+          # Exit 2 means the branch is missing; any other failure (network, auth) fails the step.
+          rc=0
+          git ls-remote --exit-code origin refs/heads/nightly-results >/dev/null || rc=$?
+          if [ "$rc" -eq 2 ]; then echo "no nightly-results branch yet"; exit 0; fi
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          git fetch -q --depth 1 origin nightly-results
+          mkdir -p _nightly
+          git archive FETCH_HEAD results/nightly | tar -x -C _nightly
 
-      # _site/index.html plus a copy of every result file it links to, at the same relative path.
+      # _site/index.html plus a copy of every result file it links to, at the same relative path. A bad nightly
+      # file does not stop the deploy: the page says the summary is not recorded (bench/site/nightly.py).
       - name: Build
         run: |
           nightly=()
