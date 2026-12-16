@@ -75,7 +75,9 @@ def _verify_check(
                 "install_failed": True,
             }
         r = checks.run_check(tree, run_id=key, check_no=1, image=rt.image, command=test_cmd)
-        found = {"outcomes": r.outcomes} if r.outcomes is not None else {}  # Python with a reporter only
+        found: dict[str, Any] = {"outcomes": r.outcomes} if r.outcomes is not None else {}  # a reporter of ours
+        if r.results_from_workers is not None:  # npm: results made where the guard does not look (evidence only)
+            found["results_from_workers"] = r.results_from_workers
         return {
             "exit_code": r.exit_code,
             "output_tail": r.output_tail,

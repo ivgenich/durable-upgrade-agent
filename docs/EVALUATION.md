@@ -258,6 +258,12 @@ Scores read none of this, so they did not change when the records were rewritten
 record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
 history still hold the full files of run 1.
 
+### Shadow mode
+
+New failing Dependabot PRs are registered each night before any repair and graded later against the human fix,
+with the same hidden-test rule as above ([SHADOW.md](SHADOW.md)). Its numbers are kept apart and never pooled with
+the suites on this page. No shadow case has been repaired or graded yet.
+
 ## The hold-out cases
 
 `benchmarks/holdout/manifest.json` (`--suite holdout`): mined cases kept out of all gate tuning. They were mined

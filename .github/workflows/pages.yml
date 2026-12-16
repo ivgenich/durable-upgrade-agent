@@ -4,10 +4,14 @@ name: pages
 # It only takes effect once the repository is public (or on a plan with Pages for private repos), and after
 # Settings > Pages > Source is set to "GitHub Actions". Until then the deploy job fails and nothing is published;
 # the build itself is also checked on every push by ci.yml.
+# It also runs after each nightly kill matrix, so the page shows the latest summary on the nightly-results branch.
 
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [nightly kill matrix]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -33,9 +37,25 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # _site/index.html plus a copy of every result file it links to, at the same relative path.
+      # Read-only, no token: the repository is public. The branch is absent until a nightly run publishes.
+      - name: Nightly summaries
+        run: |
+          # Exit 2 means the branch is missing; any other failure (network, auth) fails the step.
+          rc=0
+          git ls-remote --exit-code origin refs/heads/nightly-results >/dev/null || rc=$?
+          if [ "$rc" -eq 2 ]; then echo "no nightly-results branch yet"; exit 0; fi
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          git fetch -q --depth 1 origin nightly-results
+          mkdir -p _nightly
+          git archive FETCH_HEAD results/nightly | tar -x -C _nightly
+
+      # _site/index.html plus a copy of every result file it links to, at the same relative path. A bad nightly
+      # file does not stop the deploy: the page says the summary is not recorded (bench/site/nightly.py).
       - name: Build
-        run: uv run ddra-bench site --bundle _site --check-readme README.md
+        run: |
+          nightly=()
+          if [ -d _nightly/results/nightly ]; then nightly=(--nightly _nightly/results/nightly); fi
+          uv run ddra-bench site --bundle _site --check-readme README.md "${nightly[@]}"
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

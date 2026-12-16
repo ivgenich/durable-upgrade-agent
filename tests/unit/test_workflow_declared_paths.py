@@ -1,6 +1,6 @@
 """The workflow routes for a declared test removal and for the text rules that warn only next to a clean per-test
 check, with every step stubbed (no DBOS, Docker, GitHub or database). A Python pytest run, so its status is
-`per_test`; npm has no per-test check while verification.npm_outcomes is off."""
+`per_test`."""
 
 from typing import Any
 
@@ -42,7 +42,7 @@ def _setup(
     round_result = {**ROUND, "declared": declared} if declared is not None else dict(ROUND)
     monkeypatch.setattr(wf, "repair_round", lambda spec: round_result)
 
-    def post(*a: Any) -> int:
+    def post(*a: Any, **_k: Any) -> int:
         calls.append(("proposal", *a))
         return 41
 

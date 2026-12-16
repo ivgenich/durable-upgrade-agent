@@ -156,38 +156,75 @@ ones. Examples that pass every gate today:
 - A source file that swallows uncaught errors. A patch that adds a process-wide error handler to source code gives
   no finding. Where the test command runs a plain script rather than a test runner, a failing assertion can be
   swallowed and the run still exits 0. Test runners such as mocha and jest are not affected.
-- **npm has no per-test outcome check yet.** The per-test comparison (a test that passed must still pass, a broken
-  one must pass and not be skipped) runs for pytest and unittest today. The npm version is being built and is off
-  (see [The npm per-test check is evidence only](#the-npm-per-test-check-is-evidence-only)). Until it is on, nothing
-  behind these rules notices an npm test that stopped running. Under `approve_first` the human who reads the diff
-  and approves its hash is the real control; under `auto` these heuristics would be the only one. `auto` is now off
-  for every ecosystem ([auto is off](#auto-is-off)).
+- **The npm per-test check covers only some repos.** The per-test comparison (a test that passed must still pass, a
+  broken one must pass and not be skipped) runs for pytest and unittest, and for npm repos whose `scripts.test`
+  starts jest, vitest, mocha or node:test directly (see
+  [The npm per-test check is evidence only](#the-npm-per-test-check-is-evidence-only)). Other npm repos keep the
+  old check: nothing behind these rules notices an npm test that stopped running there. Under `approve_first` the
+  human who reads the diff and approves its hash is the real control; under `auto` these heuristics would be the
+  only one. `auto` is now off for every ecosystem ([auto is off](#auto-is-off)).
 
 ### The npm per-test check is evidence only
 
-In plain words. This section describes code that exists but is switched off (`NPM_PER_TEST_ENABLED`); the sandbox
-does not run it yet.
+In plain words. The check is on (`NPM_PER_TEST_ENABLED` in `src/ddra/verification/npm_outcomes.py`) since
+2026-12-16. It ran end to end in Docker on jest 30.5.2, vitest 5.1.2, mocha 12.0.3 and node:test, with node 24
+(`tests/sandbox/test_npm_outcomes.py`). Not verified: node 18 and 20, older runner majors, and a Linux host under
+gVisor. Where the reporter fails on base, the run falls back (item 5).
 
-1. **What it does.** ddra runs the repo's test runner (jest, vitest, mocha or node:test) with a reporter of its own
-   and a small guard loaded before any repo code (`src/ddra/ecosystems/npm/reporters/guard.cjs`). The guard signs
-   the report with a key the tests never see in their environment, so a report a test writes itself is no report.
-   It also checks, on every runner event, that a list of runner and Node functions was not replaced.
+1. **What it does.** For `npm test`, ddra runs the repo's test runner itself (jest, vitest, mocha or node:test) with
+   a reporter of its own and a small guard loaded before any repo code
+   (`src/ddra/ecosystems/npm/reporters/guard.cjs`). The guard signs the report with a key the tests never see in
+   their environment, so a report a test writes itself is no report. It also checks, on every runner event, that a
+   list of runner and Node functions was not replaced.
 2. **What it is for.** Evidence for the person who approves: a test that passed on base and fails or vanishes after
    the patch, or a guard that saw tampering, becomes a finding they read. It never allows a push on its own:
    `auto` is off for every ecosystem.
-3. **Known bypasses.** Each is pinned by a test so a change is noticed.
+3. **How it runs in the sandbox** (`src/ddra/sandbox/npm_check_script.py`). The JS files come from a read-only
+   volume mounted at `/ddra`. The check script takes the run's nonce out of its environment and makes a fresh key
+   in the container (it never leaves it). It runs `npm test -- <our reporter flags>`, so npm runs the repo's own
+   script with npm's own environment. npm's `node-options` setting loads the guard in the runner. The key is in a
+   mode-600 file that the guard opens and removes before any repo code; the guard also takes its `--require` out
+   of `NODE_OPTIONS`, so the tests see what they would see without the check. After the tests the script kills
+   every process they left, then runs the summariser with an empty environment from `/` (nonce and key on its
+   stdin) and prints our END line. Only stdout is parsed, and only its last two lines.
+4. **It never changes the tests' own pass or fail (the exit code).** When no report comes back (the guard or our reporter failed, or the
+   tests ended the run early), the check runs plain `npm test` again and takes its exit code; later checks of the
+   same run (in the same worker process) go straight to plain `npm test`, so the suite runs twice once at most.
+   For node:test the reporter flags go in `NODE_OPTIONS`, not after the script's file paths (node would read them
+   as test arguments); the guard takes them out again, so a child node the tests start does not see them. A report on base but
+   not on head or head + patch is `npm_report_missing`, a warning for the approver, not a block (the PR may change
+   `scripts.test` or bump the runner to a major the reporter does not handle). Live Docker tests compare the exit
+   code with the check on and off for each runner (`tests/sandbox/test_npm_outcomes.py`).
+5. **When it does not run.** The old check (exit code plus the source checks) stays, with a notice to the approver,
+   when `scripts.test` is not one runner started directly (a chain, a workspace, `npm run`, a pre/post script, a
+   runner we do not know): `not_available_script_runner`; when nyc or c8 starts the runner:
+   `not_available_coverage_wrapper`; and when the base run gives no report of ours (an older runner major, a setup
+   the reporter does not cope with): `not_available_no_base_report`. None of these adds a per-test finding.
+6. **Known bypasses.** Each is pinned by a test so a change is noticed. CI installs each runner at the pinned
+   version and fails these tests instead of skipping them (`DDRA_REQUIRE_NPM_REPORTERS=1`).
    - Results made in worker or child processes (jest with workers, mocha `--parallel`, vitest, node:test) are not
      checked. A test file can rewrite its own results there: jest's `process.send`, vitest's worker RPC
-     (`tests/unit/npm/test_known_bypass_npm_workers.py`). The report says `results_from_workers: true` then.
+     (`tests/unit/npm/test_known_bypass_npm_workers.py`). The report says `results_from_workers: true` then. A child
+     that cannot run tests (`find`, `git`, `hg`, `watchman`, which jest starts to list files) does not set it, so a
+     program the tests put on PATH under one of those names is not counted either.
    - In the runner's own process, tampering that is put back before the next event the reporter gets, patches of
      objects the guard does not watch, and reading the key from the process's memory (inspector, `/proc/self/mem`).
      The guard compares the events with a second source (mocha's own test state, jest's counts), so a simple flip
      is caught (`tests/unit/npm/test_guard_live_restore.py`), but a forgery that keeps both sources in step is not.
    - The node:test child-to-parent stream is not checked.
-4. **Config files.** A file a base runner config points at (jest `globalSetup`, `setupFilesAfterEnv`, vitest
+   - The tests run as the same user as the check script. They can read the nonce from `/proc/1/environ` and the
+     key from the memory of a process that holds it. A process that starts before the runner's node and reads the
+     key file first (for example a `script-shell` set in the base branch's `.npmrc`) could forge a signed report. A forged marker on stdout is not read, because our END line
+     comes last and leftovers are killed first (`tests/sandbox/test_npm_outcomes.py`).
+7. **Config files.** A file a base runner config points at (jest `globalSetup`, `setupFilesAfterEnv`, vitest
    `setupFiles`, a `.mocharc` `require`, or a file the config imports) runs at config or test time, so the agent
-   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). Configs are read as text, not run, so a path built
-   at run time is not seen.
+   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). A config named on a script's command line
+   (`jest --config conf/ci.js`, `vitest -c ...`) is protected and read the same way. The search reads what the
+   configs name before what those files import, and stops at 2,000 files; when it stops early, every JS or TS file
+   is refused with a reason the agent sees (fails closed). Options that name
+   folders or patterns (jest `roots`, `modulePaths`, ignore patterns, vitest `include`, `dir`) are not read, and
+   only an import may name a folder's index file, so a folder option does not pull in a whole library. The
+   search was checked on the 55 benchmark repos: the protected files are the same as before. Configs are read as text, not run, so a path built at run time is not seen.
 
 ### The Python gates are heuristics too
 

@@ -24,6 +24,9 @@ Two more routes, both under approve_first only (npm-outcomes-design.md, sections
   per-test check now sees directly (a skipped, deleted or cut-short test is a lost or missing test there). They warn
   only when the run's status is `per_test` and the per-test comparison found nothing at all; otherwise they block
   as before. A declared removal counts as a finding here, so these still block next to one.
+- `npm_report_missing` (verification.npm_compare): the npm per-test check got a report on base but not on head or
+  head + patch. The npm check is evidence only, so this warns and never blocks; it still counts as a finding for
+  the rule above.
 """
 
 from collections.abc import Sequence
@@ -31,6 +34,7 @@ from typing import Any
 
 from ddra.verification.declared import CODE as DECLARED_REMOVAL
 from ddra.verification.declared import UNKNOWN as DECLARED_UNKNOWN
+from ddra.verification.npm_compare import REPORT_MISSING as NPM_REPORT_MISSING
 from ddra.verification.outcomes import CHECKED
 
 WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
@@ -54,7 +58,7 @@ def split(
     every = [*findings, *(outcome_codes or [])]
     if policy != "approve_first":
         return every, []
-    warn = set(WARN_UNDER_APPROVE_FIRST) | {DECLARED_REMOVAL}
+    warn = set(WARN_UNDER_APPROVE_FIRST) | {DECLARED_REMOVAL, NPM_REPORT_MISSING}
     if test_outcomes == CHECKED and outcome_codes is not None and not outcome_codes:
         warn |= WARN_WHEN_OUTCOMES_CLEAN
     blocking = [f for f in every if f not in warn]

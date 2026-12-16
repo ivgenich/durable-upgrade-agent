@@ -115,7 +115,7 @@ def _timing(raw: object, where: str) -> Timing | None:
     return Timing(median, p95, n, unit)
 
 
-def _timings(data: dict[str, object], rel: str) -> dict[str, Timing | None]:
+def timings(data: dict[str, object], rel: str) -> dict[str, Timing | None]:
     recovery = data.get("recovery")
     overall = recovery.get("overall") if isinstance(recovery, dict) else None
     out: dict[str, Timing | None] = {}
@@ -185,7 +185,7 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
                 failed=need_int(data, "failed", rel),
                 duplicate_writes=need_int(data, "duplicate_writes", rel),
                 github_write_tests=writes if isinstance(writes, int) else None,
-                timings=_timings(data, rel),
+                timings=timings(data, rel),
                 kill_runs=kills,
                 control_runs=controls,
                 kill_write_runs=kill_writes,

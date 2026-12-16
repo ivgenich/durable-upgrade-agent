@@ -2,6 +2,7 @@
 
 Default: `site/index.html`, linking to the repo files with `../` paths (works from a checkout).
 `--bundle DIR`: `DIR/index.html` plus a copy of every linked file at the same path, for GitHub Pages.
+`--nightly DIR`: a folder of nightly kill-matrix summaries (the nightly-results branch); the page shows the latest.
 `--readme README.md` rewrites the README's headline table and the full Proof block in docs/EVALUATION.md next to it;
 `--check-readme README.md` exits 1 if either is stale or missing.
 """
@@ -24,6 +25,12 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     out = p.add_mutually_exclusive_group()
     out.add_argument("--out", type=Path, help="page path (default: <root>/site/index.html)")
     out.add_argument("--bundle", type=Path, metavar="DIR", help="write DIR/index.html plus every linked file")
+    p.add_argument(
+        "--nightly",
+        type=Path,
+        metavar="DIR",
+        help="a folder of nightly kill-matrix summaries (the nightly-results branch); the page shows the latest",
+    )
     p.add_argument("--readme", type=Path, help="rewrite the Proof blocks in this README and its docs/EVALUATION.md")
     p.add_argument(
         "--check-readme",
@@ -37,9 +44,10 @@ def _prefix(root: Path, page: Path) -> str:
     return "" if rel == "." else rel.replace(os.sep, "/") + "/"
 
 
-def build(root: Path, page: Path, *, bundle: bool = False) -> set[str]:
-    """Write the page; with `bundle`, links are relative to the page's folder and each linked file is copied."""
-    ev = collect(root)
+def build(root: Path, page: Path, *, bundle: bool = False, nightly: Path | None = None) -> set[str]:
+    """Write the page; with `bundle`, links are relative to the page's folder and each linked file is copied.
+    `nightly`: a folder of nightly summaries; the page links to the latest one on the nightly-results branch."""
+    ev = collect(root, nightly)
     html, used = render(ev, root, "" if bundle else _prefix(root, page))
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text(html, encoding="utf-8")
@@ -55,7 +63,7 @@ def main(args: argparse.Namespace) -> int:
     root: Path = args.root
     page = args.bundle / "index.html" if args.bundle else (args.out or root / "site" / "index.html")
     try:
-        used = build(root, page, bundle=args.bundle is not None)
+        used = build(root, page, bundle=args.bundle is not None, nightly=args.nightly)
         if args.readme:
             for path, text in targets(args.readme, collect(root)):
                 path.write_text(text, encoding="utf-8")

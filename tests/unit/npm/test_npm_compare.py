@@ -56,8 +56,16 @@ def test_runner_made_entries_are_not_counted_as_tests() -> None:
     assert compare(base, base, {"a.js::t": "passed"}) == []  # one test on base, one on head + patch
 
 
-def test_a_missing_report() -> None:
-    assert compare(None, {}, {}) == [("test_report_missing", "no well-formed test report for base")]
+def test_a_missing_report_on_head_or_head_plus_patch_is_its_own_warning_code() -> None:
+    assert compare({}, None, {}) == [("npm_report_missing", "no test report of ours for head; base had one")]
+    assert compare({}, {}, None) == [("npm_report_missing", "no test report of ours for head + patch; base had one")]
+
+
+def test_no_report_on_base_falls_back_to_the_old_check() -> None:
+    """Our reporter gives no report for this repo (outcomes.NO_BASE_REPORT): no per-test finding at all, as before
+    the npm check. The base tree is not the agent's to change."""
+    assert compare(None, {}, {}) == []
+    assert compare(None, None, None) == []
 
 
 def test_one_finding_per_reason() -> None:

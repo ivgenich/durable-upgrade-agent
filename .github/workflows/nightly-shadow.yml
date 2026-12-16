@@ -1,0 +1,229 @@
+name: nightly shadow mode
+
+# Shadow mode (docs/SHADOW.md): find new failing Dependabot PRs in public repositories, register each one before any
+# repair, and (only when the owner switches it on) repair it in the sandbox. Read-only toward those repositories:
+# public GitHub search and GET requests with this workflow's own read-only token; no comment, push, issue or PR there.
+#
+# Order, one job after the other:
+#   discover        read-only: appends "case" lines to the ledger                 ($0)
+#   register        publishes them to the shadow-results branch, append-only       ($0)
+#   repair          read-only: repairs only cases already on that branch           (paid; skipped unless switched on)
+#   publish-repair  publishes the "repair" lines and patches, append-only          ($0)
+#   grade           read-only: reads the PRs' fates (token), then grades offline in the sandbox
+#                   (no token, no model), then writes the summary (report)       ($0, Docker)
+#   publish-grade   publishes the "grade" lines, grade evidence and the summary     ($0)
+# So every case is on the branch, in its own commit, before any repair starts: the case set cannot be chosen after
+# seeing results. The grade uses the patch stored at repair time; nothing is repaired again.
+#
+# The paid step runs only when the repository variable DDRA_SHADOW_PAID is "1" AND the secret
+# DDRA_SHADOW_ANTHROPIC_API_KEY is set. Neither exists by default, so by default nothing here costs money.
+# It runs on the nightly schedule only; a manual run repairs only with the `paid` input set. Caps: repository
+# variables DDRA_SHADOW_NIGHT_USD (default 3, a cap per UTC day: a re-run counts what the ledger shows that day
+# already spent) and DDRA_SHADOW_CASE_USD (default 0.5).
+#
+# Repository code runs in the sandbox under gVisor (runsc), installed in each job that runs it, with
+# DDRA_REQUIRE_SANDBOX_RUNTIME=runsc so a missing runtime stops the step instead of falling back to runc.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+    inputs:
+      paid:
+        description: "Also run the paid repair (needs DDRA_SHADOW_PAID=1; the same day cap applies)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shadow-mode
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Fetch the published ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          mkdir -p results/shadow
+          if git ls-remote --exit-code "$url" refs/heads/shadow-results >/dev/null; then
+            git init -q ../published && git -C ../published fetch -q --depth 1 "$url" shadow-results
+            git -C ../published checkout -q FETCH_HEAD
+            cp -R ../published/results/shadow/. results/shadow/
+          fi
+      - name: Discover (read-only GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run ddra-bench shadow discover
+      - name: Check the ledger
+        run: uv run python -c "from ddra.shadow import ledger; ledger.read()"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shadow-registered
+          path: |
+            results/shadow/ledger.jsonl
+            results/shadow/passes.jsonl
+          if-no-files-found: error
+
+  register:
+    needs: discover
+    permissions:
+      contents: write
+    uses: ./.github/workflows/shadow-publish.yml
+    with:
+      artifact: shadow-registered
+      message: "Shadow: register new cases"
+
+  repair:
+    needs: register
+    # Off unless the owner sets the variable; the CLI also refuses without DDRA_SHADOW_PAID=1 and a key.
+    # Scheduled runs only, unless a manual run sets the `paid` input.
+    if: vars.DDRA_SHADOW_PAID == '1' && (github.event_name == 'schedule' || inputs.paid == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Fetch the published ledger (repair reads only cases already on shadow-results)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          mkdir -p results/shadow
+          if git ls-remote --exit-code "$url" refs/heads/shadow-results >/dev/null; then
+            git init -q ../published && git -C ../published fetch -q --depth 1 "$url" shadow-results
+            git -C ../published checkout -q FETCH_HEAD
+            cp -R ../published/results/shadow/. results/shadow/
+          fi
+      - name: Install gVisor (runsc) for the sandbox
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+      - name: Repair in the sandbox (paid, capped)
+        env:
+          DDRA_SHADOW_PAID: ${{ vars.DDRA_SHADOW_PAID }}
+          DDRA_SHADOW_NIGHT_USD: ${{ vars.DDRA_SHADOW_NIGHT_USD }}
+          DDRA_SHADOW_CASE_USD: ${{ vars.DDRA_SHADOW_CASE_USD }}
+          ANTHROPIC_API_KEY: ${{ secrets.DDRA_SHADOW_ANTHROPIC_API_KEY }}
+          DDRA_REQUIRE_DOCKER: "1"
+          DDRA_SANDBOX_RUNTIME: runsc
+          DDRA_REQUIRE_SANDBOX_RUNTIME: runsc
+        run: uv run ddra-bench shadow repair
+      - name: Check the ledger
+        if: always()
+        run: uv run python -c "from ddra.shadow import ledger; ledger.read()"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shadow-repaired
+          path: |
+            results/shadow/ledger.jsonl
+            results/shadow/patches/
+          if-no-files-found: error
+
+  publish-repair:
+    needs: repair
+    # Also after a cancel or failure: every repair line already written is published, so its spend is counted and
+    # the case is never paid for again.
+    if: always() && needs.repair.result != 'skipped'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/shadow-publish.yml
+    with:
+      artifact: shadow-repaired
+      message: "Shadow: repair results"
+
+  grade:
+    needs: [register, publish-repair]
+    if: always() && needs.register.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Fetch the published ledger, patches and grades
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          mkdir -p results/shadow
+          if git ls-remote --exit-code "$url" refs/heads/shadow-results >/dev/null; then
+            git init -q ../published && git -C ../published fetch -q --depth 1 "$url" shadow-results
+            git -C ../published checkout -q FETCH_HEAD
+            cp -R ../published/results/shadow/. results/shadow/
+          fi
+      - name: Read the PRs' fates (read-only GitHub; no repository code runs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run ddra-bench shadow grade --lookup-only --http-cache ../shadow-http
+      - name: Install gVisor (runsc) for the sandbox
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+      - name: Grade in the sandbox (offline over that cache; no token, no model)
+        env:
+          DDRA_REQUIRE_DOCKER: "1"
+          DDRA_SANDBOX_RUNTIME: runsc
+          DDRA_REQUIRE_SANDBOX_RUNTIME: runsc
+        run: uv run ddra-bench shadow grade --offline --http-cache ../shadow-http
+      - name: Report
+        if: always()
+        run: uv run ddra-bench shadow report
+      - name: Check the ledger
+        if: always()
+        run: uv run python -c "from ddra.shadow import ledger; ledger.read()"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shadow-graded
+          path: |
+            results/shadow/ledger.jsonl
+            results/shadow/grades/
+            results/shadow/summary.json
+            results/shadow/summary.md
+          if-no-files-found: error
+
+  publish-grade:
+    needs: grade
+    if: always() && needs.grade.result != 'skipped' && needs.grade.result != 'cancelled'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/shadow-publish.yml
+    with:
+      artifact: shadow-graded
+      message: "Shadow: grades and summary"

@@ -104,7 +104,7 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     when .github/ddra.toml decided the layout (the agent must not change what "the tests" are)."""
     base = write_refusal(ecosystem_of(found))
     if found is None:  # npm: the files the base runner configs point at (ecosystems/npm/config_refs)
-        return _npm_refusal(base, config_refs.protected(read))
+        return _npm_refusal(base, config_refs.scan(read))
     if not (isinstance(found, py_layout.Layout) and found.configured):
         return base
     data = read(repo_config.CONFIG_PATH)
@@ -121,10 +121,15 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     return refusal
 
 
-def _npm_refusal(base: Callable[[str], str | None], pinned: frozenset[str]) -> Callable[[str], str | None]:
+def _npm_refusal(base: Callable[[str], str | None], found: config_refs.Protection) -> Callable[[str], str | None]:
     def refusal(rel: str) -> str | None:
-        if rel in pinned:
+        if rel in found.paths:
             return f"{rel} is protected: a test-runner config on the base branch runs it at config or test time"
+        if not found.complete and config_refs.is_code(rel):
+            return (
+                f"{rel} is protected: the test-runner configs on the base branch name more files than ddra follows, "
+                "so no JS or TS file may change"
+            )
         return base(rel)
 
     return refusal

@@ -1,5 +1,6 @@
 """ddra-bench: score run records offline (`score`), run a suite (`run`), validate a suite's cases (`cases validate`),
-build the evidence page (`site`), re-grade with gates switched off (`ablate`).
+build the evidence page (`site`), re-grade with gates switched off (`ablate`), shadow mode on new public
+Dependabot PRs (`shadow`, docs/SHADOW.md).
 
 `score` needs no model, Docker or network. `cases validate --suite synthetic` runs node on the host (our own
 vendored fixtures only); `--suite real` fetches the pinned repos and runs them in the Docker sandbox.
@@ -17,6 +18,7 @@ from ddra.bench.injection import cli as injection_cli
 from ddra.bench.records import load_dir
 from ddra.bench.score import score
 from ddra.bench.site import cli as site_cli
+from ddra.shadow import cli as shadow_cli
 
 
 def to_json(value: object) -> str:
@@ -58,10 +60,13 @@ def _parser() -> argparse.ArgumentParser:
     cases_cli.add_parser(sub)
     site_cli.add_parser(sub)
     ablation_cli.add_parser(sub)
+    shadow_cli.add_parser(sub)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if (code := shadow_cli.passthrough(list(sys.argv[1:] if argv is None else argv))) is not None:
+        return code
     args = _parser().parse_args(argv)
     if args.command == "injection":
         return injection_cli.main(args)
@@ -73,6 +78,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return site_cli.main(args)
     if args.command == "ablate":
         return ablation_cli.main(args)
+    if args.command == "shadow":
+        return shadow_cli.main(args)
     result = score(load_dir(args.runs_dir))
     print(to_json(result), end="")
     if args.write is not None:

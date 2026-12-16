@@ -347,7 +347,7 @@ def test_the_workflow_requires_a_report_only_from_a_command_with_a_reporter(cmd:
         ("python -m pytest -q", "pip", "per_test"),
         ("python -B -m unittest discover -s ext", "uv", "per_test"),
         ("python -B scripts/ci-unittest.py", "pip", "not_available_script_runner"),
-        ("npm test", "npm", None),
+        ("npm test", "npm", "not_available_script_runner"),  # no runner detected (npm_runner None)
     ],
 )
 def test_the_run_records_whether_each_test_was_checked(cmd: str, ecosystem: str, status: str | None) -> None:
