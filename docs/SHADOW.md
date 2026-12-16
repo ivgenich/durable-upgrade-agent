@@ -1,0 +1,91 @@
+# Shadow mode
+
+Shadow mode runs the repair on new, real Dependabot PRs in public repositories, keeps the result to itself, and
+later grades it against what the repository's own people did. It never posts, pushes or opens anything there.
+
+## Why
+
+The real-case numbers in [EVALUATION.md](EVALUATION.md) come from 30 cases, and only 17 have hidden tests. Mining old
+PRs has run dry (round 2: 2,024 PRs screened, 0 new valid cases). Shadow mode adds cases as they happen, every night.
+
+## Why the sample is not chosen after the fact
+
+- **Registered before any repair.** Each night a job finds new PRs and writes each one to a ledger (`results/shadow/ledger.jsonl`
+  on the `shadow-results` branch) as a frozen snapshot: repository, PR, base and head commits, the failed check
+  names, the package and versions, the licence. That commit is pushed before any repair starts. The repair job reads
+  only cases already on that branch.
+- **Append-only.** The publish step refuses a ledger that changed or dropped a published line, and refuses to
+  overwrite a published patch. The code refuses a second repair of a case, a repair of an unregistered case, and a
+  repair after the case was graded (`src/ddra/shadow/ledger.py`).
+- **Rules fixed before results.** Discovery reads only what GitHub shows before any repair: PR state, authors,
+  licence, the bot's diff, `package.json`, check results. When there are more PRs than the per-night screen cap,
+  they are taken in SHA-256 order of `owner/repo#pr`, not by choice. Every pass logs how many PRs it saw and why
+  each was left out (`results/shadow/passes.jsonl`).
+- **Every case stays counted.** Cases the humans closed, never fixed, or fixed without test changes get a label
+  and stay in the counts. Cases left unrepaired (cap reached, build failed) stay too.
+- **Nothing runs again after the fix is seen.** The grade uses the patch stored at repair time.
+
+The humans never see our patch, so what they do cannot depend on it.
+
+## Which PRs count
+
+An open, non-draft PR by Dependabot, opened in the last 24 hours, in a public JavaScript or TypeScript repository
+(not a fork, not archived) with an MIT, Apache-2.0, BSD, ISC or 0BSD licence. Only Dependabot has pushed to it
+(no human fix yet). It bumps one named package (no grouped updates). Its head checks failed, and not only lint,
+format or typecheck jobs. The bump changes one npm or yarn v1 lockfile and `package.json` files, nothing else. The
+`test` script looks like it runs offline. These are the miner's rules ([EVALUATION.md](EVALUATION.md#the-mined-real-cases)),
+applied to open PRs. At most one PR per repository per night.
+
+Python PRs are not included yet: the sandbox builds real Python cases only from DepBench, not from a live PR.
+
+## What it never does
+
+- It never comments on, pushes to, labels, stars or forks another person's repository, and never opens an issue
+  or PR there. The GitHub App is not used.
+- It reads GitHub only through public search and GET requests (GraphQL queries, never a mutation), with the
+  workflow's own read-only token. It waits and retries on GitHub's rate limits, as the miner does.
+- Repository code runs only inside the offline sandbox, the same one the benchmark uses.
+
+## Steps
+
+| Step | What | Cost |
+| --- | --- | --- |
+| Discover | `uv run ddra-bench shadow discover` (add `--dry-run` to write nothing) | $0 |
+| Repair | `uv run ddra-bench shadow repair`: the benchmark's repair path on the frozen head, in the sandbox | Paid, off by default |
+| Grade | Later, once the PR is merged with a human fix: the test files that fix changed become hidden tests, and the stored patch is graded on them, as in [EVALUATION.md](EVALUATION.md#which-real-cases-have-hidden-tests) | $0 (Docker) |
+| Report | Counts by label, gradeable n, repaired-and-correct with a 95% interval, cost | $0 |
+
+The grade and report steps are built separately. Shadow numbers are reported on their own and never pooled with
+the other suites.
+
+## Switching on the paid repair
+
+By default nothing paid runs: the repair job is skipped, and the command itself exits without a model call unless
+`DDRA_SHADOW_PAID=1` and `ANTHROPIC_API_KEY` are both set.
+
+The owner sets, in the GitHub repository settings (Settings, Secrets and variables, Actions):
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `DDRA_SHADOW_ANTHROPIC_API_KEY` | An Anthropic API key, ideally one with its own spend limit |
+| Variable | `DDRA_SHADOW_PAID` | `1` |
+| Variable (optional) | `DDRA_SHADOW_NIGHT_USD` | Night cap in dollars, default `3`, at most `20` |
+| Variable (optional) | `DDRA_SHADOW_CASE_USD` | Per-case cap in dollars, default `0.5` |
+
+A case starts only if the night's spend plus that case's full cap stays under the night cap. A case whose run
+fails is counted at its full cap. To switch off, delete the variable or set it to anything but `1`.
+
+**Cost.** In paid run 4 (claude-sonnet-5-5, 30 real cases) the median case cost $0.0323 and the 30 cost $1.32 in
+all. At that rate, 10 cases a night is about $0.45. The caps bound it: at most $3 a night with the defaults, about
+$90 for 30 nights if every night hits the cap. Discovery, grading and the report cost $0 in model calls.
+
+## Limits
+
+- The selection rules are the miner's, so the same bias applies: small npm projects, fixes in source, no pnpm.
+- Many failing bot PRs are never fixed by a human, or are fixed in a later PR. Only a fix pushed to the same PR is
+  read; a fix in a follow-up PR is not found yet, and such a case is labelled, not graded.
+- When Dependabot rebases a PR, its head changes, and the frozen head is no longer the one humans fix. Such cases
+  are labelled.
+- Hidden tests are the tests the human changed. They can test more than the bump needs, and a patch that passes
+  them is not proven correct.
+- The paid repair and the grade have not run on a live shadow case yet. Discovery has run (read-only).
