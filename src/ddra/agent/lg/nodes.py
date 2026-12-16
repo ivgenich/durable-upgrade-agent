@@ -9,6 +9,7 @@ from langgraph.runtime import Runtime
 from ddra.agent.budget import BudgetExceededError
 from ddra.agent.lg.state import Deps, State
 from ddra.agent.loop import Outcome, error_text, retry_after_timeout
+from ddra.agent.provider import history_content
 from ddra.agent.tool_batch import run_tool_batch
 
 _ENDINGS: dict[str, Outcome] = {"end_turn": "done", "refusal": "refusal", "max_tokens": "max_tokens", "other": "error"}
@@ -31,7 +32,7 @@ def call_model(state: State, *, runtime: Runtime[Deps]) -> dict[str, Any]:
     update: dict[str, Any] = {
         "turn_no": turn_no,
         "turn": turn,
-        "messages": [{"role": "assistant", "content": turn.content}],  # thinking blocks kept verbatim
+        "messages": [{"role": "assistant", "content": history_content(turn.content)}],  # thinking kept verbatim
     }
     match _ENDINGS.get(turn.stop_reason):
         case None:  # tool_use or pause_turn: the router decides where to go

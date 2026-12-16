@@ -29,8 +29,13 @@ class ToolResult:
 
 def _invalid(args: dict[str, Any], *keys: str) -> str | None:
     for key in keys:
-        if not isinstance(args.get(key), str):
+        value = args.get(key)
+        if not isinstance(value, str):
             return f"missing or non-string argument: {key}"
+        try:
+            value.encode()
+        except UnicodeEncodeError:  # a lone surrogate such as "\ud800": no file or pattern can hold it
+            return f"argument {key} is not valid Unicode (a lone surrogate); nothing was run"
     return None
 
 

@@ -168,6 +168,27 @@ A passing `docker info` is trusted for 30 s. If Docker quits inside that window,
 checked with a new `docker info`, and a stopped daemon is waited out the same way. The re-install a round makes
 when its dependency snapshot was wiped (a reboot clears `/tmp`) waits for Docker too.
 
+## Memory and size limits
+
+The service keeps each run's repository in its own memory. Plan host memory with these numbers:
+
+- **Checkout.** GitHub's tarball is read into memory (at most 200 MiB compressed), then unpacked to disk: at most
+  1 GiB and 50,000 files (`src/ddra/github/checkout.py`). A bigger repository is refused.
+- **The tree.** Every file of the checkout (without `.git` and `node_modules`) is then read into memory, and stays
+  there while the run works on it (`src/ddra/sandbox/canonical_tree.py`). Near the cap that is about 1 GiB per run in flight.
+- **Each check and install.** The tree is packed into a tar in memory and sent to the container
+  (`src/ddra/sandbox/volumes.py`). For a short time that is one or two more copies of the tree, so a 1 GiB
+  repository can need 2 to 3 GiB of service memory during a check.
+- **Inside Docker.** A check container may use 3 GiB plus its work area (`DDRA_CHECK_WORK_BYTES`, default 2 GiB).
+  `DDRA_MAX_CONCURRENT_CHECKS` (default 1) limits how many run at once. It does not limit trees held by runs
+  that are waiting.
+- **Webhooks.** A body over 5 MiB is refused. The signature is checked before any database access, and a signed
+  delivery opens one connection with a 10 s connect timeout. There is no rate limit: put a reverse proxy with
+  limits in front if the endpoint is public.
+
+This is a design limit, not a bug: there is no streaming of large repositories. Most dependency PRs are on
+repositories far below these caps.
+
 ## Sandbox isolation, and gVisor
 
 What separates repo code from your Mac:

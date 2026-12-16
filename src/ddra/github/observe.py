@@ -47,8 +47,8 @@ def ci_status(gh: GitHubClient, repo: str, sha: str) -> CIStatus:
             pending = True
         elif run.get("conclusion") in FAILING_CONCLUSIONS:
             failing.append(str(run.get("name")))
-    combined = gh.get(f"/repos/{repo}/commits/{sha}/status", per_page=PER_PAGE)
-    for status in combined.get("statuses") or []:
+    # The combined status lists its contexts in pages too: a failing one past the first 100 must still count.
+    for status in list_all(gh, f"/repos/{repo}/commits/{sha}/status", key="statuses"):
         seen = True
         if status.get("state") in ("failure", "error"):
             failing.append(str(status.get("context")))

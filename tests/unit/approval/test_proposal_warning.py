@@ -46,3 +46,9 @@ def test_each_kind_gets_its_own_alert() -> None:
     assert out.count("> [!WARNING]") == 2
     assert "> - `src/b.js`" in out  # no line numbers for a whole file
     assert any("were left as they are" in x for x in out)
+
+
+def test_warnings_that_lean_on_the_test_report_say_it_can_be_forged() -> None:
+    for code in ("test_skip_added", "test_file_deleted", "process_exit_added"):
+        text = "\n".join(block([{"code": code, "path": "tests/test_a.py", "lines": [1]}]))
+        assert "The test report can be forged by test code: check the diff, not only the report." in text
