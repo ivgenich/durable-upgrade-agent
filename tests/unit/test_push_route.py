@@ -264,3 +264,8 @@ def test_npm_with_a_recorded_runner_still_waits_for_approval(
     assert not [c for c in auto if c[:2] == ("transition", "VERIFYING") and c[3]]  # no test_outcomes recorded
     [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
     assert awaiting[3] == {"policy_route": push_route.REASON}
+
+
+@pytest.mark.parametrize("policy", ["AUTO", "approve-first", "", "auto ", "anything"])
+def test_an_unexpected_policy_value_takes_the_approval_route(policy: str) -> None:
+    assert push_route.decide(policy, outcomes.CHECKED) == push_route.APPROVE_FIRST

@@ -163,7 +163,7 @@ The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The 
 only one, is turned off.
 
 **Known gap: the per-test checks can be forged from a test file, so `auto` is off for every ecosystem.** A new
-7-line pytest test file makes a failing test show as passed in the report Python's per-test check reads
+8-line pytest test file makes a failing test show as passed in the report Python's per-test check reads
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). npm and yarn have only the text rules (the npm per-test check is
 in progress and off), and each review found spellings that get past them. Every run takes the approval route, and
 the proposal says why.

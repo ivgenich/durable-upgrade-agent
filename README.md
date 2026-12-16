@@ -85,7 +85,7 @@ The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-p
   ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)).
 - **Scope grew on evidence.** Python support was added after Release 1, through four review rounds. `auto` was
   turned off for npm and yarn: they have only text rules, and each review found spellings that get past them.
-  Then a 7-line test file was shown to forge the Python per-test check, so `auto` is now off everywhere
+  Then a 8-line test file was shown to forge the Python per-test check, so `auto` is now off everywhere
   ([ROADMAP](docs/ROADMAP.md)).
 
 ## How this was built

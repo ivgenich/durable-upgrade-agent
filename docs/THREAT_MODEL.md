@@ -271,7 +271,7 @@ waits for a writer to approve the hash. The proposal says why in one sentence, a
 records `policy_route: auto_disabled_forgeable_checks` (`src/ddra/workflows/push_route.py`).
 
 Why: the Python per-test check reads a junit report that pytest writes inside the test process, and a new test file
-can rewrite it. This 7-line file (2026-12-16, pytest 9.2.0) makes pytest exit 0 and shows a failing test as passed
+can rewrite it. This 8-line file (2026-12-16, pytest 9.2.0) makes pytest exit 0 and shows a failing test as passed
 in the report, and `py_integrity.check` gives no finding for it, as a new file or as an edit:
 
 ```python
@@ -389,5 +389,5 @@ itself. Approve-before-push covers only our own push. It does not replace limits
 - Disable GitHub auto-merge for Dependabot and Renovate PRs on repos the service is installed on (or require a
   review that auto-merge cannot satisfy). The service only detects it and hands over; it does not disarm it, so
   an armed auto-merge still merges our commit once CI is green.
-- Keep `DDRA_PUSH_POLICY=approve_first` unless CI holds no secrets worth protecting. The setting applies to every
-  repo the service is installed on. `auto` is turned off today ([auto is off](#auto-is-off)).
+- Every run waits for a human approval: `DDRA_PUSH_POLICY=auto` is accepted but turned off today
+  ([auto is off](#auto-is-off)). If it is turned back on later, it applies to every repo the service is installed on.

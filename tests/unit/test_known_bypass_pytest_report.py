@@ -1,6 +1,6 @@
 """Known bypass; this is why `auto` is off (workflows/push_route.py, docs/THREAT_MODEL.md).
 
-A new 7-line pytest test file edits pytest's own junit reporter while the run is going: it removes every failure
+A new 8-line pytest test file edits pytest's own junit reporter while the run is going: it removes every failure
 from the report and resets the failure counts. pytest then exits 0 and the junit report shows the failing target
 test as passed. The source checks (security/py_integrity.py) find nothing in it, as a new file or as an edit to an
 existing test file. The per-test check reads that report, so it cannot be the only control before a push.

@@ -313,7 +313,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons), **ignored)
     sha256 = round_result["patch_sha256"]
 
-    if policy == "approve_first":
+    if policy != push_route.AUTO:  # any value but a recorded `auto` takes the approval route (fails closed)
         # The repair can take many minutes: a PR closed, merged or pushed to meanwhile gets no proposal (R3-04).
         # (Under `auto`, _publish_blocker reads the PR before the push.)
         now = durable_retry.github(lambda: s.pr_head_step(repo, number))
@@ -349,7 +349,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
 
     if (blocked := _publish_blocker(repo, number)) is not None:
         return _end(run_id, *blocked)
-    if policy == "approve_first":
+    if policy != push_route.AUTO:
         # R1-03: read the decision again right before the push: same hash, a writer now, the PR head unchanged, and
         # no later reject. Only before the first write: a retry after an unclear write reconciles the same bytes.
         again = durable_retry.github(
