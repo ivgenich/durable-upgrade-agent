@@ -9,8 +9,9 @@ with a stub engine.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -26,6 +27,7 @@ from ddra.core.config import Settings, require_service
 from ddra.github.app_clients import repo_clients
 from ddra.sandbox import check_limits, docker_host, runtime_check
 from ddra.sandbox.sweep import sweep
+from ddra.storage import inbox
 from ddra.storage.db import Conn, apply_schema, connect
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.runtime import Runtime
@@ -33,12 +35,18 @@ from ddra.workflows.runtime import Runtime
 log = logging.getLogger(__name__)
 
 
-def _conn_dependency(database_url: str) -> Callable[[], Iterator[Conn]]:
-    def get_conn() -> Iterator[Conn]:
-        with connect(database_url) as conn:
-            yield conn
+WEBHOOK_CONNECT_TIMEOUT_S = 10
 
-    return get_conn
+
+def _inbox_store(database_url: str) -> webhooks.Store:
+    """Store one verified delivery on its own short connection; the endpoint calls it only after the signature
+    check, so an unsigned request never opens a connection."""
+
+    def store(delivery_id: str, event: str, payload: dict[str, Any]) -> bool:
+        with connect(database_url, connect_timeout=WEBHOOK_CONNECT_TIMEOUT_S) as conn:
+            return inbox.store(conn, delivery_id=delivery_id, event=event, payload=payload)
+
+    return store
 
 
 def app_github_clients(cfg: Settings) -> Clients:
@@ -127,7 +135,8 @@ def create_app(
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach
         app.include_router(webhooks.router)
     app.dependency_overrides[webhooks.get_settings] = lambda: cfg
-    app.dependency_overrides[webhooks.get_conn] = _conn_dependency(cfg.database_url)
+    store = _inbox_store(cfg.database_url)
+    app.dependency_overrides[webhooks.get_store] = lambda: store
     app.dependency_overrides[webhooks.get_nudge] = lambda: drainer.nudge
     app.state.drainer = drainer
     app.state.poller = poller

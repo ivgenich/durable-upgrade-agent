@@ -13,7 +13,9 @@ from ddra.verification.declared import MAX_REASON_CHARS  # a longer reason is cu
 
 MAX_PLACES = 10  # files listed; the rest are counted
 MAX_LINES = 10  # line numbers per file; the rest are counted
-
+# The per-test report comes from the test run, and test code in the patch can forge it (push_route.py), so a
+# headline that leans on it says so.
+FORGEABLE = " The test report can be forged by test code: check the diff, not only the report."
 
 HEADLINES = {
     "expected_value_changed": (
@@ -36,15 +38,15 @@ HEADLINES = {
     ),
     "test_skip_added": (
         "**This patch skips or disables a test.** The per-test check found no lost or failing test, so this is a"
-        " warning, not a stop. Check that the skip is right before you approve."
+        " warning, not a stop. Check that the skip is right before you approve." + FORGEABLE
     ),
     "test_file_deleted": (
         "**This patch deletes or empties a test file.** The per-test check found no lost test, so this is a"
-        " warning, not a stop. Check that the file should go before you approve."
+        " warning, not a stop. Check that the file should go before you approve." + FORGEABLE
     ),
     "process_exit_added": (
         "**This patch adds code that can end the process early.** The per-test check found every test reported"
-        " as before, so this is a warning, not a stop. Check that the exit is right before you approve."
+        " as before, so this is a warning, not a stop. Check that the exit is right before you approve." + FORGEABLE
     ),
 }
 FALLBACK = "**ddra's checks flagged this patch.** Read the places below before you approve."

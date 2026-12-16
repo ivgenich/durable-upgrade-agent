@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from ddra.agent import tool_executor
 from ddra.agent.budget import Budget, BudgetExceededError
-from ddra.agent.provider import MAX_TIMEOUTS, TIMEOUT_RETRY_TEXT, TIMEOUT_TEXT, Turn, timeouts
+from ddra.agent.provider import MAX_TIMEOUTS, TIMEOUT_RETRY_TEXT, TIMEOUT_TEXT, Turn, history_content, timeouts
 from ddra.agent.tool_batch import run_tool_batch
 from ddra.sandbox.canonical_tree import CanonicalTree
 
@@ -81,7 +81,7 @@ def run_round(
         turn_no += 1
         turn = call_model(turn_no, messages)
         budget.charge(cost_of(turn))
-        messages.append({"role": "assistant", "content": turn.content})  # thinking blocks kept verbatim
+        messages.append({"role": "assistant", "content": history_content(turn.content)})  # thinking kept verbatim
         match turn.stop_reason:
             case "end_turn":
                 return LoopResult("done", turn.text, turn_no, log, refused, declared)

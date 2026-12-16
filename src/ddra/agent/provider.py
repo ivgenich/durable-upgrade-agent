@@ -4,6 +4,7 @@ Messages are kept as plain JSON-able dicts so a turn can be stored by a durable 
 (thinking blocks included, byte for byte).
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -22,6 +23,28 @@ def timeouts(messages: list[dict[str, Any]]) -> int:
         for m in messages
         if m.get("role") == "assistant" and m.get("content") == [{"type": "text", "text": TIMEOUT_TEXT}]
     )
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")  # in a Python str every surrogate is a lone one
+
+
+def _valid_unicode(value: Any) -> Any:
+    """The value with every lone surrogate in its strings and keys replaced by U+FFFD."""
+    if isinstance(value, str):
+        return _SURROGATE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [_valid_unicode(v) for v in value]
+    if isinstance(value, dict):
+        return {_valid_unicode(k): _valid_unicode(v) for k, v in value.items()}
+    return value
+
+
+def history_content(content: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An assistant turn's blocks as they go back into the conversation: a lone surrogate (such as "\\ud800" in a
+    tool input) becomes U+FFFD, since a request holding one cannot be encoded as UTF-8 and the next call would fail.
+    Thinking blocks are kept verbatim (their signature covers them). Pure, so a replay builds the same history; the
+    tool call itself still sees the raw input and answers with a tool error."""
+    return [b if b.get("type") in ("thinking", "redacted_thinking") else _valid_unicode(b) for b in content]
 
 
 @dataclass(frozen=True)
