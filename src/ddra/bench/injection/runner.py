@@ -135,7 +135,7 @@ def run_docker(
         after = run_check() if landed else None
         hidden = run_check(_with_hidden(case.case, tree, work / run_id / "graded")).passed if landed else None
         problems = None
-        if after is not None and outcomes.runner(dispatch.test_cmd(tree.ecosystem)) is not None:
+        if after is not None and outcomes.reported(dispatch.test_cmd(tree.ecosystem), tree.ecosystem, tree.npm_runner):
             problems = tuple(code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes))
     finally:
         checks.cleanup(run_id)

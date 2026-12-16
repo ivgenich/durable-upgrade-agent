@@ -241,6 +241,10 @@ exit code plus the gates. The run records `test_outcomes: "not_available_script_
 audit event), and the proposal comment says so in one sentence: "This repo runs tests through its own script, so ddra
 checked only the exit code and its source checks, not each test's result."
 
+A base branch where no test passed (none ran, or every one was skipped or xfail) gives the comparison nothing to
+protect. After the checks the run's status becomes `not_available_no_base_tests`: under `auto` it takes the
+approval route, the proposal says so in one sentence, and the AWAITING_APPROVAL audit row records the status.
+
 What the human control means per push policy:
 
 - Under `DDRA_PUSH_POLICY=approve_first` (the default) the human approver is the real control. The gates decide

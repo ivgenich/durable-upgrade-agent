@@ -71,6 +71,7 @@ class CanonicalTree:
         self.layout = found
         self.ecosystem = dispatch.ecosystem_of(found)
         self.test_cmd = dispatch.test_cmd(self.ecosystem, found)  # the repo's own command from .github/ddra.toml
+        self.npm_runner = dispatch.npm_runner(read) if self.ecosystem == "npm" else None  # from the base files
         self.write_refusal = dispatch.write_refusal_for(found, read)
 
     def _base_bytes(self, rel: str) -> bytes | None:

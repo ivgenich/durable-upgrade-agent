@@ -143,3 +143,96 @@ def test_a_recorded_approve_first_is_followed_whatever_the_settings(
     assert _run()["reason"] == "approval_timeout"  # proposed: the same run pushes under a recorded `auto`
     assert [c for c in auto if c[0] == "proposal"]
     assert not [c for c in auto if c[0] == "publish"]
+
+
+def _zero_base_tests(key: str, *a: Any) -> dict[str, Any]:
+    """Base passes with no test at all (a filter that matches nothing); t::a fails on head and passes with the
+    patch. The comparison is clean, with nothing checked."""
+    if key.endswith(":base"):
+        return {**_ok(), "outcomes": {outcomes.RUNNER_KEY: outcomes.INTACT}}
+    return _pytest_check(key, *a)
+
+
+@pytest.mark.parametrize(
+    ("checked", "base", "route_status"),
+    [
+        (outcomes.CHECKED, {outcomes.RUNNER_KEY: outcomes.INTACT, "t::a": outcomes.PASSED}, outcomes.CHECKED),
+        (outcomes.CHECKED, {outcomes.RUNNER_KEY: outcomes.INTACT}, outcomes.NO_BASE_TESTS),
+        (outcomes.CHECKED, {"t::a": outcomes.SKIPPED, "t::b": outcomes.XFAILED}, outcomes.NO_BASE_TESTS),
+        (outcomes.CHECKED, {outcomes.RUNNER_KEY: outcomes.PASSED}, outcomes.NO_BASE_TESTS),  # not a test
+        (outcomes.CHECKED, None, outcomes.CHECKED),  # no report: the verdict blocks it (test_report_missing)
+        (outcomes.SCRIPT_RUNNER, None, outcomes.SCRIPT_RUNNER),
+        (None, {"t::a": outcomes.PASSED}, None),  # npm: no per-test check, whatever the base
+    ],
+)
+def test_a_run_counts_as_checked_only_when_a_test_passed_on_base(
+    checked: str | None, base: dict[str, str] | None, route_status: str | None
+) -> None:
+    assert outcomes.after_base(checked, base) == route_status
+
+
+def test_no_base_tests_is_not_checked_for_the_route() -> None:
+    assert push_route.decide("auto", outcomes.NO_BASE_TESTS) == "approve_first"
+    assert push_route.reason("auto", outcomes.NO_BASE_TESTS) == push_route.REASON
+
+
+def test_pytest_with_no_test_on_base_under_auto_waits_for_approval(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
+) -> None:
+    monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
+    monkeypatch.setattr(s, "verify_check_step", _zero_base_tests)
+    assert _run()["reason"] == "approval_timeout"  # proposed, never pushed
+    assert not [c for c in auto if c[0] == "publish"]
+    [post] = [c for c in auto if c[0] == "proposal"]
+    assert post[-2] == f"{outcomes.NO_BASE_TESTS_NOTICE} {push_route.NOTICE}"
+    [verifying] = [c for c in auto if c[:2] == ("transition", "VERIFYING")]
+    assert verifying[3] == {"test_outcomes": outcomes.CHECKED}  # recorded before the checks ran
+    [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
+    assert awaiting[3] == {"policy_route": push_route.REASON, "test_outcomes": outcomes.NO_BASE_TESTS}
+
+
+def test_pytest_with_no_test_on_base_under_approve_first_says_why(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
+) -> None:
+    monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
+    monkeypatch.setattr(s, "verify_check_step", _zero_base_tests)
+    rt = runtime.current()
+    runtime.configure(runtime.Runtime(rt.provider, rt.prices, rt.database_url, work_dir=rt.work_dir))
+    assert runtime.current().push_policy == "approve_first"
+    assert _run()["reason"] == "approval_timeout"
+    [post] = [c for c in auto if c[0] == "proposal"]
+    assert post[-2] == outcomes.NO_BASE_TESTS_NOTICE
+    [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
+    assert awaiting[3] == {"test_outcomes": outcomes.NO_BASE_TESTS}
+
+
+def test_the_policy_step_gets_the_status_after_the_base_check(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
+) -> None:
+    """The normal pytest run: the policy step still gets `per_test` and the run pushes without a proposal."""
+    got: list[Any] = []
+    monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
+    monkeypatch.setattr(s, "verify_check_step", _pytest_check)
+
+    def policy(*a: Any) -> str:
+        got.append(a)
+        return run_steps.policy_step(*a)
+
+    monkeypatch.setattr(s, "policy_step", policy)
+    assert _run()["reason"] == "publish_unknown"
+    assert got == [(outcomes.CHECKED,)]
+    [verifying] = [c for c in auto if c[:2] == ("transition", "VERIFYING")]
+    assert verifying[3] == {"test_outcomes": outcomes.CHECKED}
+
+
+def test_npm_with_a_recorded_runner_still_waits_for_approval(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
+) -> None:
+    """npm per-test checks are off: a detected Runner changes nothing on the route or in the audit."""
+    recorded = {"kind": "jest", "argv": ["jest", "--ci"], "env": []}
+    monkeypatch.setattr(s, "preflight_step", lambda *a: {**NPM, "npm_runner": recorded})
+    assert _run()["reason"] == "approval_timeout"
+    assert not [c for c in auto if c[0] == "publish"]
+    assert not [c for c in auto if c[:2] == ("transition", "VERIFYING") and c[3]]  # no test_outcomes recorded
+    [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
+    assert awaiting[3] == {"policy_route": push_route.REASON}

@@ -1,0 +1,229 @@
+{
+  "_source": "scripts.test/pretest/posttest copied from .cache/real/<case>/case/repo/package.json (durable-upgrade-agent checkout, 2026-12-16). design_shape: the label in npm-outcomes-design.md section 1; real: in benchmarks/real/manifest.json.",
+  "cases": {
+    "29ki__29k__3418": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "yarn build:content && yarn test:ts && yarn test:lint && yarn test:jest"
+      }
+    },
+    "KnpLabs__server-side-renderer__209": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest --watchAll"
+      }
+    },
+    "algolia__react-element-to-jsx-string__305": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "bbc__simorgh__9275": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "yarn build && yarn test:local"
+      }
+    },
+    "chris48s__v8r__22": {
+      "real": true,
+      "design_shape": "wrapper",
+      "scripts": {
+        "test": "V8R_CACHE_NAME=v8r-test nyc --reporter=text mocha \"src/**/*.spec.js\""
+      }
+    },
+    "decaporg__decap-cms__5178": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "run-s clean lint type-check test:unit"
+      }
+    },
+    "frctl__fractal__763": {
+      "real": false,
+      "scripts": {
+        "test": "npm run validate && lerna run test"
+      }
+    },
+    "harvard-lil__js-wacz__41": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "node --test"
+      }
+    },
+    "hexojs__hexo-uglify__147": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "mocha test/index.js"
+      }
+    },
+    "jo-sm__stylelint_d__185": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "jo-sm__stylelint_d__709": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "matrix-org__matrix-js-sdk__4052": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "mightyiam__eslint-config-love__2178": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "run-s clean-artifacts format/check compile unit lint"
+      }
+    },
+    "mined__Kit__kit-cli__50": {
+      "real": true,
+      "design_shape": "own_script",
+      "scripts": {
+        "test": "node scripts/run-tests.js"
+      }
+    },
+    "mined__crowdin__crowdin-api-client-js__700": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "mined__eengelking__podium__11": {
+      "real": true,
+      "design_shape": "workspaces",
+      "scripts": {
+        "test": "npm run test -w server && npm run test -w frontend"
+      }
+    },
+    "mined__mcollina__borp__55": {
+      "real": true,
+      "design_shape": "own_script",
+      "scripts": {
+        "test": "npm run clean ; npm run lint && npm run unit"
+      }
+    },
+    "mined__mrcgrtz__create-security-txt__105": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "xo && c8 ava"
+      }
+    },
+    "mined__mrcgrtz__geld-cli__104": {
+      "real": true,
+      "design_shape": "chain",
+      "scripts": {
+        "test": "xo && c8 ava"
+      }
+    },
+    "mined__n8Guy__patina__71": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "vitest run"
+      }
+    },
+    "mined__nonagenticai__rust-test-executor__25": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "pretest": "eslint .",
+        "test": "jest --forceExit"
+      }
+    },
+    "mined__paulchiu__poe-editor__601": {
+      "real": true,
+      "design_shape": "workspaces",
+      "scripts": {
+        "test": "npm test -w packages/app"
+      }
+    },
+    "mined__ruslanlap__pagespeed-insights-mcp__177": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "vitest run"
+      }
+    },
+    "mined__tldr-pages__tldr-translation-pairs-gen__161": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "node --require ts-node/register --test ./**/*.test.ts"
+      }
+    },
+    "opengovsg__askgovsg__150": {
+      "real": false,
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "promptfoo__promptfoo__8808": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "vitest run"
+      }
+    },
+    "reearth__resium__609": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "vitest"
+      }
+    },
+    "reearth__resium__625": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "vitest"
+      }
+    },
+    "scaleway__scaleway-lib__83": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    },
+    "sequelize__umzug__428": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "pretest": "del-cli test/generated",
+        "test": "jest"
+      }
+    },
+    "skovhus__jest-codemods__266": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest --runInBand"
+      }
+    },
+    "typescript-eslint__tslint-to-eslint-config__1192": {
+      "real": true,
+      "design_shape": "direct",
+      "scripts": {
+        "test": "jest"
+      }
+    }
+  }
+}
