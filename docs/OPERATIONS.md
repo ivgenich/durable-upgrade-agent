@@ -364,6 +364,24 @@ lines; the patch can still be approved. The warning is not part of the hashed pa
 (`NEEDS_HUMAN`). Under `auto` all findings would block, but `auto` is off for every ecosystem, so every run takes
 the approval route and these two findings are warnings.
 
+**npm test results, one by one** (since 2026-12-16). For an npm repo whose `scripts.test` starts jest, vitest, mocha
+or node:test directly, every check runs `npm test` with a reporter and a guard of ours added (npm runs the repo's
+own script, with npm's own environment), and the verify checks compare each test's result on base, head and head +
+patch. The approver may see new findings (`test_outcome_regressed`, `target_test_not_passing`, `test_count_reduced`,
+`test_runner_tampered`), and, next to a clean comparison, `test_skip_added`, `test_file_deleted` and
+`process_exit_added` as warnings instead of blocks (as for Python). The check's evidence rows (`check_output`) keep
+each report and `results_from_workers`: true means the results came from worker or child processes, which the guard
+does not check. The check never changes the tests' own pass or fail (the exit code): with no report it runs plain
+`npm test` again and takes its exit code. That costs a second run of the suite (up to twice the check time limit)
+once per run: after a check with no report, later checks of the same run in the same process run plain `npm test`
+only. A report on base but not after the bump or the patch is a warning
+(`npm_report_missing`), not a block. Colour codes are taken out of the test output the agent and the approver read.
+Other npm repos keep the old check, and the proposal says why: a script, chain or workspace
+(`not_available_script_runner`), a coverage tool such as nyc or c8 (`not_available_coverage_wrapper`), or no report
+from our reporter on the base branch (`not_available_no_base_report`, for example an older runner). This is evidence
+for the approver only ([THREAT_MODEL.md](THREAT_MODEL.md#the-npm-per-test-check-is-evidence-only)); it never allows
+a push.
+
 An approval (or a reject) counts only if it was posted after the proposal comment of this run. A run never takes
 an older proposal as its own, even one with the same run id and hash (a new run on a fresh database gets the same
 id): it posts its own, and replies to the old one do not count. So after a database is lost or reset, a writer

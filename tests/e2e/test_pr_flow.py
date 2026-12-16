@@ -4,11 +4,13 @@ The test plays the humans: it approves the patch hash in a comment, turns CI gre
 """
 
 import hashlib
+import json
 import re
 import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dbos import DBOS, SetWorkflowID
@@ -20,6 +22,7 @@ from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
 from ddra.storage import runs
 from ddra.storage.db import Conn
+from ddra.verification import outcomes
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
@@ -136,6 +139,20 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert "no longer read" in closed
     assert closed.index("no longer read") < closed.index("/ddra approve ")
     assert "fmt.format(" in closed
+    # npm per-test evidence (`node --test`): the run was checked per test, and each verify check kept its report.
+    rows = conn.execute("SELECT data FROM audit_events WHERE run_id = %s AND kind = 'transition'", (run.run_id,))
+    datas = [r[0] if isinstance(r[0], dict) else json.loads(str(r[0])) for r in rows.fetchall()]
+    assert [d.get("test_outcomes") for d in datas if d.get("to") == "VERIFYING"] == [outcomes.CHECKED]
+    rows = conn.execute(
+        "SELECT label, content FROM evidence WHERE run_id = %s AND kind = 'check_output'", (run.run_id,)
+    )
+    kept: dict[str, Any] = {str(k): c if isinstance(c, dict) else json.loads(str(c)) for k, c in rows.fetchall()}
+    assert sorted(kept) == ["base", "head", "patched"]
+    for label, content in kept.items():
+        assert content["outcomes"][outcomes.RUNNER_KEY] == outcomes.INTACT, (label, content)
+        assert content["results_from_workers"] is True  # node:test runs each file in a child process
+    assert outcomes.FAILED in kept["head"]["outcomes"].values()
+    assert set(kept["patched"]["outcomes"].values()) == {outcomes.PASSED, outcomes.INTACT}
     # Only this run's volumes (its run id, or a verify key `{run_id}:base|head|patched`): other test processes may
     # have volumes of their own alive right now.
     listed = subprocess.run(

@@ -307,7 +307,8 @@ Two more routes, under `approve_first` only (since 2026-12-16, within ddra-9). O
 `test_skip_added`, `test_file_deleted` and `process_exit_added`, become warnings when the run's status is `per_test`
 and the per-test comparison found nothing at all. A skipped, deleted or cut-short test shows there as a lost or
 missing test, so the comparison covers what these rules were for. In every other case they block as before. Today
-only Python runs with pytest or unittest reach `per_test`, because the npm per-test check is off. Two: the agent's
+Python runs with pytest or unittest reach `per_test`, and npm runs whose `scripts.test` starts jest, vitest, mocha
+or node:test directly and whose base run gave a report (`verification/npm_outcomes.py`). Two: the agent's
 `declare_removed_test` tool (`agent/declare_tool.py`, `verification/declared.py`): a declared test that passed on base
 and is gone from head + patch gives `test_removed_declared` instead of `test_outcome_regressed`. It is a warning that
 shows the test id and the agent's reason (shown as escaped inline code, at most 300 characters), and a block under

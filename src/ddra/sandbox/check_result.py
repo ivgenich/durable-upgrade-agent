@@ -21,7 +21,10 @@ class CheckResult:
     duration_s: float
     timed_out: bool
     egress: tuple[EgressRecord, ...] = ()  # install only: every request the proxy saw
-    outcomes: dict[str, str] | None = None  # Python checks with a reporter: test id -> outcome (verification.outcomes)
+    outcomes: dict[str, str] | None = None  # checks with a reporter of ours: test id -> outcome (verification.outcomes)
+    # npm checks with a report: whether the results were made in worker or child processes, which the guard does
+    # not check (verification.npm_marker). Evidence for the approver; None for every other check.
+    results_from_workers: bool | None = None
 
     @property
     def passed(self) -> bool:

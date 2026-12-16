@@ -107,8 +107,8 @@ def test_a_python_script_runner_under_auto_waits_too(auto: list[tuple[Any, ...]]
     [
         (PYTEST, True, push_route.NOTICE),
         (UNITTEST, True, push_route.NOTICE),
-        (NPM, False, push_route.NOTICE),
-        (YARN, False, push_route.NOTICE),
+        (NPM, False, f"{outcomes.SCRIPT_RUNNER_NOTICE} {push_route.NOTICE}"),  # no npm_runner recorded
+        (YARN, False, f"{outcomes.SCRIPT_RUNNER_NOTICE} {push_route.NOTICE}"),
         (PRE, False, f"{outcomes.SCRIPT_RUNNER_NOTICE} {push_route.NOTICE}"),
     ],
     ids=["python-pytest", "python-unittest", "npm", "yarn", "script-runner"],
@@ -256,14 +256,28 @@ def test_the_policy_step_gets_the_status_after_the_base_check(
 def test_npm_with_a_recorded_runner_still_waits_for_approval(
     monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
 ) -> None:
-    """npm per-test checks are off: a detected Runner changes nothing on the route or in the audit."""
+    """A detected Runner makes the run `per_test`; the checks here carry no report (as with an older runner), so
+    the run falls back to the old check with its notice, and auto is off either way."""
     recorded = {"kind": "jest", "argv": ["jest", "--ci"], "env": []}
     monkeypatch.setattr(s, "preflight_step", lambda *a: {**NPM, "npm_runner": recorded})
     assert _run()["reason"] == "approval_timeout"
     assert not [c for c in auto if c[0] == "publish"]
-    assert not [c for c in auto if c[:2] == ("transition", "VERIFYING") and c[3]]  # no test_outcomes recorded
+    [verifying] = [c for c in auto if c[:2] == ("transition", "VERIFYING")]
+    assert verifying[3] == {"test_outcomes": outcomes.CHECKED}
     [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
-    assert awaiting[3] == {"policy_route": push_route.REASON}
+    assert awaiting[3] == {"policy_route": push_route.REASON, "test_outcomes": outcomes.NO_BASE_REPORT}
+    [post] = [c for c in auto if c[0] == "proposal"]
+    assert post[-2] == f"{outcomes.NO_BASE_REPORT_NOTICE} {push_route.NOTICE}"
+
+
+def test_npm_with_a_coverage_wrapper_says_so(monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]) -> None:
+    recorded = {"kind": "mocha", "argv": ["nyc", "mocha"], "env": []}
+    monkeypatch.setattr(s, "preflight_step", lambda *a: {**NPM, "npm_runner": recorded})
+    assert _run()["reason"] == "approval_timeout"
+    [verifying] = [c for c in auto if c[:2] == ("transition", "VERIFYING")]
+    assert verifying[3] == {"test_outcomes": outcomes.COVERAGE_WRAPPER}
+    [post] = [c for c in auto if c[0] == "proposal"]
+    assert post[-2] == f"{outcomes.COVERAGE_WRAPPER_NOTICE} {push_route.NOTICE}"
 
 
 @pytest.mark.parametrize("policy", ["AUTO", "approve-first", "", "auto ", "anything"])

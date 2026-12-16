@@ -82,6 +82,17 @@ from ddra.core import hard_exit
 #         recorded values are unchanged. A run that recorded its proposal keeps that comment id on replay. A run
 #         that posted with the old marker but crashed before the step was recorded posts a new proposal and needs
 #         a new approval (fails closed).
+#         Later within ddra-9 (no bump): the npm per-test check is on (verification/npm_outcomes.py). Checks of an
+#         npm repo with a supported runner carry `outcomes` and `results_from_workers`; VERIFYING records
+#         `per_test`, `not_available_coverage_wrapper` for nyc/c8, or `not_available_script_runner` for any other
+#         npm repo (it recorded nothing before), each with its notice. No step is added or moved. npm always uses
+#         npm_compare, and a base check with no report (one recorded before this change, or an older runner)
+#         gives no per-test finding and the status `not_available_no_base_report`, so an npm run in flight replays
+#         the verdict it had: only the proposal notice text can differ for a proposal not yet posted. A report on
+#         base but not on head or head + patch is `npm_report_missing`, a proposal warning (never a block).
+#         After a check with no report, later checks of the run in that process skip the guarded attempt
+#         (sandbox/checks.py, _NO_REPORT): steps already recorded replay their output, and a new step after a
+#         restart tries the guarded run once more, which changes cost only, never pass or fail.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -11,7 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30  # the live npm reporter tests add a few minutes
     services:
       postgres:
         image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -45,10 +45,22 @@ jobs:
       - name: Types
         run: uv run mypy
 
+      # The live npm reporter tests run each runner at the version its fixture lockfile pins (node from the runner
+      # image). Install scripts stay off. See tests/unit/npm/reporter_runs.py.
+      - name: npm reporter cache
+        run: |
+          for r in jest vitest mocha node_test; do
+            mkdir -p ".cache/npm-reporters/$r"
+            cp tests/fixtures/npm_reporters/$r/package.json tests/fixtures/npm_reporters/$r/package-lock.json \
+              ".cache/npm-reporters/$r/"
+            (cd ".cache/npm-reporters/$r" && npm ci --ignore-scripts --no-audit --no-fund)
+          done
+
       - name: Tests
         env:
           DDRA_TEST_DATABASE_URL: postgresql://postgres:ddra@localhost:5432/postgres
           DDRA_REQUIRE_DOCKER: "1"  # a missing Docker daemon fails the sandbox, e2e and kill tests instead of skipping
+          DDRA_REQUIRE_NPM_REPORTERS: "1"  # a missing runner fails the live npm reporter tests instead of skipping
         run: uv run pytest -q
 
       # The optional LangGraph loop: install its group and run the parity tests the docs cite (they skip without it).

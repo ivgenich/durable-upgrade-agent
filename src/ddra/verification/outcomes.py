@@ -135,14 +135,35 @@ NO_BASE_TESTS_NOTICE = (
     "test-result checks still ran."
 )
 
+COVERAGE_WRAPPER = "not_available_coverage_wrapper"  # npm: nyc or c8 starts the runner (npm_outcomes.runner)
+COVERAGE_WRAPPER_NOTICE = (
+    "This repo runs its tests under a coverage tool (nyc or c8), so ddra checked only the exit code and its source "
+    "checks, not each test's result."
+)
+NO_BASE_REPORT = "not_available_no_base_report"  # npm: our reporter gave no report on the base branch
+NO_BASE_REPORT_NOTICE = (
+    "ddra's test reporter gave no report on the base branch (an older test runner, or a setup it does not "
+    "support), so ddra checked only the exit code and its source checks, not each test's result."
+)
+# The approver's notice for each status that is not a full per-test check (pr_workflow reads it).
+NOTICES = {
+    SCRIPT_RUNNER: SCRIPT_RUNNER_NOTICE,
+    COVERAGE_WRAPPER: COVERAGE_WRAPPER_NOTICE,
+    NO_BASE_TESTS: NO_BASE_TESTS_NOTICE,
+    NO_BASE_REPORT: NO_BASE_REPORT_NOTICE,
+}
+
 
 def status(test_cmd: str, ecosystem: str, npm_runner: NpmRunner | None = None) -> str | None:
     """What the run records as `test_outcomes` on VERIFYING: per-test outcomes checked, or not available because the
     command is the repo's own script. For npm it comes from the Runner detected on the base tree (`npm_runner`), and
-    is None (no per-test check) while verification.npm_outcomes is switched off."""
+    is None (no per-test check) while verification.npm_outcomes is switched off. A runner behind nyc or c8 is
+    COVERAGE_WRAPPER; no runner (a script, a chain, a workspace) is SCRIPT_RUNNER."""
     if ecosystem == "npm":
         if not npm_outcomes.NPM_PER_TEST_ENABLED:
             return None
+        if npm_runner is not None and npm_runner.wrapped:
+            return COVERAGE_WRAPPER
         return CHECKED if npm_outcomes.runner(npm_runner) is not None else SCRIPT_RUNNER
     return CHECKED if runner(test_cmd) is not None else SCRIPT_RUNNER
 
@@ -154,7 +175,7 @@ def reported(test_cmd: str, ecosystem: str | None = None, npm_runner: NpmRunner 
     return runner(test_cmd) is not None
 
 
-def after_base(checked: str | None, base: Mapping[str, str] | None) -> str | None:
+def after_base(checked: str | None, base: Mapping[str, str] | None, ecosystem: str | None = None) -> str | None:
     """The status the push route uses, from the recorded base check: CHECKED stays CHECKED only when at least one
     test passed on base. A base with no passing test (a filter that matches nothing, every test skipped, a hook
     that turns pytest's "no tests" exit 5 into 0) gives `compare` nothing to protect: its comparison is clean with
@@ -162,7 +183,14 @@ def after_base(checked: str | None, base: Mapping[str, str] | None) -> str | Non
 
     Replay: it reads only the base check's recorded output and adds no step, so the step order is the same for
     every run. A run that recorded its policy step replays that route; one that had not yet reached it gets the
-    route from this rule. Neither diverges, so this needs no APPLICATION_VERSION bump."""
+    route from this rule. Neither diverges, so this needs no APPLICATION_VERSION bump.
+
+    npm only: a base run with no report of ours is NO_BASE_REPORT. Our reporter does not work for this repo (an
+    older runner major, a setup it does not cope with), so the run falls back to the old check, and
+    npm_compare.compare finds nothing for it. The agent cannot change the base tree, so this is never the agent's
+    doing. Python keeps failing closed here."""
+    if checked == CHECKED and base is None and ecosystem == "npm":
+        return NO_BASE_REPORT
     if checked != CHECKED or base is None:  # no base report: `compare` blocks it (test_report_missing)
         return checked
     return CHECKED if any(o == PASSED for t, o in base.items() if t != RUNNER_KEY) else NO_BASE_TESTS
