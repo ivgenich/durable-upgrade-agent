@@ -5,6 +5,7 @@ first and every later commit is a human's (see anchor() for "update branch" merg
 final commit's checks passed.
 """
 
+import re
 from dataclasses import dataclass
 
 from ddra.bench.real.mined.pr import BOT_LOGINS, PR_BOTS, Commit, PullRequest
@@ -13,6 +14,7 @@ ALLOWED_LICENSES = frozenset({"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause
 MAX_COMMITS = 10
 LANGUAGES = frozenset({"JavaScript", "TypeScript"})
 FAILED = frozenset({"FAILURE", "ERROR"})
+SHA256 = re.compile(r"^[0-9a-f]{64}$")  # a manifest stores SHA-1 ids only; a SHA-256 repository cannot be a case
 
 
 def split(pr: PullRequest) -> tuple[tuple[Commit, ...], tuple[Commit, ...]]:
@@ -54,6 +56,8 @@ def anchor(pr: PullRequest) -> Anchor | str:
         return "no human commit after the bot's"
     if odd := [c.sha[:10] for c in fixes if c.is_bot or not c.author]:
         return f"later commits by a bot or an unlinked author: {odd}"
+    if any(SHA256.fullmatch(c.sha) for c in pr.commits):
+        return "commit ids are not SHA-1 (a SHA-256 repository)"
     if not merges:
         return Anchor(bot[0].parents[0], bot[-1], fixes[-1])
     head = rest[last]

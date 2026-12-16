@@ -51,6 +51,15 @@ def test_first_pass_on_recorded_nodes(index: int, reason: str) -> None:
     assert got.startswith(reason) if reason else got == ""
 
 
+def test_a_sha256_repository_is_skipped_not_a_crash() -> None:
+    node = json.loads(json.dumps(nodes()[0]))
+    for n in node["commits"]["nodes"]:
+        n["commit"]["oid"] = n["commit"]["oid"][:1] * 64  # SHA-256 object ids; the checks query accepts SHA-1 only
+    pr = parse(node)
+    assert pr is not None
+    assert first_pass(pr, checks=False) == "commit ids are not SHA-1 (a SHA-256 repository)"
+
+
 def test_first_pass_rules_beyond_the_fixture() -> None:
     node = nodes()[0]
     good = parse(node)
