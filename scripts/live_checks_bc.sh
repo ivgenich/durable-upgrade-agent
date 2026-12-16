@@ -44,7 +44,9 @@ export DDRA_GITHUB_PRIVATE_KEY_PATH=$CFG/app.pem
 DDRA_WEBHOOK_SECRET=$(<"$CFG/webhook_secret")
 export DDRA_WEBHOOK_SECRET
 DB_NAME=ddra_live_bc_$(date -u +%Y%m%d%H%M%S) # fresh: a new instance id, and no older run is resumed
-export DDRA_DATABASE_URL=${DDRA_DATABASE_URL_BASE:-postgresql://postgres:ddra@127.0.0.1:55432}/${DB_NAME}
+DB_BASE=${DDRA_DATABASE_URL_BASE:-postgresql://postgres:ddra@127.0.0.1:55432}
+export DDRA_DB_BASE=$DB_BASE # read by the inline Python below; never printed
+export DDRA_DATABASE_URL=${DB_BASE}/${DB_NAME}
 export DDRA_WORK_DIR=${ROOT}/.cache/live-bc
 
 ev() { uv run --locked python -m scripts.live_bc.evidence "$@" --repo "$REPO" --out "$OUT" --request-log "$REQLOG"; }
@@ -52,8 +54,9 @@ ev() { uv run --locked python -m scripts.live_bc.evidence "$@" --repo "$REPO" --
 preflight() {
   ev preflight
   uv run --locked python - <<'EOF'
+import os
 import psycopg
-psycopg.connect("postgresql://postgres:ddra@127.0.0.1:55432/postgres", connect_timeout=5).close()
+psycopg.connect(os.environ["DDRA_DB_BASE"] + "/postgres", connect_timeout=5).close()
 print("postgres: up")
 EOF
   docker info >/dev/null && echo "docker: up"
@@ -91,8 +94,9 @@ run() {
   trap cleanup EXIT
   uv run --locked python - "$DB_NAME" <<'EOF'
 import sys
+import os
 import psycopg
-with psycopg.connect("postgresql://postgres:ddra@127.0.0.1:55432/postgres", autocommit=True) as c:
+with psycopg.connect(os.environ["DDRA_DB_BASE"] + "/postgres", autocommit=True) as c:
     c.execute(f'CREATE DATABASE "{sys.argv[1]}"')
 EOF
   npx --yes smee-client@5.0.0 --url "$(<"$CFG/smee_url")" --target "http://127.0.0.1:${PORT}/webhooks/github" \
