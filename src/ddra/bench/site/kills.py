@@ -10,6 +10,7 @@ records `kill_runs`, `control_runs`, `kill_write_runs` (killed runs that can wri
 from its JUnit file, and the rest from LEGACY, written by hand with its source named.
 """
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -54,6 +55,9 @@ class KillSummary:
     application_version: str | None = None
     commit: str | None = None
     by_hand: tuple[str, ...] = ()  # fields taken from LEGACY, not from a result file
+    # Kill runs whose test failed: a failure is not counted as an observed kill (one may end before its kill point).
+    failed_kill_runs: int = 0
+    failed_kill_write_runs: int = 0  # of them, runs in the writes log (they can write to GitHub)
 
 
 def junit_controls(text: str, rel: str) -> tuple[int, int]:
@@ -125,6 +129,31 @@ def _timings(data: dict[str, object], rel: str) -> dict[str, Timing | None]:
     return out
 
 
+def _test_id(name: str) -> str:
+    """tests/faults/test_x.py::t[p] (writes log) and tests.faults.test_x::t[p] (summary) -> one form."""
+    module, _, test = name.partition("::")
+    return module.removesuffix(".py").replace("/", ".") + "::" + test
+
+
+def _failed_kills(root: Path, rel: str, data: dict[str, object]) -> tuple[int, int]:
+    """(failed kill runs, of them in the writes log) from the summary's `failed_tests` and the writes log."""
+    failed = data.get("failed_tests")
+    if not isinstance(failed, list):
+        return 0, 0
+    kills = {_test_id(str(t)) for t in failed if "None" not in re.split(r"[\[\]-]", str(t))}
+    log = rel.removesuffix(".summary.json") + ".writes.jsonl"
+    writers: set[str] = set()
+    if (root / log).is_file():
+        for n, line in enumerate(read_text(root, log).splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                writers.add(_test_id(str(json.loads(line)["test"])))
+            except (json.JSONDecodeError, KeyError, TypeError) as exc:
+                raise SiteSourceError(f"{log}: line {n} is not a writes row ({exc})") from exc
+    return len(kills), len(kills & writers)
+
+
 def load_kill_summaries(root: Path) -> list[KillSummary]:
     out = []
     for rel in rel_glob(root, "results/kill-matrix-*.summary.json"):
@@ -140,6 +169,7 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
         if kill_writes is None and isinstance(legacy.get("kill_write_runs"), int):
             kill_writes = int(str(legacy["kill_write_runs"]))
             by_hand.append("kill_write_runs")
+        failed_kills = _failed_kills(root, rel, data)
         version = _opt_str(data, "application_version")
         if version is None and isinstance(legacy.get("application_version"), str):
             version = str(legacy["application_version"])
@@ -163,6 +193,8 @@ def load_kill_summaries(root: Path) -> list[KillSummary]:
                 application_version=version,
                 commit=_opt_str(data, "commit"),
                 by_hand=tuple(by_hand),
+                failed_kill_runs=failed_kills[0],
+                failed_kill_write_runs=failed_kills[1],
             )
         )
     if not out:

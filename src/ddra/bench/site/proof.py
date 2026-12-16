@@ -201,7 +201,8 @@ def _human_fixes(ev: Evidence) -> ProofItem:
     return ProofItem(
         "Correct patches the gates stop",
         f"The gates accepted {len(accepted)} of {len(correct)} correct human fixes (95% interval {interval(lo, hi)}). "
-        f"These are the {len(fixes)} real cases' own fixes, run by a script with the gates as of "
+        f"These are the own fixes of the {len(correct)} real cases where the service starts (the other "
+        f"{len(fixes) - len(correct)} are silent breaks), run by a script with the gates as of "
         f"{', '.join(versions)}. {len(visible)} of the {len(rejected)} rejections come from the old visible tests, "
         "which can contradict a fix whose own test changes are held back as hidden tests. "
         f"Of the other {len(other)}, the importer and scope check fired on {len(importer)}, {len(alone)} of them "
@@ -257,21 +258,24 @@ def _crash(ev: Evidence) -> ProofItem | None:
             "crash",
         )
     points = f" at one of {k.kill_points} named points" if k.kill_points else ""
-    text = (
-        f"{k.tests} runs ({k.cases} cases x {k.repeats} repeats) = {k.kill_runs} killed with SIGKILL{points} and "
-        f"restarted + {k.control_runs} no-kill controls. "
-        + (
-            f"All {k.tests} passed their test's checks. "
-            if k.failed == 0
-            else f"{k.passed} of {k.tests} passed their test's checks. "
-        )
+    killed, writers = k.kill_runs - k.failed_kill_runs, (k.kill_write_runs or 0) - k.failed_kill_write_runs
+    text = f"{k.tests} runs ({k.cases} cases x {k.repeats} repeats), {k.control_runs} of them no-kill controls. " + (
+        f"All {k.tests} passed their test's checks. "
+        if k.failed == 0
+        else f"{k.passed} of {k.tests} passed their test's checks. "
+    )
+    text += f"{killed} runs were killed with SIGKILL{points} and restarted" + (
+        f" ({_plural(k.failed_kill_runs, 'more run')} set to be killed failed its test and "
+        f"{'is' if k.failed_kill_runs == 1 else 'are'} not counted as killed). "
+        if k.failed_kill_runs
+        else ". "
     )
     if k.kill_write_runs is not None and k.duplicate_writes == 0:
         text += (
-            f"In the {k.kill_write_runs} killed runs that can write to GitHub"
+            f"In the {writers} of them that can write to GitHub"
             + (" (entered by hand)" if "kill_write_runs" in k.by_hand else "")
             + ", the fake GitHub's own write journal "
-            f"counted 0 duplicate commits or comments (95% upper bound {_wilson_hi(0, k.kill_write_runs)}). "
+            f"counted 0 duplicate commits or comments (95% upper bound {_wilson_hi(0, writers)}). "
         )
     else:
         text += f"The fake GitHub's own write journal counted {k.duplicate_writes} duplicate commits or comments. "
@@ -320,12 +324,18 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
         real = next(s for s in run.suites if s.suite == "real")
         median = usd(real.median_usd) if real.median_usd is not None else "n/a"
         calls = f"{real.mean_calls:.1f}" if real.mean_calls is not None else "n/a"
-        repaired = real.repair.k
-        lead = f"{usd(real.total_usd / repaired)} per repair that passed the hidden tests" if repaired else "No repair"
+        ok = [rec for _, rec in run.records if rec.gates_passed and rec.hidden_tests_pass is True]
+        visible_only = sum(1 for rec in ok if not ev.graded.hidden.get(rec.case_id, True))
+        lead = (
+            f"{usd(real.total_usd / len(ok))} per patch that passed every gate and the grading tests ({len(ok)} of "
+            f"{real.n} cases; on {visible_only} of the {len(ok)} the grading is the visible tests only)"
+            if ok
+            else "No patch passed every gate and the grading tests"
+        )
         items.append(
             ProofItem(
                 "Cost per repair",
-                f"{lead} ({run.agent}, run {run.name}): "
+                f"{lead}, {run.agent}, run {run.name}: "
                 f"{usd(real.total_usd)} for {real.n} real cases, median {median} per case, "
                 f"{calls} model calls per case.",
                 [(_name(run.score_file), run.score_file)],

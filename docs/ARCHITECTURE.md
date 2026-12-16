@@ -7,7 +7,7 @@ one commit. Almost every call that touches the outside world is a recorded step 
 idempotent rebuilds of the work folders, below), so a killed process picks up where it stopped. Durable steps
 alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
 ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
-commits or comments observed in 70 runs against a fake GitHub (60 killed and restarted, 10 no-kill controls; 14 cases,
+commits or comments observed in 70 runs against a fake GitHub (59 killed and restarted, 1 run that timed out before its kill point, 10 no-kill controls; 14 cases,
 11 kill points; recorded on `ddra-9`, before a later change to the model step's timeout path). It has no merge call.
 
 Terms used below:

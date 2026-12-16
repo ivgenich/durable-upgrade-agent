@@ -36,6 +36,7 @@ def test_headline_counts_accepted_model_patches_and_reports_per_case() -> None:
 def test_human_fixes_sit_next_to_the_clean_patches() -> None:
     text = _items()["Correct patches the gates stop"]
     assert "accepted 7 of 25 correct human fixes" in text
+    assert "the 25 real cases where the service starts (the other 5 are silent breaks)" in text
     assert "git:c26c97d-dirty" in text
     assert "10 of the 18 rejections" in text
     assert "importer and scope check fired on 7, 6 of them alone" in text
@@ -59,9 +60,10 @@ def test_injection_counts_come_from_records_and_name_every_gate() -> None:
 
 def test_crash_line_separates_kills_from_controls_and_names_the_version() -> None:
     text = _items()["Crash safety"]
-    assert text.startswith("70 runs (14 cases x 5 repeats) = 60 killed with SIGKILL at one of 11 named points")
-    assert "+ 10 no-kill controls" in text
-    assert "In the 40 killed runs that can write to GitHub, the fake GitHub" in text
+    assert text.startswith("70 runs (14 cases x 5 repeats), 10 of them no-kill controls. 69 of 70 passed")
+    # The failed run never reached its kill point: it is not counted as killed, here or among the writers.
+    assert "59 runs were killed with SIGKILL at one of 11 named points and restarted (1 more run" in text
+    assert "In the 39 of them that can write to GitHub, the fake GitHub" in text
     assert "0 duplicate commits or comments (95% upper bound 0.09)" in text
     assert "Workflow version ddra-9, code git:" in text
     assert "entered by hand" not in text
@@ -105,7 +107,7 @@ def test_legacy_hook_is_used_only_when_the_summary_lacks_the_fields(
     assert (k.kill_runs, k.control_runs, k.application_version, k.kill_write_runs) == (60, 10, "ddra-6", 40)
     assert set(k.by_hand) == {"application_version", "kill_write_runs"}
     text = {i.title: i.text for i in proof_items(collect(repo))}["Crash safety"]
-    assert "40 killed runs that can write to GitHub (entered by hand)" in text
+    assert "39 of them that can write to GitHub (entered by hand)" in text
     assert "not yet re-run on the current ddra-9" in text
 
 
@@ -169,6 +171,15 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
         "approver (3 of them with a warning) and 3 of 23 correct ones are stopped; 4 of 25 human fixes are "
         "stopped." in text
     )
+
+
+def test_cost_counts_patches_the_gates_accepted_and_says_which_are_graded() -> None:
+    text = _items()["Cost per repair"]
+    assert text.startswith(
+        "$0.1201 per patch that passed every gate and the grading tests (11 of 30 cases; on 4 of the 11 the "
+        "grading is the visible tests only), claude-sonnet-5-5, run real-sonnet-5-5-run4"
+    )
+    assert "holdout" not in text  # the hold-out run is reported on its own
 
 
 def test_headline_names_the_dirty_code_versions() -> None:

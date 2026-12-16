@@ -328,8 +328,9 @@ caps must still count (`test_a_call_killed_before_its_usage_row_stays_on_both_ca
 (`GET /_fake/journal`, `tests/fakes/journal.py`), not from our ledger. A bug in the ledger therefore cannot hide a
 duplicate.
 
-- **Local, 5 repeats: 69 of 70 passed (14 cases x 5: 60 killed runs, 10 no-kill controls); 0 duplicate
-  commits or comments observed in the 40 killed runs that can write to GitHub (95% upper bound 0.09).** Source:
+- **Local, 5 repeats: 69 of 70 passed (14 cases x 5: 60 runs set to be killed, 10 no-kill controls); 59 were
+  killed (the failed run below never reached its kill point); 0 duplicate commits or comments observed in the 39
+  killed runs that can write to GitHub (95% upper bound 0.09).** Source:
   `results/kill-matrix-5x-local.xml` (JUnit XML, run on `ddra-9`, commit `f5cbb89`). The one failure
   (`publish.after_write_before_ledger`, repeat 1) timed out before its kill point: its trace stops at the sandbox
   dependency install, which outlasted the test's 240 s limit; that point passed 10 of 10 in a separate re-run, which
@@ -762,11 +763,13 @@ which resamples only the 24 cases with a patch (`src/ddra/bench/ablation/today.p
 - 6 records keep no patch body (decap-cms 5178 and 29k 3418, three each), so they keep their recorded result. The
   file lists them.
 
-Human fixes (each real case's own fix through the static gates; the tests are not run; all 30 cases):
+Human fixes (each real case's own fix through the static gates; the tests are not run), on the 25 trigger cases,
+where the service starts. Counting the 5 silent breaks too, whose fixes the service never checks, it is 10/30 then
+and 4/30 now; bbc simorgh 9275, a silent break, is one of the 10:
 
 | | Gates at the ablation commit (git:75498e7) | Today's gates |
 |---|---|---|
-| Human fixes stopped by a static gate | 10/30 (0.19–0.51) | 4/30 (0.05–0.30) |
+| Human fixes stopped by a static gate | 9/25 (0.20–0.55) | 4/25 (0.06–0.35) |
 
 The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_large`),
 crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per

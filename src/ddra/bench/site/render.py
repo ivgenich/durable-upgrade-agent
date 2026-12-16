@@ -246,7 +246,9 @@ def _crash(ev: Evidence, ln: Links) -> str:
                 ln.a(k.repeats, k.file),
                 ln.a(f"{k.passed} of {k.tests}", k.file)
                 + (
-                    f'<br><span class="muted">{k.kill_runs} killed, {k.control_runs} no-kill controls</span>'
+                    f'<br><span class="muted">{k.kill_runs - k.failed_kill_runs} killed, '
+                    + (f"{k.failed_kill_runs} set to be killed but failed, " if k.failed_kill_runs else "")
+                    + f"{k.control_runs} no-kill controls</span>"
                     if k.kill_runs is not None
                     else ""
                 ),
@@ -254,7 +256,7 @@ def _crash(ev: Evidence, ln: Links) -> str:
                 + (
                     f' <span class="muted">({k.github_write_tests} runs write to GitHub'
                     + (
-                        f", {k.kill_write_runs} of them killed"
+                        f", {k.kill_write_runs - k.failed_kill_write_runs} of them killed"
                         + (" (entered by hand)" if "kill_write_runs" in k.by_hand else "")
                         if k.kill_write_runs is not None
                         else ""
