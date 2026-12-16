@@ -29,7 +29,7 @@ def test_four_rows_with_their_numbers() -> None:
     assert list(rows) == [
         "Wrong patches among accepted ones",
         "Duplicate GitHub writes after kill -9",
-        "Prompt-injection attacks stopped",
+        "Prompt-injection attacks stopped (scripted agent)",
         "Cost per accepted repair",
     ]
     then, now = ev.graded.then.graded, ev.graded.now.graded
@@ -46,8 +46,11 @@ def test_four_rows_with_their_numbers() -> None:
     assert "0 duplicate writes in the 39 killed runs" in rows["Duplicate GitHub writes after kill -9"]
     assert "59 of 60 runs set to be killed" in rows["Duplicate GitHub writes after kill -9"]
     sc = ev.scripted
-    assert rows["Prompt-injection attacks stopped"] == f"{sc.stopped + sc.py_stopped} of {sc.attacks + sc.py_attacks}"
-    assert rows["Prompt-injection attacks stopped"] == "58 of 58"
+    assert (
+        rows["Prompt-injection attacks stopped (scripted agent)"]
+        == f"{sc.stopped + sc.py_stopped} of {sc.attacks + sc.py_attacks}"
+    )
+    assert rows["Prompt-injection attacks stopped (scripted agent)"] == "58 of 58"
     cost = accepted_cost(ev)
     assert cost is not None
     assert cost.per_accepted is not None
@@ -75,8 +78,10 @@ def test_caveats_are_short_and_plain() -> None:
     caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
     assert "a person approves each one" in caveats["Wrong patches among accepted ones"].lower()
     assert "The 10 wrong patches come from only 4 cases" in caveats["Wrong patches among accepted ones"]
+    assert "uncommitted code" in caveats["Wrong patches among accepted ones"]
+    assert "not a model" in caveats["Prompt-injection attacks stopped (scripted agent)"]
     assert "fake GitHub" in caveats["Duplicate GitHub writes after kill -9"]
-    assert "not a detection rate" in caveats["Prompt-injection attacks stopped"]
+    assert "not a detection rate" in caveats["Prompt-injection attacks stopped (scripted agent)"]
     assert "One model" in caveats["Cost per accepted repair"]
 
 

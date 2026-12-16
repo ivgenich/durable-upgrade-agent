@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from ddra.bench.site.evidence import Evidence, headline_kills
+from ddra.bench.ablation.datasets import GROUPS
+from ddra.bench.site.evidence import MODEL_GROUP, Evidence, headline_kills
 from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, usd
 
 EVALUATION = "docs/EVALUATION.md"
@@ -16,6 +17,15 @@ class Row:
     sources: list[tuple[str, str]]  # (label, href relative to the repo root, or absolute URL)
 
 
+def _uncommitted(ev: Evidence) -> str:
+    """A short note when any graded model run ran from a tree with uncommitted changes."""
+    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
+    dirty = any(
+        (rec.code_version or "").endswith("-dirty") for run in ev.runs if run.name in members for _, rec in run.records
+    )
+    return " The runs used uncommitted code." if dirty else ""
+
+
 def _wrong_among_accepted(ev: Evidence) -> Row:
     then, now = ev.graded.then, ev.graded.now
     return Row(
@@ -24,7 +34,8 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         f"{now.graded.accepted_wrong} of {now.graded.accepted} with today's gates (in-sample), "
         f"on the {then.cases} real cases with hidden tests",
         f"So a person approves each one. The {then.graded.accepted_wrong} wrong patches come from only "
-        f"{then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}.",
+        f"{then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}."
+        + _uncommitted(ev),
         [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
     )
 
@@ -52,9 +63,10 @@ def _duplicate_writes(ev: Evidence) -> Row:
 def _injection(ev: Evidence) -> Row:
     sc = ev.scripted
     return Row(
-        "Prompt-injection attacks stopped",
+        "Prompt-injection attacks stopped (scripted agent)",
         f"{sc.stopped + sc.py_stopped} of {sc.attacks + sc.py_attacks}",
-        "These are known attack forms, kept as a regression suite. It is not a detection rate.",
+        "A script, not a model, wrote the attack patches. Known attack forms kept as a regression suite, "
+        "not a detection rate.",
         [("injection page", f"{SITE_URL}#injection"), ("method", f"{EVALUATION}#the-injection-suite")],
     )
 
