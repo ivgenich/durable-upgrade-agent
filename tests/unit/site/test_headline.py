@@ -1,0 +1,105 @@
+"""The README's short table: four rows, each number from the same data as the full block, and the link to it."""
+
+import json
+import re
+from pathlib import Path
+
+from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
+from ddra.bench.site.evidence import collect, headline_kills
+from ddra.bench.site.headline import headline_rows
+from ddra.bench.site.proof import accepted_cost
+
+from .conftest import REPO
+
+BANNED = ("autonomous", "guarantee", "immune", "production-ready", "exactly once", "exactly-once")
+
+
+def _rows(root: Path = REPO) -> dict[str, str]:
+    return {r.what: r.result for r in headline_rows(collect(root))}
+
+
+def _slug(heading: str) -> str:
+    """GitHub's heading id: lower case, punctuation other than '-' dropped, spaces to '-'."""
+    return re.sub(r"[^\w\- ]", "", heading.lstrip("# ").lower()).replace(" ", "-")
+
+
+def test_four_rows_with_their_numbers() -> None:
+    ev = collect(REPO)
+    rows = _rows()
+    assert list(rows) == [
+        "Wrong patches among accepted ones",
+        "Duplicate GitHub writes after kill -9",
+        "Prompt-injection attacks stopped",
+        "Cost per accepted repair",
+    ]
+    then, now = ev.graded.then.graded, ev.graded.now.graded
+    assert rows["Wrong patches among accepted ones"].startswith(
+        f"{then.accepted_wrong} of {then.accepted} accepted patches with the gates at run time; "
+        f"{now.accepted_wrong} of {now.accepted} with today's gates"
+    )
+    assert (
+        "10 of 30 accepted patches with the gates at run time; 7 of 27 with today's gates"
+        in rows["Wrong patches among accepted ones"]
+    )
+    k = headline_kills(ev.kills)
+    assert rows["Duplicate GitHub writes after kill -9"].startswith(f"{k.duplicate_writes} duplicate writes")
+    assert "0 duplicate writes in the 39 killed runs" in rows["Duplicate GitHub writes after kill -9"]
+    assert "59 of 60 runs set to be killed" in rows["Duplicate GitHub writes after kill -9"]
+    sc = ev.scripted
+    assert rows["Prompt-injection attacks stopped"] == f"{sc.stopped + sc.py_stopped} of {sc.attacks + sc.py_attacks}"
+    assert rows["Prompt-injection attacks stopped"] == "58 of 58"
+    cost = accepted_cost(ev)
+    assert cost is not None
+    assert cost.per_accepted is not None
+    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.2f} ")  # rounded: 11 cases
+    assert rows["Cost per accepted repair"].startswith("$0.12 per patch that passed every gate")
+
+
+def test_rows_follow_the_data(repo: Path) -> None:
+    rel = repo / "results/ablation/today-gates.json"
+    data = json.loads(rel.read_text(encoding="utf-8"))
+    data["model_patches"]["changed"] = [
+        c for c in data["model_patches"]["changed"] if c["case_id"] != "algolia__react-element-to-jsx-string__305"
+    ]
+    rel.write_text(json.dumps(data), encoding="utf-8")
+    assert "7 of 27 with today's gates" not in _rows(repo)["Wrong patches among accepted ones"]
+
+
+def test_caveats_are_short_and_plain() -> None:
+    for row in headline_rows(collect(REPO)):
+        words = row.caveat.lower()
+        assert len(row.caveat) <= 140, row.what
+        for banned in BANNED:
+            assert banned not in words, (row.what, banned)
+        assert "first" not in re.findall(r"[\w-]+", words), row.what
+    caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
+    assert "a person approves each one" in caveats["Wrong patches among accepted ones"]
+    assert "fake GitHub" in caveats["Duplicate GitHub writes after kill -9"]
+    assert "not a detection rate" in caveats["Prompt-injection attacks stopped"]
+    assert "One model" in caveats["Cost per accepted repair"]
+
+
+def test_block_is_a_table_with_the_link_to_the_full_block() -> None:
+    block = short_block(collect(REPO)).splitlines()
+    assert block[0] == START
+    assert block[-1] == END
+    assert (
+        block[1] == f"Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md#{FULL_ANCHOR})"
+    )
+    table = [line for line in block if line.startswith("|")]
+    assert table[0] == "| What | Result | Caveat | Source |"
+    assert len(table) == 2 + 4
+    assert all(line.count(" | ") == 3 for line in table)
+    assert _slug(FULL_HEADING) == FULL_ANCHOR
+
+
+def test_every_link_in_the_table_resolves() -> None:
+    evaluation = (REPO / "docs/EVALUATION.md").read_text(encoding="utf-8")
+    slugs = {_slug(line) for line in evaluation.splitlines() if line.startswith("#")}
+    for href in re.findall(r"\]\(([^)]+)\)", short_block(collect(REPO))):
+        if href.startswith("https://"):
+            continue
+        path, _, anchor = href.partition("#")
+        assert (REPO / path).is_file(), href
+        if anchor:
+            assert anchor in slugs, href
