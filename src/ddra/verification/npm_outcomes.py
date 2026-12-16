@@ -1,7 +1,9 @@
 """Per-test outcomes for npm: the one switch, and what the detected Runner gives while it is off.
 
-Nothing produces an npm report yet. The JS reporters, the guard and summariser, and the sandbox wiring come later
-(docs: npm-outcomes-design.md, section 8, steps 3 to 5). Until then NPM_PER_TEST_ENABLED is False, and:
+The reporters exist (ecosystems/npm/reporters, attached by ecosystems.npm.reporter_argv, read by
+verification.npm_report, compared by verification.npm_compare) but nothing runs them yet. The guard and
+summariser and the sandbox wiring come later (docs: npm-outcomes-design.md, section 8, steps 4 and 5).
+Until then NPM_PER_TEST_ENABLED is False, and:
 - `outcomes.status` is None for every npm run, whatever its Runner (no per-test check, as before);
 - `outcomes.reported` is False, so the verdict and the bench need no npm report;
 - `instrument` returns the command unchanged.

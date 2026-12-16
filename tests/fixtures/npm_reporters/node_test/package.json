@@ -1,0 +1,5 @@
+{
+  "name": "ddra-reporter-fixture-node-test",
+  "private": true,
+  "scripts": { "test": "node --test" }
+}

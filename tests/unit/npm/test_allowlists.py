@@ -88,7 +88,6 @@ def shape(table: dict[str, flags.Check | None]) -> dict[str, str | None]:
             {
                 "testconcurrency": VALUE,
                 "testtimeout": VALUE,
-                "testforceexit": ON_OFF,
                 "experimentaltestcoverage": ON_OFF,
             },
             {},
