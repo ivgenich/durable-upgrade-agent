@@ -23,8 +23,8 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         f"{then.graded.accepted_wrong} of {then.graded.accepted} accepted patches with the gates at run time; "
         f"{now.graded.accepted_wrong} of {now.graded.accepted} with today's gates (in-sample), "
         f"on the {then.cases} real cases with hidden tests",
-        "Passing every gate does not make a patch right, so a person approves each one. "
-        f"Only {then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}.",
+        f"So a person approves each one. The {then.graded.accepted_wrong} wrong patches come from only "
+        f"{then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}.",
         [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
     )
 
