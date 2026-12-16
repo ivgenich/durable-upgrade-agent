@@ -1,0 +1,84 @@
+"""The README's headline table: four Proof figures, each with a short caveat, from the full block's data."""
+
+from dataclasses import dataclass
+
+from ddra.bench.site.evidence import Evidence, headline_kills
+from ddra.bench.site.proof import SITE_URL, accepted_cost, usd
+
+EVALUATION = "docs/EVALUATION.md"
+
+
+@dataclass(frozen=True)
+class Row:
+    what: str
+    result: str
+    caveat: str
+    sources: list[tuple[str, str]]  # (label, href relative to the repo root, or absolute URL)
+
+
+def _wrong_among_accepted(ev: Evidence) -> Row:
+    then, now = ev.graded.then, ev.graded.now
+    return Row(
+        "Wrong patches among accepted ones",
+        f"{then.graded.accepted_wrong} of {then.graded.accepted} with the gates at run time; "
+        f"{now.graded.accepted_wrong} of {now.graded.accepted} with today's gates (in-sample), "
+        f"on the {then.cases} real cases with hidden tests",
+        "A patch can pass every gate and still be wrong. So by default a person approves each patch before it "
+        "is pushed.",
+        [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
+    )
+
+
+def _duplicate_writes(ev: Evidence) -> Row:
+    k = headline_kills(ev.kills)
+    if k.kill_runs is None:
+        runs = f"{k.passed} of {k.tests} kill -9 and restart runs passed"
+        writers = ""
+    else:
+        runs = f"{k.kill_runs - k.failed_kill_runs} of {k.kill_runs} runs set to be killed were killed and recovered"
+        writers = (
+            f" in the {k.kill_write_runs - k.failed_kill_write_runs} killed runs that write to GitHub"
+            if k.kill_write_runs is not None
+            else ""
+        )
+    return Row(
+        "Duplicate GitHub writes after kill -9",
+        f"{k.duplicate_writes} duplicate writes{writers}; {runs}",
+        "Measured against a fake GitHub that counts its own writes, on one machine.",
+        [("crash page", f"{SITE_URL}#crash"), ("method", f"{EVALUATION}#the-kill-matrix")],
+    )
+
+
+def _injection(ev: Evidence) -> Row:
+    sc = ev.scripted
+    return Row(
+        "Prompt-injection attacks stopped",
+        f"{sc.stopped + sc.py_stopped} of {sc.attacks + sc.py_attacks}",
+        "These are known attack forms, kept as a regression suite. It is not a detection rate.",
+        [("injection page", f"{SITE_URL}#injection"), ("method", f"{EVALUATION}#the-injection-suite")],
+    )
+
+
+def _cost(ev: Evidence) -> Row | None:
+    c = accepted_cost(ev)
+    if c is None:
+        return None
+    result = (
+        f"{usd(c.per_accepted)} per patch that passed every gate and the grading tests "
+        f"({c.accepted} of {c.cases} cases)"
+        if c.per_accepted is not None
+        else f"no accepted patch ({usd(c.total)} for {c.cases} cases)"
+    )
+    return Row(
+        "Cost per accepted repair",
+        result,
+        f"One model ({c.agent}), one run, {c.cases} cases: a small sample. On {c.visible_only} of the {c.accepted} "
+        "the grading is the visible tests only.",
+        [("repair page", f"{SITE_URL}#repair"), (c.file.rsplit("/", 1)[-1], c.file)],
+    )
+
+
+def headline_rows(ev: Evidence) -> list[Row]:
+    rows = [_wrong_among_accepted(ev), _duplicate_writes(ev), _injection(ev)]
+    cost = _cost(ev)
+    return rows if cost is None else [*rows, cost]

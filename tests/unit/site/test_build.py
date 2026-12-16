@@ -1,4 +1,4 @@
-"""The page and the README Proof block, built from the committed result files."""
+"""The page and the two Proof blocks (README.md, docs/EVALUATION.md), built from the committed result files."""
 
 import json
 import re
@@ -6,8 +6,9 @@ from pathlib import Path
 
 from ddra.bench.cli import main
 from ddra.bench.records import load_dir
+from ddra.bench.site.blocks import END, START
 from ddra.bench.site.evidence import collect
-from ddra.bench.site.proof import END, START, proof_items
+from ddra.bench.site.proof import proof_items
 from ddra.bench.site.render import PITCH
 
 from .conftest import REPO
@@ -70,20 +71,51 @@ def test_readme_starts_with_the_pitch_then_the_proof() -> None:
     lines = (REPO / "README.md").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "# durable-upgrade-agent"
     assert lines[2] == PITCH
-    assert lines[4] == START
+    assert lines.count(START) == 1
+    assert lines.count(END) == 1
     assert "first" not in "\n".join(lines[: lines.index(END)]).lower().split()
 
 
 def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
-    readme.write_text(re.sub(r"\d+ of \d+ accepted model", "1 of 1 accepted model", text), encoding="utf-8")
+    readme.write_text(re.sub(r"\| \d+ of \d+ with the gates", "| 1 of 1 with the gates", text), encoding="utf-8")
+    assert readme.read_text(encoding="utf-8") != text
     out = str(repo / "site" / "index.html")
 
     assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1
     assert main(["site", "--root", str(repo), "--out", out, "--readme", str(readme)]) == 0
     assert readme.read_text(encoding="utf-8") == text
     assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 0
+
+
+def test_stale_evaluation_is_caught_and_rewritten(repo: Path) -> None:
+    readme, evaluation = repo / "README.md", repo / "docs/EVALUATION.md"
+    text = evaluation.read_text(encoding="utf-8")
+    evaluation.write_text(text.replace("10 of 30 accepted model", "1 of 1 accepted model", 1), encoding="utf-8")
+    out = str(repo / "site" / "index.html")
+
+    assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1
+    assert main(["site", "--root", str(repo), "--out", out, "--readme", str(readme)]) == 0
+    assert evaluation.read_text(encoding="utf-8") == text
+    assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 0
+
+
+def test_missing_blocks_fail_the_check_and_write_nothing(repo: Path) -> None:
+    from ddra.bench.site.blocks import FULL_END, FULL_HEADING
+
+    readme, evaluation = repo / "README.md", repo / "docs/EVALUATION.md"
+    out = str(repo / "site" / "index.html")
+    before = readme.read_text(encoding="utf-8")
+    full = evaluation.read_text(encoding="utf-8")
+    for broken in (full.replace(FULL_END, ""), full.replace(FULL_HEADING + "\n", "")):
+        evaluation.write_text(broken, encoding="utf-8")
+        assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1
+        assert main(["site", "--root", str(repo), "--out", out, "--readme", str(readme)]) == 1
+        assert readme.read_text(encoding="utf-8") == before  # neither file is half-written
+    evaluation.write_text(full, encoding="utf-8")
+    readme.write_text(before.replace(END, ""), encoding="utf-8")
+    assert main(["site", "--root", str(repo), "--out", out, "--check-readme", str(readme)]) == 1
 
 
 def test_bundle_copies_every_linked_file(repo: Path, tmp_path: Path) -> None:
