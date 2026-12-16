@@ -9,7 +9,10 @@ Only the flags listed here are accepted (see flags.py for spellings and values).
 - flags that load a module the agent could have written: reporters, `--require`, `--import`, `--file`, `--ui`,
   `--test-reporter`, environments other than the built-in names, and `--experimental-test-isolation`, which
   would run the tests in node's own process;
-- flags that write files the tests compare against (`--updateSnapshot`).
+- flags that write files the tests compare against (`--updateSnapshot`);
+- `--passWithNoTests`: a run that finds no tests must not count as passing;
+- bail (`--bail`, mocha `-b`): on a base that already fails it stops later suites, so their tests are never seen
+  as passed on base and escape the comparison; with workers the stopped set can differ from run to run.
 A `--config`/`-c` file is accepted only if the agent cannot write it (path_policy protects it), so it is base
 code like package.json itself. Inline JSON is refused.
 
@@ -36,11 +39,9 @@ JEST = FlagSpec(
         "colors": None,
         "verbose": None,
         "silent": None,
-        "bail": None,
         "forceexit": None,
         "detectopenhandles": None,
         "nocache": None,
-        "passwithnotests": None,
         "nowatchman": None,
         "logheapusage": None,
         "errorondeprecated": None,
@@ -53,7 +54,7 @@ JEST = FlagSpec(
         "testpathignorepatterns": anything,
         "config": config_path,
     },
-    short={"i": None, "b": None, "c": config_path},
+    short={"i": None, "c": config_path},
     positional=anything,
 )
 
@@ -62,13 +63,11 @@ VITEST = FlagSpec(
         "run": None,
         "coverage": None,
         "globals": None,
-        "passwithnotests": None,
         "silent": None,
         "nofileparallelism": None,
         "testtimeout": number,
         "hooktimeout": number,
         "maxworkers": number,
-        "bail": number,
         "environment": choice("node", "jsdom", "happy-dom", "edge-runtime"),
         "pool": choice("threads", "forks", "vmThreads", "vmForks"),
         "config": config_path,
@@ -82,7 +81,6 @@ MOCHA = FlagSpec(
         "recursive": None,
         "exit": None,
         "colors": None,
-        "bail": None,
         "checkleaks": None,
         "fulltrace": None,
         "forbidonly": None,
@@ -99,7 +97,7 @@ MOCHA = FlagSpec(
         "ignore": anything,
         "config": config_path,
     },
-    short={"b": None, "c": None, "C": None, "p": None, "S": None, "A": None, "t": number, "s": number, "j": number},
+    short={"c": None, "C": None, "p": None, "S": None, "A": None, "t": number, "s": number, "j": number},
     positional=lambda word: anything(word) and word != "init",
 )
 

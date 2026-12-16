@@ -20,6 +20,8 @@ wrong Runner would let a script run something we did not expect, so every part i
   workspace flag (`-w`, `--workspace`);
 - scripts: no `pretest` or `posttest` (npm would run it too);
 - shell syntax: only what shell_words accepts (no `&&`, `;`, `|`, `$`, globs, redirections).
+
+TODO(step 2): give the per-test status only when base has runnable tests (a base with zero tests proves nothing).
 """
 
 import json

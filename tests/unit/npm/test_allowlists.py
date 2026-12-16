@@ -27,11 +27,9 @@ def shape(table: dict[str, flags.Check | None]) -> dict[str, str | None]:
                         "colors",
                         "verbose",
                         "silent",
-                        "bail",
                         "forceexit",
                         "detectopenhandles",
                         "nocache",
-                        "passwithnotests",
                         "nowatchman",
                         "logheapusage",
                         "errorondeprecated",
@@ -52,17 +50,13 @@ def shape(table: dict[str, flags.Check | None]) -> dict[str, str | None]:
                     VALUE,
                 ),
             },
-            {"i": ON_OFF, "b": ON_OFF, "c": VALUE},
+            {"i": ON_OFF, "c": VALUE},
         ),
         (
             runner_args.VITEST,
             {
-                **dict.fromkeys(
-                    ["run", "coverage", "globals", "passwithnotests", "silent", "nofileparallelism"], ON_OFF
-                ),
-                **dict.fromkeys(
-                    ["testtimeout", "hooktimeout", "maxworkers", "bail", "environment", "pool", "config"], VALUE
-                ),
+                **dict.fromkeys(["run", "coverage", "globals", "silent", "nofileparallelism"], ON_OFF),
+                **dict.fromkeys(["testtimeout", "hooktimeout", "maxworkers", "environment", "pool", "config"], VALUE),
             },
             {"c": VALUE},
         ),
@@ -74,7 +68,6 @@ def shape(table: dict[str, flags.Check | None]) -> dict[str, str | None]:
                         "recursive",
                         "exit",
                         "colors",
-                        "bail",
                         "checkleaks",
                         "fulltrace",
                         "forbidonly",
@@ -88,7 +81,7 @@ def shape(table: dict[str, flags.Check | None]) -> dict[str, str | None]:
                 ),
                 **dict.fromkeys(["timeout", "slow", "jobs", "extension", "spec", "ignore", "config"], VALUE),
             },
-            {**dict.fromkeys("bcCpSA", ON_OFF), **dict.fromkeys("tsj", VALUE)},
+            {**dict.fromkeys("cCpSA", ON_OFF), **dict.fromkeys("tsj", VALUE)},
         ),
         (
             runner_args.NODE_TEST,
