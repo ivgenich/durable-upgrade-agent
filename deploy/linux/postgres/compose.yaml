@@ -1,0 +1,28 @@
+# A local Postgres 19 for a single-VM setup (docs/LINUX.md). Bound to 127.0.0.1 only: nothing off the host, and no
+# container, can reach it through the published port. Whoever can write to this database can run code in the
+# service (DBOS stores workflow state with pickle), so keep it reachable by the service only.
+#   sudo docker compose -f /opt/ddra/deploy/linux/postgres/compose.yaml up -d
+# Docker starts it again at boot (restart: unless-stopped). Backups: ddra-backup.timer with --pg-docker ddra-postgres.
+name: ddra-postgres
+services:
+  postgres:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    container_name: ddra-postgres
+    restart: unless-stopped
+    env_file: /etc/ddra/postgres.env  # POSTGRES_PASSWORD; never in this file
+    environment:
+      POSTGRES_USER: ddra
+      POSTGRES_DB: ddra
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # postgres:18 and later keep data under /var/lib/postgresql/<major>/docker.
+      - ddra-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ddra -d ddra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ddra-pgdata:

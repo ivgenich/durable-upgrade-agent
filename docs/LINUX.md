@@ -1,0 +1,297 @@
+# Running it on a Linux server
+
+This guide runs the service on one Ubuntu 24.04 VM, for example an AWS EC2 instance. It replaces the Mac's
+launchd agents with systemd units, the Keychain with root-only files, and Docker Desktop's VM with gVisor. The
+files are in [deploy/linux/](../deploy/linux/).
+
+**It has run on one cloud host, with stand-in App values only.** Steps 2 to 7 were followed on an AWS EC2
+`t4g.medium` (arm64) and in a local Ubuntu 24.04 VM. No real repair run (GitHub plus the model) has been done on
+Linux yet. What ran there and what did not is in [What was tested](#what-was-tested).
+
+## The shape
+
+- `ddra-serve` runs on the host under systemd, as a dedicated user `ddra`. It is not in a container: it starts
+  its own sandbox containers, so in a container it would need the Docker socket mounted in, which gives the same
+  power with less to see.
+- Docker runs every container that holds repo code under gVisor (`runsc`).
+- Postgres 19 runs in one container bound to 127.0.0.1, or on RDS.
+- Two timers: a nightly backup and a daily summary in the journal. There is no alert timer yet (see
+  [Alerts](#alerts)).
+- Poll mode by default. Nothing on the internet has to reach the VM.
+
+## Why a dedicated VM
+
+The `ddra` user is in the `docker` group. Anyone who can use the Docker socket can start a container that mounts
+`/` and so is root on the host. So the service is root-equivalent there, whatever the unit's hardening says. Use
+a VM that does nothing else: no other services, no other secrets, and on EC2 an instance role with no
+permissions (or no role). The sandbox containers never get the socket.
+
+## Why gVisor is required here
+
+On a Mac, repo code runs in Docker Desktop's Linux VM, and the App key, API key and database stay on macOS. On a
+Linux host there is no such VM. A container under `runc` shares the host's kernel with the service, its GitHub
+App key, its API key and its database connection. One kernel bug reached from an install script or a test would
+reach all of them. gVisor puts a user-space kernel between the container and the host kernel.
+
+The example settings set both `DDRA_SANDBOX_RUNTIME=runsc` and `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`. With the
+second one, `ddra-serve` refuses to start unless `DDRA_SANDBOX_RUNTIME` is `runsc` and `docker info` lists a `runsc`
+runtime (`src/ddra/sandbox/runtime_check.py`). The error names what to fix.
+
+## 1. The VM
+
+- **Size.** One check holds up to 3 GB plus its work area (2 GB by default) in memory. Add Postgres, the service
+  and Docker. Start with 4 vCPUs and 16 GB, for example `m7g.xlarge` (arm64) or `m7i.xlarge` (x86). Disk: 40 GB
+  gp3 or more for images and Docker volumes.
+- **Network.** Inbound: SSH from your address only. Webhook mode also needs 80 and 443 for Caddy. Poll mode needs
+  no inbound port besides SSH.
+- gVisor's default platform (`systrap`) needs no nested virtualisation, so it should work on any instance type.
+  It worked on a `t4g.medium` (Graviton) EC2 instance; other types are not tested.
+
+## 2. Packages, Docker and gVisor
+
+```sh
+sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg git openssl
+# Docker Engine, from Docker's apt repository
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list
+# gVisor, from its apt repository
+curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+  | sudo tee /etc/apt/sources.list.d/gvisor.list
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin runsc
+sudo runsc install                 # adds "runsc" to /etc/docker/daemon.json
+sudo systemctl restart docker
+sudo docker info --format '{{json .Runtimes}}' | grep -o '"runsc"'
+sudo docker run --rm --runtime=runsc busybox uname -r   # prints a "-gvisor" kernel version
+# uv, for every user
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh
+```
+
+## 3. The user and the code
+
+```sh
+sudo useradd --system --home-dir /var/lib/ddra --shell /usr/sbin/nologin ddra
+sudo usermod -aG docker ddra       # root-equivalent: see "Why a dedicated VM"
+sudo install -d -o ddra -g ddra -m 0700 /var/lib/ddra
+sudo git clone https://github.com/ivgenich/durable-upgrade-agent /opt/ddra
+cd /opt/ddra && sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+```
+
+The code and its Python belong to root. The service can read them but not change them. Its only writable place
+is `/var/lib/ddra`.
+
+## 4. Postgres
+
+The database is trusted: DBOS stores workflow state with Python pickle, so whoever can write to the database can
+run code in the service. Keep it reachable by the service only.
+
+Both options keep their settings in `/etc/ddra`:
+
+```sh
+sudo install -d -m 0755 /etc/ddra && sudo install -d -m 0700 /etc/ddra/credentials
+```
+
+**Local, on the same VM** ([deploy/linux/postgres/compose.yaml](../deploy/linux/postgres/compose.yaml)):
+
+```sh
+pw=$(openssl rand -hex 24)
+printf 'POSTGRES_PASSWORD=%s\n' "$pw" | sudo install -m 0600 /dev/stdin /etc/ddra/postgres.env
+printf 'DDRA_DATABASE_URL=postgresql://ddra:%s@127.0.0.1:5432/ddra\n' "$pw" | sudo install -m 0600 /dev/stdin /etc/ddra/db.env
+unset pw
+sudo docker compose -f /opt/ddra/deploy/linux/postgres/compose.yaml up -d --wait
+```
+
+It listens on 127.0.0.1:5432 only. Docker starts it again at boot.
+
+**RDS.** Create it in the same VPC, not publicly accessible, with a security group that allows 5432 only from
+the VM's security group. Use `sslmode=verify-full` with the RDS CA bundle (example in
+[db.env.example](../deploy/linux/env/db.env.example)). Check that RDS offers the Postgres major version you
+want; CI and the tests use Postgres 19. For backups, install the matching
+`postgresql-client-<major>` from the PostgreSQL apt repository and leave `DDRA_BACKUP_ARGS` empty. RDS is not
+tested.
+
+```sh
+sudo curl -fsSL -o /etc/ddra/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+sudo install -m 0600 /opt/ddra/deploy/linux/env/db.env.example /etc/ddra/db.env
+sudo -e /etc/ddra/db.env      # set the RDS host, user and password in DDRA_DATABASE_URL
+```
+
+## 5. Settings and secrets
+
+No secret is in a unit file. systemd reads these files as root before it starts the service as `ddra`.
+Create them from the examples first, so each one has the right owner and mode before anything is written into it:
+
+```sh
+sudo install -m 0644 /opt/ddra/deploy/linux/env/ddra.env.example /etc/ddra/ddra.env
+sudo install -m 0600 /opt/ddra/deploy/linux/env/secrets.env.example /etc/ddra/secrets.env
+sudo -e /etc/ddra/ddra.env    # set DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG and DDRA_REPOS (yours, not the examples)
+```
+
+| File | Mode | Holds |
+|---|---|---|
+| `/etc/ddra/ddra.env` | root 0644 | settings, no secrets ([example](../deploy/linux/env/ddra.env.example)) |
+| `/etc/ddra/db.env` | root 0600 | `DDRA_DATABASE_URL` with its password |
+| `/etc/ddra/secrets.env` | root 0600 | `ANTHROPIC_API_KEY`; `DDRA_WEBHOOK_SECRET` in webhook mode ([example](../deploy/linux/env/secrets.env.example)) |
+| `/etc/ddra/credentials/github-app.pem` | root 0600 | the App private key |
+
+The App key goes in with `LoadCredential`. systemd copies it into a private directory that only this service
+sees, and the unit sets `DDRA_GITHUB_PRIVATE_KEY_PATH` to it. The code reads a key file
+(`src/ddra/app/runtime_factory.py`), so nothing else changes. The API key and webhook secret are read from the
+environment only, so they come from `secrets.env`. They are in the service's environment while it runs, as on
+the Mac.
+
+Do not set `DDRA_GITHUB_PRIVATE_KEY_PATH` in an env file: in systemd an `EnvironmentFile` value wins over the
+unit's `Environment=` line. `DDRA_SECRETS` stays `env`; the Keychain is macOS only.
+
+**The GitHub App.** Two ways:
+
+- Reuse an App you have. On its GitHub settings page, "Generate a private key", copy the `.pem` to the VM with
+  `scp`, then `sudo install -m 0600 <file>.pem /etc/ddra/credentials/github-app.pem` and delete the copy. Put its
+  id and slug in `ddra.env`.
+- Create one on the VM. `ddra-setup-app` serves its page on 127.0.0.1:8765, so open an SSH tunnel from your
+  machine (`ssh -L 8765:127.0.0.1:8765 <vm>`), run
+  `sudo -u ddra -H /opt/ddra/.venv/bin/ddra-setup-app owner/repo` on the VM, and open
+  `http://127.0.0.1:8765/` in your browser. It writes `/var/lib/ddra/.config/ddra/app.pem` and `ddra.env`. Move
+  the key to `/etc/ddra/credentials/github-app.pem`, the id and slug to `/etc/ddra/ddra.env`, the webhook secret
+  (if any) to `secrets.env`, then delete `/var/lib/ddra/.config/ddra`. Not tested on a VM.
+
+Then put the API key in `secrets.env`, which already exists with mode 0600, with an editor run by root
+(`sudo -e /etc/ddra/secrets.env`), and set a monthly limit in the Anthropic console. Check the modes:
+`sudo ls -l /etc/ddra /etc/ddra/credentials` should show 0600 on every file except `ddra.env`.
+
+## 6. Start it
+
+```sh
+sudo cp /opt/ddra/deploy/linux/systemd/* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/ddra-*.service /etc/systemd/system/ddra-*.timer
+sudo systemctl enable --now ddra-serve.service ddra-backup.timer ddra-report.timer
+```
+
+`ddra-serve` restarts after a crash at most once a minute. After 5 failed starts in 10 minutes it stays stopped.
+Start it again with `sudo systemctl reset-failed ddra-serve && sudo systemctl start ddra-serve`.
+
+## 7. Check that it works
+
+```sh
+systemctl status ddra-serve
+journalctl -u ddra-serve -f                       # the service log; Ctrl-C to stop
+sudo systemctl start ddra-report && journalctl -u ddra-report -n 12 -o cat
+```
+
+The report should say `service: alive, last heartbeat ... ago`. The service has no health endpoint; the
+heartbeat row is the check. In webhook mode, an unsigned POST must get 401:
+`curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-GitHub-Event: ping' -H 'X-GitHub-Delivery: check-1'
+-H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
+`X-GitHub-` headers the answer is 422 instead, before the signature is checked.
+
+## Webhooks (optional)
+
+Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`
+every `DDRA_POLL_S` seconds. Use it unless you need faster starts.
+
+For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` for the catch-up poll,
+and put HTTPS in front with Caddy ([deploy/linux/caddy/Caddyfile](../deploy/linux/caddy/Caddyfile)). It passes
+only `/webhooks/github` to 127.0.0.1:8000 and gets its own certificate. Install Caddy from its apt repository
+(caddyserver.com/docs/install, "Debian, Ubuntu"), copy the file to `/etc/caddy/Caddyfile` with your host name,
+run `sudo systemctl reload caddy`, and open ports 80 and 443 in the VM's security group. Webhook App setup is tested on the fake GitHub only
+([OPERATIONS.md](OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host)). Caddy is not tested here.
+
+## Backups
+
+`ddra-backup.timer` runs `ddra-mac backup` at 03:15 (a missed time runs at the next boot). It is the Mac's
+command: `pg_dump -Fc`, newest 14 kept, mode 0600. With the local Postgres, `DDRA_BACKUP_ARGS=--pg-docker
+ddra-postgres` runs `pg_dump` inside that container. Files go to
+`/var/lib/ddra/Library/Application Support/ddra/backups/` (the Mac's layout under the service user's home).
+Copy them off the VM yourself, for example to S3.
+
+**Restore.** Restore into a new database, check it, then point the service at it. The dump file name is the one
+you pick from the backups folder:
+
+```sh
+sudo systemctl stop ddra-serve
+sudo bash -c 'set -a; . /etc/ddra/db.env; set +a
+  HOME=/var/lib/ddra /opt/ddra/.venv/bin/ddra-mac restore "/var/lib/ddra/Library/Application Support/ddra/backups/<dump>" \
+    --to "${DDRA_DATABASE_URL%/*}/ddra_restored" --pg-docker ddra-postgres'
+sudo -e /etc/ddra/db.env      # change the database name at the end of DDRA_DATABASE_URL to ddra_restored
+sudo systemctl start ddra-serve
+```
+
+With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from the installed client.
+
+## Alerts
+
+TODO. On the Mac, `ddra-mac alert` (every 5 minutes) and `ddra-mac notify` (daily) send macOS notifications
+through `osascript`. The code has no other channel, so on Linux:
+
+- `ddra-report.timer` runs `ddra-mac report` at 09:00 and writes the summary to the journal
+  (`journalctl -u ddra-report`). It exits 1, and the unit shows as failed, when the database cannot be read.
+- There is no alert timer. `ddra-mac alert` would fail here when it has something to send. A Linux alert needs a
+  notification channel in the code (for example a command or a webhook URL), which does not exist yet.
+- Until then, look at `systemctl --failed` and the daily report.
+
+## Upgrades
+
+As on the Mac ([OPERATIONS.md](OPERATIONS.md#upgrade)): a new `APPLICATION_VERSION` ends every run still in
+flight, so let those runs end before you upgrade. Then:
+
+```sh
+cd /opt/ddra && sudo git pull && sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl restart ddra-serve
+```
+
+Upgrade gVisor and Docker with `apt-get upgrade`, then restart Docker and the service.
+
+## No service image
+
+There is no Dockerfile for the service. In a container it would need the host's Docker socket to start the
+sandbox containers, which is root on the host, so it would add a layer without taking that power away.
+
+## What was tested
+
+In a local Lima VM: Ubuntu 24.04, kernel 6.8, arm64, 4 CPUs, 6 GB, Docker Engine from Docker's apt repository,
+gVisor `release-20261207.4` (`systrap`). Stand-in App values (a generated key, a fake API key), webhook mode with
+the catch-up off, so the service made no GitHub or model call.
+
+- `tests/sandbox` plus the two e2e PR-flow tests (`tests/e2e/test_pr_flow.py`, `test_pr_flow_python_script.py`;
+  mock model, fake GitHub, $0) with `DDRA_SANDBOX_RUNTIME=runsc`, `DDRA_REQUIRE_DOCKER=1` and a test Postgres:
+  230 passed, none skipped, in 4 minutes. `docker inspect` during a run showed every install and check container
+  (node and Python images, with and without the egress network) on `runsc`. The helper containers the code
+  starts without a runtime flag stay on `runc`: the egress proxy, and the helpers that prepare and read the
+  work volumes (`sandbox/volumes.py`, some as root with CHOWN, DAC_OVERRIDE and FOWNER) and the install record
+  (`sandbox/install_record.py`). None of them runs repo code, but some read files that repo install code
+  wrote.
+- `systemd-analyze verify` on all five units: no warnings (also in an `ubuntu:24.04` container:
+  `deploy/linux/verify-units.sh`).
+- `ddra-serve` under its unit, with the local Postgres from compose: started, applied its schema, wrote its
+  heartbeat. Listening on 127.0.0.1:8000 only; Postgres on 127.0.0.1:5432 only. A signed `ping` delivery got
+  202, an unsigned one 401.
+- With `DDRA_SANDBOX_RUNTIME=runc` it refused to start, naming the setting. With `runsc` removed from Docker's
+  config it refused too: "Docker has no runtime named runsc (it has: io.containerd.runc.v2, runc)". Both came
+  back up once fixed; the Postgres container came back after a Docker restart.
+- Under the unit's hardening, the `ddra` user started a `--runtime=runsc` container (kernel `4.19.0-gvisor`).
+  `systemd-analyze security` rates the unit 2.9 ("OK").
+- `ddra-backup.service` wrote a dump (mode 0600); `ddra-report.service` printed the summary with a fresh
+  heartbeat.
+
+On AWS EC2, 16 December 2026: `t4g.medium` (2 vCPUs, 4 GB, arm64) in eu-central-1, the Ubuntu 24.04 image from
+Canonical, 30 GB gp3. Steps 2 to 7 were run as written on this page, with the same stand-in App values. The run
+found and fixed four gaps in this page: the settings files were never created, `secrets.env` could be created
+readable by all, the RDS path had no commands, and the 401 check had no GitHub headers.
+
+- gVisor from its apt repository: `docker run --runtime=runsc busybox uname -r` printed `4.19.0-gvisor`.
+- `tests/sandbox` plus the two e2e PR-flow tests under `runsc`: 230 passed in 8 minutes.
+- `ddra-serve` started under its unit and listened on 127.0.0.1 only. The report showed a fresh heartbeat. A
+  signed `ping` got 202. No signature, or a wrong one, got 401.
+- The backup unit wrote a 0600 dump. The restore commands above restored it into `ddra_restored` with all 23
+  tables.
+- After `systemctl reboot`, Postgres and `ddra-serve` came back by themselves, and both timers were scheduled.
+- `systemd-analyze security` rated the unit 2.9 ("OK").
+
+Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a real repair run end to end on Linux
+(GitHub plus the model), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
+4 GB, one check at a time.

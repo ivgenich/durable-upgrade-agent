@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     docker_start_s: float = Field(default=120.0, gt=0)
     # runc: Docker's default. runsc: gVisor for the check containers; Docker must have it registered.
     sandbox_runtime: SandboxRuntime = "runc"
+    # Set: ddra-serve refuses to start unless DDRA_SANDBOX_RUNTIME is this and Docker has it registered
+    # (sandbox/runtime_check.py). The Linux setup sets runsc (docs/LINUX.md).
+    require_sandbox_runtime: SandboxRuntime | None = None
     # env: secrets from the environment and env files. keychain: from the macOS Keychain (core/keychain.py).
     secrets: SecretSource = "env"
     # The App private key itself (PEM). Only filled from the Keychain; DDRA_GITHUB_PRIVATE_KEY_PATH is the file form.

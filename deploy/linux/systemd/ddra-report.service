@@ -1,0 +1,31 @@
+# The daily summary: `ddra-mac report` (the last 24 hours) into the journal. Read it with
+# `journalctl -u ddra-report`. It exits 1 when the database cannot be read, so the unit shows as failed.
+# TODO: no push notification. On the Mac, `ddra-mac notify` and `ddra-mac alert` send a macOS notification
+# (osascript) and the code has no other channel yet, so there is no alert timer on Linux; see docs/LINUX.md.
+[Unit]
+Description=durable-upgrade-agent daily summary (journal only)
+Documentation=file:///opt/ddra/docs/LINUX.md
+
+[Service]
+Type=oneshot
+User=ddra
+Group=ddra
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+ExecStart=/opt/ddra/.venv/bin/ddra-mac report
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
