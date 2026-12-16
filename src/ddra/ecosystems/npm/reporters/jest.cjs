@@ -1,9 +1,10 @@
 "use strict";
 // jest: attached with `--testLocationInResults --reporters=default --reporters=<this file>`; runs in jest's main
 // process. With `randomize` jest reports a file's tests in run order, so they are sorted back into declared order
-// by their location (one `test.each` call shares one location; its rows keep jest's order).
+// by their location. Rows of one `test.each` call (or one loop) share a location; rows that also share a title
+// cannot be told apart, so they are folded into one entry with the worst state.
 const path = require("node:path");
-const { relative, runnerMade, test, write } = require("./report.cjs");
+const { relative, runnerMade, test, worst, write } = require("./report.cjs");
 
 const STATES = { passed: "passed", failed: "failed", pending: "skipped", skipped: "skipped", todo: "skipped",
   disabled: "skipped" };
@@ -37,8 +38,17 @@ class DdraJestReporter {
       // failed although its tests have their own states.
       this.tests.push(runnerMade(proj, file, [], cases.length === 0 ? "collect_error" : "error"));
     }
+    const folded = new Map();
     for (const c of cases) {
-      this.tests.push(test(proj, file, [...(c.ancestorTitles || []), c.title], STATES[c.status] || "error"));
+      const item = test(proj, file, [...(c.ancestorTitles || []), c.title], STATES[c.status] || "error");
+      const at = c.location ? JSON.stringify([item.titles, c.location.line, c.location.column]) : null;
+      const known = at && folded.get(at);
+      if (known) {
+        known.state = worst(known.state, item.state);
+        continue;
+      }
+      if (at) folded.set(at, item);
+      this.tests.push(item);
     }
   }
 

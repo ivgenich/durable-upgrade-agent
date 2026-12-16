@@ -12,6 +12,20 @@ function titles(task) {
   return out;
 }
 
+// A test vitest skipped because a suite above it failed (a beforeAll that throws) never ran: an error, like a
+// Python fixture error. A test skipped on purpose has mode skip or todo; one that called ctx.skip() has no failed
+// suite above it.
+function state(t) {
+  const s = t.result().state;
+  if (s === "skipped" && t.options.mode === "run" && underFailedSuite(t)) return "error";
+  return STATES[s] || "error";
+}
+
+function underFailedSuite(t) {
+  for (let p = t.parent; p && p.type === "suite"; p = p.parent) if (p.errors().length > 0) return true;
+  return false;
+}
+
 export default class DdraVitestReporter {
   onTestRunEnd(testModules) {
     const tests = [];
@@ -20,9 +34,9 @@ export default class DdraVitestReporter {
       let count = 0;
       for (const t of mod.children.allTests()) {
         count += 1;
-        tests.push(test(proj, mod.moduleId, titles(t), STATES[t.result().state] || "error"));
+        tests.push(test(proj, mod.moduleId, titles(t), state(t)));
       }
-      // A suite that fails on its own (a beforeAll that throws); its tests are reported as skipped.
+      // A suite that fails on its own (a beforeAll that throws): a runner-made entry, besides its tests' errors.
       for (const suite of mod.children.allSuites()) {
         if (suite.errors().length > 0) tests.push(runnerMade(proj, mod.moduleId, titles(suite), "error"));
       }

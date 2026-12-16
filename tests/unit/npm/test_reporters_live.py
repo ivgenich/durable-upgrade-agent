@@ -37,9 +37,10 @@ COMMON = {
 EXPECTED = {
     "jest": COMMON | {BASIC + "hooked \u203a never runs": FAILED, RM_BROKEN: COLLECT_ERROR},
     "vitest": COMMON
-    | {BASIC + "hooked \u203a never runs": SKIPPED, RM_BASIC + "hooked": ERROR, RM_BROKEN: COLLECT_ERROR},
+    | {BASIC + "hooked \u203a never runs": ERROR, RM_BASIC + "hooked": ERROR, RM_BROKEN: COLLECT_ERROR},
     # mocha stops the whole run when a file throws at import (see test_mocha_import_error_leaves_no_report).
-    "mocha": COMMON | {RM_BASIC + 'hooked \u203a "before all" hook for "never runs"': ERROR},
+    "mocha": COMMON
+    | {BASIC + "hooked \u203a never runs": ERROR, RM_BASIC + 'hooked \u203a "before all" hook for "never runs"': ERROR},
     "node_test": COMMON
     | {
         BASIC + "hooked \u203a never runs": ERROR,

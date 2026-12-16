@@ -3,9 +3,12 @@ entries the runner made (npm_report.RUNNER_MADE: a failing hook or suite, a file
 
 Those entries are not tests: once fixed they are gone, not passed (mocha drops a hook that no longer fails, a file
 that loads has no file-level entry). So outcomes.compare, which needs every failing id on head to pass on head +
-patch, never sees them. Instead a runner-made id failing on head (error or collect_error) must be absent from head
-+ patch or not failing there. A file that no longer loads, or a hook that now fails, needs no rule of its own: the
-tests under it vanish, and outcomes.compare reports them as lost.
+patch, never sees them. Two rules take its place:
+- a runner-made id failing on head (error or collect_error) must be absent from head + patch or not failing there
+  (target_test_not_passing);
+- a runner-made id failing on head + patch must be failing on base too (test_outcome_regressed, added to that
+  finding's detail): a patch that moves a check into an afterAll that throws, or breaks a hook, gives the runner an
+  error the base did not have. The tests under a broken hook are also reported as errors by the reporters.
 
 outcomes.compare itself is unchanged, so the Python check is unchanged.
 """
@@ -26,9 +29,24 @@ def compare(
     problems = outcomes.compare(_tests(base), _tests(head), _tests(patched))
     still = sorted(t for t, o in head.items() if runner_made(t) and o in FAILING and patched.get(t) in FAILING)
     if still:
-        names = ", ".join(still[:5]) + (f" and {len(still) - 5} more" if len(still) > 5 else "")
-        problems.append(("target_test_not_passing", f"runner error on head, still failing on head + patch: {names}"))
+        problems.append(
+            ("target_test_not_passing", f"runner error on head, still failing on head + patch: {_names(still)}")
+        )
+    new = sorted(t for t, o in patched.items() if runner_made(t) and o in FAILING and base.get(t) not in FAILING)
+    if new:
+        problems = _add(problems, "test_outcome_regressed", f"runner error on head + patch, not on base: {_names(new)}")
     return problems
+
+
+def _add(problems: list[tuple[str, str]], reason: str, detail: str) -> list[tuple[str, str]]:
+    """`problems` with `detail` joined to the finding `reason` (one finding per reason, as outcomes.compare gives)."""
+    if any(r == reason for r, _ in problems):
+        return [(r, f"{d}; {detail}" if r == reason else d) for r, d in problems]
+    return [*problems, (reason, detail)]
+
+
+def _names(ids: list[str]) -> str:
+    return ", ".join(ids[:5]) + (f" and {len(ids) - 5} more" if len(ids) > 5 else "")
 
 
 def _tests(report: dict[str, str]) -> dict[str, str]:

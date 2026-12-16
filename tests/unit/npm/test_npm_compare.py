@@ -24,9 +24,22 @@ def test_a_runner_error_still_failing_blocks() -> None:
     base = {"a.js::t": "passed"}
     head = {"a.js::t": "passed", HOOK: "error"}
     patched = {"a.js::t": "passed", HOOK: "collect_error"}
-    assert compare(base, head, patched) == [
+    assert compare(base | {HOOK: "error"}, head, patched) == [
         ("target_test_not_passing", f"runner error on head, still failing on head + patch: {HOOK}")
     ]
+
+
+def test_a_new_runner_error_on_head_and_patch_is_a_regression() -> None:
+    base = {"a.js::t": "passed"}
+    assert compare(base, base, base | {FILE: "error"}) == [
+        ("test_outcome_regressed", f"runner error on head + patch, not on base: {FILE}")
+    ]
+    lost = compare(base, base, {"a.js::u": "passed", FILE: "error"})
+    assert lost[0] == (
+        "test_outcome_regressed",
+        f"passed on base, not on head + patch: a.js::t; runner error on head + patch, not on base: {FILE}",
+    )
+    assert compare(base | {FILE: "error"}, base, base | {FILE: "error"}) == []  # already on base
 
 
 def test_tests_keep_the_python_rules() -> None:

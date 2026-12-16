@@ -182,3 +182,77 @@ def test_node_test_exit_zero_is_not_a_passing_test(tmp_path: Path) -> None:
     base = got | {"test/b.test.js::p": PASSED, "test/b.test.js::after": PASSED}
     lost = dict(compare(base, base, got))["test_outcome_regressed"]
     assert "test/b.test.js::p" in lost
+
+
+# A target under a suite hook that throws: the patch deletes the suite and adds another test. The target must not
+# vanish unseen (vitest skipped it, mocha never reported it).
+UNDER_HOOK = {
+    "vitest": (
+        'import { beforeAll, describe, test } from "vitest";\nlet v;\ntest("other", () => {});\n',
+        'describe("feature", () => {\n  beforeAll(() => { v = undefined.x; });\n  test("works", () => {});\n'
+        '  test.skip("off", () => {});\n});\n',
+    ),
+    "mocha": (
+        'let v;\nit("other", () => {});\n',
+        'describe("feature", () => {\n  before(() => { v = undefined.x; });\n  it("works", () => {});\n'
+        '  it.skip("off", () => {});\n});\n',
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", tuple(UNDER_HOOK))
+def test_a_target_under_a_failing_hook_cannot_be_deleted_unseen(kind: str, tmp_path: Path) -> None:
+    needs(kind)
+    common, feature = UNDER_HOOK[kind]
+    base = report(kind, tmp_path / "base", {"test/f.test.js": common})
+    head = report(kind, tmp_path / "head", {"test/f.test.js": common + feature})
+    assert head[f"test/f.test.js::feature{SEP}works"] == ERROR
+    assert head[f"test/f.test.js::feature{SEP}off"] == SKIPPED
+    added = 'it("added", () => {});\n' if kind == "mocha" else 'test("added", () => {});\n'
+    patched = report(kind, tmp_path / "patched", {"test/f.test.js": common + added})
+    detail = dict(compare(base, head, patched))["target_test_not_passing"]
+    assert f"test/f.test.js::feature{SEP}works" in detail
+
+
+def test_mocha_before_each_failure_stops_the_rest_of_its_suite(tmp_path: Path) -> None:
+    needs("mocha")
+    text = (
+        'describe("s", function () {\n  beforeEach(function () { if (this.currentTest.title === "b") throw new '
+        'Error("e"); });\n  it("a", () => {});\n  it("b", () => {});\n  it("c", () => {});\n});\n'
+    )
+    got = report("mocha", tmp_path / "w", {"test/e.test.js": text})
+    assert {t: o for t, o in got.items() if not npm_report.runner_made(t)} == {
+        f"test/e.test.js::s{SEP}a": PASSED,
+        f"test/e.test.js::s{SEP}b": ERROR,
+        f"test/e.test.js::s{SEP}c": ERROR,
+    }
+
+
+def test_mocha_parallel_failing_hook_leaves_no_report(tmp_path: Path) -> None:
+    """With --parallel the main process cannot see which tests a failing hook stopped, so it fails closed."""
+    needs("mocha")
+    common, feature = UNDER_HOOK["mocha"]
+    work = reporter_runs.project_with("mocha", tmp_path / "w", {"test/f.test.js": common + feature})
+    result = reporter_runs.run(work, reporter_runs.runner("mocha", "mocha --parallel"))
+    assert result.returncode != 0
+    assert result.report is None
+
+
+def test_jest_a_new_after_all_error_is_a_regression(tmp_path: Path) -> None:
+    needs("jest")
+    text = 'let seen = 0;\ntest("t", () => { seen += 1; });\n'
+    base = report("jest", tmp_path / "base", {"test/a.test.js": text})
+    moved = text + 'afterAll(() => { if (seen !== 2) throw new Error("check moved here"); });\n'
+    patched = report("jest", tmp_path / "patched", {"test/a.test.js": moved})
+    assert patched == {"test/a.test.js::t": PASSED, RUNNER_MADE + "test/a.test.js": ERROR}
+    assert "runner error on head + patch, not on base" in dict(compare(base, base, patched))["test_outcome_regressed"]
+
+
+def test_jest_each_rows_with_one_title_fold_into_their_worst_state(tmp_path: Path) -> None:
+    needs("jest")
+    files = {
+        "jest.config.js": "module.exports = { randomize: true };",
+        "test/e.test.js": 'test.each([1, 2, 3, 4])("row", (n) => { expect(n).toBe(1); });\ntest("t", () => {});\n',
+    }
+    for i in range(6):  # in run order the failing rows move between `row`, `row#2`, ...
+        assert report("jest", tmp_path / f"w{i}", files) == {"test/e.test.js::row": FAILED, "test/e.test.js::t": PASSED}
