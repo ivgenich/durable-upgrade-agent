@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from ddra.approval import shapes
 from ddra.approval.proposal import HASH_PREFIX_MIN
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -75,12 +76,13 @@ def find_decision(
     deadline_s: float | None = None,
 ) -> Decision:
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
-    head = str(pull["head"]["sha"])
+    head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
         return Decision("stale", reason=f"PR head moved to {head}")
     if pull.get("state", "open") != "open":
         return Decision("stale", reason=f"PR is {pull.get('state')}")
-    comments = sorted(list_all(gh, f"/repos/{repo}/issues/{pr}/comments"), key=_order)
+    path = f"/repos/{repo}/issues/{pr}/comments"
+    comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
     first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
     names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line

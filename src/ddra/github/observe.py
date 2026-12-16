@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import Any, Literal, TypedDict
 
 from ddra.github.client import GitHubClient
-from ddra.github.errors import RequestRejectedError
+from ddra.github.errors import RequestRejectedError, UnclearResponseError
 from ddra.github.permissions import can_write
 
 PER_PAGE = 100
@@ -28,7 +28,9 @@ def list_all(gh: GitHubClient, path: str, key: str | None = None, **params: Any)
     """Every item of a paginated list endpoint; `key` names the array when the page is an object."""
     for page in range(1, MAX_PAGES + 1):
         body = gh.get(path, per_page=PER_PAGE, page=page, **params)
-        items: list[dict[str, Any]] = body[key] if key else body
+        items = (body.get(key) if isinstance(body, dict) else None) if key else body
+        if not isinstance(items, list):  # a 200 of the wrong shape: unclear, retried like one that is not JSON
+            raise UnclearResponseError(f"GET {path}: the answer is not a list")
         yield from items
         if len(items) < PER_PAGE:
             return
