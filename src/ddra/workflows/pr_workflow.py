@@ -17,6 +17,8 @@ from dbos import DBOS, SetWorkflowID
 from ddra.core import failpoints
 from ddra.core.states import State
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.npm import runner_record
+from ddra.ecosystems.npm.test_runner import Runner as NpmRunner
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
@@ -62,10 +64,17 @@ def _superseded(run_id: str, repo: str, number: int, reason: str, **data: Any) -
 
 
 def _verdict(
-    base: dict[str, Any], head: dict[str, Any], patched: dict[str, Any], findings: list[str], test_cmd: str
+    base: dict[str, Any],
+    head: dict[str, Any],
+    patched: dict[str, Any],
+    findings: list[str],
+    test_cmd: str,
+    ecosystem: str | None = None,
+    npm_runner: NpmRunner | None = None,
 ) -> Decision:
-    """The verdict on the three recorded runs; per-test outcomes are required when the command has a reporter."""
-    report_required = outcomes.runner(test_cmd) is not None
+    """The verdict on the three recorded runs; per-test outcomes are required when the run has a reporter of ours
+    (Python: from the command; npm: from the recorded Runner, never while verification.npm_outcomes is off)."""
+    report_required = outcomes.reported(test_cmd, ecosystem, npm_runner)
     return decide(
         base=_check(base),
         head=_check(head),
@@ -233,6 +242,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     ecosystem = pre.get("ecosystem", "npm")  # outputs recorded before Python support have none: npm
     test_cmd = pre.get("test_cmd") or dispatch.test_cmd(ecosystem)  # the repo's own, from .github/ddra.toml
     sdists = pre.get("sdists", [])  # source builds allowed: unchanged from base (ecosystems.python.sdists)
+    npm_runner = runner_record.from_record(pre.get("npm_runner"))  # detected on base and recorded; else None
     round_result = repair_round(
         {
             "run_id": run_id,
@@ -258,7 +268,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.NEEDS_HUMAN, "agent_made_no_change")
     seen["patch"] = patch
 
-    checked = outcomes.status(test_cmd, ecosystem)  # recorded: a script runner gets no per-test check
+    checked = outcomes.status(test_cmd, ecosystem, npm_runner)  # recorded: a script runner gets no per-test check
     s.transition_step(run_id, State.VERIFYING.value, None, {"test_outcomes": checked} if checked else None)
     notice = outcomes.SCRIPT_RUNNER_NOTICE if checked == outcomes.SCRIPT_RUNNER else ""
     seen["notice"] = notice
@@ -273,13 +283,18 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         round_result["patch_sha256"],
         round_result.get("refused_edits", []),
     )
-    policy = s.policy_step(checked)
+    # A base run with no passing test checks nothing (outcomes.after_base): read from the recorded base check, no
+    # new step, so no APPLICATION_VERSION bump (the policy step below is the first value that depends on it).
+    route_status = outcomes.after_base(checked, base_res.get("outcomes"))
+    if route_status == outcomes.NO_BASE_TESTS:
+        notice = seen["notice"] = outcomes.NO_BASE_TESTS_NOTICE
+    policy = s.policy_step(route_status)
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
-    not_auto = push_route.reason(rt.push_policy, checked) if policy == push_route.APPROVE_FIRST else None
+    not_auto = push_route.reason(rt.push_policy, route_status) if policy == push_route.APPROVE_FIRST else None
     # Under approve_first, a finding the approver can judge from the diff is a warning in the proposal instead.
     findings, warned = warnings.split(gates["findings"], gates["where"], policy)
-    verdict = _verdict(base_res, head_res, patched, findings, test_cmd)
+    verdict = _verdict(base_res, head_res, patched, findings, test_cmd, ecosystem, npm_runner)
     if verdict.verdict != "accept":
         return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons))
     sha256 = round_result["patch_sha256"]
@@ -295,6 +310,8 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         audit: dict[str, Any] = {"warnings": warned} if warned else {}
         if not_auto:
             audit["policy_route"] = not_auto
+        if route_status != checked:  # VERIFYING recorded `per_test` before the base run showed no passing test
+            audit["test_outcomes"] = route_status
         s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit or None)
         summary = round_result["final_text"]
         proposal_notice = f"{notice} {push_route.NOTICE}".strip() if not_auto else notice
@@ -350,7 +367,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if ci["state"] == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
-    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
+    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (THREAT_MODEL)
         return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
     if ci["state"] == "merge_conflict":  # no CI because GitHub cannot run it on a conflicting PR
         return _end(run_id, State.NEEDS_HUMAN, "merge_conflict", commit=ours)

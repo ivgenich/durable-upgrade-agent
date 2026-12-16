@@ -56,7 +56,7 @@ class PgProxy:
         """Drop every connection and refuse new ones for `seconds`, then listen again (in the background)."""
         port = self.port
         assert self._listener is not None
-        self._listener.close()
+        _stop_listening(self._listener)
         with self._lock:
             pairs, self._pairs = self._pairs, []
         for a, b in pairs:
@@ -73,4 +73,13 @@ class PgProxy:
 
     def close(self) -> None:
         if self._listener is not None:
-            self._listener.close()
+            _stop_listening(self._listener)
+
+
+def _stop_listening(listener: socket.socket) -> None:
+    """On Linux, close() alone leaves the socket listening while a thread is blocked in accept(), so a "refused"
+    connect still gets through; shutdown() first stops it there. macOS refuses after close() and raises on
+    shutdown() of a listening socket, which is ignored."""
+    with contextlib.suppress(OSError):
+        listener.shutdown(socket.SHUT_RDWR)
+    listener.close()

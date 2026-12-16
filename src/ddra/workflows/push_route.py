@@ -6,8 +6,9 @@ skipped or weakened test whatever its spelling. Where that check is not availabl
 that reviews keep finding new spellings for, so a run there takes the `approve_first` route even when the policy is
 `auto`: it posts the proposal and waits for a person to approve the patch hash.
 
-Today that is every npm and yarn run (no per-test check yet) and a Python repo whose tests run through its own
-script.
+Today that is every npm and yarn run (no per-test check yet: verification.npm_outcomes is off), a Python repo whose
+tests run through its own script, and a run whose base check had no passing test (outcomes.after_base: the
+comparison was clean with nothing checked).
 
 `policy_step` records the route as a plain policy value (`approve_first` or `auto`), so code from before this rule,
 if it were deployed again, would still follow a recorded `approve_first`. A run that recorded `auto` before this
