@@ -40,10 +40,10 @@ tested point does not repeat it.
 
 ![A proposal comment on a real Dependabot PR](docs/images/proposal-comment.png)
 
-*The proposal comment on [ivgenich/ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1), Dependabot's js-yaml 3.14.1 to 5.6.0 bump.*
+*The proposal comment on [ivgenich/ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2) (Dependabot's uuid 3.4.0 to 14.0.3 bump), then the approval, the one commit and the human review, as they appear on GitHub.*
 
-On that PR the service was killed with SIGKILL right after GitHub accepted its commit, before its ledger recorded
-it. On restart it found its own commit and did not push again: GitHub shows one bot commit and one proposal comment.
+On [ddra-scratch#1](https://github.com/ivgenich/ddra-scratch/pull/1) (js-yaml 3.14.1 to 5.6.0) the service was killed with
+SIGKILL right after GitHub accepted its commit, before its ledger recorded it. On restart it found its own commit and did not push again: GitHub shows one bot commit and one proposal comment.
 CI passed, the owner approved the PR, and it was not merged ([record](results/live/ddra-scratch-pr1.json)).
 
 Supported: npm projects with a `package-lock.json`, yarn v1 projects with a v1 `yarn.lock` (and no npm lockfile),
