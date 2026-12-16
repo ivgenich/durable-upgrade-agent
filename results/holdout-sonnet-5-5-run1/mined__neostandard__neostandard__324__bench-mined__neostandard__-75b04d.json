@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__neostandard__-75b04d",
+  "case_id": "mined__neostandard__neostandard__324",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-16T05:48:30.498717Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 5,
+  "input_tokens": 8,
+  "output_tokens": 570,
+  "cache_read_tokens": 6010,
+  "cache_write_tokens": 5669,
+  "usd": 0.02049,
+  "edited_files": [
+    "lib/resolve-gitignore.js"
+  ],
+  "code_version": "git:7fb2110",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/neostandard/neostandard",
+    "commit": "33f9a07699772971e306a2ce326f1ec3aedc7940",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "lib/resolve-gitignore.js",
+        "sha256": "430afea5d5e2db242d97fa766e404a42da25f953f19c4229bf6834570dfe963c",
+        "size": 1421
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/lib/resolve-gitignore.js\n+++ b/lib/resolve-gitignore.js\n@@ -5,7 +5,7 @@\n \n // @ts-ignore - There's no types for the cjs file of this package\n const { gitignoreToMinimatch } = require('@humanwhocodes/gitignore-to-minimatch')\n-const findUp = require('find-up')\n+const { findUpSync } = require('find-up')\n \n const FLAT_CONFIG_FILENAMES = [\n   'eslint.config.js',\n@@ -25,7 +25,7 @@\n  * @returns {string|undefined} The filename if found or `undefined` if not.\n  */\n function findFlatConfigFileSync () {\n-  return findUp.sync(FLAT_CONFIG_FILENAMES)\n+  return findUpSync(FLAT_CONFIG_FILENAMES)\n }\n \n /**\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

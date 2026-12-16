@@ -1,0 +1,66 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__JustinBeckwit-671b85",
+  "case_id": "mined__JustinBeckwith__gcx__361",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-16T05:46:52.259925Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 7,
+  "input_tokens": 10,
+  "output_tokens": 591,
+  "cache_read_tokens": 17517,
+  "cache_write_tokens": 9449,
+  "usd": 0.031304,
+  "edited_files": [
+    "src/index.ts"
+  ],
+  "code_version": "git:7fb2110",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/JustinBeckwith/gcx",
+    "commit": "70691159bf3002155a5a638ff4c383a66ce910ff",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/index.ts",
+        "sha256": "2e68c32aa5022886c92659ce1c2d8052a6af592d95c43d07542cbdd5c2cb2257",
+        "size": 17753
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/index.ts\n+++ b/src/index.ts\n@@ -7,7 +7,7 @@\n import { Readable } from 'node:stream';\n import type { protos } from '@google-cloud/functions';\n import { v1, v2 } from '@google-cloud/functions';\n-import archiver from 'archiver';\n+import {ZipArchive} from 'archiver';\n import { globby } from 'globby';\n import { GoogleAuth, type GoogleAuthOptions } from 'google-auth-library';\n \n@@ -537,7 +537,7 @@\n \t\treturn new Promise<string>(async (resolve, reject) => {\n \t\t\tconst zipPath = `${path.join(os.tmpdir(), randomUUID())}.zip`;\n \t\t\tconst output = fs.createWriteStream(zipPath);\n-\t\t\tconst archive = archiver('zip');\n+\t\t\tconst archive = new ZipArchive();\n \t\t\toutput.on('close', () => {\n \t\t\t\tresolve(zipPath);\n \t\t\t});\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

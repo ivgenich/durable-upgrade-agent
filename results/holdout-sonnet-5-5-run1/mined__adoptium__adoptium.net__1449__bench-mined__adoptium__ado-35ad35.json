@@ -1,0 +1,70 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__adoptium__ado-35ad35",
+  "case_id": "mined__adoptium__adoptium.net__1449",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-16T05:43:16.948350Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 14,
+  "tool_calls": 17,
+  "input_tokens": 30,
+  "output_tokens": 1422,
+  "cache_read_tokens": 191213,
+  "cache_write_tokens": 43009,
+  "usd": 0.140924,
+  "edited_files": [
+    "src/components/News/ShareButton/index.tsx"
+  ],
+  "code_version": "git:7fb2110",
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/adoptium/adoptium.net",
+    "commit": "70ba7624b5ba81991f9dcb11be2e1c1cd5aefab7",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "src/components/News/ShareButton/index.tsx",
+        "sha256": "d09ed5631d5fe3e24829d22a2d514ebff22552c77c9be3008056e78c3c606c42",
+        "size": 2282
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/components/News/ShareButton/index.tsx\n+++ b/src/components/News/ShareButton/index.tsx\n@@ -59,7 +59,6 @@\n         url={url}\n         className=\"mr-2\"\n         title={post.title}\n-        source={siteMetadata.siteUrl}\n       >\n         <FaLinkedin size={25} />\n       </LinkedinShareButton>\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
