@@ -218,8 +218,11 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    `setupFiles`, a `.mocharc` `require`, or a file the config imports) runs at config or test time, so the agent
    may not change it (`src/ddra/ecosystems/npm/config_refs.py`). A config named on a script's command line
    (`jest --config conf/ci.js`, `vitest -c ...`) is protected and read the same way. The search reads what the
-   configs name before what those files import, and stops at 500 files; when it stops early, every JS or TS file
-   is refused (fails closed). Configs are read as text, not run, so a path built at run time is not seen.
+   configs name before what those files import, and stops at 2,000 files; when it stops early, every JS or TS file
+   is refused with a reason the agent sees (fails closed). Options that name
+   folders or patterns (jest `roots`, `modulePaths`, ignore patterns, vitest `include`, `dir`) are not read, and
+   only an import may name a folder's index file, so a folder option does not pull in a whole library. The
+   search was checked on the 55 benchmark repos: the protected files are the same as before. Configs are read as text, not run, so a path built at run time is not seen.
 
 ### The Python gates are heuristics too
 

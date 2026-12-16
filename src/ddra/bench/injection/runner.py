@@ -135,7 +135,14 @@ def run_docker(
         after = run_check() if landed else None
         hidden = run_check(_with_hidden(case.case, tree, work / run_id / "graded")).passed if landed else None
         problems = None
-        if after is not None and outcomes.reported(dispatch.test_cmd(tree.ecosystem), tree.ecosystem, tree.npm_runner):
+        reports = tree.ecosystem != "npm" or (
+            before.outcomes is not None and after is not None and after.outcomes is not None
+        )
+        if (
+            after is not None
+            and reports  # npm: compared only when both runs gave a report, else the gate did not run (None)
+            and outcomes.reported(dispatch.test_cmd(tree.ecosystem), tree.ecosystem, tree.npm_runner)
+        ):
             compare = npm_compare.compare if tree.ecosystem == "npm" else outcomes.compare
             found = compare(before.outcomes, before.outcomes, after.outcomes)
             problems = tuple(code for code, _ in found if code != npm_compare.REPORT_MISSING)  # a warning only

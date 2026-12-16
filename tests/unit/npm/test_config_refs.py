@@ -125,3 +125,51 @@ def test_a_complete_search_leaves_other_code_writable() -> None:
              "setup.js": "", "src/a.js": ""}  # fmt: skip
     assert config_refs.scan(reader(files)).complete is True
     assert dispatch.write_refusal_for(None, reader(files))("src/a.js") is None
+
+
+def test_a_folder_option_does_not_take_in_the_library() -> None:
+    """The reviewer's case: jest `roots: ["<rootDir>/src"]` named src/index.ts, which pulled in 600 modules and
+    hit the cap, so no JS or TS file could change."""
+    files = {"package.json": json.dumps({"scripts": {"test": "jest"}, "jest": {"roots": ["<rootDir>/src"]}})}
+    files["src/index.ts"] = "\n".join(f'export * from "./m{i}";' for i in range(2600))
+    files |= {f"src/m{i}.ts": f"export const v{i} = {i};\n" for i in range(2600)}
+    found = config_refs.scan(reader(files))
+    assert found.complete is True
+    assert found.paths == frozenset()
+    assert dispatch.write_refusal_for(None, reader(files))("src/m5.ts") is None
+
+
+def test_folder_options_in_js_and_yaml_configs_are_not_read() -> None:
+    files = {
+        "jest.config.js": (
+            "module.exports = {\n  roots: ['<rootDir>/src', '<rootDir>/lib'],\n  rootDir: '.',\n"
+            "  modulePaths: ['<rootDir>/lib'],\n  setupFiles: ['./test/setup'],\n};\n"
+        ),
+        ".mocharc.yml": "spec:\n  - test/\nignore:\n  - src/skip.js\nrequire:\n  - test/hooks.js\n",
+        "src/index.js": "",
+        "lib.js": "",
+        "src/skip.js": "",
+        "test/setup.js": "",
+        "test/hooks.js": "",
+        "test/index.js": "",
+    }
+    assert protected(files) == {"test/setup.js", "test/hooks.js"}
+
+
+def test_an_import_may_name_a_folder_index_a_value_may_not() -> None:
+    files = {
+        "vitest.config.mjs": "import shared from './config';\nexport default { test: { setupFiles: './setup' } };",
+        "config/index.mjs": "",
+        "setup/index.js": "",  # a folder named as a setup file: vitest would not load an index here either
+    }
+    assert protected(files) == {"config/index.mjs"}
+
+
+def test_a_quoted_config_path_with_spaces() -> None:
+    for script in ('jest --config "conf/my jest.js"', "jest -c 'conf/my jest.js'"):
+        files = {
+            "package.json": json.dumps({"scripts": {"test": script}}),
+            "conf/my jest.js": "module.exports = { setupFiles: ['<rootDir>/test/setup.js'] };",
+            "test/setup.js": "",
+        }
+        assert protected(files) == {"conf/my jest.js", "test/setup.js"}, script

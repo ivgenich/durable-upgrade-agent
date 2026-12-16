@@ -176,9 +176,9 @@ def run_check(
         if found.outcomes is not None or found.timed_out:
             return found
         # No report (the guard or our reporter failed, or the tests ended the run): the pass or fail is plain
-        # `npm test`'s, as without the check, so the check never changes the tests' exit code. Later checks of
-        # this run (the agent's, the bench's) go straight to plain `npm test`, so a suite runs twice at most once.
-        _remember_no_report(run_id)
+        # `npm test`'s, as without the check, so the check never changes the tests' exit code.
+        if check_no == 1 and not tree.patch().files:
+            _remember_no_report(run_id)
         purpose = f"check-{check_no}-plain"
     else:
         purpose = f"check-{check_no}-run"
@@ -216,8 +216,12 @@ def _plain_check(
     return _result(done, output_limit)
 
 
-# Runs in this process whose guarded check gave no report. Cost only: a check here is plain `npm test`, the same
-# pass or fail and output a guarded check without a report falls back to. A restarted process tries once more.
+# Runs in this process whose opening check gave no report: check 1 on the tree with no edits (a round's or a
+# bench case's `before`), which shows whether this runner can report at all. Later checks of the run go straight
+# to plain `npm test`, so the suite runs twice once at most. An agent's check never decides it (its edits can end
+# the run early, and the final check must still try for a report). Cost only: a check here is plain `npm test`,
+# the same pass or fail and output a guarded check without a report falls back to. A restarted process tries
+# once more.
 _NO_REPORT: set[str] = set()
 _MAX_REMEMBERED = 1000
 

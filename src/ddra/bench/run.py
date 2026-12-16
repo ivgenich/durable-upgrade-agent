@@ -134,6 +134,9 @@ def run_case(
         # The Runner was detected from scripts.test: it is this case's command only when the case runs `npm test`.
         npm_runner = tree.npm_runner if test_cmd == dispatch.NPM_TEST_CMD else None
         per_test = after is not None and outcomes.reported(test_cmd, tree.ecosystem, npm_runner)
+        if per_test and after is not None and tree.ecosystem == "npm":
+            # npm: the gate ran only when both runs gave a report (a missing one is a warning, nothing compared)
+            per_test = before.outcomes is not None and after.outcomes is not None
         if per_test and after is not None:  # head stands in for base (no base run)
             compare = npm_compare.compare if tree.ecosystem == "npm" else outcomes.compare
             # npm_report_missing only warns (the npm check is evidence only): not a gate finding here.
