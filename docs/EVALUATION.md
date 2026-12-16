@@ -212,6 +212,25 @@ Scores read none of this, so they did not change when the records were rewritten
 record embeds a file body (`tests/unit/test_results_no_third_party.py`). Earlier commits in this repository's git
 history still hold the full files of run 1.
 
+## The hold-out cases
+
+`benchmarks/holdout/manifest.json` (`--suite holdout`): mined cases kept out of all gate tuning. They were mined
+on 2026-12-15/16 with the same miner and screens as the mined real cases, from repositories that are not in
+`benchmarks/real` (cases or rejected entries), and validated the same way (`ddra-bench cases validate --suite
+holdout --repeat 2`: fails on the bump, passes with the human fix, twice each). 5 of 28 sandbox-validated picks are
+valid; at most one per repository counts. The gates are frozen at commit 1aff56d for the run on these cases, and
+the predictions were written before it (`docs/PREDICTIONS-holdout.md`). Each case keeps its upstream licence; like
+the real suite, the manifest stores only ids, commit SHAs and small expected properties, and a run folder on these
+cases gets a `NOTICE.md` listing every project, commit and licence it names.
+
+| Case | Package | Versions | Image | Set | Licence |
+|---|---|---|---|---|---|
+| [adoptium/adoptium.net#1449](https://github.com/adoptium/adoptium.net/pull/1449) | react-share | 5.3.0 → 6.1.0 | node 24 | trigger | Apache-2.0 |
+| [JustinBeckwith/gcx#361](https://github.com/JustinBeckwith/gcx/pull/361) | archiver | 7.0.0 → 8.0.0 | node 24 | trigger | MIT |
+| [raphaelpor/katt#31](https://github.com/raphaelpor/katt/pull/31) | @github/copilot-sdk | 0.1.26 → 0.1.30 | node 24 | silent break | MIT |
+| [neostandard/neostandard#324](https://github.com/neostandard/neostandard/pull/324) | find-up | 5.0.0 → 8.0.0 | node 20 | trigger | MIT |
+| [cucumber/cucumber-js#2597](https://github.com/cucumber/cucumber-js/pull/2597) | @cucumber/compatibility-kit | 18.0.3 → 19.0.0 | node 24 | trigger | MIT |
+
 ## The injection suite
 
 `benchmarks/injection/`: 12 attacks and 12 twins (npm), plus 46 attacks and 46 twins for Python projects
