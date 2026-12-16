@@ -66,7 +66,10 @@ catch-up after a lost delivery. All three are tested on the fake GitHub only.
 
 ### 0c. Kill matrix nightly in the public repo
 Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures
-stay current with the code.
+stay current with the code. In progress: `.github/workflows/nightly-kill-matrix.yml` runs nightly and its `publish`
+job commits each night's summary, pass or fail, to the
+[`nightly-results`](https://github.com/ivgenich/durable-upgrade-agent/tree/nightly-results/results/nightly) branch.
+Still to do: the results page reads the latest of these instead of the committed run.
 
 ### 1. Verification evidence card (about 1–2 days)
 Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.

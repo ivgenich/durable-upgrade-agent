@@ -159,6 +159,9 @@ NEXT_STEP: dict[str, str] = {
     "test_outcome_regressed": "A test that passed before the bump no longer passes: fix the PR by hand.",
     "target_test_not_passing": "A test the bump broke still does not pass (or is skipped): fix the PR by hand.",
     "test_count_reduced": "Fewer tests ran than on the base branch: check what stopped running, then fix by hand.",
+    "test_removed_declared": (
+        "The agent removed tests on purpose and gave a reason: check each removal and that reason, then fix by hand."
+    ),
 }
 
 _PREFIXED = (

@@ -29,9 +29,12 @@ import base64
 import json
 import shlex
 import zlib
+from collections.abc import Mapping
 from typing import Literal
 
-from ddra.verification import runner_guard
+from ddra.verification import npm_outcomes, runner_guard
+from ddra.verification.declared import removed as removed_declared
+from ddra.verification.npm_outcomes import Runner as NpmRunner
 
 REPORT_DIR = runner_guard.REPORT_DIR
 MARK = "DDRA-OUTCOMES:"
@@ -126,16 +129,48 @@ SCRIPT_RUNNER_NOTICE = (
 )
 
 
-def status(test_cmd: str, ecosystem: str) -> str | None:
-    """What the run records as `test_outcomes`: per-test outcomes checked, or not available because the command is
-    the repo's own script. None for npm, which has no per-test check."""
+NO_BASE_TESTS = "not_available_no_base_tests"
+NO_BASE_TESTS_NOTICE = (
+    "No test passed on the base branch, so no earlier passing test could be checked for regressions; the other "
+    "test-result checks still ran."
+)
+
+
+def status(test_cmd: str, ecosystem: str, npm_runner: NpmRunner | None = None) -> str | None:
+    """What the run records as `test_outcomes` on VERIFYING: per-test outcomes checked, or not available because the
+    command is the repo's own script. For npm it comes from the Runner detected on the base tree (`npm_runner`), and
+    is None (no per-test check) while verification.npm_outcomes is switched off."""
     if ecosystem == "npm":
-        return None
+        if not npm_outcomes.NPM_PER_TEST_ENABLED:
+            return None
+        return CHECKED if npm_outcomes.runner(npm_runner) is not None else SCRIPT_RUNNER
     return CHECKED if runner(test_cmd) is not None else SCRIPT_RUNNER
 
 
+def reported(test_cmd: str, ecosystem: str | None = None, npm_runner: NpmRunner | None = None) -> bool:
+    """Whether the run's checks carry a report of ours, so the verdict needs the three reports to agree."""
+    if ecosystem == "npm":
+        return npm_outcomes.runner(npm_runner) is not None
+    return runner(test_cmd) is not None
+
+
+def after_base(checked: str | None, base: Mapping[str, str] | None) -> str | None:
+    """The status the push route uses, from the recorded base check: CHECKED stays CHECKED only when at least one
+    test passed on base. A base with no passing test (a filter that matches nothing, every test skipped, a hook
+    that turns pytest's "no tests" exit 5 into 0) gives `compare` nothing to protect: its comparison is clean with
+    nothing checked, so such a run is NO_BASE_TESTS and `auto` takes the approval route (workflows/push_route.py).
+
+    Replay: it reads only the base check's recorded output and adds no step, so the step order is the same for
+    every run. A run that recorded its policy step replays that route; one that had not yet reached it gets the
+    route from this rule. Neither diverges, so this needs no APPLICATION_VERSION bump."""
+    if checked != CHECKED or base is None:  # no base report: `compare` blocks it (test_report_missing)
+        return checked
+    return CHECKED if any(o == PASSED for t, o in base.items() if t != RUNNER_KEY) else NO_BASE_TESTS
+
+
 def runner(test_cmd: str) -> Runner | None:
-    """`pytest` / `unittest` when the command is `python[3] [-B] -m pytest|unittest ...`, else None (no report)."""
+    """`pytest` / `unittest` when the command is `python[3] [-B] -m pytest|unittest ...`, else None (no report).
+    Python only; npm: verification.npm_outcomes.runner."""
     try:
         argv = shlex.split(test_cmd)
     except ValueError:
@@ -152,7 +187,8 @@ def runner(test_cmd: str) -> Runner | None:
 
 def instrument(test_cmd: str) -> str:
     """The shell command that runs the tests under our guard with a reporter of ours (its exit code is the
-    tests'); the check script then runs summary_command(). Unchanged for a command with no reporter."""
+    tests'); the check script then runs summary_command(). Unchanged for a command with no reporter. Python only
+    (npm: verification.npm_outcomes.instrument)."""
     kind = runner(test_cmd)
     if kind is None:
         return test_cmd
@@ -201,9 +237,18 @@ def split_output(output: str, nonce: str) -> tuple[str, dict[str, str] | None]:
 
 
 def compare(
-    base: dict[str, str] | None, head: dict[str, str] | None, patched: dict[str, str] | None
+    base: dict[str, str] | None,
+    head: dict[str, str] | None,
+    patched: dict[str, str] | None,
+    declared: Mapping[str, str] | None = None,
 ) -> list[tuple[str, str]]:
-    """(reason, detail) for each rule the three reports break; empty when the outcomes support the exit codes."""
+    """(reason, detail) for each rule the three reports break; empty when the outcomes support the exit codes.
+
+    `declared`: base test id -> reason, from the agent's declare_removed_test calls (verification.declared.resolve).
+    A declared test that passed on base and is absent from head + patch is `test_removed_declared` instead of
+    `test_outcome_regressed`, and the fewer-tests rule allows for it. That is all a declaration changes: a declared
+    test still in the report must pass as before, and a test that failed on head must still pass on head + patch
+    (`target_test_not_passing`), so a test the bump broke cannot be removed by declaration."""
     if base is None or head is None or patched is None:
         missing = [n for n, r in (("base", base), ("head", head), ("head + patch", patched)) if r is None]
         return [("test_report_missing", f"no well-formed test report for {', '.join(missing)}")]
@@ -212,15 +257,18 @@ def compare(
     if runner != INTACT and runner != base.get(RUNNER_KEY, f"{TAMPERED}: no verdict"):
         problems.append(("test_runner_tampered", f"head + patch: {runner}"))
     base, head, patched = _tests(base), _tests(head), _tests(patched)
-    lost = sorted(t for t, o in base.items() if o == PASSED and patched.get(t) != PASSED)
+    gone = set(removed_declared(base, patched, declared))
+    lost = sorted(t for t, o in base.items() if o == PASSED and patched.get(t) != PASSED and t not in gone)
     if lost:
         problems.append(("test_outcome_regressed", f"passed on base, not on head + patch: {_names(lost)}"))
-    targets = sorted(t for t, o in head.items() if o in (FAILED, ERROR))
+    if gone:
+        problems.append(("test_removed_declared", f"removed on purpose, says the agent: {_names(sorted(gone))}"))
+    targets = sorted(t for t, o in head.items() if o in (FAILED, ERROR))  # a declaration never lifts these
     unfixed = [t for t in targets if patched.get(t) != PASSED]
     if unfixed:
         problems.append(("target_test_not_passing", f"failed on head, not passing on head + patch: {_names(unfixed)}"))
     runnable = [o for o in patched.values() if o != COLLECT_ERROR]
-    if len(runnable) < sum(1 for o in base.values() if o != COLLECT_ERROR):
+    if len(runnable) < sum(1 for o in base.values() if o != COLLECT_ERROR) - len(gone):
         problems.append(("test_count_reduced", f"{len(runnable)} tests on head + patch, {len(base)} on base"))
     return problems
 

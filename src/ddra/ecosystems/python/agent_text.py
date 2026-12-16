@@ -47,6 +47,13 @@ _DESCRIPTIONS = {
         "noxfile.py, pytest.ini, conftest.py, uv.lock, requirements files, .python-version, pip.conf, uv.toml, "
         "sitecustomize.py, CI, git, hidden files and directories, scripts/, site-packages/). A refused edit says why."
     ),
+    "declare_removed_test": (
+        "Say that you removed a test on purpose, for example because the new version dropped the feature it "
+        "tested. test_id: the pytest node id, such as `tests/test_api.py::TestClient::test_retry`. reason: one "
+        "short sentence (at most 300 characters). A person reads every declared removal and its reason before "
+        "anything is pushed; a declaration never makes a change pass on its own. At most 20 per round. Do not "
+        "use it to hide a test you could not fix."
+    ),
 }
 
 TOOLS: list[dict[str, Any]] = [

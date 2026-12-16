@@ -5,6 +5,8 @@ name: nightly kill matrix
 # failed, duplicate GitHub writes counted by the fake) is the number the README quotes. Its `recovery` section has
 # the recovery times (median, P95, n per kill point and overall) from kill-matrix-writes.times.jsonl, which the
 # kill tests write next to the writes log (tests/faults/recovery.py). Times on a shared runner against the fake.
+# Each run's summary is kept on the `nightly-results` branch (results/nightly/<date>-<run id>.json), pass or fail,
+# by a separate job: the test job stays read-only, and only the small publish job can write, to that branch only.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -33,10 +35,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
       - run: uv sync --locked
@@ -57,7 +59,7 @@ jobs:
             || { echo "no recovery times were recorded"; status=1; }
           python3 -c 'import json,sys; s=json.load(open("kill-matrix-summary.json")); sys.exit(s["duplicate_writes"] != 0)'
           exit "${status:-0}"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: kill-matrix
@@ -66,3 +68,40 @@ jobs:
             kill-matrix-summary.json
             kill-matrix-writes.jsonl
             kill-matrix-writes.times.jsonl
+
+  publish:
+    # Keeps every night's summary, pass or fail, on the nightly-results branch. It never checks out or runs main's
+    # test code with write access: it only downloads the summary artifact and commits that one JSON file.
+    needs: kill-matrix
+    if: always() && needs.kill-matrix.result != 'cancelled' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kill-matrix
+          path: artifact
+      - name: Commit the summary to nightly-results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.kill-matrix.result }}
+        run: |
+          test -f artifact/kill-matrix-summary.json || { echo "no summary in the artifact"; exit 1; }
+          git init -q results && cd results
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code "$url" refs/heads/nightly-results >/dev/null; then
+            git fetch -q --depth 1 "$url" nightly-results && git checkout -q -b nightly-results FETCH_HEAD
+          else
+            git checkout -q --orphan nightly-results
+          fi
+          name="results/nightly/$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}.json"
+          mkdir -p results/nightly
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["job_result"]=sys.argv[3]; s["commit"]=sys.argv[4]; json.dump(s, open(sys.argv[2],"w"), indent=2, sort_keys=True)' \
+            ../artifact/kill-matrix-summary.json "$name" "$RESULT" "$GITHUB_SHA"
+          git add "$name"
+          git commit -q -m "Nightly kill matrix ${GITHUB_RUN_ID} on ${GITHUB_SHA::7}: ${RESULT}"
+          git push -q "$url" HEAD:nightly-results

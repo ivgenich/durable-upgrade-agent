@@ -57,6 +57,18 @@ from ddra.core import hard_exit
 #         Later within ddra-9 (no bump): policy_step takes the run's test_outcomes and records `approve_first` for
 #         `auto` without a per-test check (workflows/push_route.py). The recorded values are unchanged, so earlier
 #         ddra-9 code would also follow a recorded `approve_first`; a run that recorded `auto` before this keeps it.
+#         Later within ddra-9 (no bump): policy_step gets `not_available_no_base_tests` instead of `per_test` when
+#         the recorded base check has no passing test (outcomes.after_base), so `auto` records `approve_first`. No
+#         step is added or moved and the value comes from a recorded output: a run that recorded its policy keeps
+#         it. npm preflight outputs gain `npm_runner`; an older output without it reads as no runner, and npm
+#         per-test checks are off (verification.npm_outcomes), so no npm path changes.
+#         Later within ddra-9 (no bump): the declare_removed_test tool and the routes that make test_removed_declared
+#         and (next to a clean per-test check) test_skip_added, test_file_deleted and process_exit_added warnings
+#         under approve_first. The tool runs in memory in the round (no step); the round's output always has
+#         `declared` now, and pr_workflow uses the new routes only when it is there. A round recorded by older code
+#         has no key, so its replay keeps the old route; a round recorded by this code gives the new route on every
+#         replay. No step is added or moved. npm uses npm_compare only for such a round too. A rollback to older
+#         code of a run this code sent to approval fails closed: its replay hits a DBOS step mismatch at _end.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -336,7 +336,8 @@ def test_the_workflow_requires_a_report_only_from_a_command_with_a_reporter(cmd:
     def row(rc: int, tests: dict[str, str] | None) -> dict[str, object]:
         return {"exit_code": rc, "output_tail": "", "duration_s": 1.0, "timed_out": False, "outcomes": tests}
 
-    decision = pr_workflow._verdict(row(0, BASE), row(1, HEAD), row(0, None), [], cmd)
+    codes = pr_workflow._outcome_codes(row(0, BASE), row(1, HEAD), row(0, None), cmd)
+    decision = pr_workflow._verdict(row(0, BASE), row(1, HEAD), row(0, None), codes or [])
     assert decision.verdict == verdict
 
 
