@@ -29,7 +29,9 @@ found, in this order, names the runner: `vitest`, `jest`, `mocha`, `node --test`
 3. For each runner in the order jest, vitest, mocha, node:test: the first 2 such cases in hash order go to
    hold-out 2.
 4. Then the next cases in hash order (any runner) go to hold-out 2 until it holds 10.
-5. Every other counting case goes to `benchmarks/real/manifest.json`.
+5. Every other counting case goes to `benchmarks/real/manifest.json`, except a case from a repository that already
+   has a hold-out 2 case: that one is left out of both sets (and listed as left out), so the two suites share no
+   repository.
 
 If a runner has fewer than 2 cases, hold-out 2 has fewer of that runner; the rule is not changed.
 
