@@ -13,8 +13,8 @@ from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
 
 PITCH = (
-    "A durable AI repair service for dependency-upgrade PRs: crash-safe, sandboxed, approve-before-push, "
-    "with measured false-accept and injection results."
+    "Repairs failing Dependabot and Renovate PRs with an AI model and pushes only after a person approves the patch. "
+    "Measured, with its limits."
 )
 THREAT_MODEL = "docs/THREAT_MODEL.md"
 EVALUATION = "docs/EVALUATION.md"
