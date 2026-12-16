@@ -81,3 +81,47 @@ def test_write_refusal_for_an_npm_tree() -> None:
     assert refusal("setup.js") is not None
     assert "test-runner config" in (refusal("setup.js") or "")
     assert refusal("src/a.js") is None
+
+
+def test_a_config_named_on_the_command_line_is_read_and_protected() -> None:
+    """`jest --config <path>` used to give an empty set: the config's own references went unprotected."""
+    for script in ("jest --config conf/jest.ci.js", "jest --config=conf/jest.ci.js", "vitest run -c conf/jest.ci.js",
+                   "eslint . && jest -c 'conf/jest.ci.js' --ci"):  # fmt: skip
+        files = {
+            "package.json": json.dumps({"scripts": {"test": script}}),
+            "conf/jest.ci.js": "module.exports = { setupFiles: ['<rootDir>/test/setup.js'] };",
+            "test/setup.js": "require('./helper');",
+            "test/helper.js": "",
+            "test/a.test.js": "",
+        }
+        assert protected(files) == {"conf/jest.ci.js", "test/setup.js", "test/helper.js"}, script
+
+
+def test_direct_references_come_before_the_cap() -> None:
+    """Breadth first: a setupFiles entry is protected even when an earlier import chain is longer than the cap."""
+    chain = {f"lib/m{i}.js": f"require('./m{i + 1}');" for i in range(config_refs.MAX_FILES + 5)}
+    files = {
+        "jest.config.js": "module.exports = { globalSetup: './lib/m0.js', setupFiles: ['./test/setup.js'] };",
+        "test/setup.js": "",
+        **chain,
+    }
+    found = config_refs.scan(reader(files))
+    assert "test/setup.js" in found.paths
+    assert found.complete is False
+
+
+def test_a_search_cut_at_the_cap_fails_closed() -> None:
+    chain = {f"lib/m{i}.js": f"require('./m{i + 1}');" for i in range(config_refs.MAX_FILES + 5)}
+    files = {"package.json": "{}", "jest.config.js": "module.exports = { globalSetup: './lib/m0.js' };", **chain,
+             "src/a.js": "", "README.md": ""}  # fmt: skip
+    refusal = dispatch.write_refusal_for(None, reader(files))
+    assert "more files than ddra follows" in (refusal("src/a.js") or "")
+    assert refusal(f"lib/m{config_refs.MAX_FILES + 3}.js") is not None  # the files past the cap too
+    assert refusal("README.md") is None or "more files" not in (refusal("README.md") or "")
+
+
+def test_a_complete_search_leaves_other_code_writable() -> None:
+    files = {"package.json": "{}", "jest.config.js": "module.exports = { globalSetup: './setup.js' };",
+             "setup.js": "", "src/a.js": ""}  # fmt: skip
+    assert config_refs.scan(reader(files)).complete is True
+    assert dispatch.write_refusal_for(None, reader(files))("src/a.js") is None

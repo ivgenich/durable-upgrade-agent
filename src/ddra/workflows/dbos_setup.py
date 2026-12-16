@@ -90,6 +90,9 @@ from ddra.core import hard_exit
 #         gives no per-test finding and the status `not_available_no_base_report`, so an npm run in flight replays
 #         the verdict it had: only the proposal notice text can differ for a proposal not yet posted. A report on
 #         base but not on head or head + patch is `npm_report_missing`, a proposal warning (never a block).
+#         After a check with no report, later checks of the run in that process skip the guarded attempt
+#         (sandbox/checks.py, _NO_REPORT): steps already recorded replay their output, and a new step after a
+#         restart tries the guarded run once more, which changes cost only, never pass or fail.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

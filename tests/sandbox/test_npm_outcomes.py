@@ -270,3 +270,61 @@ def test_the_ddra_mount_is_read_only(tmp_path: Path, run_id: str, node_image: st
     assert done.outcomes is not None, done.output_tail
     assert done.outcomes["test/ro.test.js::the reporters cannot be changed"] == PASSED, done.output_tail
     assert done.exit_code == 0
+
+
+CHILD = """const { test } = require("node:test");
+const assert = require("node:assert");
+const { execFileSync } = require("node:child_process");
+test("a child node sees none of our options", () => {
+  const seen = execFileSync(process.execPath, ["-e", "process.stdout.write(process.env.NODE_OPTIONS || '')"]);
+  assert.strictEqual(String(seen), "");
+});
+"""
+
+
+@pytest.mark.parametrize("script", ["node --test test/a.test.js", "node --test test/"])
+def test_node_test_with_a_path_gets_a_report_and_the_same_exit_code(
+    script: str, tmp_path: Path, run_id: str, node_image: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Words after a path are test arguments for node, so the reporter words go in NODE_OPTIONS; the guard takes
+    them out again, so a child node the tests start sees nothing of ours. node 24 reads `test/` as a module name
+    and fails with or without the check: only the same exit code is asserted then."""
+    files = {"test/a.test.js": _body("node_test", {"adds": "pass"}) + CHILD.split("\n", 1)[1]}
+    monkeypatch.setitem(SCRIPTS, "node_test", script)
+    tree = _project("node_test", tmp_path / "p", files)
+    assert checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    seen = {}
+    for no, on in enumerate((True, False), start=1):
+        monkeypatch.setattr(npm_outcomes, "NPM_PER_TEST_ENABLED", on)
+        seen[on] = checks.run_check(tree, run_id=run_id, check_no=no, image=node_image, command="npm test")
+    got = seen[True].outcomes
+    assert got is not None, seen[True].output_tail
+    assert got[outcomes.RUNNER_KEY] == INTACT
+    assert seen[True].exit_code == seen[False].exit_code, seen[True].output_tail
+    if script.endswith(".js"):
+        assert seen[True].exit_code == 0, seen[True].output_tail
+        assert got["test/a.test.js::adds"] == PASSED
+        assert got["test/a.test.js::a child node sees none of our options"] == PASSED
+
+
+def test_after_a_check_without_a_report_the_run_skips_the_guarded_attempt(
+    tmp_path: Path, run_id: str, node_image: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The suite runs twice at most once per run: later checks go straight to plain `npm test`."""
+    tree = _project("jest", tmp_path / "p", {"test/a.test.js": _body("jest", {"adds": "pass"})})
+    assert checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    every = checks.reporter_files()
+    monkeypatch.setattr(checks, "reporter_files", lambda: {k: v for k, v in every.items() if k != "jest.cjs"})
+    calls: list[str] = []
+    real = checks._guarded_check
+
+    def counted(*args: object, **kwargs: object) -> checks.CheckResult:
+        calls.append("guarded")
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(checks, "_guarded_check", counted)
+    for no in (1, 2):
+        done = checks.run_check(tree, run_id=run_id, check_no=no, image=node_image, command="npm test")
+        assert done.outcomes is None
+        assert done.exit_code == 0, done.output_tail
+    assert calls == ["guarded"]

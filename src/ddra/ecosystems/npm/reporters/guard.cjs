@@ -385,11 +385,17 @@ function closeQuietly(fd) {
 // Take our --require out of NODE_OPTIONS for every process started from here on, so the tests see the NODE_OPTIONS
 // they would see without the check (a test may read it or start node itself). No later process needs the guard:
 // it acts only in the runner's main process, and every other one was passive.
+// For node:test the reporter words are in NODE_OPTIONS too (ecosystems/npm/instrument.py, through_npm): the same
+// words, in the same order, one space apart.
+const OWN_NODE_TEST_WORDS = ["--test-reporter=spec", "--test-reporter-destination=stdout",
+  `--test-reporter=${__dirname}/node_test.mjs`, "--test-reporter-destination=stdout"].join(" ");
 function dropOwnOption() {
   const opts = process.env.NODE_OPTIONS;
   if (typeof opts !== "string") return;
-  const rest = opts.split(`--require=${__filename}`).join(" ").trim();
-  if (rest === "") delete process.env.NODE_OPTIONS;
+  let rest = ` ${opts} `;
+  for (const own of [`--require=${__filename}`, OWN_NODE_TEST_WORDS]) rest = rest.split(` ${own} `).join(" ");
+  rest = rest.slice(1, -1);
+  if (rest.trim() === "") delete process.env.NODE_OPTIONS;
   else process.env.NODE_OPTIONS = rest;
 }
 

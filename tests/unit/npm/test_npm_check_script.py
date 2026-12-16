@@ -195,3 +195,21 @@ def test_the_repos_own_node_options_are_kept(own: str, want: str) -> None:
     )
     text = ncs.run_tests(made, "/dev/null").replace(ncs.OWN_NODE_OPTIONS, f"O='{own}'")
     assert _sh(f"K=00; {text}").stdout == want
+
+
+def test_node_test_gets_its_reporter_words_in_node_options_not_after_its_paths() -> None:
+    """node reads words after a test file path as test arguments, so nothing follows `npm test` for node:test."""
+    made = instrument.through_npm(Runner("node_test", ("node", "--test", "test/a.test.js"), ()))
+    assert made is not None
+    assert made.argv == ("npm", "test")
+    options = dict(made.env)["npm_config_node_options"]
+    words = reporter_argv.reporter_words("node_test")
+    assert options == " ".join(("--require=/ddra/guard.cjs", *words))
+    # the guard drops the same words, in the same order, from NODE_OPTIONS for every later process
+    guard = (reporter_argv.SOURCE_DIR / "guard.cjs").read_text()
+    listed = [w.replace("/ddra/", "${__dirname}/") for w in words]
+    quoted = [f"`{w}`" if "${" in w else f'"{w}"' for w in listed]
+    at = guard.index("const OWN_NODE_TEST_WORDS")
+    positions = [guard.index(q, at) for q in quoted[:2]] + [guard.index(quoted[2], at)]
+    assert positions == sorted(positions)
+    assert guard[at:].split(".join", 1)[0].count("--test-reporter") == len(words)

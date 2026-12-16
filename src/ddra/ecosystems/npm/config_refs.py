@@ -5,7 +5,11 @@ the agent must not change them. dispatch.write_refusal_for refuses writes to eve
 
 Configs are JS, TS, JSON or YAML, and ddra never runs them. So every string in a config (and every relative
 import) that names a file of the base tree is protected, and so is every file those files import with a relative
-path, to MAX_FILES. A string resolves from the root (jest's <rootDir>, mocha's working directory) and from the
+path. A config named on the command line of a package.json script (`jest --config x`, `vitest -c x`) counts as a
+config too: it is protected and read like the default names. The search goes breadth first, so every file a
+config names directly comes before files found through imports. It stops at MAX_FILES; then it is incomplete, and
+dispatch refuses writes to every JS or TS file of the tree (fails closed: a file left unread could be a setup
+file). A string resolves from the root (jest's <rootDir>, mocha's working directory) and from the
 config's folder, as is and with a JS or TS suffix, or as a folder's index file. Globs and package names name no
 file and are left alone. Refusing a file that only looks like a reference costs the agent a write, never a check.
 """
@@ -13,7 +17,9 @@ file and are left alone. Refusing a file that only looks like a reference costs 
 import json
 import posixpath
 import re
+from collections import deque
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 Reader = Callable[[str], bytes | None]
 
@@ -33,28 +39,53 @@ _STRING = re.compile(
     r"""(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`([^`$\\]*)`|^\s*-\s*([^\s#'"][^\s#]*))""", re.M
 )
 _GLOB = set("*?{}[]!")
+# A config path on a script's command line: `--config x`, `--config=x`, `-c x`, `-c=x` (mocha's `-c` takes no value:
+# the next word is then only a file that looks like a reference, which costs the agent a write, never a check).
+_CONFIG_FLAG = re.compile(r"""(?:^|[\s;&|(])(?:--config|-c)(?:=|\s+)["']?([^\s"';&|()]+)""")
+
+
+@dataclass(frozen=True, slots=True)
+class Protection:
+    """The protected paths, and whether the search finished (False: it stopped at MAX_FILES)."""
+
+    paths: frozenset[str]
+    complete: bool
 
 
 def protected(read: Reader) -> frozenset[str]:
     """The base-tree paths a runner config points at, the configs' own imports, and what those import."""
+    return scan(read).paths
+
+
+def scan(read: Reader) -> Protection:
+    """protected(), and whether the search got through every reference before MAX_FILES."""
     found: set[str] = set()
-    todo: list[str] = []
-    for name in CONFIG_FILES:
+    todo: deque[str] = deque()
+    package = _text(read, "package.json")
+    named = _targets(read, "package.json", _script_configs(package)) if package is not None else []
+    found.update(named)  # a config named on the command line: the file itself, like jest.config.js by path_policy
+    for name in (*CONFIG_FILES, *named):
         text = _text(read, name)
         if text is not None:
             todo.extend(_targets(read, name, _strings(text)))
-    package = _text(read, "package.json")
     if package is not None:
         todo.extend(_targets(read, "package.json", _package_strings(package)))
-    while todo and len(found) < MAX_FILES:
-        path = todo.pop()
+    while todo:
+        path = todo.popleft()
         if path in found:
             continue
+        if len(found) >= MAX_FILES:
+            return Protection(frozenset(found), complete=False)
         found.add(path)
         text = _text(read, path)
         if text is not None and _is_code(path):
             todo.extend(_targets(read, path, [s for s in _strings(text) if s.startswith(".")]))
-    return frozenset(found)
+    return Protection(frozenset(found), complete=True)
+
+
+def is_code(path: str) -> bool:
+    """A JS or TS file (what a runner can load)."""
+    return _is_code(path)
 
 
 def _text(read: Reader, path: str) -> str | None:
@@ -71,6 +102,18 @@ def _is_code(path: str) -> bool:
 def _strings(text: str) -> list[str]:
     """Every quoted string (and YAML list item) in a config or source file."""
     return [next(g for g in m.groups() if g is not None) for m in _STRING.finditer(text)]
+
+
+def _script_configs(text: str) -> list[str]:
+    """The config paths package.json scripts pass on the command line."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if not isinstance(scripts, dict):
+        return []
+    return [m.group(1) for v in scripts.values() if isinstance(v, str) for m in _CONFIG_FLAG.finditer(v)]
 
 
 def _package_strings(text: str) -> list[str]:

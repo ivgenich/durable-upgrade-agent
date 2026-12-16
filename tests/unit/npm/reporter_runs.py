@@ -10,7 +10,9 @@ once into the cache (it needs the network once; .cache/ is gitignored):
     done
 
 DDRA_NPM_REPORTER_CACHE points at another cache. A run copies the fixture to a temp dir and links the cache's
-node_modules into it. Tests skip when node, or the cached runner at the pinned version, is missing.
+node_modules into it. Tests skip when node, or the cached runner at the pinned version, is missing; with
+DDRA_REQUIRE_NPM_REPORTERS=1 (set in CI, which fills the cache) they fail instead, so the bypasses THREAT_MODEL.md
+says these tests pin are run there, never skipped.
 """
 
 import json
@@ -20,6 +22,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 from ddra.ecosystems.npm import reporter_argv, test_runner
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +31,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "npm_reporters"
 CACHE = Path(os.environ.get("DDRA_NPM_REPORTER_CACHE", ROOT / ".cache" / "npm-reporters"))
 PACKAGE = {"jest": "jest", "vitest": "vitest", "mocha": "mocha", "node_test": None}
 MIN_NODE = 20
+REQUIRE_ENV = "DDRA_REQUIRE_NPM_REPORTERS"
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,14 @@ def node_major() -> int | None:
 
 
 def missing(kind: str) -> str | None:
-    """Why `kind` cannot run here, or None."""
+    """Why `kind` cannot run here, or None. Fails the test instead when REQUIRE_ENV is "1"."""
+    reason = _missing(kind)
+    if reason is not None and os.environ.get(REQUIRE_ENV) == "1":
+        pytest.fail(f"{reason} ({REQUIRE_ENV}=1)")
+    return reason
+
+
+def _missing(kind: str) -> str | None:
     major = node_major()
     if major is None or major < MIN_NODE:
         return f"node {MIN_NODE} or later is not on PATH"

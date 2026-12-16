@@ -348,7 +348,9 @@ patch. The approver may see new findings (`test_outcome_regressed`, `target_test
 `process_exit_added` as warnings instead of blocks (as for Python). The check's evidence rows (`check_output`) keep
 each report and `results_from_workers`: true means the results came from worker or child processes, which the guard
 does not check. The check never changes the tests' own pass or fail (the exit code): with no report it runs plain
-`npm test` again and takes its exit code, and a report on base but not after the bump or the patch is a warning
+`npm test` again and takes its exit code. That costs a second run of the suite (up to twice the check time limit)
+once per run: after a check with no report, later checks of the same run in the same process run plain `npm test`
+only. A report on base but not after the bump or the patch is a warning
 (`npm_report_missing`), not a block. Colour codes are taken out of the test output the agent and the approver read.
 Other npm repos keep the old check, and the proposal says why: a script, chain or workspace
 (`not_available_script_runner`), a coverage tool such as nyc or c8 (`not_available_coverage_wrapper`), or no report

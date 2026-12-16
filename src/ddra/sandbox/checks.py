@@ -170,13 +170,15 @@ def run_check(
             )  # fmt: skip
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
-    made = guarded(tree, command)
+    made = guarded(tree, command) if run_id not in _NO_REPORT else None
     if made is not None:
         found = _guarded_check(tree, made, run_id, check_no, image, timeout_s, output_limit, work_bytes)
         if found.outcomes is not None or found.timed_out:
             return found
         # No report (the guard or our reporter failed, or the tests ended the run): the pass or fail is plain
-        # `npm test`'s, as without the check, so the check never changes the tests' exit code.
+        # `npm test`'s, as without the check, so the check never changes the tests' exit code. Later checks of
+        # this run (the agent's, the bench's) go straight to plain `npm test`, so a suite runs twice at most once.
+        _remember_no_report(run_id)
         purpose = f"check-{check_no}-plain"
     else:
         purpose = f"check-{check_no}-run"
@@ -212,6 +214,18 @@ def _plain_check(
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
     return _result(done, output_limit)
+
+
+# Runs in this process whose guarded check gave no report. Cost only: a check here is plain `npm test`, the same
+# pass or fail and output a guarded check without a report falls back to. A restarted process tries once more.
+_NO_REPORT: set[str] = set()
+_MAX_REMEMBERED = 1000
+
+
+def _remember_no_report(run_id: str) -> None:
+    if len(_NO_REPORT) >= _MAX_REMEMBERED:
+        _NO_REPORT.clear()
+    _NO_REPORT.add(run_id)
 
 
 def guarded(tree: CanonicalTree, command: str) -> npm_instrument.Instrumented | None:
@@ -284,4 +298,5 @@ def _guarded_check(
 
 def cleanup(run_id: str) -> None:
     """Drop the run's deps volume (checks use no volume of their own)."""
+    _NO_REPORT.discard(run_id)
     volumes.remove(deps_volume(run_id))

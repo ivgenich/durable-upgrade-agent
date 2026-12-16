@@ -188,7 +188,10 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    every process they left, then runs the summariser with an empty environment from `/` (nonce and key on its
    stdin) and prints our END line. Only stdout is parsed, and only its last two lines.
 4. **It never changes the tests' own pass or fail (the exit code).** When no report comes back (the guard or our reporter failed, or the
-   tests ended the run early), the check runs plain `npm test` again and takes its exit code. A report on base but
+   tests ended the run early), the check runs plain `npm test` again and takes its exit code; later checks of the
+   same run (in the same worker process) go straight to plain `npm test`, so the suite runs twice once at most.
+   For node:test the reporter flags go in `NODE_OPTIONS`, not after the script's file paths (node would read them
+   as test arguments); the guard takes them out again, so a child node the tests start does not see them. A report on base but
    not on head or head + patch is `npm_report_missing`, a warning for the approver, not a block (the PR may change
    `scripts.test` or bump the runner to a major the reporter does not handle). Live Docker tests compare the exit
    code with the check on and off for each runner (`tests/sandbox/test_npm_outcomes.py`).
@@ -197,7 +200,8 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    runner we do not know): `not_available_script_runner`; when nyc or c8 starts the runner:
    `not_available_coverage_wrapper`; and when the base run gives no report of ours (an older runner major, a setup
    the reporter does not cope with): `not_available_no_base_report`. None of these adds a per-test finding.
-6. **Known bypasses.** Each is pinned by a test so a change is noticed.
+6. **Known bypasses.** Each is pinned by a test so a change is noticed. CI installs each runner at the pinned
+   version and fails these tests instead of skipping them (`DDRA_REQUIRE_NPM_REPORTERS=1`).
    - Results made in worker or child processes (jest with workers, mocha `--parallel`, vitest, node:test) are not
      checked. A test file can rewrite its own results there: jest's `process.send`, vitest's worker RPC
      (`tests/unit/npm/test_known_bypass_npm_workers.py`). The report says `results_from_workers: true` then.
@@ -212,8 +216,10 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
      comes last and leftovers are killed first (`tests/sandbox/test_npm_outcomes.py`).
 7. **Config files.** A file a base runner config points at (jest `globalSetup`, `setupFilesAfterEnv`, vitest
    `setupFiles`, a `.mocharc` `require`, or a file the config imports) runs at config or test time, so the agent
-   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). Configs are read as text, not run, so a path built
-   at run time is not seen.
+   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). A config named on a script's command line
+   (`jest --config conf/ci.js`, `vitest -c ...`) is protected and read the same way. The search reads what the
+   configs name before what those files import, and stops at 500 files; when it stops early, every JS or TS file
+   is refused (fails closed). Configs are read as text, not run, so a path built at run time is not seen.
 
 ### The Python gates are heuristics too
 
