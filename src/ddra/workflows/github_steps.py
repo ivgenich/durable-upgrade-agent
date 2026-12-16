@@ -2,6 +2,7 @@
 reconciled against GitHub's state), CI and review."""
 
 import base64
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,12 @@ from ddra.approval import decision, proposal
 from ddra.core import failpoints
 from ddra.core.diff import unified_diff
 from ddra.github import observe
+from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest
-from ddra.github.errors import RateLimitedError
+from ddra.github.errors import RateLimitedError, RequestRejectedError
 from ddra.github.retry import TRANSIENT, transient_retry
 from ddra.publish.publisher import PublishResult, publish
+from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
@@ -44,12 +47,16 @@ def post_proposal_step(
     again would rely on GitHub's comment list being current, or post the proposal twice. A connection lost here
     still fails the step, and the run ends FAILED `database_unavailable` (pr_workflow.pr_run), with no hand-over."""
     rt = runtime.current()
+    with connect(rt.database_url) as conn:  # the run row's instance id: the marker names it (approval/proposal.py)
+        instance = runs.instance_id(conn, run_id)
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
-    body = proposal.render(run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings)
+    body = proposal.render(
+        run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings, instance=instance
+    )
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
-        comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)
+        comment_id = proposal.post_once(*args, author=rt.bot_login, instance=instance, lock_conn=lock_conn)
     failpoints.failpoint("pr.after_proposal_post")  # posted, but the step's output is not recorded yet
     annotate(comment_id=comment_id)
     return comment_id
@@ -132,10 +139,34 @@ def ci_step(repo: str, sha: str) -> dict[str, Any]:
 @DBOS.step()
 @traced
 @transient_retry
-def review_step(repo: str, pr: int, sha: str) -> str:
-    state = observe.review_state(runtime.current().github(repo), repo, pr, sha)
+def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = None) -> str:
+    """Reviews of our commit `sha` count only if GitHub dated them after the commit was made and, under
+    approve_first, after this run's proposal comment (both times from GitHub's clock). A review left for an earlier
+    run can name the same commit id as ours (live 2026-12-16, ddra-scratch#2): it never ends this run approved."""
+    gh = runtime.current().github(repo)
+    starts = [_commit_time(gh, repo, sha)]
+    if proposal_comment_id is not None:
+        starts.append(_comment_time(gh, repo, proposal_comment_id))
+    known = [t for t in starts if t is not None]
+    if len(known) < len(starts):
+        state = "none"  # a start we cannot read (or a deleted proposal): no review can be shown to be newer
+    else:
+        state = observe.review_state(gh, repo, pr, sha, since=max(known).isoformat())
     annotate(state=state)
     return state
+
+
+def _commit_time(gh: GitHubClient, repo: str, sha: str) -> datetime | None:
+    """When GitHub made our commit (createCommitOnBranch sets the committer date from GitHub's clock)."""
+    commit = gh.get(f"/repos/{repo}/commits/{sha}").get("commit") or {}
+    return observe.parse_time((commit.get("committer") or {}).get("date"))
+
+
+def _comment_time(gh: GitHubClient, repo: str, comment_id: int) -> datetime | None:
+    try:
+        return observe.parse_time(gh.get(f"/repos/{repo}/issues/comments/{comment_id}").get("created_at"))
+    except RequestRejectedError:
+        return None  # the proposal comment was deleted
 
 
 @DBOS.step()

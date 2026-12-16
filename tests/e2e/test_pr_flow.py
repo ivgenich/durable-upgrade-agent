@@ -3,6 +3,7 @@
 The test plays the humans: it approves the patch hash in a comment, turns CI green and approves the review.
 """
 
+import hashlib
 import re
 import subprocess
 import time
@@ -14,6 +15,7 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.provider import Turn
+from ddra.approval import handover, proposal
 from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
 from ddra.storage import runs
@@ -23,6 +25,7 @@ from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.waits import WAKE_TOPIC
 from tests.fakes import FakeGitHub
+from tests.fakes.github_state import Review
 from tests.helpers import db_url, declared_bump_lock, require_docker
 
 pytestmark = pytest.mark.integration
@@ -145,6 +148,77 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert ours_left == []
 
 
+def _scripted_patch_sha() -> str:
+    """The hash SCRIPT's patch gets (CanonicalTree.patch: each path and its bytes, length-prefixed)."""
+    greet = (FIXTURE / "src" / "greet.js").read_text().replace("fmt.oldFormat(", "fmt.format(")
+    digest = hashlib.sha256()
+    for chunk in (b"src/greet.js", greet.encode()):
+        digest.update(len(chunk).to_bytes(8, "big"))
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _state(conn: Conn, run_id: str) -> str | None:
+    run = runs.get(conn, run_id)
+    return run.state.value if run is not None else None
+
+
+def _polls(run_id: str, n: int = 3) -> None:
+    """Let the wait read GitHub a few times (wait_poll_s is 2 s here)."""
+    for _ in range(n):
+        DBOS.send(run_id, "poke", WAKE_TOPIC)
+        time.sleep(2.5)
+
+
+def test_an_earlier_runs_proposal_approval_and_review_are_not_reused(world: tuple[FakeGitHub, Conn]) -> None:
+    """Live 2026-12-16 (ddra-scratch#2). On 13 Dec a run proposed a patch, the owner replied `/ddra approve`, the run
+    pushed and the owner approved the PR. On 16 Dec the branch was reset to the same head and a new run started on
+    a fresh database: the same run id, the same patch hash. It found the old proposal by its marker, counted the old
+    approval, pushed with no approval from that day, and ended approved on the old review. Now it posts its own
+    proposal, pushes only after a new approval, and does not count a review dated before its own proposal."""
+    fake, conn = world
+    pr = fake.repo(REPO).pulls[7]
+    run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
+    assert run is not None
+    sha = _scripted_patch_sha()
+    old_body = proposal.render(run.run_id, sha, "--- a\n+++ b\n")  # what ddra-9 posted: same run id, same hash
+    old = fake.add_comment(7, old_body, user="ddra-app[bot]", repo=REPO)
+    fake.add_comment(7, f"/ddra approve {sha[:12]}", user="maintainer", repo=REPO)
+    with SetWorkflowID(run.run_id):
+        handle = DBOS.start_workflow(pr_run, run.run_id)
+
+    def proposals() -> list[str]:
+        return [c.body for c in fake.repo(REPO).comments.get(7, []) if "ddra:proposal" in c.body.split("\n", 1)[0]]
+
+    _until("a proposal of this run's own", lambda: len(proposals()) == 2)
+    instance = runs.instance_id(conn, run.run_id)
+    assert proposals()[-1].startswith(proposal.marker(run.run_id, sha, instance) + "\n")  # the same hash as before
+    _polls(run.run_id)
+    assert fake.journal.writes_of("commit") == []  # the old approval never counts
+    assert _state(conn, run.run_id) == "AWAITING_APPROVAL"
+
+    fake.add_comment(7, f"/ddra approve {sha[:12]}", user="maintainer", repo=REPO)
+    DBOS.send(run.run_id, "approved", WAKE_TOPIC)
+    _until("our commit", lambda: len(fake.journal.writes_of("commit")) == 1)
+    ours = fake.repo(REPO).pulls[7].head_sha
+    # A review the old run got, naming our commit id (on GitHub the 13 Dec review named the 16 Dec commit's id).
+    fake.repo(REPO).reviews.setdefault(7, []).append(
+        Review(fake.state.tick(), "APPROVED", "", "maintainer", ours, old.created_at)
+    )
+    fake.add_check_run(ours, "ci", repo=REPO)
+    DBOS.send(run.run_id, "ci", WAKE_TOPIC)
+    _until("AWAITING_REVIEW", lambda: _state(conn, run.run_id) == "AWAITING_REVIEW")
+    _polls(run.run_id)
+    assert _state(conn, run.run_id) == "AWAITING_REVIEW"  # the old review does not end the run
+
+    fake.add_review(7, "APPROVED", repo=REPO, user="maintainer")
+    DBOS.send(run.run_id, "review", WAKE_TOPIC)
+    result = handle.get_result()
+    assert result["state"] == "APPROVED_AWAITING_HUMAN_MERGE", result
+    assert len(fake.journal.writes_of("commit")) == 1
+    assert fake.repo(REPO).comments[7][0].body == old_body  # the old proposal is left as it was
+
+
 @pytest.mark.parametrize("when", ["before_push", "after_push"])
 def test_a_conflicting_pr_ends_as_merge_conflict(world: tuple[FakeGitHub, Conn], when: str) -> None:
     """Live 2026-12-14 (ddra-scratch#7): GitHub runs no CI on a PR with merge conflicts, so the run ended no_ci.
@@ -200,6 +274,6 @@ def test_a_tried_edit_of_a_protected_path_stops_the_run_for_a_human(world: tuple
     # No proposal: the PR gets one hand-over comment instead (ddra-8), with no approve line.
     assert len(fake.journal.writes_of("comment")) == 1
     [body] = [c.body for c in fake.repo(REPO).comments[7]]
-    assert body.startswith(f"<!-- ddra:handover run={run.run_id} -->\n")
+    assert body.startswith(handover.marker(run.run_id, runs.instance_id(conn, run.run_id)) + "\n")
     assert "Reason: `protected_edit_attempted`" in body
     assert "/ddra approve" not in body

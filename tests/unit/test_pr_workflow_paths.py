@@ -26,7 +26,7 @@ def steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Any, ..
     monkeypatch.setattr(s, "cleanup_step", lambda *a: calls.append(("cleanup", *a)))
     monkeypatch.setattr(s, "successor_step", lambda *a: calls.append(("successor", *a)))
     monkeypatch.setattr(s, "ci_step", lambda repo, sha: {"state": "success"})
-    monkeypatch.setattr(s, "review_step", lambda repo, pr, sha: "approved")
+    monkeypatch.setattr(s, "review_step", lambda repo, pr, sha, proposal_id=None: "approved")
     monkeypatch.setattr(DBOS, "sleep", lambda secs: calls.append(("sleep", secs)))
     runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", ci_settle_s=7.0))
     return calls

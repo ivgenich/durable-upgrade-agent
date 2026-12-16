@@ -392,7 +392,10 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
     s.transition_step(run_id, State.AWAITING_REVIEW.value)
-    review = wait_for(lambda: _reviewed(repo, number, ours, pre), poll_s=rt.wait_poll_s, deadline_s=REVIEW_DEADLINE_S)
+    proposal_id = posted.get("comment_id")  # None under a recorded `auto`: then only the commit's time bounds it
+    review = wait_for(
+        lambda: _reviewed(repo, number, ours, pre, proposal_id), poll_s=rt.wait_poll_s, deadline_s=REVIEW_DEADLINE_S
+    )
     if review == "approved":
         return _end(run_id, State.APPROVED_AWAITING_HUMAN_MERGE, "review_approved", commit=ours)
     if review == "closed":
@@ -496,7 +499,7 @@ def _ci_done(repo: str, number: int, ours: str, pre_push: str) -> dict[str, Any]
     return ci if ci["state"] in ("success", "failure", "none") else None
 
 
-def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
+def _reviewed(repo: str, number: int, ours: str, pre_push: str, proposal_id: int | None = None) -> str | None:
     try:
         pull = s.pr_head_step(repo, number)
         if pull["state"] != "open":
@@ -507,7 +510,7 @@ def _reviewed(repo: str, number: int, ours: str, pre_push: str) -> str | None:
             return "moved"
         if pull.get("auto_merge"):
             return "auto_merge"
-        state = s.review_step(repo, number, ours)
+        state = s.review_step(repo, number, ours, proposal_id)
     except TRANSIENT:
         return None
     return None if state == "none" else state

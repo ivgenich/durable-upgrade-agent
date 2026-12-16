@@ -2,7 +2,12 @@
 
 An approval counts only if it names the current patch hash (12+ hex prefix), comes from a human with
 admin/maintain/write access, is posted after the proposal comment, and the PR head is still the head
-the patch was built on. The first valid command after the proposal decides. With `last_wins` (the re-check just
+the patch was built on. The proposal comment is the one this run instance posted (its marker names the run row's
+instance id, approval/proposal.py), so "after the proposal" means after this run's own proposal: a reply to a
+proposal an earlier run posted, even under the same run id and hash, is older and does not count. GitHub keeps
+created_at on an edit, so an old comment edited into a command later is still older. The same holds for
+`/ddra reject`, and for the re-check right before the push (it reads the same comment).
+The first valid command after the proposal decides. With `last_wins` (the re-check just
 before the push, R1-03) the last valid command decides instead, so a `/ddra reject` after an approval stops the push,
 and an approval whose comment was deleted, or whose writer lost write access, no longer counts.
 

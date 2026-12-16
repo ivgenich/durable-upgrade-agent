@@ -1,12 +1,13 @@
 import pytest
 
 from ddra.approval.proposal import find_proposal, marker, post_once, render
-from tests.unit.approval.conftest import BOT, PATCH_SHA, REPO, RUN, World
+from tests.unit.approval.conftest import BOT, INSTANCE, PATCH_SHA, REPO, RUN, World
 
 
 def test_render_has_marker_hash_and_safe_fence() -> None:
-    body = render(RUN, PATCH_SHA, "+ ```js\n+x\n")
-    assert body.startswith(marker(RUN, PATCH_SHA) + "\n")
+    body = render(RUN, PATCH_SHA, "+ ```js\n+x\n", instance=INSTANCE)
+    assert body.startswith(marker(RUN, PATCH_SHA, INSTANCE) + "\n")
+    assert f" instance={INSTANCE} -->" in body.split("\n", 1)[0]
     assert f"/ddra approve {PATCH_SHA[:12]}" in body
     assert "````diff" in body  # longer than the backtick run inside the diff
 
@@ -16,33 +17,33 @@ def test_proposal_posted_twice_gives_one_comment(world: World) -> None:
     second = world.propose()
     assert first == second
     assert len(world.fake.journal.writes_of("comment")) == 1
-    assert find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA, author=BOT) is not None
+    assert find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA, author=BOT, instance=INSTANCE) is not None
 
 
 def test_marker_from_a_human_is_not_ours(world: World) -> None:
-    world.fake.add_comment(1, marker(RUN, PATCH_SHA) + "\nspoof", user="mallory")
+    world.fake.add_comment(1, marker(RUN, PATCH_SHA, INSTANCE) + "\nspoof", user="mallory")
     world.propose()
     assert len(world.fake.journal.writes_of("comment")) == 1  # we still posted our own
 
 
 def test_body_without_marker_refused(world: World) -> None:
     with pytest.raises(ValueError, match="marker"):
-        post_once(world.gh, REPO, 1, RUN, PATCH_SHA, "no marker", author=BOT)
+        post_once(world.gh, REPO, 1, RUN, PATCH_SHA, "no marker", author=BOT, instance=INSTANCE)
 
 
 def test_marker_from_another_bot_is_not_ours(world: World) -> None:
-    world.fake.add_comment(1, marker(RUN, PATCH_SHA) + "\nplanted", user="evil-app[bot]")
-    assert find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA, author=BOT) is None
+    world.fake.add_comment(1, marker(RUN, PATCH_SHA, INSTANCE) + "\nplanted", user="evil-app[bot]")
+    assert find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA, author=BOT, instance=INSTANCE) is None
     world.propose()
     assert len(world.fake.journal.writes_of("comment")) == 1  # we posted our own instead of trusting the plant
 
 
 def test_no_bot_login_is_refused(world: World) -> None:
-    body = render(RUN, PATCH_SHA, "")
+    body = render(RUN, PATCH_SHA, "", instance=INSTANCE)
     with pytest.raises(ValueError, match="bot login"):
-        find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA)
+        find_proposal(world.gh, REPO, 1, RUN, PATCH_SHA, instance=INSTANCE)
     with pytest.raises(ValueError, match="bot login"):
-        post_once(world.gh, REPO, 1, RUN, PATCH_SHA, body, author=None)
+        post_once(world.gh, REPO, 1, RUN, PATCH_SHA, body, author=None, instance=INSTANCE)
     assert world.fake.journal.writes_of("comment") == []
 
 

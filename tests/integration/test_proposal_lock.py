@@ -16,6 +16,7 @@ from tests.fakes.wire import API
 pytestmark = pytest.mark.integration
 REPO, RUN, BOT = "acme/widget", "ddra:v1:acme/widget:1:abc", "ddra-app[bot]"
 SHA = "a" * 64
+INSTANCE = "0123456789abcdef"
 
 
 def _url(conn: Conn) -> str:
@@ -32,7 +33,7 @@ def test_two_racing_posters_produce_one_comment(conn: Conn) -> None:
             time.sleep(0.2)  # widen the find-then-post window: without the lock both threads find nothing
         return fake.handle(request)
 
-    body = render(RUN, SHA, "")
+    body = render(RUN, SHA, "", instance=INSTANCE)
     start = threading.Barrier(2)
     ids: list[int] = []
 
@@ -40,7 +41,7 @@ def test_two_racing_posters_produce_one_comment(conn: Conn) -> None:
         gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(slow_reads), base_url=API))
         with psycopg.connect(_url(conn)) as lock_conn:
             start.wait()
-            ids.append(post_once(gh, REPO, 1, RUN, SHA, body, author=BOT, lock_conn=lock_conn))
+            ids.append(post_once(gh, REPO, 1, RUN, SHA, body, author=BOT, instance=INSTANCE, lock_conn=lock_conn))
 
     threads = [threading.Thread(target=poster) for _ in range(2)]
     for t in threads:

@@ -1,5 +1,6 @@
 from ddra.approval.decision import Decision, find_decision
-from tests.unit.approval.conftest import OLD_SHA, PATCH_SHA, REPO, World
+from ddra.approval.proposal import render
+from tests.unit.approval.conftest import BOT, OLD_SHA, PATCH_SHA, REPO, RUN, World
 
 
 def decide(world: World, proposal_id: int) -> Decision:
@@ -103,4 +104,60 @@ def test_the_recheck_drops_an_approval_whose_writer_lost_access(world: World) ->
     world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
     assert _recheck(world, pid).kind == "approved"
     world.fake.set_role("mona", "read")
+    assert _recheck(world, pid).kind == "pending"
+
+
+# Stale approvals (live 2026-12-16). A fresh database gives a new run the same run id, and the same model output the
+# same patch hash. Only a reply posted after THIS run instance's proposal may count.
+OLD_INSTANCE = "0ld0000000000001"
+
+
+def test_an_earlier_runs_proposal_with_the_same_run_id_and_hash_is_not_adopted(world: World) -> None:
+    """ddra-scratch#2: the old proposal (ddra-9's marker, no instance id) and its `/ddra approve` reply were found
+    and counted by a new run on a fresh database, which then pushed. Now the new run posts its own proposal."""
+    old = world.fake.add_comment(1, render(RUN, PATCH_SHA, "d\n"), user=BOT)  # ddra-9's marker, no instance
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    other = world.propose(instance=OLD_INSTANCE)  # an earlier run that did have an instance id
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="alice")
+    world.fake.add_comment(1, "/ddra reject", user="alice")
+    pid = world.propose()
+    assert pid not in (old.id, other)
+    for check in (decide, _recheck):  # the wait and the re-check right before the push
+        decision = check(world, pid)
+        assert decision.kind == "pending", decision
+        assert len(decision.ignored) == 3
+        assert all("before the proposal" in why for why in decision.ignored)
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    assert (decide(world, pid).kind, _recheck(world, pid).kind) == ("approved", "approved")
+
+
+def test_an_earlier_runs_proposal_under_another_run_id_is_not_adopted(world: World) -> None:
+    """ddra-scratch#5: the old proposal came from run `...:g1`; the new run (fresh database) is `...` with no
+    suffix, so the markers differ, it posted a new proposal and the old approval did not count."""
+    world.propose(run=f"{RUN}:g1", instance=OLD_INSTANCE)
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    pid = world.propose()
+    assert len(world.fake.journal.writes_of("comment")) == 2
+    assert decide(world, pid).kind == "pending"
+    assert _recheck(world, pid).kind == "pending"
+
+
+def test_a_crash_and_resume_keeps_an_approval_given_before_the_crash(world: World) -> None:
+    """The same run instance after a crash (same row, same instance id) finds its own proposal again, so an approval
+    given to it before the crash still counts, at the wait and at the re-check."""
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    again = world.propose()  # the post step run again after the crash: found by its marker, not posted twice
+    assert again == pid
+    assert len(world.fake.journal.writes_of("comment")) == 1
+    assert (decide(world, pid).kind, _recheck(world, pid).kind) == ("approved", "approved")
+
+
+def test_an_old_comment_edited_into_an_approval_later_does_not_count(world: World) -> None:
+    """GitHub keeps created_at on an edit: a comment written before this run's proposal and edited into an approve
+    command after it is still older than the proposal."""
+    note = world.fake.add_comment(1, "will look at this later", user="mona")
+    pid = world.propose()
+    world.fake.edit_external_comment(1, note.id, f"/ddra approve {PATCH_SHA[:12]}")
+    assert decide(world, pid).kind == "pending"
     assert _recheck(world, pid).kind == "pending"

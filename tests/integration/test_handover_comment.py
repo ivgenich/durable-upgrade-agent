@@ -56,7 +56,7 @@ def test_it_is_posted_once_with_the_diff(conn: Conn, setup: tuple[FakeGitHub, st
     assert _step(run_id, head) == "CONFIRMED"
     assert _step(run_id, head) == "CONFIRMED"  # a replay: the ledger says done, nothing is written
     [body] = _ours(fake)
-    assert body.startswith(handover.marker(run_id) + "\n")
+    assert body.startswith(handover.marker(run_id, runs.instance_id(conn, run_id)) + "\n")
     assert "-x = 1\n+x = 2" in body
     assert len(fake.journal.writes_of("comment")) == 1
     entry = ledger.get(conn, handover_steps.op_key(run_id))
@@ -79,9 +79,21 @@ def test_a_post_whose_ledger_update_was_lost_is_not_posted_again(
 
 def test_a_marker_from_someone_else_is_not_ours(conn: Conn, setup: tuple[FakeGitHub, str, Path]) -> None:
     fake, run_id, head = setup
-    fake.add_comment(7, handover.marker(run_id) + "\nplanted", user="mallory", repo=REPO)
+    planted = handover.marker(run_id, runs.instance_id(conn, run_id)) + "\nplanted"
+    fake.add_comment(7, planted, user="mallory", repo=REPO)
     assert _step(run_id, head) == "CONFIRMED"
     assert len(fake.journal.writes_of("comment")) == 1  # ours is still posted
+
+
+def test_a_hand_over_an_earlier_run_posted_is_not_ours(conn: Conn, setup: tuple[FakeGitHub, str, Path]) -> None:
+    """A fresh database gives a new run the same run id. A hand-over an earlier run posted under that id (the old
+    marker, or another instance id) is not this run's: this run posts its own."""
+    fake, run_id, head = setup
+    fake.add_comment(7, handover.marker(run_id) + "\nold", user=BOT, repo=REPO)
+    fake.add_comment(7, handover.marker(run_id, "0ld1nstance0") + "\nold", user=BOT, repo=REPO)
+    assert _step(run_id, head) == "CONFIRMED"
+    assert len(fake.journal.writes_of("comment")) == 1  # ours, posted
+    assert fake.repo(REPO).comments[7][-1].body.startswith(handover.marker(run_id, runs.instance_id(conn, run_id)))
 
 
 def test_a_gone_checkout_posts_without_the_diff(conn: Conn, setup: tuple[FakeGitHub, str, Path]) -> None:
