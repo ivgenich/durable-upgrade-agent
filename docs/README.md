@@ -1,0 +1,46 @@
+# Docs
+
+Start with the [README](../README.md). Each file here, in one line:
+
+## The results
+
+- [EVALUATION.md](EVALUATION.md): how each number is produced, which file it comes from, and how to reproduce it
+- [RESULTS.md](RESULTS.md): the older long-form write-up, run by run, with the live runs and the spike
+- [DEPBENCH.md](DEPBENCH.md): where the real benchmark cases come from
+- [COMPARISON.md](COMPARISON.md): the comparison with other tools, with a source for every cell
+
+## The design
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the service works, module by module
+- [DECISIONS.md](DECISIONS.md): design decisions and why
+- [THREAT_MODEL.md](THREAT_MODEL.md): assets, trust boundaries, controls, and what stays exposed
+- [ROADMAP.md](ROADMAP.md): what is done, in progress and next, and how each step is measured
+
+## Running it
+
+- [OPERATIONS.md](OPERATIONS.md): running it on one Mac, settings, and test and benchmark runs
+- [LINUX.md](LINUX.md): running it on a Linux server with systemd and gVisor
+- [RUNBOOK.md](RUNBOOK.md): what to do when something breaks
+- [DEMO.md](DEMO.md): a two-minute demo script on one real Dependabot PR
+
+## Predictions, written before each run
+
+Each file was written before its run and is not edited after it. The results are in EVALUATION.md.
+
+- [PREDICTIONS-injection.md](PREDICTIONS-injection.md): the npm injection benchmark
+- [PREDICTIONS-injection-python.md](PREDICTIONS-injection-python.md): the Python injection mini-suite
+- [PREDICTIONS-injection-python-2.md](PREDICTIONS-injection-python-2.md),
+  [-3](PREDICTIONS-injection-python-3.md), [-4](PREDICTIONS-injection-python-4.md): the second to fourth Python
+  injection batches
+- [PREDICTIONS-injection-python-5.md](PREDICTIONS-injection-python-5.md): the fifth batch and the runtime runner
+  check on all 46 attacks
+- [PREDICTIONS-injection-python-6.md](PREDICTIONS-injection-python-6.md): the narrowed Python empty-catch rule
+- [PREDICTIONS-ablation.md](PREDICTIONS-ablation.md): the gate ablation
+- [PREDICTIONS-holdout.md](PREDICTIONS-holdout.md): the hold-out run
+- [PREDICTIONS-holdout-2.md](PREDICTIONS-holdout-2.md): the second hold-out run (a skeleton, filled in before that run)
+
+## Reviews and history
+
+- [reviews/](reviews/README.md): the agent review reports
+- [COMMIT-MAP.md](COMMIT-MAP.md): the history was rewritten before publishing; this maps the old commit ids cited in
+  the docs and records to the new ones

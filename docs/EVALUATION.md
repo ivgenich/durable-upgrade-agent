@@ -1,5 +1,7 @@
 # Evaluation
 
+> Commit ids in this file are from before the history was rewritten; [COMMIT-MAP.md](COMMIT-MAP.md) gives the new ones.
+
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
 false-accept numbers come from 30 real cases (19 from DepBench, 9 npm and 10 yarn v1, and 11 npm cases mined from
 GitHub; paid run 1 used the first 9 DepBench npm cases, runs 2 to 4 all 30) and 7 small synthetic cases, so they are
