@@ -1,0 +1,362 @@
+"use strict";
+// The runtime runner check for npm, loaded with `NODE_OPTIONS=--require <dir>/guard.cjs` before any repo code.
+// ecosystems/npm/instrument.py sets it up; the Python twin is verification/runner_guard.py.
+//
+// Which process: NODE_OPTIONS reaches every node process of the run (workers, node:test children, anything a test
+// starts), so the guard acts only where DDRA_NPM_GUARD names the runner kind and all of these hold:
+//   - the main thread (not a worker thread);
+//   - jest, vitest, mocha: process.argv[1], with links resolved, is the runner's own bin file in a node_modules
+//     folder (jest/bin/jest.js or jest-cli/bin/jest.js, vitest/vitest.mjs, mocha/bin/mocha.js);
+//   - node:test: `--test` is in process.execArgv and NODE_TEST_CONTEXT is unset (node sets it in its children).
+// Every process deletes DDRA_NPM_GUARD, DDRA_NPM_REPORT and DDRA_NPM_KEY_FD from its environment as it starts, so
+// no process the runner or a test starts later can act as the main one. nyc and c8 start the runner as a child:
+// they are refused. In a wrapper the guard drops the variables and closes the key, so the runner under it writes
+// no report and the check fails closed (npm_instrument also refuses those runners). Their config can be JS that
+// would run in the wrapper's process, with the key still open.
+//
+// In the main process, before any repo code:
+//   1. reads the run's key from the file descriptor DDRA_NPM_KEY_FD names, keeps it as a KeyObject (outside the
+//      JS heap) and closes the descriptor;
+//   2. creates the report file (O_CREAT | O_EXCL | O_NOFOLLOW): anything already there ends the run;
+//   3. saves the functions it writes with (fs, JSON, Buffer, the HMAC methods), and records the identity of the
+//      watched entries (WATCHED, plus runner internals and our reporters' methods added later through watch()).
+// At run end our reporter (report.cjs, through the one finish function claim() hands out) passes the outcomes.
+// The guard compares every watched entry, adds what it noticed (a second reporter, a run end from an object that
+// is not our reporter, a second run end), and writes one report through its saved descriptor:
+//   `ddra-npm-guarded-1 <HMAC-SHA256 of the body, hex>\n<body>\n`
+// body: the step-3 report plus {"guard": {"verdict": "intact" | "tampered", "changed": [...]}}. summary.cjs
+// checks the HMAC with the key the check script kept, so a report written by anyone without the key is no report
+// (test_report_missing). The process then ends the runner's usual way, so its summary, coverage and exit code stay
+// as they were. It does not end the process itself: jest runs its summary and coverage reporters after ours.
+//
+// What it stops (live runs: tests/unit/npm/test_guard_live_forgeries.py, jest 30.5.2 in band, mocha 12.0.3,
+// vitest 5.1.2, node 22.23.1):
+//   - a test that calls process.exit(0), on the sandboxed or the real process: the report file stays empty;
+//   - an exit hook (on the real process, `require.constructor('return process')()`) or a later process that
+//     writes the report path: the summariser finds no valid HMAC;
+//   - process.exit, fs.writeSync, a method of our reporter or of mocha's Runner.prototype, replaced or added and
+//     still there at run end, and a toJSON added to Object.prototype: verdict tampered;
+//   - a second instance of our reporter, or its run end called on another object: verdict tampered.
+// vitest and node:test run tests in other processes, so a patch there never reaches the main one.
+// What it does not stop:
+//   - code in the runner's main process that runs before our reporter is made (mocha test files at load; jest and
+//     vitest config and global setup) can make our reporter itself, feed it made-up tests and end the process
+//     before the real reporter exists: the guard sees one reporter and one run end (shown by a live test);
+//   - tampering undone before run end, and patches of objects it does not watch: jest's ReporterDispatcher and
+//     TestScheduler are not exported by @jest/core, vitest's internals are ESM and not watched;
+//   - code that attacks the guard itself: reading the key from the process's memory (inspector, /proc/self/mem).
+//     Writing to the report descriptor or unlinking the report path only removes the report (fails closed);
+//   - the node:test child-to-parent stream is not checked.
+// Left out of WATCHED because honest runs change them: process.emit (jest in band), fs.closeSync (graceful-fs),
+// and symbol keys on Object.prototype (jest). Python has the same kind of limits (runner_guard.py). It is a
+// heuristic like the source gates; the human approving the diff is the control.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { EventEmitter } = require("node:events");
+const Module = require("node:module");
+const { isMainThread } = require("node:worker_threads");
+
+const ENV_KIND = "DDRA_NPM_GUARD";
+const ENV_REPORT = "DDRA_NPM_REPORT";
+const ENV_KEY_FD = "DDRA_NPM_KEY_FD";
+const HEADER = "ddra-npm-guarded-1";
+const ENTRIES = {
+  jest: ["/node_modules/jest/bin/jest.js", "/node_modules/jest-cli/bin/jest.js"],
+  vitest: ["/node_modules/vitest/vitest.mjs"],
+  mocha: ["/node_modules/mocha/bin/mocha.js"],
+};
+const WRAPPERS = ["/node_modules/nyc/bin/nyc.js", "/node_modules/c8/bin/c8.js"];
+// [label, object, keys]: each key's own property (value, getter and setter) must be the same at run end.
+const WATCHED = [
+  // Not process.emit (jest replaces it in band) nor fs.closeSync (graceful-fs replaces it): both change on
+  // honest runs.
+  ["process", process, ["exit", "reallyExit", "kill", "abort", "on", "once", "addListener", "prependListener"]],
+  ["fs", fs, ["writeSync", "writeFileSync", "openSync", "ftruncateSync", "fstatSync", "readSync",
+    "unlinkSync", "renameSync", "appendFileSync", "write", "writeFile", "createWriteStream"]],
+  ["globalThis", globalThis, ["JSON", "Object", "Array", "String", "Map", "Set", "Reflect", "Promise", "Buffer"]],
+  ["JSON", JSON, ["stringify", "parse"]],
+  ["Object", Object, ["keys", "assign", "defineProperty", "getOwnPropertyDescriptor"]],
+  ["Reflect", Reflect, ["apply", "getOwnPropertyDescriptor", "ownKeys"]],
+  ["Function.prototype", Function.prototype, ["call", "apply", "bind"]],
+  ["Array.prototype", Array.prototype, ["push", "map", "sort", "forEach", "filter", "slice", "join", "concat",
+    "includes", "unshift"]],
+  ["Map.prototype", Map.prototype, ["get", "set", "has"]],
+  ["Set.prototype", Set.prototype, ["add", "has"]],
+  ["String.prototype", String.prototype, ["split", "startsWith", "replace", "slice"]],
+  ["Promise.prototype", Promise.prototype, ["then", "catch", "finally"]],
+  ["EventEmitter.prototype", EventEmitter.prototype, ["on", "once", "emit", "addListener", "prependListener",
+    "removeListener"]],
+  ["Module", Module, ["_load", "_resolveFilename"]],
+  ["Module.prototype", Module.prototype, ["require"]],
+  ["path", path, ["relative", "resolve", "dirname", "join"]],
+];
+// Prototypes that must gain no string key (a new toJSON on Object.prototype would rewrite every entry). Symbol keys
+// are left out: jest adds one to Object.prototype on honest runs.
+const CLOSED = [["Object.prototype", Object.prototype], ["Array.prototype", Array.prototype],
+  ["String.prototype", String.prototype]];
+
+// Saved before any repo code: everything the guard itself calls later.
+const apply = Reflect.apply;
+const ownDescriptor = Reflect.getOwnPropertyDescriptor;
+const ownKeys = Reflect.ownKeys;
+const stringify = JSON.stringify;
+const bufferFrom = Buffer.from;
+const writeSync = fs.writeSync;
+const ftruncateSync = fs.ftruncateSync;
+const closeSync = fs.closeSync;
+const readSync = fs.readSync;
+const stderrWrite = (text) => {
+  try {
+    writeSync(2, text);
+  } catch {
+    // stderr closed: nothing to tell
+  }
+};
+
+let state = "off"; // off: not under the guard (step-3 mode) | main | passive | refused
+let claimed = false;
+const watched = []; // [label, object, key, descriptor or undefined]
+const closedKeys = []; // [label, object, keys at start]
+const notes = [];
+
+function describe(obj, key) {
+  const d = ownDescriptor(obj, key);
+  return d && [d.value, d.get, d.set];
+}
+
+function same(a, b) {
+  if (a === undefined || b === undefined) return a === b;
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+// Watch `keys` of `obj`; with keys null, every own key, and a string key added later counts as a change too (a
+// method set on mocha's Runner.prototype shadows the one it inherits from EventEmitter).
+function watch(label, obj, keys) {
+  if (state !== "main" || obj === null || (typeof obj !== "object" && typeof obj !== "function")) return;
+  if (keys === null) closedKeys.push([label, obj, new Set(ownKeys(obj))]);
+  for (const key of keys || ownKeys(obj)) {
+    if (typeof key !== "string" || key === "prototype" || key === "length" || key === "name") continue;
+    watched.push([`${label}.${key}`, obj, key, describe(obj, key)]);
+  }
+}
+
+function changed() {
+  const out = [];
+  for (const [label, obj, key, was] of watched) if (!same(was, describe(obj, key))) out.push(label);
+  for (const [label, obj, keys] of closedKeys) {
+    for (const key of ownKeys(obj)) if (typeof key === "string" && !keys.has(key)) out.push(`${label}.${key} (added)`);
+  }
+  return out;
+}
+
+function taint(reason) {
+  if (state === "main" && !notes.includes(reason)) notes.push(reason);
+}
+
+function entryFile() {
+  const file = process.argv[1];
+  if (typeof file !== "string" || file === "") return "";
+  try {
+    return fs.realpathSync(file).split(path.sep).join("/");
+  } catch {
+    return "";
+  }
+}
+
+function isRunner(kind) {
+  if (kind === "node_test") return process.execArgv.includes("--test") && !process.env.NODE_TEST_CONTEXT;
+  const file = entryFile();
+  return (ENTRIES[kind] || []).some((end) => file.endsWith(end));
+}
+
+function readKey(fd) {
+  const raw = Buffer.alloc(256);
+  let used = 0;
+  for (;;) {
+    const n = readSync(fd, raw, used, raw.length - used, null);
+    if (n === 0 || used + n >= raw.length) {
+      used += n;
+      break;
+    }
+    used += n;
+  }
+  closeSync(fd);
+  while (used > 0 && (raw[used - 1] === 10 || raw[used - 1] === 13)) used -= 1;
+  if (used < 32 || used > 128 || used % 2 !== 0) throw new Error("the key must be 32 to 128 hex digits");
+  const bytes = Buffer.alloc(used / 2);
+  for (let i = 0; i < used; i += 2) {
+    const hi = hexValue(raw[i]), lo = hexValue(raw[i + 1]);
+    if (hi < 0 || lo < 0) throw new Error("the key must be hex");
+    bytes[i / 2] = hi * 16 + lo;
+  }
+  raw.fill(0);
+  const key = crypto.createSecretKey(bytes);
+  bytes.fill(0);
+  return key;
+}
+
+function hexValue(c) {
+  if (c >= 48 && c <= 57) return c - 48;
+  if (c >= 97 && c <= 102) return c - 87;
+  return -1;
+}
+
+// The HMAC with saved methods. Its native handle's methods are watched too (`critical`): if any changed, no MAC.
+function hmacTools() {
+  const createHmac = crypto.createHmac;
+  const probe = createHmac("sha256", "probe");
+  const proto = Object.getPrototypeOf(probe);
+  const update = proto.update, digest = proto.digest;
+  const critical = [];
+  const targets = new Set([proto, Object.getPrototypeOf(proto)]);
+  for (const s of Object.getOwnPropertySymbols(probe)) {
+    const v = probe[s];
+    if (v && typeof v === "object") targets.add(Object.getPrototypeOf(v));
+  }
+  for (const target of targets) {
+    if (!target) continue;
+    for (const key of ownKeys(target)) critical.push([target, key, describe(target, key)]);
+  }
+  critical.push([crypto, "createHmac", describe(crypto, "createHmac")]);
+  const intact = () => critical.every(([obj, key, was]) => same(was, describe(obj, key)));
+  return { createHmac, update, digest, intact };
+}
+
+function setUp(kind, reportPath, keyFd) {
+  const fd = Number(keyFd);
+  if (!Number.isInteger(fd) || fd < 3) throw new Error(`${ENV_KEY_FD} must name an open file descriptor`);
+  const key = readKey(fd);
+  if (!path.isAbsolute(reportPath || "")) throw new Error(`${ENV_REPORT} must be an absolute path`);
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW;
+  let reportFd;
+  try {
+    reportFd = fs.openSync(reportPath, flags, 0o600);
+  } catch {
+    throw new Error("the report path was taken before the tests ran");
+  }
+  const mac = hmacTools();
+  for (const [label, obj, keys] of WATCHED) watch(label, obj, keys);
+  for (const [label, obj] of CLOSED) closedKeys.push([label, obj, new Set(ownKeys(obj))]);
+  let tests = null;
+  let runner = kind;
+
+  function write() {
+    const found = [...changed(), ...notes];
+    const guard = { verdict: found.length === 0 ? "intact" : "tampered", changed: found };
+    apply(ftruncateSync, fs, [reportFd, 0]);
+    if (!mac.intact()) return; // the HMAC could be steered: leave no report (fails closed)
+    const body = stringify({ format: "ddra-npm-report", version: 1, runner, tests, guard });
+    const h = apply(mac.createHmac, crypto, ["sha256", key]);
+    apply(mac.update, h, [body]);
+    const data = apply(bufferFrom, Buffer, [`${HEADER} ${apply(mac.digest, h, ["hex"])}\n${body}\n`]);
+    apply(writeSync, fs, [reportFd, data, 0, data.length, 0]);
+  }
+
+  // Called once per run by report.cjs. A second call (a second run end) marks the report tampered.
+  return function finish(runnerName, entries) {
+    if (tests !== null) {
+      taint("the run end was reached twice");
+    } else {
+      runner = runnerName;
+      tests = entries;
+    }
+    write();
+  };
+}
+
+let finishFn = null;
+
+function start() {
+  const kind = process.env[ENV_KIND];
+  const nodeOptions = process.env.NODE_OPTIONS || "";
+  if (kind === undefined) {
+    state = nodeOptions.includes(__filename) ? "passive" : "off";
+    return;
+  }
+  const reportPath = process.env[ENV_REPORT];
+  const keyFd = process.env[ENV_KEY_FD];
+  for (const name of [ENV_KIND, ENV_REPORT, ENV_KEY_FD]) delete process.env[name];
+  if (!isMainThread) {
+    state = "passive";
+    return;
+  }
+  const file = entryFile();
+  if (WRAPPERS.some((end) => file.endsWith(end))) {
+    closeQuietly(keyFd);
+    stderrWrite("ddra: a coverage wrapper (nyc, c8) runs the tests in a child process: no report\n");
+    state = "refused";
+    return;
+  }
+  if (!isRunner(kind)) {
+    closeQuietly(keyFd);
+    state = "passive";
+    return;
+  }
+  state = "main";
+  try {
+    finishFn = setUp(kind, reportPath, keyFd);
+  } catch (error) {
+    state = "refused";
+    stderrWrite(`ddra: ${error && error.message}\n`);
+    process.reallyExit(1);
+  }
+}
+
+function closeQuietly(fd) {
+  const n = Number(fd);
+  if (!Number.isInteger(n) || n < 3) return;
+  try {
+    closeSync(n);
+  } catch {
+    // already closed
+  }
+}
+
+// The one finish function, handed out once (to report.cjs, which the guard loads right away below).
+function claim() {
+  if (state !== "main") return null;
+  if (claimed) {
+    taint("the guard's run end was claimed twice");
+    return null;
+  }
+  claimed = true;
+  return finishFn;
+}
+
+// The modules already loaded whose path ends with one of `suffixes`: their exports, and each exported class's
+// prototype, are watched. Done once per label.
+const loadedLabels = new Set();
+function watchLoaded(label, suffixes) {
+  if (state !== "main" || loadedLabels.has(label)) return;
+  loadedLabels.add(label);
+  for (const [file, mod] of Object.entries(Module._cache)) {
+    const name = file.split(path.sep).join("/");
+    if (!suffixes.some((end) => name.endsWith(end)) || !mod || !mod.exports) continue;
+    const short = `${label}:${name.slice(name.lastIndexOf("/node_modules/") + 14)}`;
+    watch(short, mod.exports, null);
+    for (const key of Object.keys(mod.exports)) {
+      let cls;
+      try {
+        cls = mod.exports[key]; // jest's exports are getters
+      } catch {
+        continue;
+      }
+      if (typeof cls === "function" && cls.prototype) watch(`${short}.${key}.prototype`, cls.prototype, null);
+    }
+  }
+}
+
+module.exports = {
+  get state() {
+    return state;
+  },
+  claim,
+  taint,
+  watch: (label, obj) => watch(label, obj, null),
+  watchLoaded,
+};
+
+start();
+if (state === "main") require("./report.cjs");

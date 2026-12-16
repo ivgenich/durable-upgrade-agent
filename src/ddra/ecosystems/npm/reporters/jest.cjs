@@ -4,8 +4,11 @@
 // by their location. Rows of one `test.each` call (or one loop) share a location; rows that also share a title
 // cannot be told apart, so they are folded into one entry with the worst state.
 const path = require("node:path");
-const { relative, runnerMade, test, worst, write } = require("./report.cjs");
+const guard = require("./guard.cjs");
+const { register, relative, runnerMade, test, worst, write } = require("./report.cjs");
 
+const JEST_MODULES = ["/@jest/core/build/index.js", "/@jest/reporters/build/index.js",
+  "/@jest/test-result/build/index.js", "/jest-runner/build/index.js"];
 const STATES = { passed: "passed", failed: "failed", pending: "skipped", skipped: "skipped", todo: "skipped",
   disabled: "skipped" };
 
@@ -27,6 +30,9 @@ function declared(a, b) {
 class DdraJestReporter {
   constructor() {
     this.tests = [];
+    register(this);
+    // jest loaded these before it made its reporters; their exports and classes are watched from here on.
+    guard.watchLoaded("jest", JEST_MODULES);
   }
 
   onTestResult(run, result) {
@@ -53,7 +59,7 @@ class DdraJestReporter {
   }
 
   onRunComplete() {
-    write("jest", this.tests);
+    write("jest", this.tests, this);
   }
 
   getLastError() {
@@ -61,4 +67,5 @@ class DdraJestReporter {
   }
 }
 
+guard.watch("reporter.jest", DdraJestReporter.prototype);
 module.exports = DdraJestReporter;

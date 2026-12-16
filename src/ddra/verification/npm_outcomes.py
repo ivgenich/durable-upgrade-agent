@@ -1,8 +1,8 @@
 """Per-test outcomes for npm: the one switch, and what the detected Runner gives while it is off.
 
-The reporters exist (ecosystems/npm/reporters, attached by ecosystems.npm.reporter_argv, read by
-verification.npm_report, compared by verification.npm_compare) but nothing runs them yet. The guard and
-summariser and the sandbox wiring come later (docs: npm-outcomes-design.md, section 8, steps 4 and 5).
+The reporters, the guard and the summariser exist (ecosystems/npm/reporters, attached by
+ecosystems.npm.instrument, read by verification.npm_marker and npm_report, compared by verification.npm_compare)
+but nothing runs them yet. The sandbox wiring comes later (docs: npm-outcomes-design.md, section 8, step 5).
 Until then NPM_PER_TEST_ENABLED is False, and:
 - `outcomes.status` is None for every npm run, whatever its Runner (no per-test check, as before);
 - `outcomes.reported` is False, so the verdict and the bench need no npm report;
@@ -35,4 +35,4 @@ def instrument(test_cmd: str, npm_runner: Runner | None) -> str:
     """The command the check runs. Unchanged while the switch is off, and for a script runner."""
     if runner(npm_runner) is None:
         return test_cmd
-    raise NotImplementedError("the npm reporters and guard are not built yet (npm-outcomes-design.md, steps 3-5)")
+    raise NotImplementedError("the npm check is not wired into the sandbox yet (npm-outcomes-design.md, step 5)")

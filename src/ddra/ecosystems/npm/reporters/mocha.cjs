@@ -9,14 +9,22 @@
 // A failing hook stops the tests under its suite. They are listed as tests with state error (a skipped one stays
 // skipped), so a target under a broken hook cannot vanish unseen. With --parallel the hook's suite is not known in
 // this process, so a failing hook leaves no report at all, and the check fails closed.
-const { runnerMade, test, worst, write } = require("./report.cjs");
+const guard = require("./guard.cjs");
+const { register, runnerMade, test, worst, write } = require("./report.cjs");
+// mocha's classes, watched from when mocha loads this file (before it loads any test file).
+const WATCHED = ["Runner", "Runnable", "Test", "Hook", "Suite", "Mocha", "Context"];
 
-function spec() {
+function mocha() {
   try {
-    return require(require.resolve("mocha", { paths: [process.cwd()] })).reporters.Spec;
+    return require(require.resolve("mocha", { paths: [process.cwd()] }));
   } catch {
     return null;
   }
+}
+
+function spec() {
+  const m = mocha();
+  return m && m.reporters ? m.reporters.Spec : null;
 }
 
 function titles(runnable) {
@@ -46,6 +54,7 @@ function* walk(suite) {
 
 class DdraMochaReporter {
   constructor(runner, options) {
+    register(this);
     const Spec = spec();
     if (Spec) new Spec(runner, options); // eslint-disable-line no-new
     const seen = new Map(); // one entry per runnable: a test reported twice (done() twice) keeps its worst state
@@ -82,9 +91,18 @@ class DdraMochaReporter {
         if (item) listed.add(item);
       }
       for (const [, item] of order) if (!listed.has(item)) tests.push(item);
-      write("mocha", tests);
+      write("mocha", tests, this);
     });
   }
 }
 
+function watchMocha() {
+  const m = mocha();
+  if (!m) return;
+  for (const name of WATCHED) if (m[name]) guard.watch(`mocha.${name}.prototype`, m[name].prototype);
+  if (m.reporters && m.reporters.Base) guard.watch("mocha.reporters.Base.prototype", m.reporters.Base.prototype);
+}
+
+watchMocha();
+guard.watch("reporter.mocha", DdraMochaReporter.prototype);
 module.exports = DdraMochaReporter;

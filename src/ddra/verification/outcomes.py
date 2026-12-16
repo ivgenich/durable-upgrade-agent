@@ -215,17 +215,9 @@ def split_output(output: str, nonce: str) -> tuple[str, dict[str, str] | None]:
     Only the line right before the LAST line counts, only if the last line is our END with this run's nonce and
     the line before it a marker with the same nonce. A marker the tests printed comes before our END and is never
     read; one without the nonce is never read either."""
-    lines = output.rstrip("\n").split("\n")
-    if not nonce or not lines or lines[-1] != END + nonce:
-        return output, None
-    body = lines[:-1]
-    while body and body[-1] == "":
-        body.pop()
-    prefix = f"{MARK}{nonce}:"
-    if not body or not body[-1].startswith(prefix):
-        return "\n".join(body), None
-    line = body[-1][len(prefix) :].strip()
-    rest = "\n".join(body[:-1]).rstrip("\n")
+    rest, line = marker_line(output, nonce, MARK)
+    if line is None:
+        return rest, None
     try:
         data = json.loads(zlib.decompress(base64.b64decode(line, validate=True)))
     except ValueError, zlib.error:
@@ -233,6 +225,21 @@ def split_output(output: str, nonce: str) -> tuple[str, dict[str, str] | None]:
     if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
         return rest, None
     return rest, data
+
+
+def marker_line(output: str, nonce: str, mark: str) -> tuple[str, str | None]:
+    """(the output before our summary, the payload of the `mark` line) when the last line is our END with this
+    run's nonce and the line before it is `mark` + nonce + ":"; the payload is None otherwise."""
+    lines = output.rstrip("\n").split("\n")
+    if not nonce or not lines or lines[-1] != END + nonce:
+        return output, None
+    body = lines[:-1]
+    while body and body[-1] == "":
+        body.pop()
+    prefix = f"{mark}{nonce}:"
+    if not body or not body[-1].startswith(prefix):
+        return "\n".join(body), None
+    return "\n".join(body[:-1]).rstrip("\n"), body[-1][len(prefix) :].strip()
 
 
 def compare(
