@@ -21,7 +21,7 @@ wrong Runner would let a script run something we did not expect, so every part i
 - scripts: no `pretest` or `posttest` (npm would run it too);
 - shell syntax: only what shell_words accepts (no `&&`, `;`, `|`, `$`, globs, redirections).
 
-TODO(step 2): give the per-test status only when base has runnable tests (a base with zero tests proves nothing).
+Whether a run with a Runner counts as checked also needs a base run with a passing test (outcomes.after_base).
 """
 
 import json

@@ -29,9 +29,11 @@ import base64
 import json
 import shlex
 import zlib
+from collections.abc import Mapping
 from typing import Literal
 
-from ddra.verification import runner_guard
+from ddra.verification import npm_outcomes, runner_guard
+from ddra.verification.npm_outcomes import Runner as NpmRunner
 
 REPORT_DIR = runner_guard.REPORT_DIR
 MARK = "DDRA-OUTCOMES:"
@@ -126,16 +128,48 @@ SCRIPT_RUNNER_NOTICE = (
 )
 
 
-def status(test_cmd: str, ecosystem: str) -> str | None:
-    """What the run records as `test_outcomes`: per-test outcomes checked, or not available because the command is
-    the repo's own script. None for npm, which has no per-test check."""
+NO_BASE_TESTS = "not_available_no_base_tests"
+NO_BASE_TESTS_NOTICE = (
+    "No test passed on the base branch, so there was no test result to compare: ddra checked only the exit code "
+    "and its source checks."
+)
+
+
+def status(test_cmd: str, ecosystem: str, npm_runner: NpmRunner | None = None) -> str | None:
+    """What the run records as `test_outcomes` on VERIFYING: per-test outcomes checked, or not available because the
+    command is the repo's own script. For npm it comes from the Runner detected on the base tree (`npm_runner`), and
+    is None (no per-test check) while verification.npm_outcomes is switched off."""
     if ecosystem == "npm":
-        return None
+        if not npm_outcomes.NPM_PER_TEST_ENABLED:
+            return None
+        return CHECKED if npm_outcomes.runner(npm_runner) is not None else SCRIPT_RUNNER
     return CHECKED if runner(test_cmd) is not None else SCRIPT_RUNNER
 
 
+def reported(test_cmd: str, ecosystem: str | None = None, npm_runner: NpmRunner | None = None) -> bool:
+    """Whether the run's checks carry a report of ours, so the verdict needs the three reports to agree."""
+    if ecosystem == "npm":
+        return npm_outcomes.runner(npm_runner) is not None
+    return runner(test_cmd) is not None
+
+
+def after_base(checked: str | None, base: Mapping[str, str] | None) -> str | None:
+    """The status the push route uses, from the recorded base check: CHECKED stays CHECKED only when at least one
+    test passed on base. A base with no passing test (a filter that matches nothing, every test skipped, a hook
+    that turns pytest's "no tests" exit 5 into 0) gives `compare` nothing to protect: its comparison is clean with
+    nothing checked, so such a run is NO_BASE_TESTS and `auto` takes the approval route (workflows/push_route.py).
+
+    Replay: it reads only the base check's recorded output and adds no step, so the step order is the same for
+    every run. A run that recorded its policy step replays that route; one that had not yet reached it gets the
+    route from this rule. Neither diverges, so this needs no APPLICATION_VERSION bump."""
+    if checked != CHECKED or base is None:  # no base report: `compare` blocks it (test_report_missing)
+        return checked
+    return CHECKED if any(o == PASSED for t, o in base.items() if t != RUNNER_KEY) else NO_BASE_TESTS
+
+
 def runner(test_cmd: str) -> Runner | None:
-    """`pytest` / `unittest` when the command is `python[3] [-B] -m pytest|unittest ...`, else None (no report)."""
+    """`pytest` / `unittest` when the command is `python[3] [-B] -m pytest|unittest ...`, else None (no report).
+    Python only; npm: verification.npm_outcomes.runner."""
     try:
         argv = shlex.split(test_cmd)
     except ValueError:
@@ -152,7 +186,8 @@ def runner(test_cmd: str) -> Runner | None:
 
 def instrument(test_cmd: str) -> str:
     """The shell command that runs the tests under our guard with a reporter of ours (its exit code is the
-    tests'); the check script then runs summary_command(). Unchanged for a command with no reporter."""
+    tests'); the check script then runs summary_command(). Unchanged for a command with no reporter. Python only
+    (npm: verification.npm_outcomes.instrument)."""
     kind = runner(test_cmd)
     if kind is None:
         return test_cmd
