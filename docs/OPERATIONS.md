@@ -119,8 +119,10 @@ handled later. New bump PRs opened meanwhile are started too, within the age lim
 In webhook mode, set `DDRA_REPOS` too. The service then runs the same poller over those repos at start and every
 `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off, any other value must be at least 60), so a lost
 `opened` or `synchronize` delivery still starts its run. A head delivered both ways starts one run. Without
-`DDRA_REPOS` there is no catch-up, and the start-up log says so. Tested on the fake GitHub only; unproven against a
-real lost webhook.
+`DDRA_REPOS` there is no catch-up, and the start-up log says so. Against the real App (16 Dec 2026,
+[`results/live/webhook-catchup-2026-12-16.json`](../results/live/webhook-catchup-2026-12-16.json)) a lost comment
+on a PR with a run in flight was caught up by the next pass; a lost `opened` or `synchronize` is tested on the fake
+GitHub only.
 
 ## Poll mode, in detail
 
@@ -331,8 +333,9 @@ uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a re
 
 GitHub does not send a failed delivery again on its own. With `DDRA_REPOS` set, the webhook service also lists
 the open PRs of those repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
-so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. Tested on the
-fake GitHub only; unproven against a real lost webhook.
+so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. A lost
+comment was caught up live (see "Catch-up after sleep"); a lost run-starting delivery is tested on the fake GitHub
+only.
 
 Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
 `DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; `auto` is turned off for
