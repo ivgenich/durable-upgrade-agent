@@ -40,7 +40,7 @@ def test_approve_first_proposes_with_the_warning(proposed: list[tuple[Any, ...]]
 
 
 def test_auto_still_blocks_on_it(monkeypatch: pytest.MonkeyPatch, proposed: list[tuple[Any, ...]]) -> None:
-    monkeypatch.setattr(s, "policy_step", lambda: "auto")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "auto")
     monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
     result = _run()
     assert (result["state"], result["reason"]) == ("NEEDS_HUMAN", "expected_value_changed")
@@ -191,7 +191,7 @@ def test_an_untouched_importer_is_a_warning_under_approve_first(
     assert _run()["reason"] == "approval_timeout"
     [post] = [c for c in proposed if c[0] == "proposal"]
     assert post[-1] == where
-    monkeypatch.setattr(s, "policy_step", lambda: "auto")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "auto")
     monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
     assert _run()["reason"] == "untouched_importer"
 

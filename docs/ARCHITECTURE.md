@@ -82,9 +82,12 @@ Terms used below:
    SUPERSEDED   (head moved; a new run starts for the new head)     CANCELLED  (PR closed)
 ```
 
-With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING. The policy is one setting for the
-whole service, not per repo. It is read once per run through a step (`policy_step`), so a config change during a
-crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
+With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING, but only when its tests are checked
+one by one (`test_outcomes` is `per_test`: Python with pytest or unittest). A run without that check (npm and yarn,
+or a Python repo that runs its own test script) takes the `approve_first` route instead, with a notice in the
+proposal and `policy_route` in the audit row (`src/ddra/workflows/push_route.py`). The policy is one setting for the
+whole service, not per repo. The route is decided once per run through a step (`policy_step`), so a config change
+during a crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
 REPAIRING. Multi-round repair is not built (future work).
 
@@ -262,7 +265,8 @@ line stay whole.
 `expected_value_changed` and `untouched_importer` do not stop the run: each kind becomes a GitHub alert above the
 patch hash, naming each file (at most 10) and its lines. The text is ours; only the path and line numbers come from
 the repo. The warning is not part of the hash, which covers the patch only, and it is computed from that same
-patch. Every other finding blocks (`NEEDS_HUMAN`), and under `auto` all findings block. A new reason code blocks
+patch. Every other finding blocks (`NEEDS_HUMAN`), and under `auto` all findings block, for the runs `auto`
+applies to; a run without a per-test outcome check takes the `approve_first` route, warnings included. A new reason code blocks
 unless it is added to the table (`tests/unit/test_warning_routes.py`).
 
 **At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates observed in 60 kills). The comment's first line is a marker,
@@ -437,7 +441,8 @@ settle read for "no checks", the auto-merge read in the waits, the outcome edit 
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
 and the runner check's verdict in recorded check outputs, merged with everything in ddra-6; ddra-8: the hand-over
 comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal and
-every other finding blocks, under `auto` all block; a PR closed or moved during the repair gets no proposal; a
+every other finding blocks, under `auto` all block (later within ddra-9: `auto` applies only to runs with a per-test
+outcome check); a PR closed or moved during the repair gets no proposal; a
 `database_unavailable` ending; the fork and bot-author check again when a run loads the PR; an `intent_step` before
 each paid call; the approval read again right before the push; the publisher's activity-log check on a retry). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old

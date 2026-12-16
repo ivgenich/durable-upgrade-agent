@@ -23,6 +23,7 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Ablation study: each gate switched off on committed records, pre-registered, per-kind tables with denominators | `docs/EVALUATION.md` "Ablation", `results/ablation/`, `uv run ddra-bench ablate` |
 | Pre-release review fixes (Dec 2026): output cap, wider skip and exit rules, unclear GitHub answers reconciled, database outages waited out, the importer rule narrowed, `expected_value_changed`; today's gates re-checked on the same patches (in-sample) | `docs/reviews/`, `docs/EVALUATION.md` "After the review", `results/ablation/today-gates.json` |
 | Workflow version ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal; fork and non-bot PRs refused at load; no proposal for a PR closed or moved during the repair; call intents before each paid call; the approval read again before the push; the activity-log check on a publish retry; webhook catch-up poll | `src/ddra/verification/warnings.py`, `src/ddra/storage/call_intents.py`, `src/ddra/publish/publisher.py`, `src/ddra/app/main.py` |
+| `auto` applies only to runs with a per-test outcome check: npm and yarn runs (and Python repos that run their own test script) still wait for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_push_route.py` |
 
 ## In progress
 
@@ -30,16 +31,42 @@ Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablati
 
 ## Next
 
-### 0. Held-out cases for the changed gates
+The order: the npm outcome check, then evidence that can carry a rate (items 0 to 0c). They matter even with a
+single operator. The two "only if others will run it" items under "Later" are worth their cost only if the service
+is offered to others.
+
+### 0. Per-test outcome check for npm (next release)
+The biggest safety gap. Python compares each test's result on base, head and head + patch, so a skipped or weakened
+test is caught however it is spelled. npm has only text rules, and the reviews kept finding spellings that get past
+them.
+- Read per-test results from the runner's own report (jest and vitest JSON, mocha and node:test reporters) and
+  compare base, head and patched the way the Python path does (`src/ddra/verification/outcomes.py`).
+- Rule: a test that existed and ran before must still exist and run after, unless the patch is explicitly flagged
+  for it.
+- The text rules stay, as warnings; they stop being the only guard.
+- When it lands, `auto` applies to npm runs with no further change (`push_route.py` keys on the per-test check).
+- Measured on a new hold-out set registered before any run: the 5 hold-out cases of run 1 were measured against
+  the old gates.
+
+### 0a. Held-out cases for the changed gates
 The narrowed importer rule and `expected_value_changed` were written after seeing the cases they are measured on,
 so the "today" numbers are in-sample. A paid run on real cases these rules have not seen, with predictions
 committed first, is the test. Hold-out run 1 (5 cases, Dec 2026) did not test it: only 1 of its cases has hidden
 tests, and that one is a silent break ([EVALUATION.md](EVALUATION.md#hold-out-run-1-against-the-predictions)). Next:
 hold-out cases whose human fix changed tests, so a wrong patch can be seen.
+- A case counts only if its hidden test set is non-empty; cases without one stay labelled apart (as the 13 are now).
+- Hold-out cases are never used to tune a gate, so the "now" figures are not in-sample.
+- More real cases with hidden tests, so a rate can be stated beyond the 17 gradeable cases and one model.
 
 ### 0b. Checks still to run live
 Confirm against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
 catch-up after a lost delivery. All three are tested on the fake GitHub only.
+- Every crash and approval test so far ran against the fake GitHub. A small scripted run against a scratch repo
+  covers the findings that depend on real API behaviour.
+
+### 0c. Kill matrix nightly in the public repo
+Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures
+stay current with the code.
 
 ### 1. Verification evidence card (about 1–2 days)
 Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.
@@ -60,6 +87,17 @@ Derive extra edge inputs for the changed dependency behaviour and run them again
   expected number for this project.
 
 ## Later (one at a time, each assessed separately)
+
+- **Safe for more than one operator** (only if others will run it). Per-repository settings: push policy, budget,
+  and an allowlist that also applies in webhook mode. Per-installation isolation: separate budgets and credentials,
+  so one repo cannot spend another's cap. A cap that is read on replay, so a crash loop cannot keep paying for the
+  same call. A second approver account in testing, including a non-writer and a reviewer who is not the owner.
+- **Runs somewhere other than one Mac** (only if others will run it). A service image and a compose file that start
+  the service, Postgres and the egress proxy together. A health endpoint and metrics, so the alert does not depend
+  on launchd or on the database being up. Schema migrations as versioned steps, not SQL applied at start-up.
+  Pruning of the DBOS and audit tables. Two-instance behaviour tested, or a hard refusal to start a second
+  instance. A smaller blast radius: the service holds the Docker socket on the same host as the App key; a sandbox
+  on a separate host or a rootless runtime removes that.
 
 - **Dependency risk gate.** Deterministic policy before repair (ALLOW, REQUIRE_HUMAN_REVIEW, BLOCK): advisories
   and malware reports, new or changed lifecycle scripts, very recent releases, publisher changes where verifiable,

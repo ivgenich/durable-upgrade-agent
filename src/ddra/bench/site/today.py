@@ -1,7 +1,7 @@
 """Today's static gates on the same stored patches, read from `results/ablation/today-gates.json`
 (`ddra-bench ablate --mode today`, bench.ablation.today). In-sample: the gates were changed after seeing these cases.
-`today` counts every finding as a block (as under `auto`); `approve_first` follows the default policy, where the
-warn-route findings go to the approver as a warning instead.
+`today` counts every finding as a block (every finding stops the run); `approve_first` follows the default policy,
+where the warn-route findings go to the approver as a warning instead.
 """
 
 from dataclasses import dataclass

@@ -13,7 +13,7 @@ from ddra.publish import ledger
 from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
-from ddra.workflows import run_endings, runtime
+from ddra.workflows import push_route, run_endings, runtime
 from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
@@ -31,9 +31,10 @@ def now_step() -> float:
 
 @DBOS.step()
 @traced
-def policy_step() -> str:
-    """Recorded once, so a config change between a crash and the restart cannot change a run's path."""
-    return runtime.current().push_policy
+def policy_step(test_outcomes: str | None = None) -> str:
+    """The run's push route, recorded once, so a config change between a crash and the restart cannot change a
+    run's path. `auto` without a per-test outcome check records `approve_first` (workflows/push_route.py)."""
+    return push_route.decide(runtime.current().push_policy, test_outcomes)
 
 
 @DBOS.step()

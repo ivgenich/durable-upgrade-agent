@@ -36,7 +36,7 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Any, ..
     monkeypatch.setattr(DBOS, "sleep", lambda secs: log.append(("sleep", secs)))
     monkeypatch.setattr(s, "load_pr_step", lambda run_id: PR)
     monkeypatch.setattr(s, "checkout_step", lambda repo, sha, dest: dest)
-    monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
     monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: {"head": "h1", "state": "open", "conflict": False})
     monkeypatch.setattr(s, "needs_work_folders", lambda run_id: False)
     monkeypatch.setattr(s, "preflight_step", lambda *a: PRE)
@@ -141,7 +141,7 @@ def test_a_posted_proposal_is_edited_not_handed_over(
     monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]
 ) -> None:
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
-    monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
     monkeypatch.setattr(s, "post_proposal_step", lambda *a: 41)
     monkeypatch.setattr(wf, "wait_for", lambda *a, **k: None)  # approval_timeout
     result = _run()
@@ -155,7 +155,7 @@ def test_an_ending_after_the_push_started_posts_nothing(
 ) -> None:
     """Policy `auto` posts no proposal; once the push started, a "not pushed" comment could be false."""
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
-    monkeypatch.setattr(s, "policy_step", lambda: "auto")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "auto")
     monkeypatch.setattr(s, "pr_head_step", lambda repo, pr: {"head": "h1", "state": "open", "conflict": False})
     monkeypatch.setattr(s, "publish_step", lambda *a: {"status": "UNKNOWN", "sha": None, "reason": "x"})
     monkeypatch.setattr(s, "now_step", lambda: 0.0 if not calls or calls[-1][0] != "sleep" else 1e9)
