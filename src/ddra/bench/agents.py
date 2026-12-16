@@ -14,9 +14,9 @@ import anthropic
 from ddra.agent import loop
 from ddra.agent.anthropic_provider import AnthropicProvider
 from ddra.agent.budget import FIXED_CALL_USD, Budget
-from ddra.agent.pricing import PriceTable
+from ddra.agent.pricing import SCRIPTED_MODELS, PriceTable
 from ddra.agent.prompt import task_message
-from ddra.agent.provider import Turn, Usage
+from ddra.agent.provider import Provider, Turn, Usage
 from ddra.bench.cases import Case
 from ddra.core.path_policy import PolicyError
 from ddra.ecosystems import dispatch
@@ -53,14 +53,20 @@ def real(
     run_check: Callable[[], CheckResult],
     failure: str,
     *,
-    client: anthropic.Anthropic,
+    client: anthropic.Anthropic | None,
     model: str,
     effort: str,
     prices: PriceTable,
     max_usd: float,
     run_round: Callable[..., loop.LoopResult] = loop.run_round,
+    provider: Provider | None = None,
 ) -> AgentReport:
-    provider = AnthropicProvider(client, model=model, effort=effort)
+    """The agent loop on `client` (Anthropic), or on `provider` when one is given (MockProvider: a $0 dry run)."""
+    if provider is None:
+        if client is None:
+            raise ValueError("need a client or a provider")
+        provider = AnthropicProvider(client, model=model, effort=effort)
+    requested = None if model in SCRIPTED_MODELS else model  # a scripted model has no price row and costs $0
     system, tools = dispatch.agent_text(tree.ecosystem)  # npm: SYSTEM and TOOLS, as before
     totals = {"in": 0, "out": 0, "cr": 0, "cw": 0}
 
@@ -86,7 +92,7 @@ def real(
         call_model=call_model,
         run_check=run_check,
         budget=budget,
-        cost_of=lambda t: prices.turn_cost(t, requested=model),
+        cost_of=lambda t: prices.turn_cost(t, requested=requested),
     )
     return AgentReport(
         outcome=result.outcome,

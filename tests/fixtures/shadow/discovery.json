@@ -1,0 +1,444 @@
+{
+ "_note": "Made-up GitHub answers in the shapes discovery reads (GraphQL search, check states, REST).",
+ "rest": {
+  "repos/example/good/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs?per_page=100": {
+   "check_runs": [
+    {
+     "conclusion": "failure",
+     "name": "test (20)"
+    },
+    {
+     "conclusion": "success",
+     "name": "lint"
+    }
+   ]
+  },
+  "repos/example/good/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/check-runs?per_page=100": {
+   "check_runs": [
+    {
+     "conclusion": "failure",
+     "name": "test (20)"
+    },
+    {
+     "conclusion": "success",
+     "name": "lint"
+    }
+   ]
+  },
+  "repos/example/good/compare/0000000000000000000000000000000000000000...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+   "files": [
+    {
+     "filename": "package.json",
+     "patch": "@@ -1 +1 @@\n-    \"ky\": \"^1.2.0\"\n+    \"ky\": \"^2.0.0\"",
+     "status": "modified"
+    },
+    {
+     "filename": "package-lock.json",
+     "patch": "@@",
+     "status": "modified"
+    }
+   ]
+  },
+  "repos/example/good/compare/0000000000000000000000000000000000000000...bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+   "files": [
+    {
+     "filename": "package.json",
+     "patch": "@@ -1 +1 @@\n-    \"got\": \"^13.0.0\"\n+    \"got\": \"^14.0.0\"",
+     "status": "modified"
+    },
+    {
+     "filename": "package-lock.json",
+     "patch": "@@",
+     "status": "modified"
+    }
+   ]
+  },
+  "repos/example/good/contents/.nvmrc?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+   "content": "MjAK",
+   "encoding": "base64"
+  },
+  "repos/example/good/contents/.nvmrc?ref=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+   "content": "MjAK",
+   "encoding": "base64"
+  },
+  "repos/example/good/contents/package.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+   "content": "eyJuYW1lIjogIngiLCAic2NyaXB0cyI6IHsidGVzdCI6ICJ2aXRlc3QgcnVuIn0sICJkZXBlbmRlbmNpZXMiOiB7Imt5IjogIl4yLjAuMCIsICJnb3QiOiAiXjE0LjAuMCJ9fQ==",
+   "encoding": "base64"
+  },
+  "repos/example/good/contents/package.json?ref=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+   "content": "eyJuYW1lIjogIngiLCAic2NyaXB0cyI6IHsidGVzdCI6ICJ2aXRlc3QgcnVuIn0sICJkZXBlbmRlbmNpZXMiOiB7Imt5IjogIl4yLjAuMCIsICJnb3QiOiAiXjE0LjAuMCJ9fQ==",
+   "encoding": "base64"
+  },
+  "repos/example/lint/commits/2222222222222222222222222222222222222222/check-runs?per_page=100": {
+   "check_runs": [
+    {
+     "conclusion": "failure",
+     "name": "lint"
+    }
+   ]
+  },
+  "repos/example/lint/compare/0000000000000000000000000000000000000000...2222222222222222222222222222222222222222": {
+   "files": [
+    {
+     "filename": "package.json",
+     "patch": "@@ -1 +1 @@\n-    \"ky\": \"^1.2.0\"\n+    \"ky\": \"^2.0.0\"",
+     "status": "modified"
+    },
+    {
+     "filename": "package-lock.json",
+     "patch": "@@",
+     "status": "modified"
+    }
+   ]
+  },
+  "repos/example/lint/contents/.nvmrc?ref=2222222222222222222222222222222222222222": {
+   "content": "MjAK",
+   "encoding": "base64"
+  },
+  "repos/example/lint/contents/package.json?ref=2222222222222222222222222222222222222222": {
+   "content": "eyJuYW1lIjogIngiLCAic2NyaXB0cyI6IHsidGVzdCI6ICJ2aXRlc3QgcnVuIn0sICJkZXBlbmRlbmNpZXMiOiB7Imt5IjogIl4yLjAuMCIsICJnb3QiOiAiXjE0LjAuMCJ9fQ==",
+   "encoding": "base64"
+  }
+ },
+ "search": [
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 5,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/good",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump ky from 1.2.0 to 2.0.0",
+   "url": "https://github.com/example/good/pull/5"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 6,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/good",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump got from 13.0.0 to 14.0.0",
+   "url": "https://github.com/example/good/pull/6"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "cccccccccccccccccccccccccccccccccccccccc",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "alice"
+        }
+       },
+       "oid": "dddddddddddddddddddddddddddddddddddddddd",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "cccccccccccccccccccccccccccccccccccccccc"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 2
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 2,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/human",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump ky from 1.2.0 to 2.0.0",
+   "url": "https://github.com/example/human/pull/2"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 1,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/grouped",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump the npm group with 3 updates",
+   "url": "https://github.com/example/grouped/pull/1"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "ffffffffffffffffffffffffffffffffffffffff",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 1,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "GPL-3.0"
+    },
+    "nameWithOwner": "example/gpl",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump ky from 1.2.0 to 2.0.0",
+   "url": "https://github.com/example/gpl/pull/1"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "1111111111111111111111111111111111111111",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 1,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/green",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump ky from 1.2.0 to 2.0.0",
+   "url": "https://github.com/example/green/pull/1"
+  },
+  {
+   "author": {
+    "login": "dependabot"
+   },
+   "baseRefName": "main",
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "author": {
+        "user": {
+         "login": "dependabot[bot]"
+        }
+       },
+       "oid": "2222222222222222222222222222222222222222",
+       "parents": {
+        "nodes": [
+         {
+          "oid": "0000000000000000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "totalCount": 1
+   },
+   "createdAt": "2026-12-16T03:00:00Z",
+   "isDraft": false,
+   "number": 1,
+   "repository": {
+    "isArchived": false,
+    "isFork": false,
+    "licenseInfo": {
+     "spdxId": "MIT"
+    },
+    "nameWithOwner": "example/lint",
+    "primaryLanguage": {
+     "name": "TypeScript"
+    }
+   },
+   "state": "OPEN",
+   "title": "Bump ky from 1.2.0 to 2.0.0",
+   "url": "https://github.com/example/lint/pull/1"
+  },
+  {}
+ ],
+ "states": {
+  "example/good@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "FAILURE",
+  "example/good@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "FAILURE",
+  "example/green@1111111111111111111111111111111111111111": "SUCCESS",
+  "example/lint@2222222222222222222222222222222222222222": "FAILURE"
+ }
+}

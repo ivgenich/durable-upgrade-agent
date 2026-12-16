@@ -1,0 +1,87 @@
+name: shadow publish
+
+# Called by nightly-shadow.yml. Adds one artifact's shadow files to the `shadow-results` branch, append-only.
+# It never checks out or runs main's code with write access: it downloads the artifact, checks with shell tools that
+# every published ledger line is still there unchanged and in place (the new file must start with the old one,
+# byte for byte), refuses to overwrite a published patch or grade file, replaces the summary (derived from the
+# ledger), and pushes one commit.
+# `contents: write` is repository-wide (GitHub has no per-branch token scope); main's branch protection keeps this
+# token from pushing to main.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+      message:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: artifact
+      - name: Append to shadow-results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          test -f artifact/ledger.jsonl || { echo "no ledger in the artifact"; exit 1; }
+          git init -q published && cd published
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code "$url" refs/heads/shadow-results >/dev/null; then
+            git fetch -q --depth 1 "$url" shadow-results && git checkout -q -b shadow-results FETCH_HEAD
+          else
+            git checkout -q --orphan shadow-results
+          fi
+          mkdir -p results/shadow/patches
+          for name in ledger.jsonl passes.jsonl; do
+            old="results/shadow/$name"; new="../artifact/$name"
+            [ -f "$new" ] || continue
+            if [ -f "$old" ]; then
+              size=$(wc -c < "$old")
+              [ "$(wc -c < "$new")" -ge "$size" ] || { echo "$name is shorter than the published one"; exit 1; }
+              cmp -s -n "$size" "$old" "$new" || { echo "$name changed published lines"; exit 1; }
+            fi
+            cp "$new" "$old"
+          done
+          # Patches and grade evidence are written once: an existing file may not change.
+          for dir in patches grades; do
+            [ -d "../artifact/$dir" ] || continue
+            mkdir -p "results/shadow/$dir"
+            for f in "../artifact/$dir"/*; do
+              [ -f "$f" ] || continue
+              dest="results/shadow/$dir/$(basename "$f")"
+              if [ -e "$dest" ]; then cmp -s "$f" "$dest" || { echo "$dest would be overwritten"; exit 1; }; fi
+              cp "$f" "$dest"
+            done
+          done
+          # The summary is derived from the ledger each night, so it is replaced.
+          for f in summary.json summary.md; do
+            if [ -f "../artifact/$f" ]; then cp "../artifact/$f" "results/shadow/$f"; fi
+          done
+          cat > results/shadow/NOTICE.md <<'NOTICE'
+          # Notice
+
+          The files here come from shadow mode (docs/SHADOW.md in the main branch). The patches under `patches/` are
+          diffs against public repositories under the MIT, Apache-2.0, BSD, ISC or 0BSD licence. Their context and
+          removed lines are those projects' own text. Each case record in `ledger.jsonl` names its repository, pull
+          request and licence (`repo`, `pr_url`, `licence`). Copyright in that text stays with the original authors,
+          under each project's licence. Grade files keep no test output.
+          NOTICE
+          git add results/shadow
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "${MESSAGE} (run ${GITHUB_RUN_ID} on ${GITHUB_SHA::7})"
+          git push -q "$url" HEAD:shadow-results
