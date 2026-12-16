@@ -11,18 +11,34 @@ node_modules exported to a host snapshot the agent can read. run_check: a fresh 
 a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
 the container's memory limit, so a test that writes without end gets ENOSPC instead of filling the disk that
 Postgres shares.
+
+npm per-test check: for `npm test` on a tree whose base `scripts.test` starts a runner verification.npm_outcomes
+accepts, the check runs that runner with our reporter and guard instead (sandbox.npm_check_script). Its JS files
+come from a volume of the check's own, mounted read-only at /ddra; the result carries the report's outcomes.
 """
 
+import secrets
 from collections.abc import Sequence
 from pathlib import Path
 
+from ddra.ecosystems import dispatch
 from ddra.ecosystems.dispatch import PYTHON
-from ddra.sandbox import check_limits, check_result, docker_host, egress_proxy, install_record, installers, volumes
+from ddra.ecosystems.npm import instrument as npm_instrument
+from ddra.ecosystems.npm import reporter_argv
+from ddra.sandbox import (
+    check_limits,
+    check_result,
+    docker_host,
+    egress_proxy,
+    install_record,
+    installers,
+    npm_check_script,
+    volumes,
+)
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
     HOST_GRACE_S,
     OUTPUT_LIMIT,
-    REPO_DIR,
     VOLUME_MOUNT,
     Completed,
     Mount,
@@ -31,6 +47,7 @@ from ddra.sandbox.docker_runner import (
     resource_name,
     run,
 )
+from ddra.verification import npm_outcomes, outcomes, runner_guard
 
 # A repo's .npmrc or .yarnrc could point installs at another registry, add auth headers or set options such as
 # script-shell; a .yarnrc `yarn-path` would run a repo file in place of yarn. A .yarnclean makes yarn delete files
@@ -43,30 +60,10 @@ deps_volume = check_result.deps_volume
 INSTALL_TIMEOUT_S = check_result.INSTALL_TIMEOUT_S
 CHECK_TIMEOUT_S = check_result.CHECK_TIMEOUT_S
 SETUP_FAILED = check_result.SETUP_FAILED
-_DEPS_MOUNT = "/deps"
+_DEPS_MOUNT = npm_check_script.DEPS_MOUNT
 
 
-def _script(command: str, limit: int) -> str:
-    """Run the command, keep only the tail of its output in /tmp (the tmpfs), keep its exit code. Exit codes our
-    side reads as infrastructure failures (Docker's 125, SETUP_FAILED) are reported as 1 when the command uses them."""
-    reserved = f"[ $rc -eq 125 ] || [ $rc -eq {SETUP_FAILED} ] && rc=1"
-    return f"({command}) > /tmp/ddra-out 2>&1; rc=$?; {reserved}; tail -c {limit} /tmp/ddra-out; exit $rc"
-
-
-# Every node_modules folder of the install, each to the same place in the work area: the root one, and the ones a
-# workspace install puts in package folders (yarn and npm put a version there when the root holds another one).
-# `find` does not follow links, does not descend into a node_modules it found, and fails if a copy fails.
-_COPY_MODULES = (
-    f"cd {_DEPS_MOUNT}/repo && find . -name node_modules -type d -prune -exec sh -c"
-    f' \'for d; do mkdir -p "$0/${{d%/*}}" && cp -a "$d" "$0/$d" || exit 1; done\' {REPO_DIR} {{}} +'
-)
-
-
-def _check_script(command: str, limit: int) -> str:
-    """Unpack the tree from stdin into the tmpfs work area, copy node_modules in, then run the command."""
-    setup = f"tar -xf - -C {VOLUME_MOUNT} && mkdir -p {REPO_DIR} && ( {_COPY_MODULES} ) && cd {REPO_DIR}"
-    failed = f"echo 'ddra: could not prepare the work area' >&2; exit {SETUP_FAILED}"
-    return f"{{ {setup}; }} || {{ {failed}; }}; {_script(command, limit)}"
+_script = npm_check_script.script  # the install's script, and the unguarded check's (sandbox.npm_check_script)
 
 
 def _result(done: Completed, limit: int) -> CheckResult:
@@ -173,11 +170,14 @@ def run_check(
             )  # fmt: skip
     if tree.deps_snapshot is None:
         raise RuntimeError("run install() before run_check()")
+    made = guarded(tree, command)
+    if made is not None:
+        return _guarded_check(tree, made, run_id, check_no, image, timeout_s, output_limit, work_bytes)
     spec = RunSpec(
         name=resource_name(run_id, f"check-{check_no}-run"),
         image=image,
         mounts=(Mount(deps_volume(run_id), _DEPS_MOUNT, read_only=True),),
-        script=_check_script(command, output_limit),
+        script=npm_check_script.check_script(command, output_limit),
         timeout_s=timeout_s,
         network="none",
         workdir=VOLUME_MOUNT,
@@ -191,6 +191,73 @@ def run_check(
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
     return _result(done, output_limit)
+
+
+def guarded(tree: CanonicalTree, command: str) -> npm_instrument.Instrumented | None:
+    """The guarded run for an npm check, or None for the old check: the switch is off (npm_outcomes), the command
+    is not `npm test`, the base tree's `scripts.test` starts no runner we know, or a coverage wrapper starts it."""
+    if command != dispatch.NPM_TEST_CMD or npm_outcomes.runner(tree.npm_runner) is None:
+        return None
+    assert tree.npm_runner is not None  # npm_outcomes.runner gave a kind
+    return npm_instrument.instrument(tree.npm_runner)
+
+
+def reporter_files() -> dict[str, bytes]:
+    """The JS files mounted read-only at /ddra: the reporters, the guard, the summariser and their helpers."""
+    return {f.name: f.read_bytes() for f in sorted(reporter_argv.SOURCE_DIR.iterdir()) if f.suffix in (".cjs", ".mjs")}
+
+
+def _guarded_check(
+    tree: CanonicalTree,
+    made: npm_instrument.Instrumented,
+    run_id: str,
+    check_no: int,
+    image: str,
+    timeout_s: int,
+    output_limit: int,
+    work_bytes: int | None,
+) -> CheckResult:
+    """run_check with our reporter and guard (sandbox.npm_check_script): the JS files come from a volume of this
+    check, mounted read-only at /ddra and removed after it; the nonce is made here, per check."""
+    nonce = secrets.token_hex(16)
+    files = resource_name(run_id, f"check-{check_no}-ddra")
+    spec = RunSpec(
+        name=resource_name(run_id, f"check-{check_no}-run"),
+        image=image,
+        mounts=(
+            Mount(deps_volume(run_id), _DEPS_MOUNT, read_only=True),
+            Mount(files, reporter_argv.REPORTER_DIR, read_only=True),
+        ),
+        script=npm_check_script.guarded_check_script(made, output_limit),
+        timeout_s=timeout_s,
+        network="none",
+        workdir=VOLUME_MOUNT,
+        run_id=run_id,
+        env=((runner_guard.NONCE_ENV, nonce),),
+        work_tmpfs_bytes=check_limits.work_bytes() if work_bytes is None else work_bytes,
+        stdin=volumes.tree_tar(tree, with_edits=True),
+        output_limit=output_limit + outcomes.MAX_MARK_BYTES + 100,
+        runtime=docker_host.runtime(),
+    )
+    with check_limits.slot(), docker_host.sandbox_call():
+        try:
+            volumes.fill_files(files, reporter_files(), run_id=run_id)
+            done = run(spec)
+        finally:
+            volumes.remove(files)
+    if done.exit_code == SETUP_FAILED and not done.timed_out:
+        raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
+    tail, report = npm_check_script.split(done.stdout, done.stderr, nonce)
+    if report is None:
+        return CheckResult(done.exit_code, tail[-output_limit:], done.duration_s, done.timed_out)
+    return CheckResult(
+        done.exit_code,
+        tail[-output_limit:],
+        done.duration_s,
+        done.timed_out,
+        outcomes=report.outcomes,
+        results_from_workers=report.results_from_workers,
+    )
 
 
 def cleanup(run_id: str) -> None:

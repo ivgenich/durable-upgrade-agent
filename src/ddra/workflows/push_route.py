@@ -4,8 +4,8 @@ Under `auto` nothing is read by a person before the push, so the gates are the o
 or unittest the per-test outcome check (verification/outcomes.py) was meant to be that control, but a new test file
 can forge it: an 8-line pytest test that edits the junit reporter makes a failing test show as passed and pytest
 exit 0, and the source checks find nothing in it (tests/unit/test_known_bypass_pytest_report.py). The npm per-test
-check (off) was shown forgeable from test files too. So every run takes the `approve_first` route when the policy
-is `auto`, whatever the ecosystem: it posts the proposal and waits for a person to approve the patch hash.
+check (evidence only) was shown forgeable from test files too. So every run takes the `approve_first` route when
+the policy is `auto`, whatever the ecosystem: it posts the proposal and waits for a person to approve the patch hash.
 
 `reason` keeps its `test_outcomes` argument so a later rule can turn `auto` back on for some runs. The planned rule:
 the deciding run uses pristine test files from the PR head plus a harness canary test, after more adversarial

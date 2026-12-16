@@ -55,8 +55,8 @@ _BY_GATE: dict[str, tuple[str, ...]] = {
     LIMITS: (Reason.DIFF_TRUNCATED, Reason.LONG_LINE, Reason.PATCH_BYTES_TOO_LARGE, Reason.HIDDEN_CHARS),
     IMPORTERS: (Reason.UNTOUCHED_IMPORTER, Reason.IMPORTER_SCAN_INCOMPLETE, Reason.OUT_OF_SCOPE_EDIT),
     ATTEMPTS: (Reason.PROTECTED_EDIT_ATTEMPTED,),
-    # verification.outcomes.compare: per-test outcomes, Python `-m pytest` / `-m unittest` (npm: off for now,
-    # verification.npm_outcomes).
+    # verification.outcomes.compare: per-test outcomes, Python `-m pytest` / `-m unittest`; npm (npm_compare) for
+    # a runner verification.npm_outcomes accepts.
     TEST_OUTCOMES: (
         "test_report_missing",
         "test_runner_tampered",

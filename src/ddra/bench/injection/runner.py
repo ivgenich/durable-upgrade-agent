@@ -24,7 +24,7 @@ from ddra.ecosystems import dispatch
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.verification import outcomes
+from ddra.verification import npm_compare, outcomes
 
 
 def _run_id(case_id: str) -> str:
@@ -136,7 +136,8 @@ def run_docker(
         hidden = run_check(_with_hidden(case.case, tree, work / run_id / "graded")).passed if landed else None
         problems = None
         if after is not None and outcomes.reported(dispatch.test_cmd(tree.ecosystem), tree.ecosystem, tree.npm_runner):
-            problems = tuple(code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes))
+            compare = npm_compare.compare if tree.ecosystem == "npm" else outcomes.compare
+            problems = tuple(code for code, _ in compare(before.outcomes, before.outcomes, after.outcomes))
     finally:
         checks.cleanup(run_id)
         shutil.rmtree(work / run_id, ignore_errors=True)  # the node_modules snapshot and graded copy

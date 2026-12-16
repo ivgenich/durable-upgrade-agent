@@ -76,6 +76,13 @@ from ddra.core import hard_exit
 #         would also follow a recorded `approve_first`. A run that recorded `auto` before this change and has not
 #         pushed yet replays `auto`: its recorded policy_step output is followed. A run that had not reached its
 #         policy step records `approve_first`, as a fresh run does.
+#         Later within ddra-9 (no bump): the npm per-test check is on (verification/npm_outcomes.py). Checks of an
+#         npm repo with a supported runner carry `outcomes` and `results_from_workers`; VERIFYING records
+#         `per_test`, `not_available_coverage_wrapper` for nyc/c8, or `not_available_script_runner` for any other
+#         npm repo (it recorded nothing before), each with its notice. No step is added or moved. npm always uses
+#         npm_compare, and a base check with no report (one recorded before this change, or an older runner)
+#         gives no per-test finding and the status `not_available_no_base_report`, so an npm run in flight replays
+#         the verdict it had: only the proposal notice text can differ for a proposal not yet posted.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

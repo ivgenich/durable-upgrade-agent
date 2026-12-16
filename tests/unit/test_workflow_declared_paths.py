@@ -1,6 +1,6 @@
 """The workflow routes for a declared test removal and for the text rules that warn only next to a clean per-test
 check, with every step stubbed (no DBOS, Docker, GitHub or database). A Python pytest run, so its status is
-`per_test`; npm has no per-test check while verification.npm_outcomes is off."""
+`per_test`."""
 
 from typing import Any
 

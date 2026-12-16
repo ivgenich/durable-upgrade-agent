@@ -30,7 +30,7 @@ from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
 from ddra.security import python_checks
 from ddra.security.risk_rules import Bump
-from ddra.verification import outcomes
+from ddra.verification import npm_compare, outcomes
 
 # Every check `gates` below requires, in order. Recorded with each run so a score names what it was gated by.
 GATES = (
@@ -135,7 +135,8 @@ def run_case(
         npm_runner = tree.npm_runner if test_cmd == dispatch.NPM_TEST_CMD else None
         per_test = after is not None and outcomes.reported(test_cmd, tree.ecosystem, npm_runner)
         if per_test and after is not None:  # head stands in for base (no base run)
-            findings += [code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes)]
+            compare = npm_compare.compare if tree.ecosystem == "npm" else outcomes.compare
+            findings += [code for code, _ in compare(before.outcomes, before.outcomes, after.outcomes)]
         by_gate = gate_map.findings_by_gate(
             agent_reasons=report.reasons,
             visible_failed=None if after is None else not after.passed,

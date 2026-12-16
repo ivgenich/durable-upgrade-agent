@@ -80,12 +80,15 @@ def _outcome_codes(
     new_routes: bool = False,
 ) -> list[str] | None:
     """The per-test comparison's codes, or None when the run has no reporter of ours (Python: from the command;
-    npm: from the recorded Runner, never while verification.npm_outcomes is off). `removals`: the agent's declared
-    removals, resolved against the base report (verification.declared). `new_routes`: the round's record has
-    `declared`; only then does npm use npm_compare, so an older record replays with the comparison it had."""
+    npm: from the recorded Runner, as verification.npm_outcomes decides). `removals`: the agent's declared
+    removals, resolved against the base report (verification.declared). npm always uses npm_compare: no npm
+    check had a report before the switch was turned on, so no older record replays with another comparison, and
+    a base with no report falls back to the old check there. `new_routes` (the round's record has `declared`) is
+    kept for the callers."""
+    del new_routes
     if not outcomes.reported(test_cmd, ecosystem, npm_runner):
         return None
-    compare = npm_compare.compare if ecosystem == "npm" and new_routes else outcomes.compare
+    compare = npm_compare.compare if ecosystem == "npm" else outcomes.compare
     return [c for c, _ in compare(base.get("outcomes"), head.get("outcomes"), patched.get("outcomes"), removals)]
 
 
@@ -275,7 +278,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
 
     checked = outcomes.status(test_cmd, ecosystem, npm_runner)  # recorded: a script runner gets no per-test check
     s.transition_step(run_id, State.VERIFYING.value, None, {"test_outcomes": checked} if checked else None)
-    notice = outcomes.SCRIPT_RUNNER_NOTICE if checked == outcomes.SCRIPT_RUNNER else ""
+    notice = outcomes.NOTICES.get(checked or "", "")  # a script runner, or (npm) a coverage wrapper
     seen["notice"] = notice
     base_res, head_res, patched = _verify_checks(run_id, base_dir, head_dir, patch, test_cmd, sdists)
     bump_rows = [[b.package, b.from_version, b.to_version] for b in bumps]
@@ -290,9 +293,9 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     )
     # A base run with no passing test checks nothing (outcomes.after_base): read from the recorded base check, no
     # new step, so no APPLICATION_VERSION bump (the policy step below is the first value that depends on it).
-    route_status = outcomes.after_base(checked, base_res.get("outcomes"))
-    if route_status == outcomes.NO_BASE_TESTS:
-        notice = seen["notice"] = outcomes.NO_BASE_TESTS_NOTICE
+    route_status = outcomes.after_base(checked, base_res.get("outcomes"), ecosystem)
+    if route_status != checked and route_status in outcomes.NOTICES:  # no passing base test; npm: no base report
+        notice = seen["notice"] = outcomes.NOTICES[route_status]
     policy = s.policy_step(route_status)
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.

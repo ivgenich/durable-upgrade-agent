@@ -10,6 +10,11 @@ patch, never sees them. Two rules take its place:
   finding's detail): a patch that moves a check into an afterAll that throws, or breaks a hook, gives the runner an
   error the base did not have. The tests under a broken hook are also reported as errors by the reporters.
 
+A base run with no report of ours gives no findings: our reporter does not work for this repo, so the run falls
+back to the old check (the exit code plus the source checks), and outcomes.after_base gives it the status
+NO_BASE_REPORT. The base tree is not the agent's to change. A missing report on head or head + patch, with one on
+base, is still test_report_missing.
+
 outcomes.compare itself is unchanged, so the Python check is unchanged.
 """
 
@@ -30,7 +35,9 @@ def compare(
 ) -> list[tuple[str, str]]:
     """(reason, detail) for each rule the three reports break; empty when the outcomes support the exit codes.
     `declared`: as outcomes.compare (a runner-made id is never declarable: verification.declared.resolve)."""
-    if base is None or head is None or patched is None:
+    if base is None:  # our reporter gives no report for this repo: the old check applies
+        return []
+    if head is None or patched is None:
         return outcomes.compare(base, head, patched)
     problems = outcomes.compare(_tests(base), _tests(head), _tests(patched), declared)
     still = sorted(t for t, o in head.items() if runner_made(t) and o in FAILING and patched.get(t) in FAILING)

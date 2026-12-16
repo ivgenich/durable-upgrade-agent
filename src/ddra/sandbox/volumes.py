@@ -10,7 +10,7 @@ entries so a package cannot fill the host disk.
 import io
 import subprocess
 import tarfile
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import IO
 
@@ -96,6 +96,22 @@ def fill(
     args = ["run", "-i", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
     stdin = tree_tar(tree, with_edits=with_edits, skip_names=skip_names)
     _check([*args, "sh", "-c", script], stdin=stdin)
+
+
+def fill_files(volume: str, files: Mapping[str, bytes], *, run_id: str | None = None) -> None:
+    """Recreate `volume` holding `files` (name -> content) at its root, owned by root and readable by all. A
+    container that mounts it read-only can read them and change nothing (the npm reporters: sandbox.checks)."""
+    recreate(volume, run_id=run_id)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name, content in sorted(files.items()):
+            if "/" in name or name in ("", ".", ".."):
+                raise ValueError(f"not a plain file name: {name!r}")
+            info = tarfile.TarInfo(name)
+            info.size, info.mode, info.uid, info.gid = len(content), 0o644, 0, 0
+            tar.addfile(info, io.BytesIO(content))
+    args = ["run", "-i", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:/files", HELPER_IMAGE]
+    _check([*args, "sh", "-c", "tar -xf - -C /files && chmod 755 /files"], stdin=buf.getvalue())
 
 
 def extract_capped(stream: IO[bytes], dest: Path, *, max_bytes: int, max_entries: int) -> int:

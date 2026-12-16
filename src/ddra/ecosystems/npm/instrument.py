@@ -17,13 +17,13 @@ key and prints the marker verification.npm_marker reads.
 NODE_OPTIONS cannot come from the repo: step 1 takes only ENV_NAMES from `scripts.test`, and NODE_OPTIONS is not
 one of them (test_runner.py); instrument() checks that again. A runner behind nyc or c8 gets None (no per-test
 check): the wrapper starts the runner as a child, and its config can be JS run with the key still open
-(guard.cjs). The sandbox wiring (the /ddra mount, the key, stdout only) is the next step.
+(guard.cjs). The sandbox wiring (the /ddra mount, the key, stdout only) is sandbox/npm_check_script.py.
 """
 
 from dataclasses import dataclass
 
 from ddra.ecosystems.npm import reporter_argv
-from ddra.ecosystems.npm.test_runner import WRAPPERS, Runner
+from ddra.ecosystems.npm.test_runner import Runner
 from ddra.verification.runner_guard import REPORT_DIR
 
 REPORT_PATH = f"{REPORT_DIR}/npm.json"
@@ -44,7 +44,7 @@ class Instrumented:
 
 def supported(runner: Runner) -> bool:
     """Whether the guard can check this runner: not behind a coverage wrapper."""
-    return not runner.argv or runner.argv[0] not in WRAPPERS
+    return not runner.wrapped
 
 
 def instrument(

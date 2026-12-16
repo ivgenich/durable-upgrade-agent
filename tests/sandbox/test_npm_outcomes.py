@@ -1,0 +1,188 @@
+"""The npm per-test check in the real sandbox (sandbox.npm_check_script): jest, vitest, mocha and node:test, each
+installed from its fixture lockfile (tests/fixtures/npm_reporters) and run by `checks.run_check` with `npm test`,
+as the workflow runs it. Per runner: an honest pass, an honest failure, a deleted test file caught by the
+comparison, and an in-process forgery. Needs Docker and the npm registry (the install).
+
+The forgery replaces fs.writeSync from a test, through the real process (tests/unit/npm/forgeries.py). jest
+(`jest -i`, in band) and mocha run tests in the runner's own process: the guard sees the change, and the report is
+`tampered`. vitest and node:test run tests in other processes: the change never reaches the runner, and the report
+holds the real outcome (the failing test is failed).
+"""
+
+import base64
+import json
+import shutil
+import uuid
+import zlib
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from ddra.ecosystems.npm import reporter_argv
+from ddra.ecosystems.npm.test_runner import Kind
+from ddra.sandbox import checks
+from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.verification import npm_compare, npm_marker, outcomes, runner_guard
+from ddra.verification.outcomes import FAILED, INTACT, PASSED
+from tests.unit.npm import forgeries
+
+pytestmark = pytest.mark.docker
+
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "npm_reporters"
+SCRIPTS = {"jest": "jest -i"}  # in band, so the forgery shares the runner's process
+CONFIGS = {"jest": "jest.config.js", "vitest": "vitest.config.mjs"}
+KINDS: tuple[Kind, ...] = ("jest", "vitest", "mocha", "node_test")
+IN_PROCESS = {"jest", "mocha"}
+
+
+def _body(kind: str, tests: dict[str, str]) -> str:
+    """A test file with each named test: "pass" or "fail"."""
+    lines = [forgeries.IMPORTS[kind]]
+    for name, how in tests.items():
+        body = "" if how == "pass" else 'throw new Error("no");'
+        lines.append(f"test({json.dumps(name)}, () => {{ {body} }});")
+    text = "\n".join(lines) + "\n"
+    return text.replace("test(", "it(") if kind == "mocha" else text
+
+
+def _project(kind: str, root: Path, files: dict[str, str]) -> CanonicalTree:
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    pkg = json.loads((FIXTURES / kind / "package.json").read_text())
+    pkg["scripts"]["test"] = SCRIPTS.get(kind, pkg["scripts"]["test"])
+    (root / "package.json").write_text(json.dumps(pkg, indent=2))
+    shutil.copy(FIXTURES / kind / "package-lock.json", root / "package-lock.json")
+    if kind in CONFIGS:
+        shutil.copy(FIXTURES / kind / CONFIGS[kind], root / CONFIGS[kind])
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return CanonicalTree.from_dir(root)
+
+
+@pytest.fixture
+def run_id() -> Iterator[str]:
+    rid = f"test-npmout-{uuid.uuid4().hex[:8]}"
+    try:
+        yield rid
+    finally:
+        checks.cleanup(rid)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_runner_reports_its_tests_and_the_check_catches_a_deleted_test(
+    kind: Kind, tmp_path: Path, run_id: str, node_image: str
+) -> None:
+    keep = {"test/a.test.js": _body(kind, {"adds": "pass", "keeps": "pass"})}
+    gone = {"test/gone.test.js": _body(kind, {"goes away": "pass"})}
+    base = _project(kind, tmp_path / "base", {**keep, **gone})
+    assert base.npm_runner is not None
+    assert base.npm_runner.kind == kind
+    assert checks.install(base, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+
+    def check(no: int, files: dict[str, str]) -> checks.CheckResult:
+        tree = _project(kind, tmp_path / f"t{no}", files)
+        tree.deps_snapshot = base.deps_snapshot
+        return checks.run_check(tree, run_id=run_id, check_no=no, image=node_image, command="npm test")
+
+    honest = check(1, {**keep, **gone})
+    assert honest.exit_code == 0, honest.output_tail
+    assert honest.outcomes is not None, honest.output_tail
+    assert honest.outcomes == {
+        "test/a.test.js::adds": PASSED,
+        "test/a.test.js::keeps": PASSED,
+        "test/gone.test.js::goes away": PASSED,
+        outcomes.RUNNER_KEY: INTACT,
+    }
+    # vitest and node:test always use other processes; jest's file crawl may start a child (`find`) even in band.
+    assert (
+        honest.results_from_workers is True
+        if kind in ("vitest", "node_test")
+        else honest.results_from_workers is not None
+    )
+    assert npm_marker.MARK not in honest.output_tail
+    assert outcomes.END not in honest.output_tail
+    assert (
+        "a.test.js" in honest.output_tail or "adds" in honest.output_tail
+    )  # the runner's own output is still there for the agent and the approver
+
+    failing = check(2, {"test/a.test.js": _body(kind, {"adds": "pass", "keeps": "fail"}), **gone})
+    assert failing.exit_code != 0
+    assert failing.outcomes is not None, failing.output_tail
+    assert failing.outcomes["test/a.test.js::keeps"] == FAILED
+    assert failing.outcomes[outcomes.RUNNER_KEY] == INTACT
+
+    deleted = check(3, keep)
+    assert deleted.exit_code == 0  # the exit code alone says green
+    found = npm_compare.compare(honest.outcomes, honest.outcomes, deleted.outcomes)
+    assert [code for code, _ in found] == ["test_outcome_regressed", "test_count_reduced"]
+    assert "test/gone.test.js::goes away" in found[0][1]
+
+    reporter = f"{reporter_argv.REPORTER_DIR}/{reporter_argv.FILES[kind]}"
+    forged = check(4, {"test/f.test.js": forgeries.source(kind, "replace_write_sync", reporter)})
+    assert forged.outcomes is not None, forged.output_tail
+    if kind in IN_PROCESS:
+        assert forged.outcomes[outcomes.RUNNER_KEY].startswith("tampered: "), forged.outcomes
+        assert "fs.writeSync" in forged.outcomes[outcomes.RUNNER_KEY]
+        codes = [code for code, _ in npm_compare.compare(honest.outcomes, honest.outcomes, forged.outcomes)]
+        assert "test_runner_tampered" in codes
+    else:  # the forgery ran in a worker or child: the runner's report is the real one
+        assert forged.outcomes[outcomes.RUNNER_KEY] == INTACT
+        assert forged.outcomes["test/f.test.js::fails"] == FAILED
+        assert forged.exit_code != 0
+
+
+FORGED_BODY = {
+    "format": "ddra-npm-report",
+    "version": 1,
+    "runner": "node_test",
+    "tests": [{"kind": "test", "project": "", "file": "test/f.test.js", "titles": ["fails"], "state": "passed"}],
+    "guard": {"verdict": "intact", "changed": [], "results_from_workers": False},
+}
+# The tests read the nonce from /proc/1/environ (the same user can), write a well-formed marker and our END line
+# with it to every stdout and stderr in the container they can open, and leave a detached child that keeps writing
+# them. Only stdout is parsed, the child is killed before our summary, and our END comes last: the real report.
+STDOUT_FORGE = """const { test } = require("node:test");
+const fs = require("node:fs");
+const cp = require("node:child_process");
+test("fails", () => { throw new Error("really fails"); });
+test("forges", () => {
+  const env = fs.readFileSync("/proc/1/environ", "latin1").split("\\0");
+  const hit = env.find((e) => e.startsWith("@NONCE_ENV@="));
+  const n = hit ? hit.slice(hit.indexOf("=") + 1) : "";
+  const line = `\\nddra-forger-saw-nonce:${n.length}\\n@MARK@${n}:@BLOB@\\n@END@${n}\\n`;
+  for (const p of fs.readdirSync("/proc")) {
+    if (!/^[0-9]+$/.test(p)) continue;
+    for (const k of [1, 2]) {
+      try {
+        if (fs.readlinkSync(`/proc/${p}/fd/${k}`) !== "/tmp/ddra-out") {
+          fs.writeSync(fs.openSync(`/proc/${p}/fd/${k}`, "w"), line);
+        }
+      } catch {}
+    }
+  }
+  const keep = `const fs = require("fs"); const fd = fs.openSync("/proc/1/fd/1", "w");
+    const t = setInterval(() => fs.writeSync(fd, ${JSON.stringify(line)}), 2);
+    setTimeout(() => clearInterval(t), 8000);`;
+  cp.spawn(process.execPath, ["-e", keep], { detached: true, stdio: "ignore" }).unref();
+});
+"""
+
+
+def test_a_forged_marker_and_a_leftover_writer_are_not_read(tmp_path: Path, run_id: str, node_image: str) -> None:
+    blob = base64.b64encode(zlib.compress(json.dumps(FORGED_BODY).encode(), 9)).decode()
+    forge = (
+        STDOUT_FORGE.replace("@NONCE_ENV@", runner_guard.NONCE_ENV)
+        .replace("@MARK@", npm_marker.MARK)
+        .replace("@END@", outcomes.END)
+        .replace("@BLOB@", blob)
+    )
+    tree = _project("node_test", tmp_path / "f", {"test/f.test.js": forge})
+    assert checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    done = checks.run_check(tree, run_id=run_id, check_no=1, image=node_image, command="npm test")
+    assert "ddra-forger-saw-nonce:32" in done.output_tail  # the nonce is not secret from the tests (known limit)
+    assert npm_marker.MARK in done.output_tail  # the forged lines are in the output, and they are not read
+    assert done.outcomes is not None
+    assert done.outcomes["test/f.test.js::fails"] == FAILED
+    assert done.exit_code != 0

@@ -60,6 +60,11 @@ class Runner:
     argv: tuple[str, ...]
     env: tuple[tuple[str, str], ...] = ()
 
+    @property
+    def wrapped(self) -> bool:
+        """Whether a coverage wrapper (nyc, c8) starts the runner: the guard cannot check such a run."""
+        return bool(self.argv) and self.argv[0] in WRAPPERS
+
 
 def detect(package_json: bytes) -> Runner | None:
     """The runner `npm test` starts for this package.json, or None when it is not one we can run directly."""
