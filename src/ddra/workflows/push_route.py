@@ -1,38 +1,39 @@
-"""Which push route a run takes: the configured policy, except that `auto` needs per-test outcome checks.
+"""Which push route a run takes: the configured policy, except that `auto` is turned off for now.
 
-Under `auto` nothing is read by a person before the push, so the gates are the only control. The per-test outcome
-check (verification/outcomes.py: every test that ran before the patch must still run and pass after it) catches a
-skipped or weakened test whatever its spelling. Where that check is not available, the source checks are text rules
-that reviews keep finding new spellings for, so a run there takes the `approve_first` route even when the policy is
-`auto`: it posts the proposal and waits for a person to approve the patch hash.
+Under `auto` nothing is read by a person before the push, so the gates are the only control. For Python with pytest
+or unittest the per-test outcome check (verification/outcomes.py) was meant to be that control, but a new test file
+can forge it: a 7-line pytest test that edits the junit reporter makes a failing test show as passed and pytest
+exit 0, and the source checks find nothing in it (tests/unit/test_known_bypass_pytest_report.py). The npm per-test
+check (off) was shown forgeable from test files too. So every run takes the `approve_first` route when the policy
+is `auto`, whatever the ecosystem: it posts the proposal and waits for a person to approve the patch hash.
 
-Today that is every npm and yarn run (no per-test check yet: verification.npm_outcomes is off), a Python repo whose
-tests run through its own script, and a run whose base check had no passing test (outcomes.after_base: the
-comparison was clean with nothing checked).
+`reason` keeps its `test_outcomes` argument so a later rule can turn `auto` back on for some runs. The planned rule:
+the deciding run uses pristine test files from the PR head plus a harness canary test, after more adversarial
+review (docs/ROADMAP.md).
 
 `policy_step` records the route as a plain policy value (`approve_first` or `auto`), so code from before this rule,
 if it were deployed again, would still follow a recorded `approve_first`. A run that recorded `auto` before this
-rule and has not pushed yet replays `auto`.
+change and has not pushed yet replays `auto`: its recorded step output is followed, not this function.
 """
-
-from ddra.verification import outcomes
 
 AUTO = "auto"
 APPROVE_FIRST = "approve_first"
-REASON = "auto_needs_per_test_check"
+REASON = "auto_disabled_forgeable_checks"
 NOTICE = (
-    "DDRA_PUSH_POLICY is auto, but this repo's test results are not checked test by test, so ddra asks for "
-    "approval before it pushes."
+    "DDRA_PUSH_POLICY is auto, but auto is turned off: a test file can forge the per-test results, so a person "
+    "approves before ddra pushes."
 )
 
 
 def reason(policy: str, test_outcomes: str | None) -> str | None:
-    """REASON when the policy is `auto` but the run has no per-test check, else None."""
-    if policy == AUTO and test_outcomes != outcomes.CHECKED:
+    """REASON when the policy is `auto` (for every run and ecosystem today), else None. `test_outcomes` is kept
+    for a later rule that may turn `auto` back on for checked runs."""
+    del test_outcomes  # no run qualifies for `auto` today
+    if policy == AUTO:
         return REASON
     return None
 
 
 def decide(policy: str, test_outcomes: str | None) -> str:
-    """The route to record: the policy, or `approve_first` for `auto` without a per-test check."""
+    """The route to record: the policy, or `approve_first` when `reason` gives one."""
     return APPROVE_FIRST if reason(policy, test_outcomes) else policy

@@ -42,9 +42,10 @@ check, so nothing behind the rules notices a test that stopped running. Under `a
 the real control.
 A new bypass is welcome as a report, but it is a hardening item, not a vulnerability, unless it also defeats the
 human approver under `approve_first` (for example by making the diff show something other than what is pushed).
-Under `DDRA_PUSH_POLICY=auto` the gates are the only control for the runs `auto` applies to, which is why `auto` is
-documented as safe only where CI holds no secrets. `auto` does not apply to npm and yarn runs, or to Python repos
-that run their own test script: they have no per-test outcome check, so they still wait for an approval.
+`DDRA_PUSH_POLICY=auto` (push without an approval) is turned off for every ecosystem: a new test file can forge
+the Python per-test results, so every run waits for an approval
+([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#auto-is-off)). A way around the per-test check is a hardening item
+while `auto` stays off.
 
 Out of scope:
 

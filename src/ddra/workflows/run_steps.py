@@ -33,7 +33,7 @@ def now_step() -> float:
 @traced
 def policy_step(test_outcomes: str | None = None) -> str:
     """The run's push route, recorded once, so a config change between a crash and the restart cannot change a
-    run's path. `auto` without a per-test outcome check records `approve_first` (workflows/push_route.py)."""
+    run's path. `auto` records `approve_first` for every run today: auto is turned off (workflows/push_route.py)."""
     return push_route.decide(runtime.current().push_policy, test_outcomes)
 
 

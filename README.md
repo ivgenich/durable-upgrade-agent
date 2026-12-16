@@ -42,9 +42,9 @@ flowchart LR
   C -. "unclear" .-> N
 ```
 
-That is the default policy, `approve_first`. An opt-in `auto` policy pushes without an approval, but only where
-each test's result is checked (Python with pytest or unittest). npm and yarn projects, and Python projects that run
-their own test script, still wait for an approval. Every GitHub write goes through a ledger: in the committed kill matrix,
+That is the default policy, `approve_first`. The `auto` setting (push without an approval) is off for every
+ecosystem: a new test file can forge pytest's per-test results, so every run waits for an approval
+([THREAT_MODEL](docs/THREAT_MODEL.md#auto-is-off)). Every GitHub write goes through a ledger: in the committed kill matrix,
 no `kill -9` led to a repeated write (details and the one kill point not reached: [docs/RESULTS.md](docs/RESULTS.md)).
 
 <img src="docs/images/proposal-comment.png" width="520" alt="A proposal comment on a real Dependabot PR">
@@ -84,8 +84,9 @@ The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-p
   predictions, 1 missed and 1 was half right
   ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)).
 - **Scope grew on evidence.** Python support was added after Release 1, through four review rounds. `auto` was
-  turned off for npm and yarn: they have only text rules, and each review found spellings that get past them. A
-  per-test check for npm is next ([ROADMAP](docs/ROADMAP.md)).
+  turned off for npm and yarn: they have only text rules, and each review found spellings that get past them.
+  Then a 7-line test file was shown to forge the Python per-test check, so `auto` is now off everywhere
+  ([ROADMAP](docs/ROADMAP.md)).
 
 ## How this was built
 

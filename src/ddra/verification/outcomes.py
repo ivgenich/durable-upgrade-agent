@@ -158,7 +158,7 @@ def after_base(checked: str | None, base: Mapping[str, str] | None) -> str | Non
     """The status the push route uses, from the recorded base check: CHECKED stays CHECKED only when at least one
     test passed on base. A base with no passing test (a filter that matches nothing, every test skipped, a hook
     that turns pytest's "no tests" exit 5 into 0) gives `compare` nothing to protect: its comparison is clean with
-    nothing checked, so such a run is NO_BASE_TESTS and `auto` takes the approval route (workflows/push_route.py).
+    nothing checked, so such a run is NO_BASE_TESTS (`auto` is off for every run today: workflows/push_route.py).
 
     Replay: it reads only the base check's recorded output and adds no step, so the step order is the same for
     every run. A run that recorded its policy step replays that route; one that had not yet reached it gets the
