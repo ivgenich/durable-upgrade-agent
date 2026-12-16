@@ -50,6 +50,10 @@ def test_the_round_goes_on_after_a_lone_surrogate() -> None:
     mock = MockProvider(
         [
             tool_turn(("edit_file", {"path": "src/a.js", "old_string": "1", "new_string": "\ud800"})),
+            tool_turn(("declare_removed_test", {"test_id": "t\ud800", "reason": "gone \udfff"})),
+            tool_turn(("edit_file", {"path": "package.json", "old_string": "{", "new_string": "\ud800"})),
+            tool_turn(("edit_file", {"path": "src/\ud800.json", "old_string": "{", "new_string": "x"})),
+            tool_turn(("search_code", {"pattern": "\ud800"}), ("read_file", {"path": "src/a.js"})),
             tool_turn(("edit_file", {"path": "src/a.js", "old_string": "1", "new_string": "2"})),
             final_turn("done"),
         ]
@@ -57,7 +61,10 @@ def test_the_round_goes_on_after_a_lone_surrogate() -> None:
 
     def call_model(_n: int, messages: list[dict[str, Any]]) -> Turn:
         json.dumps(messages, ensure_ascii=False).encode()  # what the HTTP client does; a surrogate would raise
+        sent.append(len(messages))
         return mock.complete(system="", tools=[], messages=messages)
+
+    sent: list[int] = []
 
     result = run_round(
         first_message="fix it",
@@ -68,7 +75,12 @@ def test_the_round_goes_on_after_a_lone_surrogate() -> None:
         cost_of=lambda _t: 0.01,
     )
     assert result.outcome == "done"
-    assert [e["is_error"] for e in result.tool_log] == [True, False]
+    assert len(sent) == 7  # every request after a bad call was built and encoded
+    assert [e["is_error"] for e in result.tool_log] == [True, True, True, True, True, False, False]
+    assert result.declared == []  # nothing of the bad declaration is kept for the proposal
+    assert result.refused_edits == ["package.json", "src/\ufffd.json"]  # attempts still recorded, cleaned
+    for record in (result.tool_log, result.refused_edits):
+        json.dumps(record, ensure_ascii=False).encode()
     assert tree.read("src/a.js").content == b"const x = 2;\n"
 
 

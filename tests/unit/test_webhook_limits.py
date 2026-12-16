@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -125,3 +126,36 @@ def test_read_capped_refuses(headers: list[tuple[bytes, bytes]], chunks: list[by
 
 def test_read_capped_returns_a_small_body() -> None:
     assert asyncio.run(_read([b"ab", b"cd"], [(b"content-length", b"4")])) == b"abcd"
+
+
+class _NoEngine:
+    def launch(self) -> None: ...
+    def start(self, run_id: str) -> None: ...
+    def wake(self, run_id: str) -> None: ...
+    def status(self, run_id: str) -> str | None:
+        return None
+
+    def shutdown(self) -> None: ...
+
+
+def test_the_service_wiring_opens_no_connection_for_an_unsigned_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Through create_app's own wiring (no stubbed store): an unsigned request is 401 with no connect attempt; a
+    signed one tries to connect, with the timeout. The lifespan (which needs Postgres) is not run."""
+    attempts: list[int | None] = []
+
+    def refuse(url: str, *, connect_timeout: int | None = None) -> None:
+        attempts.append(connect_timeout)
+        raise ConnectionError("no database in this test")
+
+    monkeypatch.setattr(main, "connect", refuse)
+    no_files = (Path(__file__).parent / "does-not-exist.env",)
+    cfg = Settings(  # type: ignore[call-arg]
+        _env_file=no_files, database_url="postgresql://u:p@127.0.0.1:1/none", webhook_secret=SecretStr("s")
+    )
+    client = TestClient(main.create_app(cfg, engine=_NoEngine()), raise_server_exceptions=False)
+    unsigned = {k: v for k, v in HEADERS.items() if k != "X-Hub-Signature-256"}
+    assert client.post("/webhooks/github", content=b"{}", headers=unsigned).status_code == 401
+    assert client.post("/webhooks/github", content=b"{}", headers=HEADERS).status_code == 401
+    assert attempts == []
+    assert client.post("/webhooks/github", content=b"{}", headers=_signed(b"{}")).status_code == 500
+    assert attempts == [main.WEBHOOK_CONNECT_TIMEOUT_S]
