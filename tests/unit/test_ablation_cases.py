@@ -54,7 +54,7 @@ def test_a_clustered_bootstrap_is_wider_than_treating_attempts_as_independent() 
 
 
 def test_the_committed_paid_runs_per_case() -> None:
-    """Pins the README headline's per-case numbers to the committed ablation records (Sonnet 5.5 runs 2 to 4)."""
+    """Pins the Proof block's per-case numbers to the committed ablation records (Sonnet 5.5 runs 2 to 4)."""
     members = next(g.members for g in GROUPS if g.name == "real-sonnet-5-5-runs2-4")
     lines = (REPO / "results/ablation/ablation-v1.records.jsonl").read_text(encoding="utf-8").splitlines()
     rows = [r for r in map(json.loads, lines) if r["dataset"] in members]

@@ -250,3 +250,122 @@ and a service run on a restored database.
 - Logs: `~/Library/Logs/ddra/serve.log` (rotates at 10 MB, 5 kept). Start-up errors go to
   `serve.launchd.log` in the same folder (rotated at 5 MB when the service starts, one old copy kept). The
   backup, notify and alert jobs each log one small file there.
+
+## Settings, the GitHub App and run behaviour (any host)
+
+Moved here from the README on 2026-12-16. These apply to `ddra-serve` and `ddra-live` wherever they run, not only
+on one Mac.
+
+### Tests and benchmark runs
+
+The test suite reads no settings and needs no `.env`. `DDRA_REQUIRE_DOCKER=1` makes a missing Docker daemon fail the
+sandbox, e2e and kill tests instead of skipping them (CI sets it). `ddra-bench run` writes its records to
+`.cache/bench-runs/<UTC timestamp>/` (or `--out <folder>`; `DDRA_WORK_DIR` moves `.cache`). Score them with
+`uv run ddra-bench score <that folder>`. `uv run pytest` makes no network access by default: the tests that need the
+real cases built skip unless `DDRA_REAL_CASES=1`, and the real cases are built under `DDRA_WORK_DIR` (default
+`./.cache`). `ddra-bench run --suite real --cases <id>` builds only the named cases, so a mined-only run does not need
+DepBench; a missing DepBench dataset names `ddra-bench cases fetch`. The benchmark CLIs read `ANTHROPIC_API_KEY` from the environment only.
+
+### Settings
+
+`ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): environment
+variables first, then `.env` in the working directory, then `~/.config/ddra/ddra.env`. Every setting, with its
+default, is listed in `.env.example`; a blank value means the default. `ANTHROPIC_API_KEY` may sit in `.env`: it is
+read as a secret and passed to the SDK, never logged. `ddra-serve` refuses to start, with one error naming each
+missing setting, until it has the App id, slug, key path, webhook secret and API key.
+
+**1. Create the GitHub App** (once; two clicks in the browser):
+
+```sh
+uv run ddra-setup-app owner/repo --webhook-url https://<your host>/webhooks/github
+```
+
+With `--webhook-url` (or `DDRA_WEBHOOK_URL`) the App gets a webhook subscribed to the events the service routes:
+`check_run`, `check_suite`, `issue_comment`, `pull_request`, `pull_request_review`, `workflow_run`. Its permissions
+are contents and pull requests write, and issues, checks, statuses, actions and metadata read. Issues read is
+needed to receive the approval comment (`issue_comment`); the PR comments are posted and edited under pull
+requests write. This is tested on the fake GitHub only and is unproven live with a real App. An App created
+earlier keeps its old permission (issues write) until you change it in the App's settings. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
+`DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
+(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
+`--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only
+(the command prints the link).
+
+**2a. One PR, polling** (as in the live runs in [RESULTS.md](RESULTS.md#live-real-dependency-prs-on-github); no public URL needed):
+
+```sh
+uv run ddra-live ivgenich/ddra-scratch 1
+```
+
+**2b. The webhook service:**
+
+```sh
+uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a reverse proxy or a relay)
+```
+
+GitHub does not send a failed delivery again on its own. With `DDRA_REPOS` set, the webhook service also lists
+the open PRs of those repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
+so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. Tested on the
+fake GitHub only; unproven against a real lost webhook.
+
+Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
+`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; under `auto` a run without a
+per-test outcome check, npm and yarn today, still waits for an approval; runs already past that point when this
+rule was deployed keep the route they recorded), the per-run limits
+`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
+`DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours) and `DDRA_WORK_DIR`. `ddra-live` falls back
+to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
+
+**What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
+writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
+code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
+before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
+folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
+code is in `repair_runs` and the run's audit events. A run checks again when it loads the PR that the PR is not
+from a fork and was opened by Dependabot or Renovate; if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`
+before any work. Under `approve_first` the PR is read again before the proposal: a PR closed or merged during the
+repair ends `CANCELLED pr_closed_during_repair`, and a moved head ends the run as superseded
+(`head_moved_during_repair`); neither gets a proposal.
+
+Under `approve_first`, two findings become a warning instead of a block: a changed expected value in an existing
+test assertion (`expected_value_changed`) and a file that uses the bumped package left as it was
+(`untouched_importer`). The warning is shown above the patch hash in the proposal and names each file and its
+lines; the patch can still be approved. The warning is not part of the hashed patch. Every other finding blocks
+(`NEEDS_HUMAN`). Under `auto` all findings block, for the runs `auto` applies to (a per-test outcome check:
+Python with pytest or unittest); npm and yarn runs and Python repos that run their own test script take the
+approval route under `auto` too, so these two findings are warnings there.
+
+Right before the push, the approval is read again: the same hash, the approver's write access and the same head.
+If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
+Publish retries after the first write are not re-checked, and a crash between this read and the write replays the
+recorded read. If GitHub's answer to our write is lost and the branch is back on the expected head, the retry
+first reads the repo's activity log for force pushes on the branch: a commit of ours that was pushed away ends
+`NEEDS_HUMAN publish_commit_removed`, and a log that cannot be read ends `NEEDS_HUMAN publish_reconcile_unavailable`
+instead of pushing. The activity-log check is tested on the fake
+GitHub only and is unproven against the real API.
+
+If GitHub auto-merge is armed on the PR, the run
+does not push: it ends `NEEDS_HUMAN auto_merge_enabled`. Armed after our push, the CI or review wait sees it at its
+next poll and ends the same way, but GitHub may already have merged a PR whose CI was green. A repo with no CI for
+our commit ends `NEEDS_HUMAN no_ci` after a 120 s pause. A PR with merge conflicts gets no CI from GitHub: the run
+reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conflict`. Every outcome also gives one
+fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
+
+**Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
+in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
+that blames an internal error. An unexpected error ends a
+run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
+`NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
+`FAILED` would free the PR for a second write. A lost database connection inside a step is waited out; after 120 s
+the process exits and the step runs again on restart ([ARCHITECTURE.md](ARCHITECTURE.md), replay rule 7). A failed run's head does not get a second run from a webhook: a
+new head, a close and reopen, or `ddra-live` starts one.
+
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-9`) changes when a workflow's
+steps change. After such a deploy the new process ends every run still in flight under the old version, including
+runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](ARCHITECTURE.md#the-app-version-pin)).
+Deploy a version change when no run is waiting, or nudge those PRs afterwards.
+
+**The database is trusted.** DBOS stores workflow state with Python pickle: whoever can write to the database can
+run code in the service. Keep Postgres reachable by the service only, and change the default password outside a
+laptop ([DECISIONS.md](DECISIONS.md), "DBOS state is trusted").
