@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 180
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e  # Docker Hub's official image via Google's mirror (same digest): anonymous Docker Hub pulls from runners get rate-limited
         env:
           POSTGRES_PASSWORD: ddra
         ports:
