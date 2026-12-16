@@ -84,7 +84,8 @@ Terms used below:
 
 With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING, but only when its tests are checked
 one by one (`test_outcomes` is `per_test`: Python with pytest or unittest). A run without that check (npm and yarn,
-or a Python repo that runs its own test script) takes the `approve_first` route instead, with a notice in the
+or a Python repo that runs its own test script) takes the `approve_first` route instead, and so does a run where no
+test passed on the base branch (`not_available_no_base_tests`: there is nothing earlier to protect), with a notice in the
 proposal and `policy_route` in the audit row (`src/ddra/workflows/push_route.py`). The policy is one setting for the
 whole service, not per repo. The route is decided once per run through a step (`policy_step`), so a config change
 during a crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,

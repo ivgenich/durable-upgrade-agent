@@ -130,8 +130,8 @@ SCRIPT_RUNNER_NOTICE = (
 
 NO_BASE_TESTS = "not_available_no_base_tests"
 NO_BASE_TESTS_NOTICE = (
-    "No test passed on the base branch, so there was no test result to compare: ddra checked only the exit code "
-    "and its source checks."
+    "No test passed on the base branch, so no earlier passing test could be checked for regressions; the other "
+    "test-result checks still ran."
 )
 
 
