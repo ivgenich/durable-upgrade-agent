@@ -73,7 +73,8 @@ def test_caveats_are_short_and_plain() -> None:
             assert banned not in words, (row.what, banned)
         assert "first" not in re.findall(r"[\w-]+", words), row.what
     caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
-    assert "a person approves each one" in caveats["Wrong patches among accepted ones"]
+    assert "a person approves each one" in caveats["Wrong patches among accepted ones"].lower()
+    assert "The 10 wrong patches come from only 4 cases" in caveats["Wrong patches among accepted ones"]
     assert "fake GitHub" in caveats["Duplicate GitHub writes after kill -9"]
     assert "not a detection rate" in caveats["Prompt-injection attacks stopped"]
     assert "One model" in caveats["Cost per accepted repair"]
