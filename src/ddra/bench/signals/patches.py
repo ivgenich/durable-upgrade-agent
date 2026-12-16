@@ -17,6 +17,7 @@ from ddra.bench.real.case import RealCase
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.suite import load_entry
 from ddra.bench.records import RunRecord
+from ddra.core.paths import work_dir
 
 MODEL_DATASETS = (
     "real-sonnet-5-5-run1",
@@ -62,7 +63,7 @@ def load_labels(root: Path) -> dict[tuple[str, str], dict[str, object]]:
 def _real_cases(root: Path) -> dict[str, RealCase]:
     out: dict[str, RealCase] = {}
     for entry in load_manifest(root / "benchmarks" / "real").cases:
-        case = load_entry(entry, root=root / ".cache" / "real")
+        case = load_entry(entry, root=work_dir("real"))
         assert isinstance(case, RealCase)
         out[case.case_id] = case
     return out

@@ -11,6 +11,7 @@ from ddra.bench.ablation.items import case_kinds
 from ddra.bench.ablation.recheck import NotEvaluableError, apply_unified, load_current, record_current
 from ddra.bench.fingerprint import unified
 from ddra.bench.records import load_dir
+from tests.helpers import needs_real_cases
 
 ROOT = Path(__file__).parents[2]
 
@@ -51,6 +52,8 @@ def test_datasets_without_patch_bodies_are_not_evaluable() -> None:
             load_current(ROOT, BY_NAME[name], case_kinds(ROOT))
 
 
+@pytest.mark.real
+@needs_real_cases
 def test_a_rebuilt_real_patch_must_match_the_recorded_hashes() -> None:
     """Needs the real case built locally (`ddra-bench cases fetch`, and DDRA_DEPBENCH_DIR for a DepBench case)."""
     ds = BY_NAME["real-sonnet-5-5-run1"]

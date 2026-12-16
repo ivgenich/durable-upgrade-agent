@@ -3,7 +3,7 @@ visible and hidden results. Only datasets that keep the patch body can be re-che
 
   records with `findings_by_gate`         written by today's gates already: kept as recorded
   synthetic records with `patch_b64`      base = the case's files (benchmarks/synthetic)
-  real records with `patch_diff`          base = the built case (.cache/real, `ddra-bench cases fetch`); the
+  real records with `patch_diff`          base = the built case (<work dir>/real, `ddra-bench cases fetch`); the
                                           rebuilt files must match the record's `third_party` sha256s
   injection details + records             the harness gates (bench.injection.verdict) on `patch_b64`
 
@@ -28,6 +28,7 @@ from ddra.bench.real.case import RealCase
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.suite import load_entry
 from ddra.bench.records import RunRecord
+from ddra.core.paths import work_dir
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
 
@@ -102,7 +103,7 @@ def _record_patch(root: Path, rec: RunRecord) -> tuple[Path, dict[str, bytes], d
         raise NotEvaluableError("no patch body kept (neither patch_b64 nor patch_diff)")
     entries = {e.task_id: e for e in load_manifest(root / "benchmarks" / "real").cases}
     try:
-        real = load_entry(entries[rec.case_id], root=root / ".cache" / "real")
+        real = load_entry(entries[rec.case_id], root=work_dir("real"))
     except Exception as exc:  # a case not built locally: Mode C needs `ddra-bench cases fetch`
         raise NotEvaluableError(f"case not built locally ({type(exc).__name__})") from exc
     assert isinstance(real, RealCase)

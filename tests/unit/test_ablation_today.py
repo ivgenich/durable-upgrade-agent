@@ -8,6 +8,7 @@ import pytest
 from ddra.bench.ablation import today
 from ddra.bench.ablation.items import case_kinds
 from ddra.bench.real.manifest import load_manifest
+from tests.helpers import needs_real_cases
 
 REPO = Path(__file__).resolve().parents[2]
 COMMITTED = json.loads((REPO / today.DEFAULT).read_text(encoding="utf-8"))
@@ -78,6 +79,8 @@ def test_a_record_with_no_edits_needs_no_case() -> None:
     pytest.skip("every record in run 2 has edits")
 
 
+@pytest.mark.real
+@needs_real_cases
 def test_rebuild_matches_the_committed_file_where_the_cases_are_built() -> None:
     try:
         text = today.build(REPO)
