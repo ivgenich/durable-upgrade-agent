@@ -764,12 +764,14 @@ were made because of these cases:
 - **The importer check was narrowed.** An untouched file that imports the bumped package now needs a human look only
   if it still uses something the patch removed from the importers it fixed: a name of the package's API gone from a
   fixed file, or a way of importing the package that a fixed file no longer uses (including `require('x').default`
-  and a move to a subpath). Under `approve_first` it is a warning in the proposal; under `auto` it blocks. A non-test file that a fixed importer imports
+  and a move to a subpath). Under `approve_first` it is a warning in the proposal; under `auto` it blocked when measured (since 2026-12-16 npm and
+  yarn runs take the approval route under `auto`, so it is a warning there). A non-test file that a fixed importer imports
   directly is now in scope, so editing it is no longer `out_of_scope_edit`.
 - **A new integrity rule, `expected_value_changed`.** A patch that keeps the actual side of an existing test
   assertion and changes its literal expected value is flagged (npm and Python test files). Since workflow version ddra-9 it blocks
   under `auto` only; under `approve_first` it is a warning above the patch hash in the proposal. The table below counts it as
-  a block, as under `auto`: under `approve_first` the three 305 patches reach the approver with that warning, so 10 of
+  a block, as under `auto` when it was measured (since 2026-12-16 `auto` does not apply to npm and yarn runs, which
+  take the approval route): under `approve_first` the three 305 patches reach the approver with that warning, so 10 of
   the 12 incorrect patches reach the approver, 3 of them with a warning (`today_approve_first` in the same file).
 
 `uv run ddra-bench ablate --mode today` re-runs today's static gates on the same stored patches at $0 and writes

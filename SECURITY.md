@@ -42,8 +42,9 @@ check, so nothing behind the rules notices a test that stopped running. Under `a
 the real control.
 A new bypass is welcome as a report, but it is a hardening item, not a vulnerability, unless it also defeats the
 human approver under `approve_first` (for example by making the diff show something other than what is pushed).
-Under `DDRA_PUSH_POLICY=auto` these gates are the only control, which is why `auto` is documented as safe only where
-CI holds no secrets.
+Under `DDRA_PUSH_POLICY=auto` the gates are the only control for the runs `auto` applies to, which is why `auto` is
+documented as safe only where CI holds no secrets. `auto` does not apply to npm and yarn runs, or to Python repos
+that run their own test script: they have no per-test outcome check, so they still wait for an approval.
 
 Out of scope:
 

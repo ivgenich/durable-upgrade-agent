@@ -23,7 +23,7 @@ from ddra.security.risk_rules import Bump
 from ddra.storage.db_errors import is_connection_loss
 from ddra.verification import outcomes, warnings
 from ddra.verification.verify import Decision, decide
-from ddra.workflows import durable_retry, runtime
+from ddra.workflows import durable_retry, push_route, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.repair_round import repair_round
@@ -273,7 +273,10 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         round_result["patch_sha256"],
         round_result.get("refused_edits", []),
     )
-    policy = s.policy_step()
+    policy = s.policy_step(checked)
+    # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
+    # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
+    not_auto = push_route.reason(rt.push_policy, checked) if policy == push_route.APPROVE_FIRST else None
     # Under approve_first, a finding the approver can judge from the diff is a warning in the proposal instead.
     findings, warned = warnings.split(gates["findings"], gates["where"], policy)
     verdict = _verdict(base_res, head_res, patched, findings, test_cmd)
@@ -289,11 +292,16 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             return _end(run_id, State.CANCELLED, "pr_closed_during_repair", merged=bool(now.get("merged")))
         if now["head"] != pr["head"]:
             return _superseded(run_id, repo, number, "head_moved_during_repair")
-        audit = {"warnings": warned} if warned else None
-        s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit)
+        audit: dict[str, Any] = {"warnings": warned} if warned else {}
+        if not_auto:
+            audit["policy_route"] = not_auto
+        s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit or None)
         summary = round_result["final_text"]
+        proposal_notice = f"{notice} {push_route.NOTICE}".strip() if not_auto else notice
         comment_id = durable_retry.github(
-            lambda: s.post_proposal_step(repo, number, run_id, sha256, head_dir, patch, summary, notice, warned)
+            lambda: s.post_proposal_step(
+                repo, number, run_id, sha256, head_dir, patch, summary, proposal_notice, warned
+            )
         )
         posted.update(repo=repo, comment_id=comment_id)
         decided = wait_for(

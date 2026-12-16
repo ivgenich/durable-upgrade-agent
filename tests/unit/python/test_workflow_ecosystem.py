@@ -29,7 +29,7 @@ def flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     monkeypatch.setattr(s, "load_pr_step", lambda run_id: PR)
     monkeypatch.setattr(s, "checkout_step", lambda repo, sha, dest: dest)
     monkeypatch.setattr(s, "needs_work_folders", lambda run_id: False)
-    monkeypatch.setattr(s, "policy_step", lambda: "approve_first")
+    monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
     monkeypatch.setattr(s, "transition_step", lambda run_id, state, *a: seen.update(ended=(state, *a)))
     monkeypatch.setattr(s, "cleanup_step", lambda *a: None)
     monkeypatch.setattr(s, "verify_check_step", lambda key, d, patch, cmd, *a: seen["verify"].append(cmd) or CHECK)

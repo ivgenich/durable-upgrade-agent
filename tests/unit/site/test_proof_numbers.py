@@ -164,7 +164,7 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
         "4 of 25 now (95% interval 0.06 to 0.35)" in text
     )
     assert "6 of the 90 records keep no patch body" in text
-    assert "counted as blocks, as under `auto`" in text
+    assert "counted as blocks (every finding stops the run)" in text
     assert (
         "Under the default `approve_first`, `expected_value_changed` and `untouched_importer` are shown to the "
         "approver as a warning instead of stopping the run: on the graded cases 10 of 10 wrong patches reach the "

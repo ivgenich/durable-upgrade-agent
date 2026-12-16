@@ -158,7 +158,7 @@ def _today(ev: Evidence) -> ProofItem:
         "The line above uses the gates as they ran at the time. The gates were changed after a review that looked "
         "at these same cases, so this re-check is in-sample, not an independent measurement. "
         f"Today's static gates, re-run at $0 on the same {t.records} records (test results as recorded) and counted "
-        f"as blocks, as under `auto`. On the {then.cases} cases graded by hidden tests: "
+        f"as blocks (every finding stops the run). On the {then.cases} cases graded by hidden tests: "
         f"correct patches rejected {_arrow(then.correct_rejected, now.correct_rejected, _still_rejected(now))}; "
         f"wrong patches accepted {_arrow(then.incorrect_accepted, now.incorrect_accepted)}. These two intervals "
         "(Wilson) treat every attempt as independent; the 3 runs repeat the same cases, so they are too narrow. "

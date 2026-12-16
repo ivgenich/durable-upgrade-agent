@@ -54,6 +54,9 @@ from ddra.core import hard_exit
 #         untouched_importer warns like expected_value_changed (out_of_scope_edit and every other finding block
 #         under both policies, verification/warnings.py). In-flight ddra-8 runs
 #         are retired by the reaper (FAILED workflow_version_retired), as for every bump.
+#         Later within ddra-9 (no bump): policy_step takes the run's test_outcomes and records `approve_first` for
+#         `auto` without a per-test check (workflows/push_route.py). The recorded values are unchanged, so earlier
+#         ddra-9 code would also follow a recorded `approve_first`; a run that recorded `auto` before this keeps it.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
