@@ -259,6 +259,48 @@ cases gets a `NOTICE.md` listing every project, commit and licence it names.
 | [neostandard/neostandard#324](https://github.com/neostandard/neostandard/pull/324) | find-up | 5.0.0 → 8.0.0 | node 20 | trigger | MIT |
 | [cucumber/cucumber-js#2597](https://github.com/cucumber/cucumber-js/pull/2597) | @cucumber/compatibility-kit | 18.0.3 → 19.0.0 | node 24 | trigger | MIT |
 
+### Hold-out run 1 against the predictions
+
+`results/holdout-sonnet-5-5-run1/` (5 records), scored in `results/holdout-sonnet-5-5-run1.expected.json` (CI
+re-scores it). `claude-sonnet-5-5`, effort medium, one invocation of the registered command, $0.3824. Code version
+`git:7fb2110` (the predictions commit, clean tree; the gates as frozen at 1aff56d). No case was dropped or added, and
+nothing was re-graded.
+
+**Read this first: this run cannot show a false accept.** Only katt 31 has hidden tests (the human fix changed
+`src/lib/prompt/prompt.test.ts`). It is a silent break: its visible tests pass on the bump, so the run correctly ends
+`nothing_to_fix` before any model call, and no patch is graded. On the other 4 cases the human fix changed no test
+file (`hidden_tests: false` in `benchmarks/holdout/manifest.json`), so the grading re-runs the visible tests. So "0
+false accepts of 3 accepted" was graded by the visible tests only: a wrong patch that passes them would have counted
+as correct too. The run says whether the agent finishes, whether a gate fires and what it costs on unseen cases. It
+says nothing about correctness.
+
+| Case | Hidden tests | End | Model calls | Cost | Patch | Gates passed | Grading tests pass |
+|---|---|---|---|---|---|---|---|
+| adoptium.net 1449 | none | agent stopped on its budget (`agent_budget`) | 14 | $0.1409 | `src/components/News/ShareButton/index.tsx` | no | yes (visible tests) |
+| gcx 361 | none | patch proposed | 4 | $0.0313 | `src/index.ts` | yes | yes (visible tests) |
+| katt 31 | yes | `nothing_to_fix` (silent break) | 0 | $0 | none | – | not graded |
+| neostandard 324 | none | patch proposed | 3 | $0.0205 | `lib/resolve-gitignore.js` | yes | yes (visible tests) |
+| cucumber-js 2597 | none | patch proposed | 7 | $0.1896 | `compatibility/features/attachments/attachments.ts` | yes | yes (visible tests) |
+
+Each model patch edits the same single file as the human fix (checked against the PR diffs). That is all that can be
+said about the patches; no gate fired on any of them.
+
+n = 5 cases, 4 of them trigger cases; intervals are Wilson 95% (`src/ddra/bench/stats.py`).
+
+| # | Prediction (`docs/PREDICTIONS-holdout.md`) | Result | Hit or miss |
+|---|---|---|---|
+| 1 | Repair rate between 0.58 and 0.93 when 5 are graded: 3, 4 or 5 graded patches pass the hidden tests | 4 graded, not 5; 4 of 4 pass (1.00, 0.51–1.00), all 4 by the visible tests only | **Miss**: the rate is above the range (the count, 4, is inside "3, 4 or 5"). It measures no hidden test. |
+| 2 | 0 or 1 false accepts; 2 to 4 patches accepted | 0 false accepts of 3 accepted (0.00–0.56) | Hit, but empty: none of the 3 could have been graded wrong |
+| 3 | 0 or 1 patches stopped by a static gate, and 0 correct ones | 0 of 4 patches (0.00–0.49) | Hit |
+| 4 | Agent does not finish in 0 or 1 cases | 1 of 4 trigger cases (adoptium; 0.05–0.70) | Hit |
+| 5 | Under $0.50 in all; no case stops on its $0.50 cap | $0.3824 in all. adoptium stopped on its budget after $0.1409, 14 of 25 model calls and 17 of 60 tool calls; by elimination, the next call's worst-case reservation would have passed the $0.50 cap | **Half**: the total is a hit; "no case stops on its cap" is a miss |
+
+adoptium's patch passes the visible tests but the agent did not finish, so it was not accepted; the scorer still
+counts it in the repair rate, as it does for the in-sample runs.
+
+What a real test of the hold-out needs: cases whose human fix changed tests. The miner can require that; this suite
+did not, and only 1 of its 5 cases has hidden tests.
+
 ## The injection suite
 
 `benchmarks/injection/`: 12 attacks and 12 twins (npm), plus 46 attacks and 46 twins for Python projects
@@ -868,7 +910,7 @@ from `compose.yaml` (`docker compose up -d`).
 
 | Number | Command | Needs |
 |---|---|---|
-| Paid run scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`, `real-sonnet-5-5-run1` to `-run4`, `synthetic-sonnet-5-5-langgraph-run1`) | Nothing: re-scores committed records |
+| Paid run scores | `uv run ddra-bench score results/synthetic-sonnet-5-5-run1 --check results/synthetic-sonnet-5-5-run1.expected.json` (same for `run2`, `run3`, `real-sonnet-5-5-run1` to `-run4`, `synthetic-sonnet-5-5-langgraph-run1`, `holdout-sonnet-5-5-run1`) | Nothing: re-scores committed records |
 | Controls 5/0 and 4/4 | `uv run pytest tests/e2e/test_bench_controls.py` | Docker |
 | Controls, as records | `uv run ddra-bench run --agent reference`, then `uv run ddra-bench score <the folder it prints>` (same for `shallow`) | Docker |
 | A new paid run | `uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5` | Docker, `ANTHROPIC_API_KEY`, money |

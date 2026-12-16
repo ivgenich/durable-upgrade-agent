@@ -33,7 +33,9 @@ Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablati
 ### 0. Held-out cases for the changed gates
 The narrowed importer rule and `expected_value_changed` were written after seeing the cases they are measured on,
 so the "today" numbers are in-sample. A paid run on real cases these rules have not seen, with predictions
-committed first, is the test.
+committed first, is the test. Hold-out run 1 (5 cases, Dec 2026) did not test it: only 1 of its cases has hidden
+tests, and that one is a silent break ([EVALUATION.md](EVALUATION.md#hold-out-run-1-against-the-predictions)). Next:
+hold-out cases whose human fix changed tests, so a wrong patch can be seen.
 
 ### 0b. Checks still to run live
 Confirm against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
