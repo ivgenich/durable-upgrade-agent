@@ -130,9 +130,12 @@ def load_patch(path: Path, sha256: str | None, repo_dir: Path) -> dict[str, str]
 
 
 def step_passed(v: Validation) -> bool | None:
-    """The `fixed` check of a validation: True pass, False fail, None not run or not trusted (flaky)."""
-    if v.fixed is None or any(p.startswith("flaky: fixed") for p in v.problems):
+    """The `fixed` check of our patch's validation: True pass, False fail, None not run. A patch that passes once and
+    fails on a repeat (flaky) is False: the human fix already passed the same checks every time on this case."""
+    if v.fixed is None:
         return None
+    if any(p.startswith("flaky: fixed") for p in v.problems):
+        return False
     return v.fixed.exit_code == 0 and not v.fixed.timed_out
 
 

@@ -68,6 +68,9 @@ def _repair(args: argparse.Namespace) -> int:
     if not args.agent.startswith("claude-"):
         raise SystemExit(f"unknown agent {args.agent}")
     limits = caps.from_env(os.environ)
+    from ddra.shadow import runtime
+
+    print(f"sandbox runtime: {runtime.configure(os.environ)}")
     import functools
 
     from ddra.agent.anthropic_provider import make_client
@@ -90,9 +93,12 @@ def passthrough(argv: list[str]) -> int | None:
     """`shadow grade ...` and `shadow report ...` keep their own argument parsers: run them, else None."""
     if argv[:1] != ["shadow"] or argv[1:2] not in (["grade"], ["report"]):
         return None
-    from ddra.shadow import grade, report
+    from ddra.shadow import grade, report, runtime
 
-    return (grade.main if argv[1] == "grade" else report.main)(argv[2:])
+    if argv[1] == "grade":
+        runtime.configure(os.environ)  # repository tests run in the sandbox: gVisor when the workflow asks for it
+        return grade.main(argv[2:])
+    return report.main(argv[2:])
 
 
 def main(args: argparse.Namespace) -> int:

@@ -113,3 +113,20 @@ def test_project_dir_of_the_bot_diff() -> None:
         build.project_dir([Changed("package-lock.json", "modified")], "yarn")
     with pytest.raises(OutOfScopeError, match="not built here"):
         build.project_dir([Changed("uv.lock", "modified")], "python")
+
+
+def test_the_night_cap_counts_what_the_same_day_already_spent(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.jsonl"
+    ledger.append(path, [case(n) for n in range(1, 4)])
+    earlier = repair.repair_one(case(1), fake_attempt(0.9, []), patches=tmp_path / "p", model="m", caps=Caps(),
+                                now=datetime(2026, 12, 16, 1, 0, tzinfo=UTC))  # fmt: skip
+    yesterday = repair.repair_one(case(2), fake_attempt(5.0, []), patches=tmp_path / "p", model="m", caps=Caps(),
+                                  now=datetime(2026, 12, 15, 23, 0, tzinfo=UTC))  # fmt: skip
+    ledger.append(path, [earlier, yesterday])
+    assert repair.spent_today(ledger.read(path), NOW) == pytest.approx(0.9)
+    calls: list[str] = []
+    # cap 1.0, case cap 0.5: 0.9 already spent today, so a re-run the same day starts nothing
+    done = repair.repair_all(path, fake_attempt(0.1, calls), patches=tmp_path / "p", model="m", caps=Caps(1.0, 0.5),
+                             now=lambda: NOW, log=lambda _l: None)  # fmt: skip
+    assert done == []
+    assert calls == []

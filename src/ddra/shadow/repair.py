@@ -47,6 +47,12 @@ def to_repair(records: list[ledger.Record], now: datetime, max_age_hours: float 
             if c.case_id not in done and c.ecosystem in REPAIRABLE and _when(c.discovered_at) >= oldest]  # fmt: skip
 
 
+def spent_today(records: list[ledger.Record], now: datetime) -> float:
+    """The model cost of every repair the ledger records for `now`'s UTC day: the night cap is a day cap."""
+    day = now.astimezone(UTC).date()
+    return sum(r.cost_usd for r in ledger.repairs(records).values() if _when(r.ran_at).astimezone(UTC).date() == day)
+
+
 def gates_of(record: RunRecord) -> dict[str, str]:
     """Gate name -> passed | failed: <codes> | not_run, plus "all" for the run's own verdict."""
     out = {
@@ -111,9 +117,13 @@ def repair_one(record: CaseRecord, attempt: Attempt, *, patches: Path, model: st
 def repair_all(ledger_path: Path, attempt: Attempt, *, patches: Path, model: str, caps: Caps,
                now: Callable[[], datetime] = lambda: datetime.now(UTC), max_age_hours: float = MAX_AGE_HOURS,
                log: Callable[[str], None] = print) -> list[RepairRecord]:  # fmt: skip
-    """Repair every eligible case until the night's cap would be passed. Each repair is appended when it ends."""
-    todo = to_repair(ledger.read(ledger_path), now(), max_age_hours)
-    spent = 0.0
+    """Repair every eligible case until the day's cap would be passed (counting what the ledger already shows for
+    this UTC day). Each repair is appended when it ends."""
+    records = ledger.read(ledger_path)
+    todo = to_repair(records, now(), max_age_hours)
+    spent = spent_today(records, now())  # a re-run on the same UTC day starts from what that day already spent
+    if spent:
+        log(f"already spent today (UTC): ${spent:.4f}")
     done: list[RepairRecord] = []
     for record in todo:
         if not caps.may_start(spent):

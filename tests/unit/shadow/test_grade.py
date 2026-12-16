@@ -5,9 +5,11 @@ from typing import Any
 
 import pytest
 
+from ddra.bench.real.mined.gh import cache_key
 from ddra.shadow import grade
 from ddra.shadow import ledger as shadow_ledger
 from tests.unit.shadow.fakes import (
+    HUMAN_FIX,
     OUR_PATCH,
     REPO,
     FakeGh,
@@ -74,7 +76,6 @@ def test_incorrect_patch(tmp_path: Path) -> None:
     [
         ({"hidden": ()}, merged_with_fix(), OUR_PATCH, "no hidden tests"),
         ({"case_valid": False}, merged_with_fix(), OUR_PATCH, "case not valid in the sandbox"),
-        ({}, merged_with_fix(), None, "stored no patch"),
         (
             {},
             {
@@ -186,3 +187,64 @@ def test_patch_evidence_names_our_patch(tmp_path: Path) -> None:
     evidence = json.loads((tmp_path / _grades(ledger)[0]["evidence_path"]).read_text())
     assert evidence["patch"]["problems"] == ["our patch + hidden tests fail (rc 1)"]
     assert evidence["human"]["ok"] is True
+
+
+@pytest.mark.parametrize("end_state", ["NEEDS_HUMAN", "BUDGET_EXCEEDED", "ERROR: OutOfScopeError: x"])
+def test_a_repair_with_no_patch_counts_as_incorrect_on_a_gradeable_case(tmp_path: Path, end_state: str) -> None:
+    c = case_record()
+    ledger = tmp_path / shadow_ledger.LEDGER
+    write_ledger(ledger, [c, repair_record(c["case_id"], None, None, end_state=end_state)])
+    gh = FakeGh(merged_with_fix())
+    [(_, label)] = _run(tmp_path, ledger, gh, FakeSandbox(tmp_path / "w"))
+    assert label.outcome == "incorrect"
+    assert f"no patch stored (end state {end_state})" in label.reason
+    assert gh.paths  # the fate was looked up before the label
+
+
+def test_a_repair_with_no_patch_on_an_unfixed_pr_is_not_gradeable(tmp_path: Path) -> None:
+    c = case_record()
+    ledger = tmp_path / shadow_ledger.LEDGER
+    write_ledger(ledger, [c, repair_record(c["case_id"], None, None, end_state="NEEDS_HUMAN")])
+    answers = {f"repos/{REPO}/pulls/7": {"state": "closed"}, LISTING: []}
+    [(_, label)] = _run(tmp_path, ledger, FakeGh(answers), FakeSandbox(tmp_path / "w"))
+    assert label.outcome == "not_gradeable"
+    assert "no patch" not in label.reason
+
+
+def test_a_flaky_patch_counts_as_incorrect(tmp_path: Path) -> None:
+    ledger, _ = _setup(tmp_path)
+
+    class Flaky(FakeSandbox):
+        def validate(self, case: Any, repeats: int) -> Any:
+            out = super().validate(case, repeats)
+            if case.reference != HUMAN_FIX:
+                out.problems.append("flaky: fixed passed on run 1, not on run 2")
+            return out
+
+    [(_, label)] = _run(tmp_path, ledger, FakeGh(merged_with_fix()), Flaky(tmp_path / "w"))
+    assert label.outcome == "incorrect"
+    assert "repeat" in label.reason
+
+
+def test_lookup_then_offline_grade_uses_no_token(tmp_path: Path) -> None:
+    """The workflow's split: a look-up step reads GitHub into a cache; the grade step reads only that cache."""
+    from ddra.bench.real.mined.gh import Gh
+
+    ledger, c = _setup(tmp_path)
+    answers = merged_with_fix()
+
+    class Recording(Gh):
+        def rest(self, path: str) -> Any:
+            key = cache_key("rest", path)
+            if (hit := self._cached(key)) is None and not self.offline:
+                hit = answers.get(path, {"__not_found__": path})
+                self._store(key, hit)
+            return super().rest(path)
+
+    cache = tmp_path / "http"
+    assert grade.look_up(ledger=ledger, gh=Recording(cache)) == 1
+    assert _grades(ledger) == []  # look-up writes nothing to the ledger
+    offline = Gh(cache, offline=True)
+    [(cid, label)] = _run(tmp_path, ledger, offline, FakeSandbox(tmp_path / "w"))  # type: ignore[arg-type]
+    assert (cid, label.outcome) == (c["case_id"], "correct")
+    assert offline.calls == 0

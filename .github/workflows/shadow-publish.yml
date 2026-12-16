@@ -72,6 +72,15 @@ jobs:
           for f in summary.json summary.md; do
             if [ -f "../artifact/$f" ]; then cp "../artifact/$f" "results/shadow/$f"; fi
           done
+          cat > results/shadow/NOTICE.md <<'NOTICE'
+          # Notice
+
+          The files here come from shadow mode (docs/SHADOW.md in the main branch). The patches under `patches/` are
+          diffs against public repositories under the MIT, Apache-2.0, BSD, ISC or 0BSD licence. Their context and
+          removed lines are those projects' own text. Each case record in `ledger.jsonl` names its repository, pull
+          request and licence (`repo`, `pr_url`, `licence`). Copyright in that text stays with the original authors,
+          under each project's licence. Grade files keep no test output.
+          NOTICE
           git add results/shadow
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git commit -q -m "${MESSAGE} (run ${GITHUB_RUN_ID} on ${GITHUB_SHA::7})"

@@ -4,10 +4,12 @@ kind "case"   a PR as it was when discovery found it, written before any repair 
 kind "repair" at most one per case, after its "case" line, never after its "grade" line
 kind "grade"  written by the grader (ddra.shadow.grade); read here only as a dict
 
-Pre-registration is checked two ways: `check_order` over the records (a repair names a case registered on an earlier
-line, and no case is repaired twice or after it was graded), and `check_append_only` against the copy last
-published, so the case set cannot be edited after results are seen. The workflow publishes "case" lines in their own
-commit before the repair job starts.
+Pre-registration is checked in two places. Here, `check_order` runs on every read and append (a repair names a case
+registered on an earlier line, and no case is repaired twice or after it was graded); the nightly jobs read the
+ledger before they upload it. On publish, the check that holds is the byte-prefix `cmp` in
+.github/workflows/shadow-publish.yml: the new ledger must start with the published one, byte for byte, so no
+published line can change (that job runs shell tools only, not this code; `check_append_only` is the same rule in
+Python). The workflow publishes "case" lines in their own commit before the repair job starts.
 """
 
 import json
@@ -29,7 +31,8 @@ class LedgerError(ValueError):
 
 
 def case_id(repo: str, pr: int, head_sha: str) -> str:
-    """owner/repo#pr@<first 12 of the head sha>: a rebased PR (new head) is a new case."""
+    """owner/repo#pr@<first 12 of the head sha>. Discovery registers a PR once: a later pass skips any owner/repo#pr
+    already in the ledger, so a rebased PR (new head) is not registered again."""
     return f"{repo}#{pr}@{head_sha[:12]}"
 
 

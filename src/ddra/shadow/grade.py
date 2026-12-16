@@ -2,8 +2,9 @@
 
   correct         the human fix changed tests on the frozen head, the case passes the mined-case gradeable rule, and
                   our stored patch + those hidden tests pass in the sandbox
-  incorrect       the same, but our patch + hidden tests fail
-  not_gradeable   with a reason: no patch, no human fix on the frozen head (closed, superseded, merged as is, ...),
+  incorrect       the same, but our patch + hidden tests fail, fail on a repeat (flaky), or the repair stored no
+                  patch at all (a failed repair stays in the denominator)
+  not_gradeable   with a reason: no human fix on the frozen head (closed, superseded, merged as is, ...),
                   no test change in the fix, the fix out of scope, the case not valid in the sandbox, ...
   pending         the PR is still open, or GitHub could not be read: nothing is written, the next run tries again
 
@@ -76,14 +77,19 @@ def _sandbox_grade(
     hidden = list(built.hidden_files)
     if not hidden:
         return Label("not_gradeable", "human fix changed no test file: no hidden tests", ref)
-    patch_path = sandbox_grade.patch_file(repo_root, str(repair["patch_path"]))
-    patch = sandbox_grade.load_patch(patch_path, repair.get("patch_sha256"), built.repo_dir)
     human = sandbox.validate(built, repeats)
     evidence: dict[str, Any] = {"human": sandbox_grade.evidence(human)}
     if not human.ok:
         return Label(
             "not_gradeable", f"case not valid in the sandbox: {'; '.join(human.problems)}"[:300], ref, hidden, evidence
         )
+    if not repair.get("patch_path"):
+        # A gradeable case the repair left without a patch (NEEDS_HUMAN, budget, error, a patch too big to keep) is a
+        # failed repair: it stays in the denominator as incorrect, so failures cannot drop out of the rate.
+        why = f"no patch stored (end state {repair.get('end_state')})"
+        return Label("incorrect", why[:300], ref, hidden, evidence | {"patch": None})
+    patch_path = sandbox_grade.patch_file(repo_root, str(repair["patch_path"]))
+    patch = sandbox_grade.load_patch(patch_path, repair.get("patch_sha256"), built.repo_dir)
     ours = sandbox.validate(sandbox_grade.with_patch(built, patch), repeats)
     evidence["patch"] = sandbox_grade.evidence(ours, ours=True)
     passed = sandbox_grade.step_passed(ours)
@@ -92,6 +98,8 @@ def _sandbox_grade(
         return Label("not_gradeable", f"patch grading did not finish: {why}"[:300], ref, hidden, evidence)
     if passed:
         return Label("correct", "our patch + hidden tests pass", ref, hidden, evidence)
+    if any(p.startswith("flaky: fixed") for p in ours.problems):
+        return Label("incorrect", "our patch + hidden tests passed once and failed on a repeat", ref, hidden, evidence)
     rc = ours.fixed.exit_code if ours.fixed else None
     return Label("incorrect", f"our patch + hidden tests fail (rc {rc})", ref, hidden, evidence)
 
@@ -106,8 +114,6 @@ def grade_case(
     repeats: int = REPEATS,
 ) -> Label:
     """The label for one repaired case. Never raises: an unexpected error leaves the case pending."""
-    if not repair.get("patch_path"):
-        return Label("not_gradeable", f"the repair stored no patch (end state {repair.get('end_state')})")
     if case.get("ecosystem") == "python":
         return Label("not_gradeable", "Python cases: the mined-case builder covers npm and yarn v1 only")
     try:
@@ -183,16 +189,44 @@ def run(
     return out
 
 
+def look_up(*, ledger: Path, gh: pr_fate.Reader) -> int:
+    """Read every ungraded case's PR fate from GitHub, writing nothing but the client's cache. How many were read.
+
+    The nightly workflow runs this step with a token, then the grade step offline over the same cache with no token,
+    so no GitHub token is in the environment while repository tests run in the sandbox."""
+    n = 0
+    for case, _repair in ungraded(shadow_ledger.read_dicts(ledger)):
+        if case.get("ecosystem") == "python":
+            continue
+        try:
+            pr_fate.lookup(gh, str(case["repo"]), int(case["pr"]), str(case["head_sha"]), str(case["package"]))
+        except GhError as exc:
+            print(f"{case['case_id']}: GitHub could not be read: {exc}"[:300], file=sys.stderr)
+            continue
+        n += 1
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="shadow grade", description=__doc__.split("\n", 1)[0] if __doc__ else None)
     p.add_argument("--root", type=Path, default=Path(), help="repository root (holds results/shadow/)")
     p.add_argument("--repeat", type=int, default=REPEATS, help="sandbox repeats per check (default 2)")
     p.add_argument("--limit", type=int, default=None, help="grade at most this many cases")
+    p.add_argument("--http-cache", type=Path, help="GitHub answer cache (default: a fresh folder per run)")
+    p.add_argument("--lookup-only", action="store_true", help="only read the PRs' fates into the cache; grade nothing")
+    p.add_argument("--offline", action="store_true", help="read GitHub only from --http-cache (no token needed)")
     args = p.parse_args(argv)
+    if args.offline and args.http_cache is None:
+        p.error("--offline needs --http-cache")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    gh = Gh(cache=work_dir("shadow", "http", stamp))  # a fresh cache per run: a PR's state changes over time
+    # A fresh cache per run by default: a PR's state changes over time.
+    gh = Gh(cache=args.http_cache or work_dir("shadow", "http", stamp), offline=args.offline)
+    ledger = args.root / shadow_ledger.LEDGER
+    if args.lookup_only:
+        print(f"read the fate of {look_up(ledger=ledger, gh=gh)} case(s); {gh.calls} GitHub requests")
+        return 0
     labels = run(
-        ledger=args.root / shadow_ledger.LEDGER,
+        ledger=ledger,
         repo_root=args.root,
         gh=gh,
         sandbox=DockerSandbox(work_dir("shadow")),

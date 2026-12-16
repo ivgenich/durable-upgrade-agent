@@ -44,7 +44,16 @@ Python PRs are not included yet: the sandbox builds real Python cases only from 
   or PR there. The GitHub App is not used.
 - It reads GitHub only through public search and GET requests (GraphQL queries, never a mutation), with the
   workflow's own read-only token. It waits and retries on GitHub's rate limits, as the miner does.
-- Repository code runs only inside the offline sandbox, the same one the benchmark uses.
+- Repository code runs only inside the offline sandbox, the same one the benchmark uses, under gVisor (`runsc`).
+  The repair and grade jobs install gVisor the way [LINUX.md](LINUX.md) does and set
+  `DDRA_SANDBOX_RUNTIME=runsc` and `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`: if Docker has no `runsc`, the step stops
+  instead of running repository code under plain `runc`. gVisor has not run on a GitHub-hosted runner yet; if it
+  cannot, the job fails rather than run without it.
+- The API key is set only in the repair step's environment. The sandbox containers get no host environment
+  variable (`src/ddra/sandbox/docker_runner.py`), so neither the key nor a GitHub token reaches repository code,
+  and the grade job's sandbox step has no token at all.
+- What it publishes on `shadow-results` carries a `NOTICE.md`: the patches are diffs against MIT, Apache-2.0, BSD,
+  ISC or 0BSD projects, each case record names its repository and licence, and copyright stays with the authors.
 
 ## Steps
 
@@ -66,9 +75,14 @@ run again: the grade uses the patch stored at repair time (`results/shadow/patch
   case is ([EVALUATION.md](EVALUATION.md#which-real-cases-have-hidden-tests)): the test files the human changed are
   the hidden tests. The case counts only if, in the sandbox, the frozen head fails those tests and the human fix
   passes them, twice each (the hold-out 2 rule). Then our patch plus the hidden tests decide: `correct` or
-  `incorrect`.
-- **Anything else** is `not_gradeable`, with the reason kept: no patch, closed or superseded with no fix, merged as
-  it was, a fix with no test change, a fix out of scope, a case not valid in the sandbox.
+  `incorrect`. A patch that passes once and fails on the repeat is `incorrect`: the human fix passed every time on
+  the same case. A repair that left no patch (it handed over, ran out of budget, failed, or kept no patch because
+  it carried too much upstream text) is `incorrect` on a gradeable case, so failed repairs stay in the rate.
+- **Anything else** is `not_gradeable`, with the reason kept: closed or superseded with no fix, merged as it was, a
+  fix with no test change, a fix out of scope, a case not valid in the sandbox.
+
+The grade reads GitHub in one step (the PRs' fates, into a cache) and runs the sandbox in the next, offline over
+that cache, so no GitHub token is in the environment while repository tests run.
 
 Each grade is one line in the ledger, written once, plus an evidence file under `results/shadow/grades/`. The
 report counts every registered case: correct, incorrect, not gradeable (by reason), pending, and not repaired.
@@ -90,8 +104,13 @@ The owner sets, in the GitHub repository settings (Settings, Secrets and variabl
 | Variable (optional) | `DDRA_SHADOW_NIGHT_USD` | Night cap in dollars, default `3`, at most `20` |
 | Variable (optional) | `DDRA_SHADOW_CASE_USD` | Per-case cap in dollars, default `0.5` |
 
-A case starts only if the night's spend plus that case's full cap stays under the night cap. A case whose run
-fails is counted at its full cap. To switch off, delete the variable or set it to anything but `1`.
+The night cap is a cap per UTC day: the repair counts what the ledger already shows for that day, so a re-run on the
+same day cannot spend it again. A case starts only if that spend plus the case's full cap stays under the cap. A
+case whose run fails is counted at its full cap. Repair lines are published even when the job fails or is
+cancelled, so a repaired case is never paid for twice; a case cut off in the middle of its run is not recorded and
+can be tried again, so at most one case cap per cancelled run is spent without a record. The paid repair runs on
+the nightly schedule only; a manual run repairs only with its `paid` input set, under the same day cap. To switch
+off, delete the variable or set it to anything but `1`.
 
 **Cost.** In paid run 4 (claude-sonnet-5-5, 30 real cases) the median case cost $0.0323 and the 30 cost $1.32 in
 all. At that rate, 10 cases a night is about $0.45. The caps bound it: at most $3 a night with the defaults, about

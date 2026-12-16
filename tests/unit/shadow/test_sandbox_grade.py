@@ -6,6 +6,7 @@ import pytest
 
 from ddra.bench.fingerprint import unified
 from ddra.bench.real.mined import node_image
+from ddra.bench.real.validate import Step, Validation
 from ddra.shadow import sandbox_grade
 from ddra.shadow.sandbox_grade import NotGradeableError
 from tests.unit.shadow.fakes import FIX, FakeSandbox, case_record
@@ -74,3 +75,11 @@ def test_choose_image_follows_the_miner_rule(tmp_path: Path) -> None:
     (case.repo_dir / ".nvmrc").write_text("99\n")
     with pytest.raises(NotGradeableError, match="no pinned image"):
         sandbox_grade.choose_image(case, src)
+
+
+def test_step_passed_counts_a_flaky_patch_as_a_fail() -> None:
+    v = Validation("c", "img", fixed=Step(0, 1.0))
+    assert sandbox_grade.step_passed(v) is True
+    v.problems.append("flaky: fixed passed on run 1, not on run 2")
+    assert sandbox_grade.step_passed(v) is False
+    assert sandbox_grade.step_passed(Validation("c", "img")) is None
