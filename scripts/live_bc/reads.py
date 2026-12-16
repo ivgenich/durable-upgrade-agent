@@ -3,6 +3,7 @@
 Comment bodies are reduced to their first line; tokens and keys are never returned.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,20 +18,36 @@ from ddra.github.observe import list_all
 from ddra.storage.db import connect
 
 
-def app_permissions(cfg: Settings) -> dict[str, str]:
-    """The App's own permissions (GET /app with the App's JWT)."""
+def _jwt_get(cfg: Settings, path: str) -> dict[str, Any]:
+    """GET `path` with the App's JWT (not an installation token)."""
     assert cfg.github_app_id is not None
     key = app_key(cfg)
     pem = key.read_text() if isinstance(key, Path) else key.get_secret_value()
     headers = {"Authorization": f"Bearer {app_jwt(cfg.github_app_id, pem)}", "Accept": "application/vnd.github+json"}
-    resp = httpx.get(f"{cfg.github_api_url}/app", headers=headers, timeout=30)
+    resp = httpx.get(f"{cfg.github_api_url}{path}", headers=headers, timeout=30)
     resp.raise_for_status()
-    return dict(resp.json().get("permissions") or {})
+    return dict(resp.json())
+
+
+def app_permissions(cfg: Settings) -> dict[str, str]:
+    """The App's registered permissions (GET /app). An installation can still hold older ones until its owner
+    accepts the change, so check (b) uses installation_permissions."""
+    return dict(_jwt_get(cfg, "/app").get("permissions") or {})
+
+
+def installation_permissions(cfg: Settings, repo: str) -> dict[str, str]:
+    """The permissions of the App's installation on `repo` (GET /repos/R/installation with the App's JWT): what
+    its installation tokens actually carry."""
+    return dict(_jwt_get(cfg, f"/repos/{repo}/installation").get("permissions") or {})
+
+
+def clients(cfg: Settings) -> Callable[[str], GitHubClient]:
+    assert cfg.github_app_id is not None
+    return repo_clients(cfg.github_app_id, app_key(cfg), cfg.github_api_url)
 
 
 def client(cfg: Settings, repo: str) -> GitHubClient:
-    assert cfg.github_app_id is not None
-    return repo_clients(cfg.github_app_id, app_key(cfg), cfg.github_api_url)(repo)
+    return clients(cfg)(repo)
 
 
 def _first_line(text: str | None) -> str:

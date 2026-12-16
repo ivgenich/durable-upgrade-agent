@@ -1,8 +1,8 @@
 """Live GitHub evidence (`results/live/*.json`): one line per PR tested, read from what GitHub listed at capture time.
 
-Two shapes exist. A PR record has a top-level `pr` (with its commits, checks, kills and final state). A case file
-has `cases`, each with its own `pr`, and either its own result (`run`, `commits_by_app`) or a top-level `runs`
-list matched by PR number.
+Two shapes exist. A PR record has a top-level `pr` (with its commits, checks, kills and final state, or labelled
+`snapshots` whose last one holds them, as scripts/live_bc writes). A case file has `cases`, each with its own `pr`,
+and either its own result (`run`, `commits_by_app`) or a top-level `runs` list matched by PR number.
 """
 
 import json
@@ -57,7 +57,17 @@ def _bot_commits(commits: list[dict[str, object]]) -> int:
     return sum(1 for c in commits if str(c.get("author", "")).endswith("[bot]") and c.get("author") not in _HUMAN_BOTS)
 
 
+def _last_snapshot(data: dict[str, object]) -> dict[str, object]:
+    snaps = _dicts(data.get("snapshots"))
+    return snaps[-1] if snaps else {}
+
+
 def _final_state(data: dict[str, object]) -> str | None:
+    db = _last_snapshot(data).get("db")
+    if isinstance(db, dict):
+        snap_runs = _dicts(db.get("runs"))
+        if snap_runs and isinstance(snap_runs[-1].get("state"), str):
+            return str(snap_runs[-1]["state"])
     final = data.get("final_state")
     if isinstance(final, dict) and isinstance(final.get("state"), str):
         return str(final["state"])
@@ -107,7 +117,7 @@ def _pr_record(rel: str, data: dict[str, object]) -> LiveLine:
     state = _final_state(data)
     if state is None:
         raise SiteSourceError(f"{rel}: no final state (final_state, runs or audit_trail)")
-    bots = _bot_commits(_dicts(data.get("branch_commits_from_github")))
+    bots = _bot_commits(_dicts(data.get("branch_commits_from_github") or _last_snapshot(data).get("commits")))
     merged, ci = _merged(data), _ci(data)
     usage = data.get("usage")
     parts = [state, _n(bots, "bot commit")]

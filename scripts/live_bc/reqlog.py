@@ -1,7 +1,8 @@
 """Log every GitHub request the service makes: method, path, query, status, and the GraphQL mutation's name.
 
 No header and no body is written (the token is a header; file contents are in the commit mutation's body). Each
-line names the phase (DDRA_BC_PHASE), so the evidence can count writes and activity-log reads per process.
+line names the phase (DDRA_BC_PHASE, or the `phase` given to `logged`), so the evidence can count writes and
+activity-log reads per process.
 """
 
 import json
@@ -31,12 +32,12 @@ def _mutation(request: httpx.Request) -> str | None:
     return found.group(1) if found else None
 
 
-def _hook(path: Path) -> Callable[[httpx.Response], None]:
+def _hook(path: Path, phase: str | None = None) -> Callable[[httpx.Response], None]:
     def log(response: httpx.Response) -> None:
         req = response.request
         line = {
             "ts": round(time.time(), 3),
-            "phase": os.environ.get(PHASE_ENV, ""),
+            "phase": phase if phase is not None else os.environ.get(PHASE_ENV, ""),
             "method": req.method,
             "path": req.url.path,
             "query": req.url.query.decode(),
@@ -49,15 +50,16 @@ def _hook(path: Path) -> Callable[[httpx.Response], None]:
     return log
 
 
-def logged(clients: Clients, path: Path) -> Clients:
-    """`clients` with the response hook on each repo's client (repo_clients caches one client per repo)."""
+def logged(clients: Clients, path: Path, phase: str | None = None) -> Clients:
+    """`clients` with the response hook on each repo's client (repo_clients caches one client per repo). `phase`
+    names the lines when the caller is not a service phase (the evidence script's own reads)."""
     hooked: set[int] = set()
 
     def for_repo(repo: str) -> GitHubClient:
         client = clients(repo)
         if id(client) not in hooked:
             hooked.add(id(client))
-            client.http.event_hooks = {"request": [], "response": [_hook(path)]}
+            client.http.event_hooks = {"request": [], "response": [_hook(path, phase)]}
         return client
 
     return for_repo
