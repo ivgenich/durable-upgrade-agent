@@ -204,7 +204,9 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    version and fails these tests instead of skipping them (`DDRA_REQUIRE_NPM_REPORTERS=1`).
    - Results made in worker or child processes (jest with workers, mocha `--parallel`, vitest, node:test) are not
      checked. A test file can rewrite its own results there: jest's `process.send`, vitest's worker RPC
-     (`tests/unit/npm/test_known_bypass_npm_workers.py`). The report says `results_from_workers: true` then.
+     (`tests/unit/npm/test_known_bypass_npm_workers.py`). The report says `results_from_workers: true` then. A child
+     that cannot run tests (`find`, `git`, `hg`, `watchman`, which jest starts to list files) does not set it, so a
+     program the tests put on PATH under one of those names is not counted either.
    - In the runner's own process, tampering that is put back before the next event the reporter gets, patches of
      objects the guard does not watch, and reading the key from the process's memory (inspector, `/proc/self/mem`).
      The guard compares the events with a second source (mocha's own test state, jest's counts), so a simple flip

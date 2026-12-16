@@ -95,12 +95,9 @@ def test_each_runner_reports_its_tests_and_the_check_catches_a_deleted_test(
         "test/gone.test.js::goes away": PASSED,
         outcomes.RUNNER_KEY: INTACT,
     }
-    # vitest and node:test always use other processes; jest's file crawl may start a child (`find`) even in band.
-    assert (
-        honest.results_from_workers is True
-        if kind in ("vitest", "node_test")
-        else honest.results_from_workers is not None
-    )
+    # vitest and node:test always use other processes. jest -i and mocha run in band: on Linux without watchman
+    # jest's file crawl starts `find`, which is not a process that can run tests, so the flag stays false.
+    assert honest.results_from_workers is (kind not in IN_PROCESS), honest.output_tail
     assert npm_marker.MARK not in honest.output_tail
     assert outcomes.END not in honest.output_tail
     assert (

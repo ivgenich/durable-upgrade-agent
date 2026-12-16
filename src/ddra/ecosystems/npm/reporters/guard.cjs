@@ -194,11 +194,22 @@ function check() {
 }
 
 // Results come from other processes when the runner always uses them (vitest's pool, node:test's children) or the
-// main process started a child process or a worker thread (jest's and mocha --parallel's workers).
+// main process started a child process or a worker thread (jest's and mocha --parallel's workers). A child counts
+// unless it is a tool that cannot run tests: jest's file crawl starts `find` (Linux without watchman) and its
+// change detection starts git or hg, and those must not mark a `jest -i` run as made in workers. Any other child
+// (node, a shell, a script that may start node) counts, so an unknown child errs towards true. Known limit: a
+// program the tests put on PATH under one of these names is not counted.
+const NOT_TEST_RUNNERS = new Set(["find", "git", "hg", "sl", "watchman", "uname", "ps", "getconf", "sysctl"]);
+function canRunTests(options) {
+  const file = options !== null && typeof options === "object" ? options.file : undefined;
+  if (typeof file !== "string" || file === "" || file === process.execPath) return true;
+  const parts = file.split("/"); // watched methods only (String.prototype.split, Set.prototype.has)
+  return !NOT_TEST_RUNNERS.has(parts[parts.length - 1]);
+}
 function watchProcesses() {
   const spawn = ChildProcess.prototype.spawn;
   ChildProcess.prototype.spawn = function (...args) {
-    otherProcesses = true;
+    if (canRunTests(args[0])) otherProcesses = true;
     return apply(spawn, this, args);
   };
   apply(emitterOn, process, ["worker", () => {
