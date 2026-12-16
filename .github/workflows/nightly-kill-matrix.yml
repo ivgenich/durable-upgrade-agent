@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time, so two runs never race their pushes to nightly-results. A run started while one is in progress
+# waits as pending; a newer pending run replaces an older pending one (GitHub keeps one pending run per group).
+concurrency:
+  group: nightly-kill-matrix
+  cancel-in-progress: false
+
 jobs:
   kill-matrix:
     runs-on: ubuntu-24.04

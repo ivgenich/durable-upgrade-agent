@@ -14,6 +14,7 @@ from typing import Any
 
 from dbos import DBOS, SetWorkflowID
 
+from ddra.approval import evidence_card
 from ddra.core import failpoints
 from ddra.core.states import State
 from ddra.ecosystems import dispatch
@@ -347,9 +348,19 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         s.transition_step(run_id, State.AWAITING_APPROVAL.value, None, audit or None)
         summary = round_result["final_text"]
         proposal_notice = f"{notice} {push_route.notice(not_auto)}".strip() if not_auto else notice
+        card = evidence_card.build(  # from recorded step outputs only, so a replay builds the same card
+            base=base_res,
+            head=head_res,
+            patched=patched,
+            gate_findings=gates["findings"],
+            outcome_status=route_status,
+            outcome_codes=codes,
+            warned={str(w.get("code")) for w in warned},
+            pr_head=now["head"],
+        )
         comment_id = durable_retry.github(
             lambda: s.post_proposal_step(
-                repo, number, run_id, sha256, head_dir, patch, summary, proposal_notice, warned
+                repo, number, run_id, sha256, head_dir, patch, summary, proposal_notice, warned, card=card
             )
         )
         posted.update(repo=repo, comment_id=comment_id)

@@ -29,7 +29,7 @@ def flow(monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]], world: W
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
     monkeypatch.setattr(wf, "repair_round", lambda spec: {**ROUND, "patch": {"src/a.js": _b64(BASE["src/a.js"])}})
 
-    def post(*_a: Any) -> int:
+    def post(*_a: Any, **_k: Any) -> int:
         body = f"<!-- ddra:proposal run=r sha={sha} -->\nproposed repair (not pushed yet)\n"
         return world.fake.add_comment(1, body, user=BOT).id
 
