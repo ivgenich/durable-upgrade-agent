@@ -51,6 +51,12 @@ def _docker(*args: str, check: bool = True) -> str:
     return proc.stdout.decode()
 
 
+def _docker_all(*args: str) -> str:
+    """stdout and stderr together, never raising: for probes and for failure messages."""
+    proc = subprocess.run(["docker", *args], capture_output=True, timeout=120, check=False)
+    return (proc.stdout + proc.stderr).decode(errors="replace").strip()
+
+
 def _docker_json(*args: str) -> object:
     return json.loads(_docker(*args))
 
@@ -86,7 +92,7 @@ def _host_listener(run_id: str, port: int) -> Iterator[None]:
         bridge_gw = _docker("network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}").strip()
         knock = f"import socket; socket.create_connection(('{bridge_gw}', {port}), timeout=5); print('LISTENING')"
         for _ in range(20):
-            out = _docker(
+            out = _docker_all(
                 "run",
                 "--rm",
                 "--network",
@@ -98,12 +104,16 @@ def _host_listener(run_id: str, port: int) -> Iterator[None]:
                 "python",
                 "-c",
                 knock,
-                check=False,
             )
             if "LISTENING" in out:
                 break
         else:
-            pytest.fail("the host listener never answered from the default bridge")
+            state = _docker_all("inspect", "-f", "{{.State.Status}} exit={{.State.ExitCode}}", name)
+            logs = _docker_all("logs", "--tail", "20", name)
+            pytest.fail(
+                f"the host listener never answered from the default bridge ({bridge_gw}:{port}); "
+                f"listener: {state[-200:]!r}; its log: {logs[-400:]!r}; last probe: {out[-400:]!r}"
+            )
         yield
     finally:
         _docker("rm", "-f", name, check=False)
