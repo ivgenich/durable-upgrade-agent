@@ -350,7 +350,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.CANCELLED, "pr_closed", commit=ours)
     if ci["state"] == "moved":
         return _superseded(run_id, repo, number, "head_moved", commit=ours)
-    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (README)
+    if ci["state"] == "auto_merge":  # armed after our push: GitHub may merge before a human reviews (THREAT_MODEL)
         return _end(run_id, State.NEEDS_HUMAN, "auto_merge_enabled", commit=ours)
     if ci["state"] == "merge_conflict":  # no CI because GitHub cannot run it on a conflicting PR
         return _end(run_id, State.NEEDS_HUMAN, "merge_conflict", commit=ours)

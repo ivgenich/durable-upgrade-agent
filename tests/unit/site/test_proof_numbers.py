@@ -1,4 +1,5 @@
-"""The Proof block's numbers, pinned to the committed files, and the checks that keep them honest."""
+"""The full Proof block's numbers (docs/EVALUATION.md), pinned to the committed files, and the checks that keep them
+honest. The README's short table is tested in test_headline.py."""
 
 import json
 import re
@@ -129,9 +130,9 @@ def test_distinct_clean_patches_need_the_patch_files(repo: Path) -> None:
 
 
 def test_footer_names_no_hand_entered_kill_values() -> None:
-    from ddra.bench.site.proof import readme_block
+    from ddra.bench.site.blocks import full_block
 
-    footer = readme_block(collect(REPO)).splitlines()[-2]
+    footer = full_block(collect(REPO)).splitlines()[-2]
     assert "workflow version (" not in footer
     assert "can write to GitHub (" not in footer
 
@@ -222,3 +223,19 @@ def test_today_file_is_required(repo: Path) -> None:
     (repo / "results/ablation/today-gates.json").unlink()
     with pytest.raises(SiteSourceError, match=r"today-gates\.json: file not found"):
         collect(repo)
+
+
+def test_evaluation_holds_the_full_block_with_these_numbers() -> None:
+    from ddra.bench.site.blocks import FULL_END, FULL_HEADING, FULL_START
+
+    text = (REPO / "docs/EVALUATION.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines.count(FULL_HEADING) == 1
+    assert lines.index(FULL_HEADING) < lines.index(FULL_START) < lines.index(FULL_END)
+    assert lines.index(FULL_HEADING) < lines.index("## The false-accept metric")  # near the top
+    block = "\n".join(lines[lines.index(FULL_START) : lines.index(FULL_END)])
+    for title, body in _items().items():
+        assert f"- **{title}.** {body} (" in block, title
+    assert "10 of 30 accepted model patches were wrong" in block
+    assert "](../results/ablation/today-gates.json)" in block  # links work from docs/
+    assert "](results/" not in block
