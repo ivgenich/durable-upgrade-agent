@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# One run at a time: a manual run started during the nightly one waits instead of racing its push to nightly-results.
+concurrency:
+  group: nightly-kill-matrix
+  cancel-in-progress: false
+
 jobs:
   kill-matrix:
     runs-on: ubuntu-24.04

@@ -11,6 +11,7 @@ from ddra.bench.site.graded import GradedEvidence, graded_evidence
 from ddra.bench.site.injection import Injection, Scripted, check_writeups, load_injection, scripted
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
+from ddra.bench.site.nightly import NightlyRun, load_latest
 from ddra.bench.site.repair import FalseAccept, Run, false_accepts, load_runs
 from ddra.bench.site.sources import SiteSourceError, read_object
 from ddra.bench.site.today import TODAY, TodayGates, load_today
@@ -29,6 +30,7 @@ class Evidence:
     model_managers: dict[str, int]  # package manager -> cases in MODEL_GROUP (benchmarks/real/manifest.json)
     today: TodayGates  # the same stored patches under today's static gates (in-sample)
     graded: GradedEvidence  # the same figures on the cases graded by hidden tests (bench.graded)
+    nightly: NightlyRun | None = None  # the latest nightly kill-matrix summary, when a folder of them is given
 
 
 # The paid real runs the headline pools: three runs of one model on the same 30 cases (bench.ablation.datasets).
@@ -49,7 +51,8 @@ def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
     return dict(sorted(Counter(found[c] for c in case_ids).items()))
 
 
-def collect(root: Path) -> Evidence:
+def collect(root: Path, nightly_dir: Path | None = None) -> Evidence:
+    """`nightly_dir`: a folder of nightly summaries (site.nightly); the README blocks never read it."""
     runs = load_runs(root)
     injection = load_injection(root)
     ablation = load_ablation(root)
@@ -79,6 +82,7 @@ def collect(root: Path) -> Evidence:
         managers,
         today,
         graded,
+        load_latest(nightly_dir) if nightly_dir is not None else None,
     )
 
 
