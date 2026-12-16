@@ -99,7 +99,7 @@ from ddra.core import hard_exit
 #         DDRA_AUTO_RULE=pristine_canary, a run that passes auto_rule.precheck adds one step,
 #         deciding_check_step, after gates_step and before policy_step, and policy_step gets the rule's result as
 #         a second argument. Changing either setting while such a run is in flight makes its replay hit a DBOS
-#         step mismatch before any push (fails closed).
+#         step mismatch before any push (fails closed; tests/integration/test_auto_rule_replay.py, both ways).
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

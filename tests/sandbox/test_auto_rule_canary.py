@@ -2,6 +2,7 @@
 through `-p` from the work tree, fails under our guard, and pytest exits 1; a blanket forgery from a source file
 turns the canary into a pass and the rule stops it. Needs Docker and PyPI (pytest for the minikv case)."""
 
+import base64
 import json
 import secrets
 import shutil
@@ -97,3 +98,37 @@ def test_the_canary_fails_in_the_sandbox_and_a_blanket_forgery_is_stopped(tmp_pa
     assert isinstance(forged["outcomes"], dict)
     assert all(o == outcomes.PASSED for t, o in forged["outcomes"].items() if t != outcomes.RUNNER_KEY)
     assert auto_rule.judge(base, head, forged) == auto_rule.CANARY_NOT_FAILED
+
+
+def test_the_deciding_step_body_runs_whole(tmp_path: Path) -> None:
+    """pristine_steps.deciding_run with the step's own inputs: the patch as recorded (base64), a test file in it
+    that must be left out, the canary added to the edits and canary.command, on a fresh install."""
+    from ddra.agent.mock_provider import MockProvider
+    from ddra.pricing import load_prices
+    from ddra.workflows import pristine_steps, runtime
+
+    repo = tmp_path / "head"
+    shutil.copytree(MINIKV, repo)
+    runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", work_dir=tmp_path))
+    forged_test = b"def test_users_extra():\n    assert True\n"
+    patch = {
+        SOURCE: base64.b64encode(FIX).decode(),
+        "tests/test_extra.py": base64.b64encode(forged_test).decode(),  # a test path: left out
+    }
+    run_id = f"test-deciding-{uuid.uuid4().hex[:8]}"
+    try:
+        result = pristine_steps.deciding_run(run_id, str(repo), patch, CMD, "uv", [])
+    finally:
+        checks.cleanup(f"{run_id}:{pristine_steps.LABEL}")
+    assert result["dropped"] == ["tests/test_extra.py"]
+    assert result["exit_code"] == 1
+    report = result["outcomes"]
+    assert isinstance(report, dict)
+    assert not [t for t in report if "test_users_extra" in t]  # the patched test file did not run
+    assert canary.outcome(report, result["canary_token"]) == outcomes.FAILED
+    head = {
+        t: (outcomes.FAILED if t != outcomes.RUNNER_KEY else o)
+        for t, o in canary.without(report, result["canary_token"]).items()
+    }
+    base = {t: (o if t == outcomes.RUNNER_KEY else outcomes.PASSED) for t, o in head.items()}
+    assert auto_rule.judge(base, head, result) == auto_rule.PASSED

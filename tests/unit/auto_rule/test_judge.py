@@ -71,7 +71,7 @@ def test_no_base_or_head_report_is_missing() -> None:
     ],
 )
 def test_precheck(status: str | None, ecosystem: str, cmd: str, dropped: list[str], why: str | None) -> None:
-    assert auto_rule.precheck(status, ecosystem, cmd, dropped) == why
+    assert auto_rule.precheck(status, ecosystem, cmd, dropped, {}, BASE) == why
 
 
 @pytest.mark.parametrize(
@@ -90,7 +90,7 @@ def test_the_rule_runs_only_when_both_settings_ask(policy: str, setting: str, wa
 
 @pytest.mark.parametrize("ecosystem", ["npm", "yarn", "", "pnpm"])
 def test_only_python_ecosystems_can_pass_the_precheck(ecosystem: str) -> None:
-    assert auto_rule.precheck(outcomes.CHECKED, ecosystem, "python -m pytest -q", []) == auto_rule.NO_CANARY
+    assert auto_rule.precheck(outcomes.CHECKED, ecosystem, "python -m pytest -q", [], {}, BASE) == auto_rule.NO_CANARY
 
 
 def test_the_python_ecosystems_match_dispatch() -> None:

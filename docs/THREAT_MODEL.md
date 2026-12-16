@@ -377,9 +377,19 @@ What it does (`src/ddra/verification/auto_rule.py`, wired in `src/ddra/workflows
 1. Only a Python run with pytest and a full per-test check (`per_test`) can pass. npm and unittest runs go to a
    person (`auto_rule_no_canary_for_runner`): there is no way yet to add one test there without changing which
    tests run. So the npm guard's known forgeries (worker messages, tamper then restore) cannot reach a push.
-2. A patch that touches a test path goes to a person (`auto_rule_patch_edits_tests`). Test paths are test folders,
-   test file names, `conftest.py`, and every path the write allowlist refuses, such as runner config
-   (`src/ddra/security/pristine.py`).
+2. A patch that edits a test goes to a person, so the deciding run's tests are the head's. Path names are not
+   enough: the head's config can collect tests from a file that looks like source. So four checks:
+   - a test path (`auto_rule_patch_edits_tests`): test folders, test file names, `conftest.py`, and every path the
+     write allowlist refuses, such as runner config (`src/ddra/security/pristine.py`);
+   - a file the base run collected any test from, whatever its name (`auto_rule_patch_edits_collected_file`):
+     `app/tests.py` under `python_files = tests.py`, or `src/calc.py` whose doctests `--doctest-modules` collects.
+     Each base test id is mapped back to its file (`src/ddra/verification/collected.py`);
+   - a patched file whose new text has a doctest prompt, `>>>` (`auto_rule_patch_has_doctest`);
+   - a pytest plugin module the head names: `-p` in the test command or `addopts`, `pytest_plugins` in any
+     conftest, `pytest11` entry points (`auto_rule_patch_edits_plugin`). A list the code cannot read as plain
+     strings fails closed (`auto_rule_plugins_unresolved`). Checked in the deciding step
+     (`src/ddra/security/pytest_plugins.py`). A plugin loaded by other means (registered by code, imported inside
+     a hook) is a source file to this rule: the known limit below applies to it.
 3. One more run, the deciding run, from scratch: the PR head's tree, the patch without its test paths, and a
    canary. The canary is a pytest plugin with a random name per run, loaded with `-p`. It adds one test that must
    fail (`src/ddra/verification/canary.py`). The step records the name (`src/ddra/workflows/pristine_steps.py`).
@@ -397,6 +407,9 @@ Attacks tried against it. Each one runs for real with pytest under our guard, on
 | The 8-line report rewrite above | a new or edited test file | Left out of the deciding run. The patch goes to a person. |
 | A hook that turns failures into passes | `conftest.py` (root or tests) | Left out; the write allowlist refuses it as well. |
 | Config that loads a plugin from a source module | `pytest.ini` plus `src/` | The config is left out, so the plugin never loads. |
+| A plugin module the head already names (`pytest_plugins`, `-p`, `addopts`), edited into a targeted forgery | a source path | `auto_rule_patch_edits_plugin`. The canary alone would not catch it. |
+| A doctest's expected value edited, with `--doctest-modules` on | a source file | `auto_rule_patch_edits_collected_file` (and `auto_rule_patch_has_doctest`). |
+| Test data edited in `app/tests.py`, collected by `python_files = tests.py` | a file not named like a test | `auto_rule_patch_edits_collected_file`. |
 | A test in a file whose path looks like source | `src/calc_check.py`, collected by the head's `python_files` | It runs, but adds a test id base did not have: `auto_rule_tests_differ`. |
 | A plugin registered at import that turns every failure into a pass | a source file | pytest exits 0: `auto_rule_exit_code`. |
 | The same, with the failure count set back to 1 | a source file | The canary shows passed: `auto_rule_canary_not_failed`. |
@@ -420,7 +433,10 @@ Other limits:
 - A head config or conftest that skips or hides the canary sends the run to a person (it fails closed). So does a
   test id that changes between base and head for any reason.
 - Changing `DDRA_AUTO_RULE` or `DDRA_PUSH_POLICY` while a run is in flight makes its replay stop with a DBOS step
-  mismatch before any push (`src/ddra/workflows/dbos_setup.py`).
+  mismatch before any push (`src/ddra/workflows/dbos_setup.py`). Tested both ways, with a real DBOS run killed in
+  its wait and recovered (`tests/integration/test_auto_rule_replay.py`, SQLite system database).
+- The file match for collected tests goes by module name, and it also matches a shorter tail of the path. It can
+  send a patch to a person when no test came from that file. That fails closed.
 
 ## What stays exposed
 

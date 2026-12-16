@@ -1,8 +1,9 @@
 """Pristine test files for the run that decides the `auto` route (verification/auto_rule.py).
 
 That run uses the PR head's test files, not the patched ones: every patch path that is a test file, a test helper,
-a runner config or harness file, or any path the write allowlist refuses, is left out. The tree then holds the
-head's bytes there, so a test the patch adds or edits never runs in that run.
+a runner config or harness file, or any path the write allowlist refuses, is left out, and the run goes to a
+person. The tree then holds the head's bytes there. This decides by path name only, so it is one of four checks
+that together keep the patch's tests out of the report; the other three are below.
 
 Which paths count as tests (an allowlist would be wrong here: what is left in is what can forge):
   Python  in a test folder (`test/`, `tests/`, `testing/`), `test_*.py`, `*_test.py`, `conftest.py`, and every
@@ -11,9 +12,15 @@ Which paths count as tests (an allowlist would be wrong here: what is left in is
           (`*.test.*`, `*.spec.*`, `test.js`), and every path the JS write allowlist refuses (runner configs,
           `setup.*`, `scripts/`, ...)
 
-What this does not catch: a file that the head's config collects as a test although its path looks like source
-(a custom `python_files`, a jest `testMatch` on `src/`). The rule catches that one another way: the deciding run
-must collect the same test ids as the base run (auto_rule.judge, `auto_rule_tests_differ`).
+What path names miss: a file the head's config collects tests from although its path looks like source (a custom
+`python_files` such as `tests.py`, doctests in source with `--doctest-modules`), and a repo pytest plugin module.
+The rule covers those with three more checks:
+- a patch that edits a file the base run collected any test from, or whose new text has a doctest prompt, goes to
+  a person (verification/collected.py, auto_rule.precheck);
+- a patch that edits a plugin module the head names goes to a person (security/pytest_plugins.py, checked in
+  workflows/pristine_steps.py);
+- a test the patch adds where the config collects it gives a test id base did not have (auto_rule.judge,
+  `auto_rule_tests_differ`).
 """
 
 from collections.abc import Iterable, Mapping

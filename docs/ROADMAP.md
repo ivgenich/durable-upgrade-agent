@@ -44,12 +44,15 @@ is offered to others.
 `auto` is off for every ecosystem: a test file can forge the per-test results
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). It comes back only behind a stronger rule.
 Built, and off by default (`DDRA_AUTO_RULE=off`; it needs `DDRA_PUSH_POLICY=auto` too):
-- Done: the run that decides the route uses the test files from the PR head, not the patched ones, so a test the
-  patch adds or edits cannot touch the report. A patch that touches a test path goes to a person.
+- Done: the run that decides the route uses the test files from the PR head, not the patched ones. A patch goes to
+  a person when it touches a test path, a file the base run collected a test from (`tests.py`, doctests in
+  source), a doctest, or a pytest plugin module the head names. A test the patch adds elsewhere shows up as a new
+  test id and goes to a person too.
 - Done: a harness canary test that must fail is added to that run; if the report shows it passed, or it is missing,
   the run goes to a person. Python with pytest only.
-- Done: forgery tries from test files, `conftest.py`, config, source files, tamper then restore and `atexit`, each
-  with a test ([THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)).
+- Done: forgery tries from test files, `conftest.py`, config, plugin modules, collected source files and doctests,
+  source files, tamper then restore and `atexit`, each with a test
+  ([THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)).
 - Known limit: source code that changes only the target test and spares the canary passes the rule. Pinned in
   `tests/unit/auto_rule/test_known_limits.py`.
 - Left: more adversarial review, then the owner's decision. A canary for unittest and the npm runners. A check of

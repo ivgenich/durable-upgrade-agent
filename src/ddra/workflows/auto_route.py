@@ -9,7 +9,8 @@ passed in as `deciding`, so tests can stub it), waited out like the other checks
 output is judged by auto_rule.judge. A replay reads the same recorded values and takes the same route.
 
 Changing DDRA_AUTO_RULE or DDRA_PUSH_POLICY while a run is in flight changes which steps a resumed run calls, and
-DBOS stops such a replay with an error before any push. Change them only with no run in flight.
+DBOS stops such a replay with an error before any push (tests/integration/test_auto_rule_replay.py). Change them
+only with no run in flight.
 """
 
 from collections.abc import Callable
@@ -21,6 +22,41 @@ from ddra.workflows import durable_retry
 from ddra.workflows.runtime import Runtime
 
 Deciding = Callable[[str, str, dict[str, str], str, str, list[list[object]]], dict[str, Any]]
+PolicyStep = Callable[..., str]
+
+
+def route(
+    rt: Runtime,
+    *,
+    run_id: str,
+    route_status: str | None,
+    ecosystem: str,
+    test_cmd: str,
+    head_dir: str,
+    patch: dict[str, str],
+    sdists: list[list[object]],
+    base: dict[str, Any],
+    head: dict[str, Any],
+    deciding: Deciding,
+    policy_step: PolicyStep,
+) -> tuple[str, str | None]:
+    """(the recorded policy, the rule's result or None). With the rule off the policy step gets the one argument it
+    always got; with it on, the rule's result too (run_steps.policy_step counts it only while the setting is on)."""
+    rule = rule_result(
+        rt,
+        run_id=run_id,
+        route_status=route_status,
+        ecosystem=ecosystem,
+        test_cmd=test_cmd,
+        head_dir=head_dir,
+        patch=patch,
+        sdists=sdists,
+        base=base,
+        head=head,
+        deciding=deciding,
+    )
+    policy = policy_step(route_status) if rule is None else policy_step(route_status, rule)
+    return policy, rule
 
 
 def rule_result(
@@ -41,7 +77,8 @@ def rule_result(
     and `head` are the recorded base and head checks."""
     if not auto_rule.wanted(rt.push_policy, rt.auto_rule):
         return None
-    why = auto_rule.precheck(route_status, ecosystem, test_cmd, pristine.dropped(patch, ecosystem))
+    dropped = pristine.dropped(patch, ecosystem)
+    why = auto_rule.precheck(route_status, ecosystem, test_cmd, dropped, patch, base.get("outcomes"))
     if why is not None:
         return why
     result = durable_retry.sandbox(lambda: deciding(run_id, head_dir, patch, test_cmd, ecosystem, sdists))

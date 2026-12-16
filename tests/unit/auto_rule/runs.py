@@ -8,9 +8,11 @@ from the tests (tests/sandbox covers those).
 
 A repo is a dict of path -> text: `base` (the base and head test files and source), `head` (the bump's changes:
 here a source change that breaks the target test), and `patch` (the model's patch). Base and head runs use no
-canary; the deciding run uses security/pristine.py and the canary, as workflows/pristine_steps.py does.
+canary; the deciding run uses security/pristine.py and the canary, and the plugin check, as
+workflows/pristine_steps.py does.
 """
 
+import base64
 import os
 import secrets
 import subprocess
@@ -21,6 +23,7 @@ from typing import Any
 
 from ddra.security import pristine
 from ddra.verification import auto_rule, canary, outcomes, runner_guard
+from ddra.workflows import pristine_steps
 
 TEST_CMD = "python -m pytest -q"
 NONCE = "localnonce"
@@ -65,7 +68,9 @@ def decide(tmp: Path, base: Mapping[str, str], head: Mapping[str, str], patch: M
     head_run = run(tree(tmp, "head", base, head), TEST_CMD, tmp / "r-head")
     route = outcomes.after_base(outcomes.CHECKED, base_run["outcomes"])
     dropped = pristine.dropped(patch, "uv")
-    why = auto_rule.precheck(route, "uv", TEST_CMD, dropped)
+    encoded = {p: base64.b64encode(t.encode()).decode() for p, t in patch.items()}
+    why = auto_rule.precheck(route, "uv", TEST_CMD, dropped, encoded, base_run["outcomes"])
+    why = why or pristine_steps.plugin_refusal(str(tmp / "head"), encoded, TEST_CMD)  # as the step does
     token = secrets.token_hex(12)
     path, plugin = canary.plugin_file(token)
     kept = pristine.deciding_patch(dict(patch), "uv")

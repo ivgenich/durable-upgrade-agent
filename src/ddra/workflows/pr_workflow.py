@@ -298,7 +298,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         notice = seen["notice"] = outcomes.NOTICES[route_status]
     # The off-by-default auto rule (workflows/auto_route.py): None, and no step, unless DDRA_PUSH_POLICY=auto and
     # DDRA_AUTO_RULE=pristine_canary are both set. A default run calls the policy step as before.
-    rule = auto_route.rule_result(
+    policy, rule = auto_route.route(
         rt,
         run_id=run_id,
         route_status=route_status,
@@ -310,8 +310,8 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         base=base_res,
         head=head_res,
         deciding=s.deciding_check_step,
+        policy_step=s.policy_step,
     )
-    policy = s.policy_step(route_status) if rule is None else s.policy_step(route_status, rule)
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
     not_auto = push_route.reason(rt.push_policy, route_status, rule) if policy == push_route.APPROVE_FIRST else None
