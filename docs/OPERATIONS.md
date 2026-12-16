@@ -3,6 +3,8 @@
 This is the production setup for one person: the service runs on your own Mac, for your own repos, at no hosting
 cost. It needs no public URL. For what to do when something breaks, see [RUNBOOK.md](RUNBOOK.md).
 
+To run it on a Linux server instead (systemd, gVisor, no Keychain), see [LINUX.md](LINUX.md).
+
 ## What runs
 
 | Piece | How it runs | Always on? |
@@ -194,6 +196,9 @@ Verdict: not practical as a production default on Docker Desktop for Mac. It is 
 updates, and it is unproven on this VM. The Mac setup relies on the VM boundary and the hardened containers, with
 Postgres moved out of the VM. If you want to try gVisor, do it by hand, run the e2e test
 (`tests/e2e/test_pr_flow.py`) with `DDRA_SANDBOX_RUNTIME=runsc`, and keep `runc` if anything differs.
+
+On a Linux host there is no such VM, so gVisor is required there: see [LINUX.md](LINUX.md#why-gvisor-is-required-here),
+which also sets `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc` so the service refuses to start without it.
 
 Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 [Docker: alternative runtimes](https://docs.docker.com/engine/daemon/alternative-runtimes/),

@@ -1,0 +1,11 @@
+# Optional, webhook mode only: HTTPS in front of ddra-serve (127.0.0.1:8000). Poll mode needs none of this.
+# Caddy gets a certificate for the name itself; the name must resolve to this VM and ports 80 and 443 must be open.
+# Only the webhook path is passed on; everything else gets 404. GitHub signs each delivery (DDRA_WEBHOOK_SECRET).
+ddra.example.com {
+	handle /webhooks/github {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		respond 404
+	}
+}

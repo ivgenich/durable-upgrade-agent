@@ -1,0 +1,62 @@
+# ddra-serve on a Linux host (docs/LINUX.md). Copy to /etc/systemd/system/; no secrets in this file.
+# The service starts its own sandbox containers, so it talks to the host's Docker daemon. Membership of the docker
+# group is root on this host: run it on a VM that does nothing else.
+[Unit]
+Description=durable-upgrade-agent service (ddra-serve)
+Documentation=file:///opt/ddra/docs/LINUX.md
+Requires=docker.service
+After=network-online.target docker.service
+Wants=network-online.target
+# Restart after a crash at most once a minute; after 5 failed starts in 10 minutes, stay stopped until
+# `systemctl reset-failed ddra-serve && systemctl start ddra-serve` (the Mac setup's crash guard, done by systemd).
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=ddra
+Group=ddra
+SupplementaryGroups=docker
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+# Settings, then the database URL, then the API key and webhook secret. All read by systemd as root.
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+EnvironmentFile=/etc/ddra/secrets.env
+# The App private key: systemd copies it into a private, read-only directory for this service only (%d).
+LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem
+Environment=DDRA_GITHUB_PRIVATE_KEY_PATH=%d/github-app.pem
+# 127.0.0.1 only: put Caddy in front for webhooks (deploy/linux/caddy), or use poll mode and open nothing.
+ExecStart=/opt/ddra/.venv/bin/ddra-serve --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=60
+
+# Hardening. The docker CLI only needs the socket; these do not block it (tested in a VM, docs/LINUX.md).
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,33 @@
+# Nightly `ddra-mac backup`: pg_dump -Fc of the whole database, the newest 14 kept, mode 0600. Started by
+# ddra-backup.timer. Files go to /var/lib/ddra/Library/Application Support/ddra/backups (the Mac layout under the
+# service user's home). DDRA_BACKUP_ARGS in ddra.env: "--pg-docker ddra-postgres" for the local compose Postgres
+# (pg_dump runs inside that container); empty for RDS (pg_dump 19 from the host's postgresql-client-19).
+[Unit]
+Description=durable-upgrade-agent nightly database backup
+Documentation=file:///opt/ddra/docs/LINUX.md
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ddra
+Group=ddra
+SupplementaryGroups=docker
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+ExecStart=/opt/ddra/.venv/bin/ddra-mac backup $DDRA_BACKUP_ARGS
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -161,6 +161,8 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - **On your own Mac** (no public URL, no hosting cost): polling instead of webhooks, launchd agents, Keychain
   secrets, nightly backups and alerts. Set it up with [docs/OPERATIONS.md](docs/OPERATIONS.md); when something
   breaks, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
+- **On a Linux server** (for example an EC2 VM): systemd units, root-only secret files, gVisor for the sandbox.
+  Tried in a local VM only, not on a cloud host yet: [docs/LINUX.md](docs/LINUX.md).
 - **Settings, the GitHub App, polling or webhooks, what the PR sees, endings and upgrades:**
   [docs/OPERATIONS.md](docs/OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host).
 - **The database is trusted.** DBOS stores workflow state with Python pickle: whoever can write to the database can
@@ -176,6 +178,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - [docs/COMPARISON.md](docs/COMPARISON.md): the full comparison with other tools, with sources
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/RUNBOOK.md](docs/RUNBOOK.md): running it, and fixing it
+- [docs/LINUX.md](docs/LINUX.md): running it on a Linux server with systemd and gVisor (not run on a cloud host yet)
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, in progress and next, and how each step is measured
 - [docs/reviews/](docs/reviews/README.md): the agent review reports
 - [docs/PREDICTIONS-injection.md](docs/PREDICTIONS-injection.md): injection predictions, written before any run
