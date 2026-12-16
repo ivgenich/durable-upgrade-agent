@@ -36,6 +36,10 @@ In scope:
 
 The patch gates (egress rules, test-weakening rules, hidden-character and look-alike checks) are text-pattern
 heuristics with known bypasses, listed in "The gates are heuristics" in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+Known misses include a regex with a quote that switches the expected-value check off for a file, skip spellings
+the rules do not list, and an `uncaughtException` handler in a source file. npm projects have no per-test outcome
+check, so nothing behind the rules notices a test that stopped running. Under `approve_first` the human approver is
+the real control.
 A new bypass is welcome as a report, but it is a hardening item, not a vulnerability, unless it also defeats the
 human approver under `approve_first` (for example by making the diff show something other than what is pushed).
 Under `DDRA_PUSH_POLICY=auto` these gates are the only control, which is why `auto` is documented as safe only where
