@@ -84,7 +84,8 @@ Terms used below:
 
 With `DDRA_PUSH_POLICY=auto` the run goes from VERIFYING straight to PUBLISHING, but only when its tests are checked
 one by one (`test_outcomes` is `per_test`: Python with pytest or unittest). A run without that check (npm and yarn,
-or a Python repo that runs its own test script) takes the `approve_first` route instead, with a notice in the
+or a Python repo that runs its own test script) takes the `approve_first` route instead, and so does a run where no
+test passed on the base branch (`not_available_no_base_tests`: there is nothing earlier to protect), with a notice in the
 proposal and `policy_route` in the audit row (`src/ddra/workflows/push_route.py`). The policy is one setting for the
 whole service, not per repo. The route is decided once per run through a step (`policy_step`), so a config change
 during a crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
@@ -142,6 +143,37 @@ unknown ends `no_ci` with `mergeable: unknown` in the run's audit data.
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
 its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
+
+### The flow in one block
+
+Moved here from the README on 2026-12-16; the README now shows a short diagram.
+
+```
+webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
+  -> PREFLIGHT   checkout base + head; npm, yarn v1 or Python pip/uv (from the lockfile or requirements files;
+                 anything else -> NEEDS_HUMAN); bumps read from the lockfiles; registry only, integrity or
+                 hashes; npm: no install scripts; Python: no new sdist builds; test command and its config
+                 unchanged (npm scripts, pytest config, .github/ddra.toml); no installer config change (.npmrc,
+                 .yarnrc, pip.conf, uv.toml, [tool.uv])
+  -> REPAIRING   bounded model loop; edits apply to an in-memory tree; tests run in a fresh, offline container
+  -> VERIFYING   base / head / head+patch from scratch; patch integrity (no skipped tests, fewer asserts,
+                 changed expected values, ...);
+                 size, diff-visibility and sensitive-package rules; partial-migration check
+  -> AWAITING_APPROVAL  one marker comment with any warnings, the diff and its sha256; a writer replies
+                        /ddra approve <hash>; the approval is read again before the push
+  -> PUBLISHING  one commit via createCommitOnBranch(expectedHeadOid), recorded in a ledger, reconciled first
+  -> AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE   (it never merges)
+anything unclear -> NEEDS_HUMAN with a reason code
+at the end -> the proposal comment is edited to state the outcome (once, through the ledger);
+              with no proposal, one hand-over comment is posted instead (once, through the ledger)
+```
+
+Each call whose answer can change, or that writes (GitHub, Docker, the model, the clock, the database), is a DBOS
+durable step in Postgres. A restarted process resumes where it stopped. Finished model turns are replayed from the
+database, not called again. The work folders are not steps: if a replay finds them wiped, they are rebuilt from
+the recorded head sha (`ensure_checkout` in `src/ddra/workflows/checkout_steps.py`, and
+`src/ddra/workflows/round_rebuild.py`), and a recorded tree digest
+checks that the rebuilt tree is the same.
 
 ## Where durability comes from
 

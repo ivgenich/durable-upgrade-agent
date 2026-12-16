@@ -79,6 +79,7 @@ jobs:
 
       # The evidence page from the committed result files (no model, Docker or network). It re-checks every
       # results/*.expected.json against its records and fails on any missing or broken result file, and fails if
-      # the README's Proof block no longer matches the files (fix: uv run ddra-bench site --readme README.md).
+      # either Proof block no longer matches the files: the README's short table or the full block in
+      # docs/EVALUATION.md (fix both: uv run ddra-bench site --readme README.md).
       - name: Build the evidence page
         run: uv run ddra-bench site --check-readme README.md

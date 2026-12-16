@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ddra.core import path_policy
+from ddra.ecosystems.npm import test_runner
 from ddra.ecosystems.python import layout as py_layout
 from ddra.ecosystems.python import paths as py_paths
 from ddra.ecosystems.python import repo_config
@@ -89,6 +90,13 @@ def test_cmd(ecosystem: str, found: py_layout.Layout | py_layout.Refusal | None 
     if isinstance(found, py_layout.Layout) and found.test_argv:
         return shlex.join(found.test_argv)
     return PYTHON_TEST_CMD if ecosystem in PYTHON else NPM_TEST_CMD
+
+
+def npm_runner(read: Reader) -> test_runner.Runner | None:
+    """The runner `npm test` starts, from the tree's root package.json (ecosystems/npm/test_runner), or None for a
+    script runner. Read on the base tree only: the agent cannot change the scripts or the runner configs."""
+    data = read("package.json")
+    return None if data is None else test_runner.detect(data)
 
 
 def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: Reader) -> Callable[[str], str | None]:

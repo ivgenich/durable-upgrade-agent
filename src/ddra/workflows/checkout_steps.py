@@ -8,6 +8,7 @@ from typing import Any
 from dbos import DBOS
 
 from ddra.ecosystems import dispatch
+from ddra.ecosystems.npm import runner_record
 from ddra.ecosystems.python.layout import Layout
 from ddra.github import observe
 from ddra.github.checkout import checkout
@@ -110,4 +111,6 @@ def preflight_step(repo: str, base_ref: str, base_dir: str, head_dir: str) -> di
         "findings": [str(f.code) for f in findings],
         "advisory": advisory,
         "bumps": [[b.package, b.from_version, b.to_version] for b in lock.bumps],
+        # Recorded once from the base tree, like a Python run's test_cmd (an older output has none: no runner).
+        "npm_runner": runner_record.to_record(dispatch.npm_runner(dispatch.dir_reader(base))),
     }

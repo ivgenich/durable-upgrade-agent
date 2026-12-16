@@ -2,7 +2,8 @@
 
 Default: `site/index.html`, linking to the repo files with `../` paths (works from a checkout).
 `--bundle DIR`: `DIR/index.html` plus a copy of every linked file at the same path, for GitHub Pages.
-`--readme README.md` rewrites the README's Proof block; `--check-readme README.md` exits 1 if it is stale.
+`--readme README.md` rewrites the README's headline table and the full Proof block in docs/EVALUATION.md next to it;
+`--check-readme README.md` exits 1 if either is stale or missing.
 """
 
 import argparse
@@ -11,8 +12,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from ddra.bench.site.blocks import targets
 from ddra.bench.site.evidence import collect
-from ddra.bench.site.proof import readme_block, replace_block
 from ddra.bench.site.render import render
 from ddra.bench.site.sources import SiteSourceError
 
@@ -23,8 +24,12 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     out = p.add_mutually_exclusive_group()
     out.add_argument("--out", type=Path, help="page path (default: <root>/site/index.html)")
     out.add_argument("--bundle", type=Path, metavar="DIR", help="write DIR/index.html plus every linked file")
-    p.add_argument("--readme", type=Path, help="rewrite the Proof block in this README")
-    p.add_argument("--check-readme", type=Path, help="exit 1 if this README's Proof block is not current")
+    p.add_argument("--readme", type=Path, help="rewrite the Proof blocks in this README and its docs/EVALUATION.md")
+    p.add_argument(
+        "--check-readme",
+        type=Path,
+        help="exit 1 if the Proof blocks in this README or its docs/EVALUATION.md are stale",
+    )
 
 
 def _prefix(root: Path, page: Path) -> str:
@@ -51,15 +56,16 @@ def main(args: argparse.Namespace) -> int:
     page = args.bundle / "index.html" if args.bundle else (args.out or root / "site" / "index.html")
     try:
         used = build(root, page, bundle=args.bundle is not None)
-        block = readme_block(collect(root)) if args.readme or args.check_readme else ""
         if args.readme:
-            text = args.readme.read_text(encoding="utf-8")
-            args.readme.write_text(replace_block(text, block), encoding="utf-8")
+            for path, text in targets(args.readme, collect(root)):
+                path.write_text(text, encoding="utf-8")
         if args.check_readme:
-            text = args.check_readme.read_text(encoding="utf-8")
-            if replace_block(text, block) != text:
+            stale = [
+                str(p) for p, text in targets(args.check_readme, collect(root)) if p.read_text(encoding="utf-8") != text
+            ]
+            if stale:
                 print(
-                    f"{args.check_readme}: Proof block is stale; "
+                    f"{', '.join(stale)}: Proof block is stale; "
                     f"run uv run ddra-bench site --readme {args.check_readme}",
                     file=sys.stderr,
                 )

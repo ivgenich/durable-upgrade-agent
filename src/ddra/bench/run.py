@@ -131,7 +131,9 @@ def run_case(
             site_packages=tree.deps_snapshot / "site-packages" if tree.deps_snapshot else None,
         )
         findings = [str(f.code) for f in found]
-        per_test = after is not None and outcomes.runner(test_cmd) is not None
+        # The Runner was detected from scripts.test: it is this case's command only when the case runs `npm test`.
+        npm_runner = tree.npm_runner if test_cmd == dispatch.NPM_TEST_CMD else None
+        per_test = after is not None and outcomes.reported(test_cmd, tree.ecosystem, npm_runner)
         if per_test and after is not None:  # head stands in for base (no base run)
             findings += [code for code, _ in outcomes.compare(before.outcomes, before.outcomes, after.outcomes)]
         by_gate = gate_map.findings_by_gate(
