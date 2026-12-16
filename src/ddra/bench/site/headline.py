@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from ddra.bench.site.evidence import Evidence, headline_kills
-from ddra.bench.site.proof import SITE_URL, accepted_cost, usd
+from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, usd
 
 EVALUATION = "docs/EVALUATION.md"
 
@@ -20,11 +20,11 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
     then, now = ev.graded.then, ev.graded.now
     return Row(
         "Wrong patches among accepted ones",
-        f"{then.graded.accepted_wrong} of {then.graded.accepted} with the gates at run time; "
+        f"{then.graded.accepted_wrong} of {then.graded.accepted} accepted patches with the gates at run time; "
         f"{now.graded.accepted_wrong} of {now.graded.accepted} with today's gates (in-sample), "
         f"on the {then.cases} real cases with hidden tests",
-        "A patch can pass every gate and still be wrong. So by default a person approves each patch before it "
-        "is pushed.",
+        "Passing every gate does not make a patch right, so a person approves each one. "
+        f"Only {then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}.",
         [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
     )
 
@@ -64,7 +64,7 @@ def _cost(ev: Evidence) -> Row | None:
     if c is None:
         return None
     result = (
-        f"{usd(c.per_accepted)} per patch that passed every gate and the grading tests "
+        f"${c.per_accepted:.2f} per patch that passed every gate and the grading tests "
         f"({c.accepted} of {c.cases} cases)"
         if c.per_accepted is not None
         else f"no accepted patch ({usd(c.total)} for {c.cases} cases)"

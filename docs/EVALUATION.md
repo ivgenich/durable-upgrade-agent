@@ -648,8 +648,7 @@ Per run at C0, false accepts / accepted on the 17 cases: run 2 3/10 (0.11–0.60
 importer check accepts 6, 5 and 6 more patches, all on cases with no hidden tests; removing any other gate changes
 nothing.
 
-**Per case** (the case is the unit; `src/ddra/bench/ablation/cases.py`, on the results page and in the README
-headline). On the 17 cases with hidden tests: 10 got an accepted patch in at least one run; 4 had a false accept: 4
+**Per case** (the case is the unit; `src/ddra/bench/ablation/cases.py`, on the results page and in the Proof block above). On the 17 cases with hidden tests: 10 got an accepted patch in at least one run; 4 had a false accept: 4
 of the 10 (Wilson on cases 0.17–0.69), 3 of them in all three runs. A case-level bootstrap of the pooled 10/30
 (resample the 17 cases with replacement, keep all three runs of a drawn case; 10,000 resamples, fixed seed 20261215,
 $0) gives 0.07–0.63. On all 30 cases the same method gives 0.03–0.45 for 10/44, with 4 of 15 cases (0.11–0.52).

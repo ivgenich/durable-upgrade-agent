@@ -79,7 +79,10 @@ def test_readme_starts_with_the_pitch_then_the_proof() -> None:
 def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
-    readme.write_text(re.sub(r"\| \d+ of \d+ with the gates", "| 1 of 1 with the gates", text), encoding="utf-8")
+    readme.write_text(
+        re.sub(r"\| \d+ of \d+ accepted patches with the gates", "| 1 of 1 accepted patches with the gates", text),
+        encoding="utf-8",
+    )
     assert readme.read_text(encoding="utf-8") != text
     out = str(repo / "site" / "index.html")
 

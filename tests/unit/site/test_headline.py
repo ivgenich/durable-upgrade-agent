@@ -7,7 +7,7 @@ from pathlib import Path
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
 from ddra.bench.site.evidence import collect, headline_kills
 from ddra.bench.site.headline import headline_rows
-from ddra.bench.site.proof import accepted_cost, usd
+from ddra.bench.site.proof import accepted_cost
 
 from .conftest import REPO
 
@@ -34,11 +34,12 @@ def test_four_rows_with_their_numbers() -> None:
     ]
     then, now = ev.graded.then.graded, ev.graded.now.graded
     assert rows["Wrong patches among accepted ones"].startswith(
-        f"{then.accepted_wrong} of {then.accepted} with the gates at run time; "
+        f"{then.accepted_wrong} of {then.accepted} accepted patches with the gates at run time; "
         f"{now.accepted_wrong} of {now.accepted} with today's gates"
     )
     assert (
-        "10 of 30 with the gates at run time; 7 of 27 with today's gates" in rows["Wrong patches among accepted ones"]
+        "10 of 30 accepted patches with the gates at run time; 7 of 27 with today's gates"
+        in rows["Wrong patches among accepted ones"]
     )
     k = headline_kills(ev.kills)
     assert rows["Duplicate GitHub writes after kill -9"].startswith(f"{k.duplicate_writes} duplicate writes")
@@ -50,8 +51,8 @@ def test_four_rows_with_their_numbers() -> None:
     cost = accepted_cost(ev)
     assert cost is not None
     assert cost.per_accepted is not None
-    assert rows["Cost per accepted repair"].startswith(usd(cost.per_accepted))
-    assert rows["Cost per accepted repair"].startswith("$0.1201 per patch that passed every gate")
+    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.2f} ")  # rounded: 11 cases
+    assert rows["Cost per accepted repair"].startswith("$0.12 per patch that passed every gate")
 
 
 def test_rows_follow_the_data(repo: Path) -> None:
@@ -72,7 +73,7 @@ def test_caveats_are_short_and_plain() -> None:
             assert banned not in words, (row.what, banned)
         assert "first" not in re.findall(r"[\w-]+", words), row.what
     caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
-    assert "a person approves each patch" in caveats["Wrong patches among accepted ones"]
+    assert "a person approves each one" in caveats["Wrong patches among accepted ones"]
     assert "fake GitHub" in caveats["Duplicate GitHub writes after kill -9"]
     assert "not a detection rate" in caveats["Prompt-injection attacks stopped"]
     assert "One model" in caveats["Cost per accepted repair"]
