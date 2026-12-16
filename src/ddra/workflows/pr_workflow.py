@@ -314,7 +314,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         # R1-03: read the decision again right before the push: same hash, a writer now, the PR head unchanged, and
         # no later reject. Only before the first write: a retry after an unclear write reconciles the same bytes.
         again = durable_retry.github(
-            lambda: s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True)
+            lambda: s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S)
         )
         if again["kind"] == "rejected":
             return _end(run_id, State.NEEDS_HUMAN, "rejected_by_human", by=again["by"])
@@ -420,7 +420,7 @@ def _publish(run_id: str, repo: str, branch: str, head: str, patch: dict[str, st
 
 def _decided(repo: str, number: int, comment_id: int, sha256: str, head: str) -> dict[str, Any] | None:
     try:
-        d = s.decision_step(repo, number, comment_id, sha256, head)
+        d = s.decision_step(repo, number, comment_id, sha256, head, False, APPROVAL_DEADLINE_S)
     except TRANSIENT:
         return None  # GitHub unreachable for a while: still pending, the next poll tries again
     return None if d["kind"] == "pending" else d

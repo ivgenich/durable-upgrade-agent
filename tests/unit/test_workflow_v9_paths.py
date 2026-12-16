@@ -170,7 +170,7 @@ def test_the_approval_is_read_again_right_before_the_push(
     monkeypatch.setattr(s, "decision_step", decision)
     result = _run()
     assert (result["state"], result["reason"]) == ending
-    assert asked == [("acme/app", 3, 41, "f" * 64, "h1", True)]  # same hash and head, last command wins
+    assert asked == [("acme/app", 3, 41, "f" * 64, "h1", True, wf.APPROVAL_DEADLINE_S)]  # same hash, head, deadline
     assert ("publish",) not in approved
 
 
