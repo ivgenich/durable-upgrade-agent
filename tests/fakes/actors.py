@@ -20,6 +20,11 @@ class ActorsMixin:
         self.journal.record_write("external_comment", r.full_name, None, str(c.id))
         return c
 
+    def edit_external_comment(self, number: int, comment_id: int, body: str, *, repo: str = "acme/widget") -> None:
+        """Someone edits their own comment: GitHub keeps created_at and moves updated_at."""
+        c = next(c for c in self.repo(repo).comments[number] if c.id == comment_id)
+        c.body, c.updated_at = body, self.state.now()
+
     def set_role(self, user: str, role: str, *, repo: str = "acme/widget") -> None:
         """role_name: admin | maintain | write | triage | read | none."""
         if role not in ROLE_TO_PERMISSION:

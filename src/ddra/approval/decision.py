@@ -114,9 +114,14 @@ def find_decision(
 
 
 def _late(comment: dict[str, Any], proposal: dict[str, Any], deadline_s: float) -> bool:
-    """True if `comment` is dated after the proposal's created_at + deadline_s; an unreadable date counts as late."""
+    """True if `comment` is dated after the proposal's created_at + deadline_s; an unreadable date counts as late.
+    The comment's date is the later of created_at and updated_at: GitHub keeps created_at on an edit, so a comment
+    posted in time and edited into an approval after the deadline is late (V-H1)."""
     try:
-        at = datetime.fromisoformat(str(comment.get("created_at")))
+        at = max(
+            datetime.fromisoformat(str(comment.get(k) or comment.get("created_at")))
+            for k in ("created_at", "updated_at")
+        )
         start = datetime.fromisoformat(str(proposal.get("created_at")))
         return at > start + timedelta(seconds=deadline_s)
     except ValueError, TypeError:

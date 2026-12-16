@@ -21,4 +21,6 @@ def comments(items: list[Any], where: str) -> list[dict[str, Any]]:
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("id"), int) or isinstance(item.get("id"), bool):
             raise UnclearResponseError(f"GET {where}: a comment of the wrong shape")
+        if item.get("user") is not None and not isinstance(item.get("user"), dict):  # V-H4
+            raise UnclearResponseError(f"GET {where}: a comment whose user is not an object")
     return items

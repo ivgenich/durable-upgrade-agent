@@ -84,7 +84,7 @@ def comment(repo: Repo, number: int, c: IssueComment) -> dict[str, Any]:
         "body": c.body,
         "user": user(c.user),
         "created_at": c.created_at,
-        "updated_at": c.created_at,
+        "updated_at": c.updated_at or c.created_at,
         "html_url": f"{WEB}/{repo.full_name}/pull/{number}#issuecomment-{c.id}",
         "issue_url": f"{API}/repos/{repo.full_name}/issues/{number}",
     }

@@ -66,3 +66,21 @@ def test_a_late_reject_still_stops_the_run(world: World) -> None:
     world.fake.state.advance(WEEK + 3600)
     world.fake.add_comment(1, "/ddra reject", user="alice")
     assert decide(world, pid, WEEK).kind == "rejected"
+
+
+def test_a_comment_edited_into_an_approval_after_the_deadline_does_not_count(world: World) -> None:
+    """V-H1: GitHub keeps created_at on an edit, so the edit time (updated_at) decides."""
+    pid = world.propose()
+    cid = world.fake.add_comment(1, "looks fine, will approve later", user="alice").id
+    world.fake.state.advance(WEEK + 3600)
+    world.fake.edit_external_comment(1, cid, f"/ddra approve {PATCH_SHA[:12]}")
+    decision = decide(world, pid, WEEK)
+    assert decision.kind == "pending"
+    assert "after the approval deadline" in decision.ignored[0]
+
+
+def test_a_comment_edited_into_an_approval_in_time_counts(world: World) -> None:
+    pid = world.propose()
+    cid = world.fake.add_comment(1, "looks fine, will approve later", user="alice").id
+    world.fake.edit_external_comment(1, cid, f"/ddra approve {PATCH_SHA[:12]}")
+    assert decide(world, pid, WEEK).kind == "approved"

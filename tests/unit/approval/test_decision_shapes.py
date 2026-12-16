@@ -35,7 +35,9 @@ def test_a_pull_of_the_wrong_shape_is_unclear(pull: Any) -> None:
         _decide(_client(pull, [PROPOSAL]))
 
 
-@pytest.mark.parametrize("comments", [{}, None, "ok", [None], [PROPOSAL, 3], [{"body": "x"}], [{"id": "x"}]])
+@pytest.mark.parametrize("comments", [{}, None, "ok", [None], [PROPOSAL, 3], [{"body": "x"}], [{"id": "x"}],
+     [PROPOSAL, {"id": 6, "body": f"/ddra approve {SHA[:12]}", "user": "alice"}],
+     [PROPOSAL, {"id": 6, "body": f"/ddra approve {SHA[:12]}", "user": 7}]])  # fmt: skip
 def test_comments_of_the_wrong_shape_are_unclear(comments: Any) -> None:
     with pytest.raises(UnclearResponseError):
         _decide(_client(GOOD_PULL, comments))

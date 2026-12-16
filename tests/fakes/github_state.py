@@ -47,6 +47,7 @@ class IssueComment:
     body: str
     user: str
     created_at: str
+    updated_at: str = ""  # set when the comment is edited; GitHub keeps created_at
 
 
 @dataclass

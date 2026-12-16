@@ -148,6 +148,7 @@ def edit_comment(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.R
     if c.user != ctx.author:
         return error(403, "Resource not accessible by integration")
     c.body = payload["body"]
+    c.updated_at = ctx.state.now()
     ctx.journal.record_write("comment_edit", repo.full_name, parse_op_key(c.body), str(c.id))
     return json_response(200, shape.comment(repo, number, c))
 
