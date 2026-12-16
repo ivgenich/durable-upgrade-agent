@@ -87,10 +87,15 @@ is `/var/lib/ddra`.
 The database is trusted: DBOS stores workflow state with Python pickle, so whoever can write to the database can
 run code in the service. Keep it reachable by the service only.
 
-**Local, on the same VM** ([deploy/linux/postgres/compose.yaml](../deploy/linux/postgres/compose.yaml)):
+Both options keep their settings in `/etc/ddra`:
 
 ```sh
 sudo install -d -m 0755 /etc/ddra && sudo install -d -m 0700 /etc/ddra/credentials
+```
+
+**Local, on the same VM** ([deploy/linux/postgres/compose.yaml](../deploy/linux/postgres/compose.yaml)):
+
+```sh
 pw=$(openssl rand -hex 24)
 printf 'POSTGRES_PASSWORD=%s\n' "$pw" | sudo install -m 0600 /dev/stdin /etc/ddra/postgres.env
 printf 'DDRA_DATABASE_URL=postgresql://ddra:%s@127.0.0.1:5432/ddra\n' "$pw" | sudo install -m 0600 /dev/stdin /etc/ddra/db.env
@@ -107,9 +112,22 @@ want; CI and the tests use Postgres 19. For backups, install the matching
 `postgresql-client-<major>` from the PostgreSQL apt repository and leave `DDRA_BACKUP_ARGS` empty. RDS is not
 tested.
 
+```sh
+sudo curl -fsSL -o /etc/ddra/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+sudo install -m 0600 /opt/ddra/deploy/linux/env/db.env.example /etc/ddra/db.env
+sudo -e /etc/ddra/db.env      # set the RDS host, user and password in DDRA_DATABASE_URL
+```
+
 ## 5. Settings and secrets
 
-No secret is in a unit file. systemd reads these files as root before it starts the service as `ddra`:
+No secret is in a unit file. systemd reads these files as root before it starts the service as `ddra`.
+Create them from the examples first, so each one has the right owner and mode before anything is written into it:
+
+```sh
+sudo install -m 0644 /opt/ddra/deploy/linux/env/ddra.env.example /etc/ddra/ddra.env
+sudo install -m 0600 /opt/ddra/deploy/linux/env/secrets.env.example /etc/ddra/secrets.env
+sudo -e /etc/ddra/ddra.env    # set DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG and DDRA_REPOS (yours, not the examples)
+```
 
 | File | Mode | Holds |
 |---|---|---|
@@ -139,8 +157,9 @@ unit's `Environment=` line. `DDRA_SECRETS` stays `env`; the Keychain is macOS on
   the key to `/etc/ddra/credentials/github-app.pem`, the id and slug to `/etc/ddra/ddra.env`, the webhook secret
   (if any) to `secrets.env`, then delete `/var/lib/ddra/.config/ddra`. Not tested on a VM.
 
-Then put the API key in `secrets.env`, with an editor run by root (`sudo -e /etc/ddra/secrets.env`), and set a
-monthly limit in the Anthropic console.
+Then put the API key in `secrets.env`, which already exists with mode 0600, with an editor run by root
+(`sudo -e /etc/ddra/secrets.env`), and set a monthly limit in the Anthropic console. Check the modes:
+`sudo ls -l /etc/ddra /etc/ddra/credentials` should show 0600 on every file except `ddra.env`.
 
 ## 6. Start it
 
@@ -163,8 +182,8 @@ sudo systemctl start ddra-report && journalctl -u ddra-report -n 12 -o cat
 ```
 
 The report should say `service: alive, last heartbeat ... ago`. The service has no health endpoint; the
-heartbeat row is the check. In webhook mode, an unsigned POST to `http://127.0.0.1:8000/webhooks/github` must
-get 401.
+heartbeat row is the check. In webhook mode, an unsigned POST must get 401:
+`curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/webhooks/github`.
 
 ## Webhooks (optional)
 
@@ -173,8 +192,9 @@ every `DDRA_POLL_S` seconds. Use it unless you need faster starts.
 
 For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` for the catch-up poll,
 and put HTTPS in front with Caddy ([deploy/linux/caddy/Caddyfile](../deploy/linux/caddy/Caddyfile)). It passes
-only `/webhooks/github` to 127.0.0.1:8000 and gets its own certificate. Install Caddy from its apt repository and
-copy the file to `/etc/caddy/Caddyfile` with your host name. Webhook App setup is tested on the fake GitHub only
+only `/webhooks/github` to 127.0.0.1:8000 and gets its own certificate. Install Caddy from its apt repository
+(caddyserver.com/docs/install, "Debian, Ubuntu"), copy the file to `/etc/caddy/Caddyfile` with your host name,
+run `sudo systemctl reload caddy`, and open ports 80 and 443 in the VM's security group. Webhook App setup is tested on the fake GitHub only
 ([OPERATIONS.md](OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host)). Caddy is not tested here.
 
 ## Backups
@@ -183,8 +203,21 @@ copy the file to `/etc/caddy/Caddyfile` with your host name. Webhook App setup i
 command: `pg_dump -Fc`, newest 14 kept, mode 0600. With the local Postgres, `DDRA_BACKUP_ARGS=--pg-docker
 ddra-postgres` runs `pg_dump` inside that container. Files go to
 `/var/lib/ddra/Library/Application Support/ddra/backups/` (the Mac's layout under the service user's home).
-Copy them off the VM yourself, for example to S3. Restore as in [RUNBOOK.md](RUNBOOK.md#restore-from-backup),
-run as `ddra` with `--pg-docker ddra-postgres`.
+Copy them off the VM yourself, for example to S3.
+
+**Restore.** Restore into a new database, check it, then point the service at it. The dump file name is the one
+you pick from the backups folder:
+
+```sh
+sudo systemctl stop ddra-serve
+sudo bash -c 'set -a; . /etc/ddra/db.env; set +a
+  HOME=/var/lib/ddra /opt/ddra/.venv/bin/ddra-mac restore "/var/lib/ddra/Library/Application Support/ddra/backups/<dump>" \
+    --to "${DDRA_DATABASE_URL%/*}/ddra_restored" --pg-docker ddra-postgres'
+sudo -e /etc/ddra/db.env      # change the database name at the end of DDRA_DATABASE_URL to ddra_restored
+sudo systemctl start ddra-serve
+```
+
+With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from the installed client.
 
 ## Alerts
 
@@ -225,7 +258,10 @@ the catch-up off, so the service made no GitHub or model call.
   mock model, fake GitHub, $0) with `DDRA_SANDBOX_RUNTIME=runsc`, `DDRA_REQUIRE_DOCKER=1` and a test Postgres:
   230 passed, none skipped, in 4 minutes. `docker inspect` during a run showed every install and check container
   (node and Python images, with and without the egress network) on `runsc`. The helper containers the code
-  starts without a runtime flag (the egress proxy) stay on `runc`; they run no repo code.
+  starts without a runtime flag stay on `runc`: the egress proxy, and the helpers that prepare and read the
+  work volumes (`sandbox/volumes.py`, some as root with CHOWN, DAC_OVERRIDE and FOWNER) and the install record
+  (`sandbox/install_record.py`). None of them runs repo code, but some read files that repo install code
+  wrote.
 - `systemd-analyze verify` on all five units: no warnings (also in an `ubuntu:24.04` container:
   `deploy/linux/verify-units.sh`).
 - `ddra-serve` under its unit, with the local Postgres from compose: started, applied its schema, wrote its
