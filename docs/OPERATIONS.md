@@ -344,7 +344,7 @@ An approval (or a reject) counts only if it was posted after the proposal commen
 an older proposal as its own, even one with the same run id and hash (a new run on a fresh database gets the same
 id): it posts its own, and replies to the old one do not count. So after a database is lost or reset, a writer
 approves again. A crash and resume of the same run keeps its proposal, so an approval given before the crash still
-counts. A review ends the run approved only if GitHub dated it after our commit and after the proposal.
+counts. A review ends the run approved only if GitHub dated it after this run's proposal.
 
 Right before the push, the approval is read again: the same hash, the approver's write access, the same head, and
 posted after this run's proposal.

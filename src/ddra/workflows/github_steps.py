@@ -140,26 +140,21 @@ def ci_step(repo: str, sha: str) -> dict[str, Any]:
 @traced
 @transient_retry
 def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = None) -> str:
-    """Reviews of our commit `sha` count only if GitHub dated them after the commit was made and, under
-    approve_first, after this run's proposal comment (both times from GitHub's clock). A review left for an earlier
-    run can name the same commit id as ours (live 2026-12-16, ddra-scratch#2): it never ends this run approved."""
+    """Reviews of our commit `sha` count only if GitHub dated them after this run's proposal comment (both times
+    from GitHub's clock). A review left for an earlier run can name the same commit id as ours (live 2026-12-16,
+    ddra-scratch#2: a 13 Dec review named the commit id of the 16 Dec push). The commit's own date is no bound:
+    GitHub can give a recreated identical commit the old id, and the date is part of what the id covers.
+
+    With no proposal (a run that recorded `auto` before it was turned off) no review counts: the run ends
+    `review_timeout` for a human, never approved on a review that may be older than the run."""
     gh = runtime.current().github(repo)
-    starts = [_commit_time(gh, repo, sha)]
-    if proposal_comment_id is not None:
-        starts.append(_comment_time(gh, repo, proposal_comment_id))
-    known = [t for t in starts if t is not None]
-    if len(known) < len(starts):
-        state = "none"  # a start we cannot read (or a deleted proposal): no review can be shown to be newer
+    start = _comment_time(gh, repo, proposal_comment_id) if proposal_comment_id is not None else None
+    if start is None:
+        state = "none"  # no proposal, a deleted one, or an unreadable date: no review can be shown to be newer
     else:
-        state = observe.review_state(gh, repo, pr, sha, since=max(known).isoformat())
+        state = observe.review_state(gh, repo, pr, sha, since=start.isoformat())
     annotate(state=state)
     return state
-
-
-def _commit_time(gh: GitHubClient, repo: str, sha: str) -> datetime | None:
-    """When GitHub made our commit (createCommitOnBranch sets the committer date from GitHub's clock)."""
-    commit = gh.get(f"/repos/{repo}/commits/{sha}").get("commit") or {}
-    return observe.parse_time((commit.get("committer") or {}).get("date"))
 
 
 def _comment_time(gh: GitHubClient, repo: str, comment_id: int) -> datetime | None:

@@ -326,7 +326,7 @@ nothing and both post. The author check stops another bot from planting a fake p
 **Approval.** It is read back from GitHub, never from a webhook payload. It counts only if it names the current
 hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal
 (this run's own comment, so a reply to an earlier run's proposal is older), and the PR head has not moved. A review
-counts only if GitHub dated it after our commit and after the proposal. Right before the first write it is read again (`decision_step`, the latest
+counts only if GitHub dated it after the proposal (a run with no proposal counts no review). Right before the first write it is read again (`decision_step`, the latest
 decision wins): the same hash, the commenter's write access now, and the same head. A reject ends the run
 `rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. Publish retries
 after the first write are not re-checked, and a crash between this read and the write replays the recorded read.

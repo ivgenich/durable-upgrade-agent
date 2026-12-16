@@ -392,7 +392,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, State.NEEDS_HUMAN, "ci_failed", failing=ci.get("failing", []))
 
     s.transition_step(run_id, State.AWAITING_REVIEW.value)
-    proposal_id = posted.get("comment_id")  # None under a recorded `auto`: then only the commit's time bounds it
+    proposal_id = posted.get("comment_id")  # None under a recorded `auto`: no review counts
     review = wait_for(
         lambda: _reviewed(repo, number, ours, pre, proposal_id), poll_s=rt.wait_poll_s, deadline_s=REVIEW_DEADLINE_S
     )
