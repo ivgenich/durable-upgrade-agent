@@ -149,10 +149,8 @@ def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = 
     `review_timeout` for a human, never approved on a review that may be older than the run."""
     gh = runtime.current().github(repo)
     start = _comment_time(gh, repo, proposal_comment_id) if proposal_comment_id is not None else None
-    if start is None:
-        state = "none"  # no proposal, a deleted one, or an unreadable date: no review can be shown to be newer
-    else:
-        state = observe.review_state(gh, repo, pr, sha, since=start.isoformat())
+    # No proposal, a deleted one, or an unreadable date: no review can be shown to be newer.
+    state = "none" if start is None else observe.review_state(gh, repo, pr, sha, since=start.isoformat())
     annotate(state=state)
     return state
 
