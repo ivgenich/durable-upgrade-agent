@@ -123,7 +123,7 @@ fixes on the cases where the service starts are stopped by a static gate, down f
 30 if the 5 silent breaks are counted, whose fixes the service never checks) (in-sample: the gates were changed after
 seeing these cases; [EVALUATION](docs/EVALUATION.md), "After the review").
 
-**Hold-out run** (5 mined cases kept out of all gate tuning, predictions committed first, one run, $0.38): 3 of
+**Hold-out run** (5 mined cases kept out of all gate tuning, predictions committed before the run, one run, $0.38): 3 of
 the 4 trigger cases got a patch that passed every gate, and 0 false accepts. That 0 means nothing: only 1 of the 5
 cases has hidden tests, and it is a silent break the service never starts on, so every patch was graded by the
 visible tests only and a wrong one could not be seen. Predictions against results:
