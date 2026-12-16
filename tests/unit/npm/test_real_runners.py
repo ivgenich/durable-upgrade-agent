@@ -2,8 +2,13 @@
 and synthetic cases (their package.json files in benchmarks/).
 
 The design note (npm-outcomes-design.md, section 1) counts 19 direct, 1 wrapper, 2 workspaces, 6 chains and 2 own
-scripts. Its "direct" count did not apply the section 2 rules, so detection accepts 15 of its 19 direct cases. The
-4 others are refused on purpose, and DESIGN_DIRECT_REFUSED says why.
+scripts. Its counts did not apply the section 2 rules or our allowlists, so detection accepts 15 of its 20 direct
+and wrapper cases. The 5 others are refused on purpose, and DESIGN_REFUSED says why.
+
+The fixture tests/fixtures/npm_scripts/real_cases.json is a copy: the cache it came from is not tracked. It holds
+the `pretest`, `test` and `posttest` scripts of each `.cache/real/<case>/case/repo/package.json` in the
+durable-upgrade-agent checkout, copied on 2026-12-16 (its `_source` key says the same). `real` marks the cases in
+benchmarks/real/manifest.json, and `design_shape` is the note's label for each.
 """
 
 import json
@@ -16,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "tests" / "fixtures" / "npm_scripts" / "real_cases.json"
 CASES: dict[str, dict[str, object]] = json.loads(FIXTURE.read_text())["cases"]
 REAL = {case_id: case for case_id, case in CASES.items() if case["real"]}
-DESIGN_DIRECT_REFUSED = {
+DESIGN_REFUSED = {
+    "chris48s__v8r__22": "env name V8R_CACHE_NAME is not on the allowlist",
     "KnpLabs__server-side-renderer__209": "jest --watchAll: a watch mode",
     "mined__nonagenticai__rust-test-executor__25": "a pretest script",
     "sequelize__umzug__428": "a pretest script",
@@ -41,20 +47,19 @@ def test_design_note_shapes() -> None:
 def test_accepted_cases_are_the_design_direct_and_wrapper_cases_minus_the_refused_ones() -> None:
     accepted = {case_id for case_id, case in REAL.items() if detected(case) is not None}
     expected = {case_id for case_id, case in REAL.items() if case["design_shape"] in {"direct", "wrapper"}}
-    assert accepted == expected - set(DESIGN_DIRECT_REFUSED)
-    assert len(accepted) == 16
+    assert accepted == expected - set(DESIGN_REFUSED)
+    assert len(accepted) == 15
 
 
 def test_kinds_on_real_cases() -> None:
     kinds = Counter(r.kind for case in REAL.values() if (r := detected(case)) is not None)
-    assert kinds == {"jest": 8, "vitest": 5, "mocha": 2, "node_test": 1}
+    assert kinds == {"jest": 8, "vitest": 5, "mocha": 1, "node_test": 1}
 
 
-def test_wrapper_case() -> None:
-    runner = detected(REAL["chris48s__v8r__22"])
-    assert runner == test_runner.Runner(
-        "mocha", ("nyc", "--reporter=text", "mocha", "src/**/*.spec.js"), (("V8R_CACHE_NAME", "v8r-test"),)
-    )
+def test_fixture_records_its_source() -> None:
+    source = json.loads(FIXTURE.read_text())["_source"]
+    assert ".cache/real/<case>/case/repo/package.json" in source
+    assert "2026-12-16" in source
 
 
 def test_plain_vitest_cases_run_once() -> None:

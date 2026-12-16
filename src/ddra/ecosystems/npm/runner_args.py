@@ -1,64 +1,164 @@
-"""Per-runner rules for the words after the runner's name: which shapes we accept, and how vitest is normalised.
+"""Per-runner allowlists for the words after the runner's name, and how vitest is normalised.
 
 Each function takes the words after the runner's name and returns the runner's argv (name included), or None.
+Only the flags listed here are accepted (see flags.py for spellings and values). Left out on purpose:
+- watch modes and UIs (a run that waits for changes never ends);
+- flags that run fewer tests based on git or a name (`--onlyChanged`, `--changedSince`, `--changed`,
+  `--testNamePattern`, `--grep`, `--test-only`, `--test-name-pattern`);
+- flags that print instead of testing (`--listTests`, `--showConfig`, `--help`, `--version`, `mocha init`);
+- flags that load a module the agent could have written: reporters, `--require`, `--import`, `--file`, `--ui`,
+  `--test-reporter`, environments other than the built-in names, and `--experimental-test-isolation`, which
+  would run the tests in node's own process;
+- flags that write files the tests compare against (`--updateSnapshot`).
+A `--config`/`-c` file is accepted only if the agent cannot write it (path_policy protects it), so it is base
+code like package.json itself. Inline JSON is refused.
 
-Watch modes are refused: a run that waits for file changes never ends. One exception, on purpose: plain `vitest`
-(no `run`, no `--run`). vitest picks run mode by itself when stdout is not a terminal or CI is set, and the
-sandbox has no terminal, so `npm test` already ran it once there. We write that down as `vitest run ...`, so the
-argv we run does not depend on how vitest detects a terminal. An explicit watch request (`vitest watch`,
-`vitest dev`, `--watch`, `-w`) or another subcommand is refused.
+Plain `vitest` (no `run`, no `--run`): vitest picks run mode by itself when stdout is not a terminal or CI is set,
+and the sandbox has no terminal, so `npm test` already ran it once there. We write that down as `vitest run ...`,
+so the argv we run does not depend on how vitest detects a terminal. cac reads the next word that is not a flag
+as a subcommand, so no word other than a leading `run` may be a vitest subcommand name.
 
-node:test accepts `--require X` / `--import X` (also with `=` or `-r X`) before `--test`. After `--test` it
-accepts paths and `--test-*` / `--experimental-test-*` flags only, so flags like `--eval` or `--watch` are refused.
+node:test: only `node --test [flags] [paths]`. Preloads (`--require`, `--import`) are refused: they load repo code
+in the test process before our guard. No real, injection or synthetic case needs them.
 """
 
-JEST_WATCH = frozenset({"--watch", "--watchAll"})
-VITEST_WATCH = frozenset({"--watch", "-w", "--ui", "--standalone"})
+from ddra.ecosystems.npm.flags import FlagSpec, allowed, anything, choice, config_path, number
+
+COVERAGE_REPORTERS = ("text", "text-summary", "lcov", "lcovonly", "html", "json", "json-summary", "cobertura",
+                      "clover", "none", "teamcity", "text-lcov")  # fmt: skip
 VITEST_SUBCOMMANDS = frozenset({"run", "watch", "dev", "related", "bench", "init", "list", "typecheck"})
-MOCHA_WATCH = frozenset({"--watch", "-w"})
-NODE_PRELOAD = frozenset({"--require", "-r", "--import"})
-NODE_TEST_FLAG_PREFIXES = ("--test-", "--experimental-test-")
 
+JEST = FlagSpec(
+    long={
+        "ci": None,
+        "runinband": None,
+        "coverage": None,
+        "colors": None,
+        "verbose": None,
+        "silent": None,
+        "bail": None,
+        "forceexit": None,
+        "detectopenhandles": None,
+        "nocache": None,
+        "passwithnotests": None,
+        "nowatchman": None,
+        "logheapusage": None,
+        "errorondeprecated": None,
+        "maxworkers": number,
+        "testtimeout": number,
+        "env": choice("node", "jsdom"),
+        "testenvironment": choice("node", "jsdom"),
+        "coverageprovider": choice("babel", "v8"),
+        "coveragereporters": choice(*COVERAGE_REPORTERS),
+        "testpathignorepatterns": anything,
+        "config": config_path,
+    },
+    short={"i": None, "b": None, "c": config_path},
+    positional=anything,
+)
 
-def _flag_name(arg: str) -> str:
-    return arg.split("=", 1)[0] if arg.startswith("--") else arg
+VITEST = FlagSpec(
+    long={
+        "run": None,
+        "coverage": None,
+        "globals": None,
+        "passwithnotests": None,
+        "silent": None,
+        "nofileparallelism": None,
+        "testtimeout": number,
+        "hooktimeout": number,
+        "maxworkers": number,
+        "bail": number,
+        "environment": choice("node", "jsdom", "happy-dom", "edge-runtime"),
+        "pool": choice("threads", "forks", "vmThreads", "vmForks"),
+        "config": config_path,
+    },
+    short={"c": config_path},
+    positional=lambda word: anything(word) and word not in VITEST_SUBCOMMANDS,
+)
 
+MOCHA = FlagSpec(
+    long={
+        "recursive": None,
+        "exit": None,
+        "colors": None,
+        "bail": None,
+        "checkleaks": None,
+        "fulltrace": None,
+        "forbidonly": None,
+        "forbidpending": None,
+        "parallel": None,
+        "sort": None,
+        "asynconly": None,
+        "inlinediffs": None,
+        "timeout": number,
+        "slow": number,
+        "jobs": number,
+        "extension": anything,
+        "spec": anything,
+        "ignore": anything,
+        "config": config_path,
+    },
+    short={"b": None, "c": None, "C": None, "p": None, "S": None, "A": None, "t": number, "s": number, "j": number},
+    positional=lambda word: anything(word) and word != "init",
+)
 
-def _has(args: tuple[str, ...], names: frozenset[str]) -> bool:
-    return any(_flag_name(a) in names for a in args)
+NODE_TEST = FlagSpec(
+    long={
+        "testconcurrency": number,
+        "testtimeout": number,
+        "testforceexit": None,
+        "experimentaltestcoverage": None,
+    },
+    short={},
+    positional=anything,
+)
+
+WRAPPER = FlagSpec(
+    long={
+        "checkcoverage": None,
+        "perfile": None,
+        "skipfull": None,
+        "skipempty": None,
+        "clean": None,
+        "noclean": None,
+        "cache": None,
+        "nocache": None,
+        "silent": None,
+        "reporter": choice(*COVERAGE_REPORTERS),
+        "lines": number,
+        "branches": number,
+        "functions": number,
+        "statements": number,
+    },
+    short={},
+    positional=lambda _: False,
+)
 
 
 def jest(args: tuple[str, ...]) -> tuple[str, ...] | None:
-    return None if _has(args, JEST_WATCH) else ("jest", *args)
+    return ("jest", *args) if allowed(args, JEST) else None
 
 
 def mocha(args: tuple[str, ...]) -> tuple[str, ...] | None:
-    return None if _has(args, MOCHA_WATCH) else ("mocha", *args)
+    return ("mocha", *args) if allowed(args, MOCHA) else None
 
 
 def vitest(args: tuple[str, ...]) -> tuple[str, ...] | None:
-    if _has(args, VITEST_WATCH):
+    leading_run = args[:1] == ("run",)
+    if not allowed(args[1:] if leading_run else args, VITEST):
         return None
-    if args[:1] == ("run",) or "--run" in args:
+    if leading_run or "--run" in args:
         return ("vitest", *args)
-    if any(a in VITEST_SUBCOMMANDS for a in args):
-        return None  # a subcommand we do not run, or `run` in a place where it may be a flag's value
     return ("vitest", "run", *args)
 
 
 def node_test(args: tuple[str, ...]) -> tuple[str, ...] | None:
-    i = 0
-    while i < len(args) and args[i] != "--test":
-        arg = args[i]
-        if arg in NODE_PRELOAD and i + 1 < len(args) and not args[i + 1].startswith("-"):
-            i += 2
-        elif _flag_name(arg) in {"--require", "--import"} and "=" in arg and arg.split("=", 1)[1]:
-            i += 1
-        else:
-            return None
-    if i == len(args):
+    if args[:1] != ("--test",) or not allowed(args[1:], NODE_TEST):
         return None
-    for arg in args[i + 1 :]:
-        if arg.startswith("-") and not arg.startswith(NODE_TEST_FLAG_PREFIXES):
-            return None
     return ("node", *args)
+
+
+def wrapper_flags(flags: tuple[str, ...]) -> bool:
+    """nyc/c8 flags: each must be `--name=value` or an on/off flag, so the command word is never a guess."""
+    return all(f.startswith("--") and allowed((f,), WRAPPER) for f in flags)

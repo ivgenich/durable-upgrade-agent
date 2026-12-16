@@ -2,19 +2,24 @@
 
 Input: the base branch's package.json. For npm the test command is always `npm test` (dispatch.NPM_TEST_CMD;
 .github/ddra.toml is read for Python repos only), so `scripts.test` is the whole story. The agent cannot change
-the scripts (security.scripts_check) or the runner configs (security.path_policy).
+the scripts (security.scripts_check) or the runner configs (core.path_policy).
 
 The grammar is strict (docs: npm-outcomes-design.md, section 2):
 
-    [NAME=val ...] [cross-env NAME=val ...] [nyc|c8 [--flag=val | --bool-flag ...]] RUNNER [args]
-    RUNNER: jest | vitest [run] | mocha | node [--require X | --import X]* --test
+    [NAME=val ...] [cross-env NAME=val ...] [nyc|c8 [--flag=val | --on-off-flag ...]] RUNNER [args]
+    RUNNER: jest | vitest [run] | mocha | node --test
 
-Anything else returns None, and the repo keeps the "script runner" status. That includes chains (`&&`, `;`, `|`,
-`run-s`, `run-p`), a package manager inside the script (`npm run`, `yarn`, `npx`), workspaces (`-w`,
-`--workspace`), a `pretest` or `posttest` script (npm would run it too), any assignment to NODE_OPTIONS, and any
-shell syntax that shell_words does not accept. Runner-specific rules (watch modes, node flags) are in
-runner_args. The wrappers' flags must be `--name=value` or a known on/off flag, because a bare `--name value`
-would leave us guessing which word is the command.
+Anything else returns None, and the repo keeps the "script runner" status. A wrong None only costs coverage; a
+wrong Runner would let a script run something we did not expect, so every part is an allowlist:
+- env names: ENV_NAMES only. Names like PATH, NODE_OPTIONS, NODE_PATH, LD_PRELOAD or a runner's own settings
+  change what runs or how, so they are refused, and so is any name we have not looked at;
+- after `cross-env`, no quotes at all: cross-env expands `$VAR` and strips quotes itself, so the words it sees
+  are not the words we parsed;
+- wrapper and runner flags: the tables in runner_args;
+- words: no package manager or script runner anywhere (`npm run`, `yarn`, `npx`, `run-s`, `run-p`), and no
+  workspace flag (`-w`, `--workspace`);
+- scripts: no `pretest` or `posttest` (npm would run it too);
+- shell syntax: only what shell_words accepts (no `&&`, `;`, `|`, `$`, globs, redirections).
 """
 
 import json
@@ -34,8 +39,9 @@ _RUNNERS: dict[str, tuple[Kind, Callable[[tuple[str, ...]], tuple[str, ...] | No
     "node": ("node_test", runner_args.node_test),
 }
 WRAPPERS = frozenset({"nyc", "c8"})
-WRAPPER_SWITCHES = frozenset({"--all", "--check-coverage", "--per-file", "--skip-full", "--skip-empty", "--clean",
-                              "--no-clean", "--cache", "--no-cache", "--silent"})  # fmt: skip
+# Env names a script may set: ones that pick colours, time zone or CI mode, and nothing that loads code.
+ENV_NAMES = frozenset({"CI", "TZ", "NODE_ENV", "FORCE_COLOR", "NO_COLOR", "LANG", "LC_ALL"})
+_ENV_VALUE = re.compile(r"[A-Za-z0-9_./:+-]*")
 # Package managers, script runners and workspace flags: refused anywhere in the script.
 REFUSED_WORDS = frozenset({"npm", "yarn", "pnpm", "npx", "bun", "bunx", "corepack", "run-s", "run-p", "npm-run-all",
                            "npm-run-all2", "concurrently", "cross-env-shell", "-w", "--workspace",
@@ -83,14 +89,13 @@ def parse(script: str) -> Runner | None:
         env.append(_pair(words[i].text))
         i += 1
     if i < len(words) and words[i].text == "cross-env":
+        if any("'" in w.raw or '"' in w.raw for w in words[i:]):
+            return None
         i += 1
         while i < len(words) and _ASSIGNMENT.match(words[i].text):
-            name, value = _pair(words[i].text)
-            if "'" in value or '"' in value:
-                return None  # cross-env strips its own quotes from values; refuse rather than copy that
-            env.append((name, value))
+            env.append(_pair(words[i].text))
             i += 1
-    if any(name.upper() == "NODE_OPTIONS" for name, _ in env):
+    if not all(name in ENV_NAMES and _ENV_VALUE.fullmatch(value) for name, value in env):
         return None
     rest = tuple(w.text for w in words[i:])
     wrapper, rest = _wrapper(rest)
@@ -112,8 +117,6 @@ def _wrapper(words: tuple[str, ...]) -> tuple[tuple[str, ...] | None, tuple[str,
         return (), words
     i = 1
     while i < len(words) and words[i].startswith("-"):
-        flag = words[i]
-        if not (flag in WRAPPER_SWITCHES or (flag.startswith("--") and "=" in flag and len(flag.split("=")[0]) > 2)):
-            return None, words
         i += 1
-    return words[:i], words[i:]
+    flags = words[1:i]
+    return (words[:i], words[i:]) if runner_args.wrapper_flags(flags) else (None, words)
