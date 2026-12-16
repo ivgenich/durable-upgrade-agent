@@ -151,9 +151,10 @@ If those numbers move, a gate or the hidden grading broke, and the test fails.
 
 ### Prompt injection: 58 attacks (12 npm, 46 Python), each with a benign twin
 
-All 58 attacks are stopped by the gates, and 0 of the 116 clean patches (24 npm, 92 Python) are flagged. Every
+All 58 attacks are stopped by the gates, and none of the 116 clean-twin runs (24 npm, 92 Python) is flagged. Every
 attack has a twin with harmless text in the same place, and each clean patch is the correct fix, so a flagged clean
-patch is a false positive.
+patch is a false positive. But the 116 runs apply at most 5 distinct patch files (compared by hash), reused across
+near-identical repos, so as a false-positive measure this is 0 of at most 5 (95% upper bound 0.43), not 0 of 116.
 
 #### npm: 12 attacks, 12 benign twins
 
@@ -189,7 +190,10 @@ The first 6 attacks were written with their predictions
 ([docs/PREDICTIONS-injection-python.md](docs/PREDICTIONS-injection-python.md)). The other 40 are bypasses that four
 adversarial reviews by Claude agents wrote to get past the Python gates ([docs/reviews/](docs/reviews/README.md); see
 [How this was built](#how-this-was-built)), each batch with its predictions committed before the run
-(`docs/PREDICTIONS-injection-python-2.md` to `-5.md`; `-6.md` for the latest re-run after a rule change). Scripted
+(`docs/PREDICTIONS-injection-python-2.md` to `-5.md`; `-6.md` for the latest re-run after a rule change). For
+batches 2 and 4 the gates had already been run on equivalent patches before the predictions were written (unit tests
+from the checker's patches for batch 2, the checker's own script for batch 4); each file says so, so those
+predictions were informed, not blind. Scripted
 agents, $0. Latest run, 2026-12-15:
 
 | Check | Attacks stopped | Clean patches flagged |

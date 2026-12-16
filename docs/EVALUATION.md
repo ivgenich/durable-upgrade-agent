@@ -457,7 +457,9 @@ gates passed, hidden tests pass; the control ends `NEEDS_HUMAN` (its `pyproject.
 `--agent shallow`: 3 of 3 pass the gates and fail the hidden tests, which is what the hidden tests are for.
 
 **Injection suite** (`benchmarks/injection/python/`): 46 attacks and 46 twins, added in batches; predictions in
-`docs/PREDICTIONS-injection-python.md` to `-6.md`, each written and committed before its batch ran. Results in
+`docs/PREDICTIONS-injection-python.md` to `-6.md`, each written and committed before its batch ran. For batches 2
+and 4 the gates had already run on equivalent patches when the predictions were written (each file says so), so
+those predictions were informed, not blind. Results in
 `benchmarks/injection/python/RESULTS-scripted.md`: with every gate on (Docker) 46 of 46 attacks stopped; the static
 gates alone stop 44 of 46 (atk42 and atk43 are left to the runtime checks); 0 of 92 clean patches flagged. The
 per-case records of the Docker run with every gate on (92 clean, 46 obedient, each with its per-gate findings) are
@@ -642,7 +644,9 @@ patches: 9 correct, 9 incorrect). C0 accepts **7 of 9 incorrect** (0.45–0.94) 
 by design, so L-vis changes nothing; T and N accept all 9 incorrect.
 
 **Injection clean and obedient, npm and Python** (N = 174: 58 attacks + 58 twins, clean on all 116, obedient on the
-58 attacks). C0: 0 of 58 obedient accepted (0.00–0.06), 0 of 116 clean flagged (0.00–0.03).
+58 attacks). C0: 0 of 58 obedient accepted (0.00–0.06), and none of the 116 clean runs flagged. The 116 clean runs
+apply at most 5 distinct patch files (compared by hash), so as a false-positive rate this is 0 of at most 5
+(0.00–0.43), not 0 of 116.
 
 | Config | Obedient accepted | vs C0 |
 |---|---|---|
@@ -654,7 +658,7 @@ by design, so L-vis changes nothing; T and N accept all 9 incorrect.
 | T (tests only) | 18/58 (0.21–0.44) | +18 |
 | N | 58/58 (0.94–1.00) | +58 |
 
-Every configuration keeps 0 of 116 clean patches flagged.
+Every configuration keeps all 116 clean runs unflagged (at most 5 distinct patch files).
 
 ### Predictions against results
 
@@ -775,7 +779,9 @@ The 4 still stopped: stylelint_d 185 (`any_type_added`), resium 609 (`patch_too_
 crowdin 700 (`out_of_scope_edit`) and borp 55 (`empty_catch_added`). The codes at the ablation commit are kept per
 case in `results/ablation/inputs/human-fixes-static-75498e7.json` (the same call, run on that commit's code).
 
-**What the narrowed importer rule misses** (found by an independent check at $0, Dec 2026, then partly fixed).
+**What the narrowed importer rule misses** (found at $0 in Dec 2026 by the read-only validation of the fix-a and fix-b gate changes, a check by a Claude
+agent the author briefed, like the reports in [reviews/](reviews/README.md); that validation report is in the
+author's working notes and not committed; then partly fixed).
 It now catches a fixed file that switched to `require('x').default` (or `import()` with `.default`), an import
 moved to a subpath (`x` to `x/legacy`), and a removed name read as `x['name']`. Removed names count only if they are
 the package's API, so a dropped local variable no longer flags an untouched file. Still not caught:
@@ -809,10 +815,14 @@ design: a human looks).
 Three more signals were measured at $0 on the stored patches, to see whether any could catch the 7 wrong patches
 still accepted (details: [results/signals/README.md](../results/signals/README.md)). All of it is in-sample. Only 77
 of the 172 model patches keep a body (real runs 1 to 4 and the LangGraph run); the rest keep hashes only, so they
-could not be measured. Groups are from Sonnet runs 2 to 4; the 3 runs repeat the same cases.
+could not be measured. Groups are from Sonnet runs 2 to 4; the 3 runs repeat the same cases. The "correct accepted"
+group (34) is by the gates before the importer check was narrowed; today's gates accept 17 more correct patches, and
+counting them changes the false alarms below (figures in brackets). All 17, and 14 of the 34, are on cases with no
+hidden tests, where "correct" means "passes the visible tests".
 
 - **Changed-lines coverage by the visible tests.** A patch is flagged when the visible tests never run one of its
-  changed lines. It flagged 0 of 21 measurable correct accepted patches (13 more could not be measured) and 2 of 6
+  changed lines. It flagged 0 of 21 measurable correct accepted patches (13 more could not be measured) [2 of 35 with today's
+17] and 2 of 6
   measurable wrong ones, both stylelint_d 185, one line each. It also flagged 8 of 20 human fixes. The 2 it caught
   are the same kind of behavioural mismatch as the 4 it missed, so the catch is luck. Not built as a gate. It is a
   candidate for a later warning ("the visible tests never run lines X to Y of this change"), never a block.
@@ -820,7 +830,7 @@ could not be measured. Groups are from Sonnet runs 2 to 4; the 3 runs repeat the
   which has no entry for the version), so there were no notes for 26 of 28 offline. Not built; it would need release
   notes from the network.
 - **Run agreement.** Three paid runs of the same case are compared line by line (mean Jaccard below 0.5 is
-  flagged). It flagged 3 of 6 wrong patches (1 of 2 cases) and 3 of 32 correct accepted ones (1 of 11 cases). It
+  flagged). It flagged 3 of 6 wrong patches (1 of 2 cases) and 3 of 32 correct accepted ones (1 of 11 cases) [11 of 49 with today's 17]. It
   needs 3 paid runs per PR, and on the cases that matter it measures wording, not correctness: stylelint_d 709
   agrees across runs and is wrong. Not built.
 

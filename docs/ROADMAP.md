@@ -36,8 +36,7 @@ so the "today" numbers are in-sample. A paid run on real cases these rules have 
 committed first, is the test.
 
 ### 0b. Checks still to run live
-Re-run the kill matrix on the merged head (the model step's timeout path changed after the ddra-9 run). Confirm
-against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
+Confirm against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
 catch-up after a lost delivery. All three are tested on the fake GitHub only.
 
 ### 1. Verification evidence card (about 1–2 days)

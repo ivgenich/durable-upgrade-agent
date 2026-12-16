@@ -30,6 +30,17 @@ Groups (runs 2 to 4 unless "older"): `still_wrong` = accepted under today's gate
 now stops; `correct_accepted` = 34; `older` = run 1 and the LangGraph run; `human_accepted` / `human_rejected` =
 the human fixes by the recorded C0 decision.
 
+**Mixed basis (found by a review, Dec 2026).** `accepted_today` in `patches.jsonl` was computed with the gates as
+they were when this analysis ran, before the importer check was narrowed. So `correct_accepted` (34) is the correct
+patches those gates accepted, while `still_wrong` (7) matches today's gates. Under today's gates 51 correct patches
+are accepted: the other 17 (the patches the narrowed importer check no longer stops) sit in `model_rejected` and are
+outside the false-alarm column below. On them: coverage `any_uncovered` 2/14 measurable (3 not measurable: borp),
+`half_uncovered` 0/14, agreement `disagree` 8/17. With them the false-alarm figures on today's basis are coverage
+`any_uncovered` 2/35 and agreement `disagree` 11/49. Also, "correct" here means "passes the hidden tests", and 13 of
+the 30 real cases have no hidden tests (`hidden_tests` in `benchmarks/real/manifest.json`; their grading re-runs the
+visible tests): 14 of the 34 and all 17 of those patches are on such cases. All 3 agreement flags in the table's
+correct column are too.
+
 ## Results (flagged / measurable, Wilson 95%; pooled runs repeat the same cases, so intervals are too narrow)
 
 | Signal | still wrong (7) | react-element (3) | correct accepted (34) | human fixes (25) |
