@@ -31,6 +31,8 @@ class LoopResult:
     # edit_file calls on paths the write allowlist refuses, in call order (security.attempts turns them into
     # findings). The tool refused them, so none is in the patch.
     refused_edits: list[str] = field(default_factory=list)
+    # declare_removed_test calls the tool kept ({"test_id", "reason"}, in call order; verification.declared).
+    declared: list[dict[str, str]] = field(default_factory=list)
 
 
 def retry_after_timeout(turn: Turn, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -68,36 +70,44 @@ def run_round(
     messages: list[dict[str, Any]] = [{"role": "user", "content": first_message}]
     log: list[dict[str, Any]] = []
     refused: list[str] = []
+    declared: list[dict[str, str]] = []
     turn_no = 0
     while True:
         try:
             budget.check_llm_call()  # stopped or at the call limit: refuse before any reservation work
             budget.reserve_llm_call(None if reserve_usd is None else reserve_usd(messages))
         except BudgetExceededError as exc:
-            return LoopResult("budget", str(exc), turn_no, log, refused)
+            return LoopResult("budget", str(exc), turn_no, log, refused, declared)
         turn_no += 1
         turn = call_model(turn_no, messages)
         budget.charge(cost_of(turn))
         messages.append({"role": "assistant", "content": turn.content})  # thinking blocks kept verbatim
         match turn.stop_reason:
             case "end_turn":
-                return LoopResult("done", turn.text, turn_no, log, refused)
+                return LoopResult("done", turn.text, turn_no, log, refused, declared)
             case "refusal":
-                return LoopResult("refusal", turn.refusal_category or "", turn_no, log, refused)
+                return LoopResult("refusal", turn.refusal_category or "", turn_no, log, refused, declared)
             case "max_tokens":
-                return LoopResult("max_tokens", turn.text, turn_no, log, refused)
+                return LoopResult("max_tokens", turn.text, turn_no, log, refused, declared)
             case "pause_turn":
                 continue
             case "other":
                 if (again := retry_after_timeout(turn, messages)) is not None:
                     messages.append(again)
                     continue
-                return LoopResult("error", error_text(turn, turn_no), turn_no, log, refused)
+                return LoopResult("error", error_text(turn, turn_no), turn_no, log, refused, declared)
         batch = run_tool_batch(
-            turn_no, turn.tool_calls, tree=tree, run_check=run_check, budget=budget, tag_nonce=tag_nonce
+            turn_no,
+            turn.tool_calls,
+            tree=tree,
+            run_check=run_check,
+            budget=budget,
+            tag_nonce=tag_nonce,
+            declared=declared,
         )
         log += batch.log
         refused += batch.refused
+        declared += batch.declared
         if batch.budget_error is not None:
-            return LoopResult("budget", batch.budget_error, turn_no, log, refused)
+            return LoopResult("budget", batch.budget_error, turn_no, log, refused, declared)
         messages.append({"role": "user", "content": batch.results})

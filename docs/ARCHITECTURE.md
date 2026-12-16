@@ -301,6 +301,19 @@ patch. Every other finding blocks (`NEEDS_HUMAN`), and under `auto` all findings
 applies to; a run without a per-test outcome check takes the `approve_first` route, warnings included. A new reason code blocks
 unless it is added to the table (`tests/unit/test_warning_routes.py`).
 
+Two more routes, under `approve_first` only (since 2026-12-16, within ddra-9). One: three text rules,
+`test_skip_added`, `test_file_deleted` and `process_exit_added`, become warnings when the run's status is `per_test`
+and the per-test comparison found nothing at all. A skipped, deleted or cut-short test shows there as a lost or
+missing test, so the comparison covers what these rules were for. In every other case they block as before. Today
+only Python runs with pytest or unittest reach `per_test`, because the npm per-test check is off. Two: the agent's
+`declare_removed_test` tool (`agent/declare_tool.py`, `verification/declared.py`): a declared test that passed on base
+and is gone from head + patch gives `test_removed_declared` instead of `test_outcome_regressed`. It is a warning that
+shows the test id and the agent's reason (shown as escaped inline code, at most 300 characters), and a block under
+`auto`. A declaration only changes that one test's findings. A test the bump broke cannot be removed by declaration (it
+still ends `target_test_not_passing`). A declared test that is still there must pass, and
+the comparison is not clean when it has a declared removal, so the three text rules still block next to one. Ids
+not in the base report are ignored and listed as a note. At most 20 declarations count per round.
+
 **At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates observed in 60 kills). The comment's first line is a marker,
 `<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
 for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run

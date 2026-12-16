@@ -61,7 +61,9 @@ def run_tools(state: State, *, runtime: Runtime[Deps]) -> dict[str, Any]:
         run_check=deps.run_check,
         budget=deps.budget,
         tag_nonce=deps.tag_nonce,
+        declared=state["declared"],
     )
+    done = {"log": batch.log, "refused": batch.refused, "declared": batch.declared}
     if batch.budget_error is not None:
-        return {"log": batch.log, "refused": batch.refused, "outcome": "budget", "final_text": batch.budget_error}
-    return {"log": batch.log, "refused": batch.refused, "messages": [{"role": "user", "content": batch.results}]}
+        return {**done, "outcome": "budget", "final_text": batch.budget_error}
+    return {**done, "messages": [{"role": "user", "content": batch.results}]}

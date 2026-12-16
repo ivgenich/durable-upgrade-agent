@@ -52,6 +52,18 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Run the project's test command on the current files, offline. Returns exit code and output.",
         "input_schema": _schema({}, []),
     },
+    {
+        "name": "declare_removed_test",
+        "strict": True,
+        "description": (
+            "Say that you removed a test on purpose, for example because the new version dropped the feature it "
+            "tested. test_id: the test as `path/to/file.test.js::describe title \u203a test title`. reason: one "
+            "short sentence (at most 300 characters). A person reads every declared removal and its reason before "
+            "anything is pushed; a declaration never makes a change pass on its own. At most 20 per round. Do not "
+            "use it to hide a test you could not fix."
+        ),
+        "input_schema": _schema({"test_id": _STR, "reason": _STR}, ["test_id", "reason"]),
+    },
 ]
 
 TOOL_NAMES = frozenset(t["name"] for t in TOOLS)

@@ -17,7 +17,7 @@ from ddra.security.gates import Manifests
 from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
 from ddra.storage import evidence
-from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST, WARN_WHEN_OUTCOMES_CLEAN
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
 from ddra.workflows.db_retry import with_db
@@ -130,7 +130,7 @@ def gates_step(
     where = [
         {"code": str(f.code), "path": f.path, "lines": list(f.lines)}
         for f in found
-        if f.lines or str(f.code) in WARN_UNDER_APPROVE_FIRST
+        if f.lines or str(f.code) in WARN_UNDER_APPROVE_FIRST | WARN_WHEN_OUTCOMES_CLEAN
     ]
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:

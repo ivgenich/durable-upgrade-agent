@@ -23,7 +23,7 @@ from ddra.github.retry import TRANSIENT
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
 from ddra.storage.db_errors import is_connection_loss
-from ddra.verification import outcomes, warnings
+from ddra.verification import declared, npm_compare, outcomes, warnings
 from ddra.verification.verify import Decision, decide
 from ddra.workflows import durable_retry, push_route, runtime
 from ddra.workflows import pr_steps as s
@@ -63,25 +63,30 @@ def _superseded(run_id: str, repo: str, number: int, reason: str, **data: Any) -
     return {**result, "successor": successor}
 
 
-def _verdict(
+def _verdict(base: dict[str, Any], head: dict[str, Any], patched: dict[str, Any], findings: list[str]) -> Decision:
+    """The verdict on the three recorded runs. `findings`: the ones that block (warnings.split), gates and per-test
+    outcomes together (_outcome_codes)."""
+    return decide(base=_check(base), head=_check(head), patched=_check(patched), findings=findings)
+
+
+def _outcome_codes(
     base: dict[str, Any],
     head: dict[str, Any],
     patched: dict[str, Any],
-    findings: list[str],
     test_cmd: str,
     ecosystem: str | None = None,
     npm_runner: NpmRunner | None = None,
-) -> Decision:
-    """The verdict on the three recorded runs; per-test outcomes are required when the run has a reporter of ours
-    (Python: from the command; npm: from the recorded Runner, never while verification.npm_outcomes is off)."""
-    report_required = outcomes.reported(test_cmd, ecosystem, npm_runner)
-    return decide(
-        base=_check(base),
-        head=_check(head),
-        patched=_check(patched),
-        findings=findings,
-        report_required=report_required,
-    )
+    removals: dict[str, str] | None = None,
+    new_routes: bool = False,
+) -> list[str] | None:
+    """The per-test comparison's codes, or None when the run has no reporter of ours (Python: from the command;
+    npm: from the recorded Runner, never while verification.npm_outcomes is off). `removals`: the agent's declared
+    removals, resolved against the base report (verification.declared). `new_routes`: the round's record has
+    `declared`; only then does npm use npm_compare, so an older record replays with the comparison it had."""
+    if not outcomes.reported(test_cmd, ecosystem, npm_runner):
+        return None
+    compare = npm_compare.compare if ecosystem == "npm" and new_routes else outcomes.compare
+    return [c for c, _ in compare(base.get("outcomes"), head.get("outcomes"), patched.get("outcomes"), removals)]
 
 
 def _check(d: dict[str, Any]) -> CheckResult:
@@ -292,11 +297,20 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
     not_auto = push_route.reason(rt.push_policy, route_status) if policy == push_route.APPROVE_FIRST else None
+    # Declared removals (verification.declared) and the text rules that warn only next to a clean per-test check
+    # route by this code only when the round's recorded output has `declared` (a round recorded before them has
+    # none): from recorded outputs alone, so a replay takes the same route. See dbos_setup.py, ddra-9 notes.
+    recorded = round_result.get("declared")
+    known, unknown_ids = declared.resolve(recorded, base_res.get("outcomes"))
+    codes = _outcome_codes(base_res, head_res, patched, test_cmd, ecosystem, npm_runner, known, recorded is not None)
+    shown = declared.places(known, unknown_ids, base_res.get("outcomes"), patched.get("outcomes"))
+    rules_status = route_status if recorded is not None else None
     # Under approve_first, a finding the approver can judge from the diff is a warning in the proposal instead.
-    findings, warned = warnings.split(gates["findings"], gates["where"], policy)
-    verdict = _verdict(base_res, head_res, patched, findings, test_cmd, ecosystem, npm_runner)
+    findings, warned = warnings.split(gates["findings"], [*gates["where"], *shown], policy, rules_status, codes)
+    verdict = _verdict(base_res, head_res, patched, findings)
     if verdict.verdict != "accept":
-        return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons))
+        ignored: dict[str, Any] = {"declared_unknown": unknown_ids} if unknown_ids else {}
+        return _end(run_id, State.NEEDS_HUMAN, verdict.reasons[0], reasons=list(verdict.reasons), **ignored)
     sha256 = round_result["patch_sha256"]
 
     if policy == "approve_first":

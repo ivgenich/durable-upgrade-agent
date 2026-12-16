@@ -1,13 +1,15 @@
 """The warnings at the top of a proposal comment, one alert per kind of finding (verification/warnings.py).
 
-Fixed text of ours. The only repo-derived parts are the file path (from the patch or the repo, shown as inline code
-with a backtick run longer than any inside it, hidden characters made visible) and line numbers.
+Fixed text of ours. The only other parts are the file path or test id (from the patch, the repo or the model, shown
+as inline code with a backtick run longer than any inside it, hidden characters made visible), line numbers, and
+for a declared test removal the model's reason (untrusted, cut to its limit and shown the same way as the path).
 """
 
 import re
 from typing import Any
 
 from ddra.core.diff import visible
+from ddra.verification.declared import MAX_REASON_CHARS  # a longer reason is cut here too
 
 MAX_PLACES = 10  # files listed; the rest are counted
 MAX_LINES = 10  # line numbers per file; the rest are counted
@@ -22,6 +24,27 @@ HEADLINES = {
     "untouched_importer": (
         "**Files that use the bumped package were left as they are.** The patch changed other files that use it."
         " Check that these still work with the new version before you approve."
+    ),
+    "test_removed_declared": (
+        "**The agent removed tests on purpose and says why.** Each test below passed on the base branch and no"
+        " longer runs. The reason after each one is the agent's own text, not checked by ddra. Approve only if each"
+        " test should go."
+    ),
+    "declared_test_unknown": (
+        "**The agent declared tests as removed that are not in the base branch's test report.** These declarations"
+        " were ignored and changed nothing."
+    ),
+    "test_skip_added": (
+        "**This patch skips or disables a test.** The per-test check found no lost or failing test, so this is a"
+        " warning, not a stop. Check that the skip is right before you approve."
+    ),
+    "test_file_deleted": (
+        "**This patch deletes or empties a test file.** The per-test check found no lost test, so this is a"
+        " warning, not a stop. Check that the file should go before you approve."
+    ),
+    "process_exit_added": (
+        "**This patch adds code that can end the process early.** The per-test check found every test reported"
+        " as before, so this is a warning, not a stop. Check that the exit is right before you approve."
     ),
 }
 FALLBACK = "**ddra's checks flagged this patch.** Read the places below before you approve."
@@ -59,7 +82,7 @@ def _render(groups: list[tuple[str, list[dict[str, Any]]]], shown: dict[str, int
     for code, places in groups:
         n = MAX_PLACES if shown is None else shown[code]
         out += ["> [!WARNING]", f"> {HEADLINES.get(code, FALLBACK)}", ">"]
-        out += [f"> - {_code(str(w.get('path', '')))}{_lines(w.get('lines') or [])}" for w in places[:n]]
+        out += [_place(w) for w in places[:n] if str(w.get("path", ""))]
         if len(places) > n:
             more = len(places) - n
             out.append(
@@ -69,6 +92,12 @@ def _render(groups: list[tuple[str, list[dict[str, Any]]]], shown: dict[str, int
             )
         out.append("")
     return out
+
+
+def _place(w: dict[str, Any]) -> str:
+    reason = w.get("reason")
+    said = f": {_code(str(reason)[:MAX_REASON_CHARS])}" if isinstance(reason, str) and reason.strip() else ""
+    return f"> - {_code(str(w.get('path', '')))}{_lines(w.get('lines') or [])}{said}"
 
 
 def _size(lines: list[str]) -> int:
