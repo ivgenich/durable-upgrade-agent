@@ -178,6 +178,7 @@ def test_suites_dispatch_by_name() -> None:
             "synthetic/python",
             "real/python",
             "holdout",
+            "holdout-2",
         }
     )
     synthetic = list_cases(SUITE.parent / "synthetic")[0]  # synthetic cases keep the default image

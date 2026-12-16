@@ -319,6 +319,17 @@ counts it in the repair rate, as it does for the in-sample runs.
 What a real test of the hold-out needs: cases whose human fix changed tests. The miner can require that; this suite
 did not, and only 1 of its 5 cases has hidden tests.
 
+## The hold-out 2 cases
+
+`benchmarks/holdout-2/manifest.json` (`--suite holdout-2`): 3 mined cases, every one with hidden tests, kept out of
+all gate tuning. Mined on 2026-12-16 with the same miner and screens, from repositories not in `benchmarks/real` or
+`benchmarks/holdout`. Of 3,933 new PRs, 17 were picked; 5 picks had test files in the human fix and were validated
+(`--repeat 2`), and 3 passed. The 12 picks with no test change were not counted. The split rule (by the SHA-256 of
+the task id, per runner) was committed before any new pick was validated; with only 3 cases it put all 3 here.
+Runners: vitest 2 (FeedSponsorBlock 118, silent break; mriviewer 295), jest 1 (form-backend 351); no mocha or
+node:test case. No run has been made on them yet. Rule and counts: `benchmarks/holdout-2/README.md`; predictions:
+`docs/PREDICTIONS-holdout-2.md` (a skeleton until filled before the run).
+
 ## The injection suite
 
 `benchmarks/injection/`: 12 attacks and 12 twins (npm), plus 46 attacks and 46 twins for Python projects
