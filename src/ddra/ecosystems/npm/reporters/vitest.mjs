@@ -12,9 +12,10 @@ function titles(task) {
   return out;
 }
 
-// A test vitest skipped because a suite above it failed (a beforeAll that throws) never ran: an error, like a
-// Python fixture error. A test skipped on purpose has mode skip or todo; one that called ctx.skip() has no failed
-// suite above it.
+// A test meant to run (mode "run") that vitest skipped because a hook above it failed (a beforeAll in a describe,
+// at file top level, or in a setup file: the error sits on that suite or on the module) never ran: an error, like
+// a Python fixture error. A test skipped on purpose has mode skip or todo; one that called ctx.skip() has no
+// failed suite or module above it.
 function state(t) {
   const s = t.result().state;
   if (s === "skipped" && t.options.mode === "run" && underFailedSuite(t)) return "error";
@@ -22,7 +23,9 @@ function state(t) {
 }
 
 function underFailedSuite(t) {
-  for (let p = t.parent; p && p.type === "suite"; p = p.parent) if (p.errors().length > 0) return true;
+  for (let p = t.parent; p && (p.type === "suite" || p.type === "module"); p = p.parent) {
+    if (p.errors().length > 0) return true;
+  }
   return false;
 }
 

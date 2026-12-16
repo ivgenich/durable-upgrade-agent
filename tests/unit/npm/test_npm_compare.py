@@ -58,3 +58,13 @@ def test_runner_made_entries_are_not_counted_as_tests() -> None:
 
 def test_a_missing_report() -> None:
     assert compare(None, {}, {}) == [("test_report_missing", "no well-formed test report for base")]
+
+
+def test_one_finding_per_reason() -> None:
+    """A lost target and a runner error still there are one target_test_not_passing finding, not two."""
+    head = {"a.js::t": "error", HOOK: "error"}
+    problems = compare({}, head, {HOOK: "error"})
+    assert [r for r, _ in problems].count("target_test_not_passing") == 1
+    detail = dict(problems)["target_test_not_passing"]
+    assert "a.js::t" in detail
+    assert HOOK in detail

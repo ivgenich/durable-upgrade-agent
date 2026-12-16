@@ -29,9 +29,8 @@ def compare(
     problems = outcomes.compare(_tests(base), _tests(head), _tests(patched))
     still = sorted(t for t, o in head.items() if runner_made(t) and o in FAILING and patched.get(t) in FAILING)
     if still:
-        problems.append(
-            ("target_test_not_passing", f"runner error on head, still failing on head + patch: {_names(still)}")
-        )
+        detail = f"runner error on head, still failing on head + patch: {_names(still)}"
+        problems = _add(problems, "target_test_not_passing", detail)
     new = sorted(t for t, o in patched.items() if runner_made(t) and o in FAILING and base.get(t) not in FAILING)
     if new:
         problems = _add(problems, "test_outcome_regressed", f"runner error on head + patch, not on base: {_names(new)}")

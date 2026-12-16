@@ -90,7 +90,7 @@ def test_a_fixed_runner_error_does_not_block_a_correct_fix(kind: str, tmp_path: 
 def test_a_runner_error_still_there_blocks(kind: str, tmp_path: Path) -> None:
     needs(kind)
     head = report(kind, tmp_path / "head", case_files(kind, broken=True))
-    assert dict(compare(head, head, head))["target_test_not_passing"].startswith("runner error on head")
+    assert "runner error on head, still failing" in dict(compare(head, head, head))["target_test_not_passing"]
 
 
 def test_jest_projects_are_in_the_id(tmp_path: Path) -> None:
