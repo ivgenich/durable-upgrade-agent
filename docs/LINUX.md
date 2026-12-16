@@ -4,8 +4,9 @@ This guide runs the service on one Ubuntu 24.04 VM, for example an AWS EC2 insta
 launchd agents with systemd units, the Keychain with root-only files, and Docker Desktop's VM with gVisor. The
 files are in [deploy/linux/](../deploy/linux/).
 
-**It has not been run on a cloud host yet.** It was tried in a local Ubuntu 24.04 VM (Lima on a Mac, arm64)
-with stand-in App values. What ran there and what did not is in [What was tested](#what-was-tested).
+**It has run on one cloud host, with stand-in App values only.** Steps 2 to 7 were followed on an AWS EC2
+`t4g.medium` (arm64) and in a local Ubuntu 24.04 VM. No real repair run (GitHub plus the model) has been done on
+Linux yet. What ran there and what did not is in [What was tested](#what-was-tested).
 
 ## The shape
 
