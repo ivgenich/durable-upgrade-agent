@@ -7,7 +7,7 @@ a service: crash-safe writes, checks outside the model, and a human approval bef
 npm, yarn v1 and Python projects (the exact layouts are under [How it works](#how-it-works)).
 
 I designed it and directed the work. Claude agents wrote most of the code. I approved the plans, each paid run and
-each live patch, and read the results and the review reports ([How this was built](#how-this-was-built)).
+each live patch, and read the results behind these numbers and the review reports ([How this was built](#how-this-was-built)).
 
 A patch can pass every automatic check and still be wrong, so a person approves each patch before it is pushed; the
 top row of the table shows how often that happened. A "gate" is an automatic check outside the model. "In-sample"
@@ -113,7 +113,7 @@ cell and the rows where the tools are alike: [docs/COMPARISON.md](docs/COMPARISO
 
 | | This project | GitLab | GitHub Copilot | Azure DevOps | JetBrains Air |
 |---|---|---|---|---|---|
-| Human approves the exact patch before push | Yes, by hash | No | No: draft PR; Actions wait for a writer's approval | No | No |
+| Human approves the exact patch before push | Yes, by hash | No | No: draft PR; Actions wait for approval from someone with write access | No | No |
 | Checks run outside the agent | Sandbox: base, head, patch | Pipeline re-run | Project CI | — | No |
 | Prompt-injection results published | 58 attacks | No | No | — | — |
 | Crash-safe publish, measured | Yes | — | — | — | — |
@@ -139,7 +139,8 @@ publishing it.
 
 ## Results
 
-The headline numbers are at the top. The full write-up, run by run, is in [docs/RESULTS.md](docs/RESULTS.md):
+The headline numbers are at the top. How each one is produced is in [docs/EVALUATION.md](docs/EVALUATION.md).
+The older long-form write-up, run by run, is in [docs/RESULTS.md](docs/RESULTS.md):
 
 - false-accept rate on 30 real cases (19 from DepBench, 11 mined from GitHub) and 7 synthetic cases. Only 17 of the
   30 real cases have hidden tests, so every false-accept rate is on those 17;
@@ -214,7 +215,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 ## Docs
 
 - [docs/README.md](docs/README.md): a list of all the docs, one line each
-- [docs/RESULTS.md](docs/RESULTS.md): every result, run by run, including the live runs and the spike
+- [docs/RESULTS.md](docs/RESULTS.md): the older long-form write-up, run by run, with the live runs and the spike
 - [docs/EVALUATION.md](docs/EVALUATION.md): how each number is produced and how to reproduce it
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, module by module
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why

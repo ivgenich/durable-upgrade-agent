@@ -18,12 +18,16 @@ class Row:
 
 
 def _uncommitted(ev: Evidence) -> str:
-    """A short note when any graded model run ran from a tree with uncommitted changes."""
+    """A short note when the graded model runs ran from trees with uncommitted changes: all of them, or some."""
     members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
-    dirty = any(
+    dirty = [
         (rec.code_version or "").endswith("-dirty") for run in ev.runs if run.name in members for _, rec in run.records
-    )
-    return " The runs used uncommitted code." if dirty else ""
+    ]
+    if not dirty:
+        raise ValueError(f"no records found for the model runs {members}")
+    if all(dirty):
+        return " The runs used uncommitted code."
+    return " Some runs used uncommitted code." if any(dirty) else ""
 
 
 def _wrong_among_accepted(ev: Evidence) -> Row:

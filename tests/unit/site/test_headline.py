@@ -2,11 +2,15 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
+from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
-from ddra.bench.site.evidence import collect, headline_kills
-from ddra.bench.site.headline import headline_rows
+from ddra.bench.site.evidence import MODEL_GROUP, Evidence, collect, headline_kills
+from ddra.bench.site.headline import _uncommitted, headline_rows
 from ddra.bench.site.proof import accepted_cost
 
 from .conftest import REPO
@@ -109,3 +113,29 @@ def test_every_link_in_the_table_resolves() -> None:
         assert (REPO / path).is_file(), href
         if anchor:
             assert anchor in slugs, href
+
+
+def _with_versions(ev: Evidence, versions: list[str]) -> Evidence:
+    """The evidence with the model runs' code versions set in turn from `versions`."""
+    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
+    i = 0
+    runs = []
+    for run in ev.runs:
+        if run.name in members:
+            records = []
+            for f, rec in run.records:
+                records.append((f, rec.model_copy(update={"code_version": versions[i % len(versions)]})))
+                i += 1
+            run = replace(run, records=records)
+        runs.append(run)
+    return replace(ev, runs=runs)
+
+
+def test_uncommitted_note_follows_the_records() -> None:
+    ev = collect(REPO)
+    assert _uncommitted(_with_versions(ev, ["git:abc1234"])) == ""
+    assert _uncommitted(_with_versions(ev, ["git:abc1234", "git:abc1234-dirty"])) == " Some runs used uncommitted code."
+    assert _uncommitted(_with_versions(ev, ["git:abc1234-dirty"])) == " The runs used uncommitted code."
+    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
+    with pytest.raises(ValueError, match="no records found"):
+        _uncommitted(replace(ev, runs=[r for r in ev.runs if r.name not in members]))

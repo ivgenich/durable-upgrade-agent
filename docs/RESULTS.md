@@ -1,7 +1,8 @@
 # Results, run by run
 
 > This is the older long-form write-up. The current summary is in the [README](../README.md), and how each number
-> is produced is in [EVALUATION.md](EVALUATION.md). Commit ids in this file are from before the history was rewritten; [COMMIT-MAP.md](COMMIT-MAP.md) gives the new ones.
+> is produced is in [EVALUATION.md](EVALUATION.md). Commit ids in this file are from before the history was
+> rewritten; [COMMIT-MAP.md](COMMIT-MAP.md) gives the new ones.
 
 Moved here from the README on 2026-12-16, unchanged except for link paths and heading levels. The README keeps
 the headline numbers; how each number is produced is in [EVALUATION.md](EVALUATION.md).
