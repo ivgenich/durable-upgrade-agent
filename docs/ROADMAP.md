@@ -24,6 +24,7 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Pre-release review fixes (Dec 2026): output cap, wider skip and exit rules, unclear GitHub answers reconciled, database outages waited out, the importer rule narrowed, `expected_value_changed`; today's gates re-checked on the same patches (in-sample) | `docs/reviews/`, `docs/EVALUATION.md` "After the review", `results/ablation/today-gates.json` |
 | Workflow version ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal; fork and non-bot PRs refused at load; no proposal for a PR closed or moved during the repair; call intents before each paid call; the approval read again before the push; the activity-log check on a publish retry; webhook catch-up poll | `src/ddra/verification/warnings.py`, `src/ddra/storage/call_intents.py`, `src/ddra/publish/publisher.py`, `src/ddra/app/main.py` |
 | `auto` applies only to runs with a per-test outcome check: npm and yarn runs (and Python repos that run their own test script) still wait for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_push_route.py` |
+| `auto` turned off for every ecosystem: a 8-line pytest test file forges the per-test report, pinned as a known bypass; every run waits for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_known_bypass_pytest_report.py` |
 
 ## In progress
 
@@ -31,9 +32,18 @@ Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablati
 
 ## Next
 
-The order: the npm outcome check, then evidence that can carry a rate (items 0 to 0c). They matter even with a
+The order: `auto` behind a stronger rule, the npm outcome check, then evidence that can carry a rate (items 0 to 0c). They matter even with a
 single operator. The two "only if others will run it" items under "Later" are worth their cost only if the service
 is offered to others.
+
+### `auto` behind pristine test files and a canary, after adversarial review
+`auto` is off for every ecosystem: a test file can forge the per-test results
+([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). It comes back only behind a stronger rule:
+- The run that decides the route uses the test files from the PR head, not the patched ones, so a test the patch
+  adds or edits cannot touch the report.
+- A harness canary test that must fail is added to that run; if the report shows it passed, the run goes to a
+  person.
+- More adversarial review of that rule (new forgery attempts from source files too) before it is turned on.
 
 ### 0. Per-test outcome check for npm (next release)
 The biggest safety gap. Python compares each test's result on base, head and head + patch, so a skipped or weakened
@@ -44,7 +54,8 @@ them.
 - Rule: a test that existed and ran before must still exist and run after, unless the patch is explicitly flagged
   for it.
 - The text rules stay, as warnings; they stop being the only guard.
-- When it lands, `auto` applies to npm runs with no further change (`push_route.py` keys on the per-test check).
+- Its results are evidence and warnings for the approver. It does not turn `auto` on: test files were shown to
+  forge it too (worker result messages; tamper-then-restore), so `auto` waits for the rule above.
 - Measured on a new hold-out set registered before any run: the 5 hold-out cases of run 1 were measured against
   the old gates.
 
@@ -66,7 +77,10 @@ catch-up after a lost delivery. All three are tested on the fake GitHub only.
 
 ### 0c. Kill matrix nightly in the public repo
 Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures
-stay current with the code.
+stay current with the code. In progress: `.github/workflows/nightly-kill-matrix.yml` runs nightly and its `publish`
+job commits each night's summary, pass or fail, to the
+[`nightly-results`](https://github.com/ivgenich/durable-upgrade-agent/tree/nightly-results/results/nightly) branch.
+Still to do: the results page reads the latest of these instead of the committed run.
 
 ### 1. Verification evidence card (about 1–2 days)
 Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.

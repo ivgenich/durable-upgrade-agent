@@ -165,6 +165,9 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         "usd": round(budget.spent_usd, 6),
         "tool_log": result.tool_log,
         "refused_edits": result.refused_edits,
+        # Always present from this code on, empty or not: pr_workflow reads its presence as "this round's record
+        # knows the declared-removal and text-rule routes" (an older record has no key and keeps the old routes).
+        "declared": result.declared,
         "patch_sha256": patch.patch_sha256,
         "patch": {p: base64.b64encode(c).decode() for p, c in patch.files.items()},
         "spec": asdict(spec),

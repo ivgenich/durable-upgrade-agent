@@ -309,9 +309,10 @@ so a lost delivery that would start a run still starts it. A head delivered both
 fake GitHub only; unproven against a real lost webhook.
 
 Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
-`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; under `auto` a run without a
-per-test outcome check, npm and yarn today, still waits for an approval; runs already past that point when this
-rule was deployed keep the route they recorded), the per-run limits
+`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; `auto` is turned off for
+every ecosystem, so every run still waits for an approval, because a test file can forge the per-test results
+([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)); a run that recorded `auto` before this change keeps that route),
+the per-run limits
 `DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
 `DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours) and `DDRA_WORK_DIR`. `ddra-live` falls back
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
@@ -331,9 +332,8 @@ Under `approve_first`, two findings become a warning instead of a block: a chang
 test assertion (`expected_value_changed`) and a file that uses the bumped package left as it was
 (`untouched_importer`). The warning is shown above the patch hash in the proposal and names each file and its
 lines; the patch can still be approved. The warning is not part of the hashed patch. Every other finding blocks
-(`NEEDS_HUMAN`). Under `auto` all findings block, for the runs `auto` applies to (a per-test outcome check:
-Python with pytest or unittest); npm and yarn runs and Python repos that run their own test script take the
-approval route under `auto` too, so these two findings are warnings there.
+(`NEEDS_HUMAN`). Under `auto` all findings would block, but `auto` is off for every ecosystem, so every run takes
+the approval route and these two findings are warnings.
 
 Right before the push, the approval is read again: the same hash, the approver's write access and the same head.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).

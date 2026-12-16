@@ -2,8 +2,8 @@
 
 Waits on GitHub by polling (no webhook endpoint needed for a demo). Safe to stop and start again: the run resumes.
 Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environment, `.env`, then
-~/.config/ddra/ddra.env): App, model, effort, push policy (approve_first unless DDRA_PUSH_POLICY=auto), limits and
-work dir. Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
+~/.config/ddra/ddra.env): App, model, effort, push policy (approve_first; DDRA_PUSH_POLICY=auto is read but turned
+off), limits and work dir. Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
 """
 
 import argparse

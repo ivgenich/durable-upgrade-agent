@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ddra.agent import code_search
+from ddra.agent import code_search, declare_tool
 from ddra.agent.tool_schemas import TOOL_NAMES
 from ddra.core import path_policy
 from ddra.core.path_policy import PolicyError
@@ -78,6 +78,8 @@ def refused_edit(
 def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: RunCheck) -> ToolResult:
     if name not in TOOL_NAMES:
         return ToolResult(f"unknown tool {name}", is_error=True)
+    if name == declare_tool.NAME:  # needs the round's declarations: tool_batch runs it
+        return ToolResult(f"{name} is run by the round, not here", is_error=True)
     required = {
         "list_files": ("directory",),
         "read_file": ("path",),

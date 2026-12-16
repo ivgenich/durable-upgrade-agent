@@ -31,24 +31,23 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 ## How it works
 
 ```mermaid
-flowchart TD
-  A["Failing Dependabot or Renovate PR"] --> B["Repair loop: the model edits code<br/>in a locked-down, offline container"]
-  B --> C["Checks outside the model:<br/>tests from scratch, patch gates"]
-  C --> D["Proposal comment on the PR:<br/>the diff and its sha256 hash"]
-  D --> E{"A writer replies<br/>/ddra approve #lt;hash#gt;"}
-  E -- "approved" --> F["One commit on the PR branch"]
-  E -. "/ddra reject, or no reply in time" .-> N
-  F --> G["CI, then human review"]
-  G --> H["APPROVED_AWAITING_HUMAN_MERGE:<br/>it never merges"]
-  C -. "anything unclear" .-> N["NEEDS_HUMAN, with a reason code"]
+flowchart LR
+  A["Failing<br/>Dependabot PR"] --> B["Model repairs<br/>in offline sandbox"]
+  B --> C["Checks outside<br/>the model"]
+  C --> D["Proposal:<br/>diff + hash"]
+  D --> E{"/ddra approve<br/>#lt;hash#gt;"}
+  E -- "yes" --> F["One commit,<br/>CI, review"]
+  F --> H["Human merges"]
+  E -. "reject or<br/>no reply" .-> N["NEEDS_HUMAN"]
+  C -. "unclear" .-> N
 ```
 
-That is the default policy, `approve_first`. An opt-in `auto` policy pushes without an approval, but only where
-each test's result is checked (Python with pytest or unittest). npm and yarn projects, and Python projects that run
-their own test script, still wait for an approval. Every GitHub write goes through a ledger: in the committed kill matrix,
+That is the default policy, `approve_first`. The `auto` setting (push without an approval) is off for every
+ecosystem: a new test file can forge pytest's per-test results, so every run waits for an approval
+([THREAT_MODEL](docs/THREAT_MODEL.md#auto-is-off)). Every GitHub write goes through a ledger: in the committed kill matrix,
 no `kill -9` led to a repeated write (details and the one kill point not reached: [docs/RESULTS.md](docs/RESULTS.md)).
 
-![A proposal comment on a real Dependabot PR](docs/images/proposal-comment.png)
+<img src="docs/images/proposal-comment.png" width="520" alt="A proposal comment on a real Dependabot PR">
 
 *The proposal comment on [ivgenich/ddra-scratch#2](https://github.com/ivgenich/ddra-scratch/pull/2) (Dependabot's uuid 3.4.0 to 14.0.3 bump), then the approval, the one commit and the human review, as they appear on GitHub.*
 
@@ -85,8 +84,9 @@ The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-p
   predictions, 1 missed and 1 was half right
   ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)).
 - **Scope grew on evidence.** Python support was added after Release 1, through four review rounds. `auto` was
-  turned off for npm and yarn: they have only text rules, and each review found spellings that get past them. A
-  per-test check for npm is next ([ROADMAP](docs/ROADMAP.md)).
+  turned off for npm and yarn: they have only text rules, and each review found spellings that get past them.
+  Then a 8-line test file was shown to forge the Python per-test check, so `auto` is now off everywhere
+  ([ROADMAP](docs/ROADMAP.md)).
 
 ## How this was built
 
@@ -124,33 +124,17 @@ https://ivgenich.github.io/durable-upgrade-agent/
 
 ## Compared with other tools
 
-Other tools also use an agent to fix dependency updates. This table compares what each one's docs say. Vendor
-columns: their docs as of Dec 2026 (read 2026-12-15). "Not mentioned in the docs" means the page we read does not
-say; it does not mean the tool lacks it. Our own numbers are in the headline table above,
-[docs/RESULTS.md](docs/RESULTS.md) and [docs/EVALUATION.md](docs/EVALUATION.md).
+Where this project differs from agent fixes built into platforms, as their docs describe them (read 2026-12-15).
+"—" means the page we read does not mention it, not that the tool lacks it. Full table, with sources for every
+cell and the rows where the tools are alike: [docs/COMPARISON.md](docs/COMPARISON.md).
 
-| | This project | GitLab: agentic breaking change resolution | GitHub: Dependabot alert assigned to Copilot | Azure DevOps: Copilot Autofix (preview) | JetBrains Air: dependency upgrade automation |
+| | This project | GitLab | GitHub Copilot | Azure DevOps | JetBrains Air |
 |---|---|---|---|---|---|
-| Human approves the exact patch before push | Yes, by its hash, under the default `approve_first` (`auto` exists) | No: commits to the MR branch; review before merge [[gl]] | No: pushes a draft PR; Actions wait for a writer's approval [[gh]] [[gh-risk]] | No: pushes a branch and opens a PR; you review and merge [[az]] | No: opens one PR for review [[air]] |
-| Test-weakening checks enforced in code | Yes, heuristics with known bypasses ([THREAT_MODEL](docs/THREAT_MODEL.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Verification outside the agent | Base, head and head plus patch in a sandbox | Re-runs the pipeline after it commits [[gl]] | Project CI, after approval [[gh-risk]] | Not mentioned in the docs; you test before merge [[az]] | No: the agent runs the build and tests itself before the PR [[air]] |
-| Network for repo code: registries only | Yes: no network for tests; installs through a registry-only proxy | Platform sandbox allows localhost and GitLab hosts by default, only on runners whose image supports it; not stated for this flow [[gl-sb]] | Copilot's agent firewall is on by default, with a registry allowlist; a repo can turn it off; other agents the alert can go to are not covered on the page [[gh-fw]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Prompt-injection testing | 58 planted attacks, each with a clean twin ([RESULTS](docs/RESULTS.md)) | A platform detection setting; no test results [[gl-th]] | Hidden characters filtered; no test results [[gh-risk]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Crash-safe publish (write ledger, kill tests) | Yes, measured on a fake GitHub ([RESULTS](docs/RESULTS.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | One active fix per alert and branch; crash behaviour not mentioned [[az]] | Not mentioned in the docs [[air]] |
-| Published measured results | Yes ([RESULTS](docs/RESULTS.md)) | Not mentioned in the docs [[gl]] | Not mentioned in the docs [[gh]] | Not mentioned in the docs [[az]] | Not mentioned in the docs [[air]] |
-| Built into the platform | No: you run the service and a GitHub App | Yes, GitLab Ultimate, GA in 19.7 [[gl]] | Yes, GA; needs Code Security and a Copilot plan [[gh]] | Yes, preview; billed per AI credit [[az]] | Yes, a JetBrains Air template [[air]] |
-| Ecosystems | npm, yarn v1, Python (uv, pip) at the repo root | Bundler, Maven, Gradle, Python and JS/TS package managers [[gl-blog]] | Not listed on the page [[gh]] | Dependency scanning alerts; no list on the page [[az]] | No list; Kotlin and Spring examples [[air]] |
-| Friction | Every patch waits for a human, and the gates stop many correct human fixes ([EVALUATION](docs/EVALUATION.md)) | Starts on its own when the pipeline fails [[gl]] | One step: "Assign to Agent" [[gh]] | One click: "Generate fix" [[az]] | Weekly schedule [[air]] |
-
-[gl]: https://docs.gitlab.com/user/application_security/dependency_scanning/agentic-breaking-change-resolution/
-[gl-sb]: https://docs.gitlab.com/user/duo_agent_platform/environment_sandbox/
-[gl-th]: https://docs.gitlab.com/user/duo_agent_platform/security_threats/
-[gl-blog]: https://about.gitlab.com/blog/dependency-scanning-auto-remediation/
-[gh]: https://blog.github.com/changelog/2026-04-07-dependabot-alerts-are-now-assignable-to-ai-agents-for-remediation/
-[gh-risk]: https://docs.github.com/en/copilot/concepts/agents/coding-agent/risks-and-mitigations
-[gh-fw]: https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-firewall
-[az]: https://learn.microsoft.com/en-us/azure/devops/repos/security/github-advanced-security-autofix
-[air]: https://www.jetbrains.com/help/air/automate-dependency-upgrades.html
+| Human approves the exact patch before push | Yes, by hash | No | No | No | No |
+| Checks run outside the agent | Sandbox: base, head, patch | Pipeline re-run | Project CI | — | No |
+| Prompt-injection results published | 58 attacks | No | No | — | — |
+| Crash-safe publish, measured | Yes | — | — | — | — |
+| Measured results published | Yes | — | — | — | — |
 
 ## Quickstart
 
@@ -190,6 +174,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - [docs/EVALUATION.md](docs/EVALUATION.md): how each number is produced and how to reproduce it
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, module by module
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why
+- [docs/COMPARISON.md](docs/COMPARISON.md): the full comparison with other tools, with sources
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/RUNBOOK.md](docs/RUNBOOK.md): running it, and fixing it
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, in progress and next, and how each step is measured

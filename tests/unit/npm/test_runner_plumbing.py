@@ -36,7 +36,8 @@ def test_while_off_the_verdict_needs_no_npm_report() -> None:
     def row(rc: int) -> dict[str, Any]:
         return {"exit_code": rc, "output_tail": "", "duration_s": 1.0, "timed_out": False}
 
-    assert pr_workflow._verdict(row(0), row(1), row(0), [], "npm test", "npm", JEST).verdict == "accept"
+    assert pr_workflow._outcome_codes(row(0), row(1), row(0), "npm test", "npm", JEST) is None
+    assert pr_workflow._verdict(row(0), row(1), row(0), []).verdict == "accept"
 
 
 def test_the_switch_alone_turns_the_runner_into_a_check(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,3 +104,20 @@ def test_a_python_tree_has_no_npm_runner(tmp_path: Path) -> None:
     tree = CanonicalTree.from_dir(tmp_path)
     assert tree.ecosystem == "uv"
     assert tree.npm_runner is None
+
+
+def test_npm_compare_is_used_only_for_a_round_recorded_with_the_new_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new runner error on head + patch is a regression for npm_compare only; outcomes.compare (the old route)
+    does not see it. So an older round record replays with the comparison it had."""
+    monkeypatch.setattr(npm_outcomes, "NPM_PER_TEST_ENABLED", True)
+    k = outcomes.RUNNER_KEY
+    base = {"a.test.js::t": "passed", k: "intact"}
+    head = {"a.test.js::t": "failed", k: "intact"}
+    patched = {"a.test.js::t": "passed", "ddra:runner-made:a.test.js": "error", k: "intact"}
+
+    def row(rc: int, tests: dict[str, str]) -> dict[str, Any]:
+        return {"exit_code": rc, "output_tail": "", "duration_s": 1.0, "timed_out": False, "outcomes": tests}
+
+    args = (row(0, base), row(1, head), row(0, patched), "npm test", "npm", JEST)
+    assert pr_workflow._outcome_codes(*args) == []
+    assert pr_workflow._outcome_codes(*args, new_routes=True) == ["test_outcome_regressed"]
