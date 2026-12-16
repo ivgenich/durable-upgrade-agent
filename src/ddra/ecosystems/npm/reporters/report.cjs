@@ -8,9 +8,16 @@
 // Each reporter lists one project's file in declared order (not run order), so `#n` for repeated names is stable.
 // ddra.verification.npm_report reads it. The write is synchronous and happens once, at run end, so a run that
 // ends early leaves no report, and the check fails closed.
-// The path is read once, when the reporter loads (before any test code runs in this process).
+//
+// Under the guard (guard.cjs preloaded, the runner's main process) the report goes through the guard's one
+// finish function, which this module claims when the guard loads it, before any repo code. Each reporter
+// registers its instance; a second instance, a run end on another object, or a call that does not come from the
+// runner's own code (guard.fromRunner) marks the report tampered. In any
+// other process under the guard (a worker, a child) nothing is written. Without the guard (step-3 mode) the
+// report is written to DDRA_NPM_REPORT, read once when this module loads.
 const fs = require("node:fs");
 const path = require("node:path");
+const guard = require("./guard.cjs");
 
 const TARGET = process.env.DDRA_NPM_REPORT || "/tmp/ddra-report/npm.json";
 const CWD = process.cwd();
@@ -39,10 +46,33 @@ function worst(a, b) {
   return RANK[b] > RANK[a] ? b : a;
 }
 
-function write(runner, tests) {
-  const body = JSON.stringify({ format: "ddra-npm-report", version: 1, runner, tests });
-  fs.mkdirSync(path.dirname(TARGET), { recursive: true });
-  fs.writeFileSync(TARGET, body + "\n");
+const finish = guard.claim();
+let ours = null; // the reporter instance made for this run
+
+// Called by each reporter when it is made (node:test: when node starts the reporter function).
+function register(reporter) {
+  if (!guard.fromRunner()) guard.taint("our reporter was made by code that is not the runner's");
+  if (ours === null) ours = reporter;
+  else guard.taint("a second instance of our reporter was made");
 }
 
-module.exports = { relative, runnerMade, test, worst, write };
+// Called by the reporters on every runner event: the guard checks its watched entries then (guard.check).
+function observe() {
+  guard.check();
+}
+
+function write(runner, tests, reporter) {
+  if (guard.state === "off") {
+    const body = JSON.stringify({ format: "ddra-npm-report", version: 1, runner, tests });
+    fs.mkdirSync(path.dirname(TARGET), { recursive: true });
+    fs.writeFileSync(TARGET, body + "\n");
+    return;
+  }
+  if (finish === null) return; // not the runner's main process
+  if (!guard.fromRunner()) guard.taint("the run end did not come from the runner");
+  if (reporter !== ours) guard.taint("the run end came from an object that is not our reporter");
+  finish(runner, tests);
+}
+
+module.exports = { observe, register, relative, runnerMade, test, worst, write };
+guard.watch("report", module.exports);

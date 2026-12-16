@@ -13,7 +13,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const { runnerMade, test, write } = createRequire(import.meta.url)("./report.cjs");
+const { observe, register, runnerMade, test, write } = createRequire(import.meta.url)("./report.cjs");
 // The tests under a failed suite hook are cancelled, not run.
 const NOT_RUN = new Set(["hookFailed", "cancelledByParent"]);
 
@@ -35,10 +35,13 @@ function suiteFailedOnItsOwn(type, data) {
 }
 
 export default async function* ddraNodeTestReporter(source) {
+  const self = {}; // this run of the reporter
+  register(self);
   const stacks = new Map();
   const tests = [];
   for await (const event of source) {
     const { type, data } = event;
+    observe();
     if (type !== "test:start" && type !== "test:pass" && type !== "test:fail") continue;
     const file = data.file || "";
     if (!stacks.has(file)) stacks.set(file, []);
@@ -59,5 +62,5 @@ export default async function* ddraNodeTestReporter(source) {
       tests.push(test("", file, titles, state(type, data)));
     }
   }
-  write("node_test", tests);
+  write("node_test", tests, self);
 }

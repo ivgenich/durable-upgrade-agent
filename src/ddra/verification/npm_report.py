@@ -21,8 +21,9 @@ title that changes between runs (a date, a random value) shows as a lost test, a
 A runner-made entry's id starts with RUNNER_MADE, which no test id may start with (a report where one does is
 refused). npm_compare reads that prefix: such an id only has to stop failing, not to pass.
 
-Anything not well formed gives None (no report), so the comparison reports `test_report_missing`. The guard's
-verdict (outcomes.RUNNER_KEY) is not part of this report; a later step adds it.
+Anything not well formed gives None (no report), so the comparison reports `test_report_missing`. Under the
+guard the report also carries the guard's verdict ("guard"); parse ignores it, and verification.npm_marker turns it
+into outcomes.RUNNER_KEY.
 """
 
 import json

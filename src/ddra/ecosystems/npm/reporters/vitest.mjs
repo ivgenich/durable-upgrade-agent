@@ -2,7 +2,9 @@
 // task tree is in declared order even with `sequence.shuffle` (checked on 5.1.2), so it is walked, not the run.
 import { createRequire } from "node:module";
 
-const { runnerMade, test, write } = createRequire(import.meta.url)("./report.cjs");
+const load = createRequire(import.meta.url);
+const guard = load("./guard.cjs");
+const { observe, register, runnerMade, test, write } = load("./report.cjs");
 // "pending" at run end means the test never finished (an interrupted run): not a pass.
 const STATES = { passed: "passed", failed: "failed", skipped: "skipped" };
 
@@ -30,7 +32,16 @@ function underFailedSuite(t) {
 }
 
 export default class DdraVitestReporter {
+  constructor() {
+    register(this);
+  }
+
+  onTestCaseResult() {
+    observe();
+  }
+
   onTestRunEnd(testModules) {
+    observe();
     const tests = [];
     for (const mod of testModules) {
       const proj = (mod.project && mod.project.name) || "";
@@ -49,6 +60,8 @@ export default class DdraVitestReporter {
         tests.push(runnerMade(proj, mod.moduleId, [], "error"));
       }
     }
-    write("vitest", tests);
+    write("vitest", tests, this);
   }
 }
+
+guard.watch("reporter.vitest", DdraVitestReporter.prototype);
