@@ -356,7 +356,14 @@ from our reporter on the base branch (`not_available_no_base_report`, for exampl
 for the approver only ([THREAT_MODEL.md](THREAT_MODEL.md#the-npm-per-test-check-is-evidence-only)); it never allows
 a push.
 
-Right before the push, the approval is read again: the same hash, the approver's write access and the same head.
+An approval (or a reject) counts only if it was posted after the proposal comment of this run. A run never takes
+an older proposal as its own, even one with the same run id and hash (a new run on a fresh database gets the same
+id): it posts its own, and replies to the old one do not count. So after a database is lost or reset, a writer
+approves again. A crash and resume of the same run keeps its proposal, so an approval given before the crash still
+counts. A review ends the run approved only if GitHub dated it after this run's proposal.
+
+Right before the push, the approval is read again: the same hash, the approver's write access, the same head, and
+posted after this run's proposal.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
 Publish retries after the first write are not re-checked, and a crash between this read and the write replays the
 recorded read. If GitHub's answer to our write is lost and the branch is back on the expected head, the retry

@@ -21,6 +21,11 @@ def test_it_starts_with_its_marker_and_states_the_ending() -> None:
     assert "will not push anything" in body
 
 
+def test_its_marker_names_the_run_instance() -> None:
+    body = handover.render(RUN, "NEEDS_HUMAN", "empty_catch_added", DIFF, instance="a1b2c3d4")
+    assert body.startswith(f"<!-- ddra:handover run={RUN} instance=a1b2c3d4 -->\n")
+
+
 def test_it_is_not_a_proposal() -> None:
     body = handover.render(RUN, "NEEDS_HUMAN", "empty_catch_added", DIFF)
     assert "/ddra approve" not in body

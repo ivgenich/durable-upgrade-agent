@@ -316,14 +316,18 @@ the comparison is not clean when it has a declared removal, so the three text ru
 not in the base report are ignored and listed as a note. At most 20 declarations count per round.
 
 **At most one proposal comment** (`approval/proposal.py`; measured: 0 duplicates observed in 60 kills). The comment's first line is a marker,
-`<!-- ddra:proposal run=<run_id> sha=<patch_sha256> -->`. Before posting, the step lists the PR's comments and looks
-for that marker from our own bot login (`<app slug>[bot]`); if found, it reuses that comment. Find and post run
+`<!-- ddra:proposal run=<run_id> sha=<patch_sha256> instance=<instance_id> -->`. The instance id is random per run
+row (`repair_runs.instance_id`): a new run on a fresh database gets the same run id and maybe the same hash, but never
+an earlier run's comment (live 2026-12-16, ddra-scratch#2; THREAT_MODEL T30). Before posting, the step lists the PR's
+comments and looks for that marker as the top line, from our own bot login (`<app slug>[bot]`); if found, it reuses
+that comment (a crash and resume keep the row, so the same instance id). Find and post run
 inside a Postgres advisory lock keyed on the run id (`pg_advisory_xact_lock`), so two processes cannot both find
 nothing and both post. The author check stops another bot from planting a fake proposal.
 
 **Approval.** It is read back from GitHub, never from a webhook payload. It counts only if it names the current
-hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal,
-and the PR head has not moved. Right before the first write it is read again (`decision_step`, the latest
+hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal
+(this run's own comment, so a reply to an earlier run's proposal is older), and the PR head has not moved. A review
+counts only if GitHub dated it after the proposal (a run with no proposal counts no review). Right before the first write it is read again (`decision_step`, the latest
 decision wins): the same hash, the commenter's write access now, and the same head. A reject ends the run
 `rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. Publish retries
 after the first write are not re-checked, and a crash between this read and the write replays the recorded read.

@@ -1,4 +1,12 @@
-"""The proposal comment: the patch as a diff plus its hash, found or posted once per (run, patch), never blind."""
+"""The proposal comment: the patch as a diff plus its hash, found or posted once per (run instance, patch), never blind.
+
+The marker names the run id, the patch hash and the run's instance id (repair_runs.instance_id, random per run row).
+The run id and the hash are deterministic: a new run for the same PR head on a fresh database gets the same run id
+and, with the same model output, the same hash. Without the instance id it would find the proposal an earlier run
+posted and take that proposal's old `/ddra approve` replies as its own (live 2026-12-16, ddra-scratch#2). With it,
+a run finds only a proposal it posted itself (a crash and resume keep the same row, so the same instance id), and
+an approval counts only if it was posted after that comment (approval/decision.py).
+"""
 
 import re
 from typing import Any
@@ -11,10 +19,17 @@ from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
 
 HASH_PREFIX_MIN = 12
+_INSTANCE = re.compile(r"[0-9a-z]{8,64}")
 
 
-def marker(run_id: str, patch_sha256: str) -> str:
-    return f"<!-- ddra:proposal run={run_id} sha={patch_sha256} -->"
+def marker(run_id: str, patch_sha256: str, instance: str = "") -> str:
+    """With `instance` (what the service posts) the marker names the run instance too. Without it, the marker
+    ddra-9 wrote before instance ids: only tests and the check that old comments are never adopted use it."""
+    if not instance:
+        return f"<!-- ddra:proposal run={run_id} sha={patch_sha256} -->"
+    if not _INSTANCE.fullmatch(instance):
+        raise ValueError("a run instance id is 8 to 64 lowercase letters or digits")
+    return f"<!-- ddra:proposal run={run_id} sha={patch_sha256} instance={instance} -->"
 
 
 MAX_SUMMARY_CHARS = 1_500
@@ -47,6 +62,7 @@ def render(
     summary: str = "",
     notice: str = "",
     warnings: list[dict[str, Any]] | None = None,
+    instance: str = "",
 ) -> str:
     """The comment body. The marker is the first line and nothing else in the body is outside our own text: the
     real diff comes first and expanded, and the model's summary (untrusted) is shown only inside its own fence.
@@ -54,7 +70,7 @@ def render(
     not part of what the hash covers: `patch_sha256` is the patch's own hash, and the warning is computed from
     that patch."""
     short = patch_sha256[:HASH_PREFIX_MIN]
-    top = [marker(run_id, patch_sha256), "### ddra: proposed repair (not pushed yet)", ""]
+    top = [marker(run_id, patch_sha256, instance), "### ddra: proposed repair (not pushed yet)", ""]
     rest = [
         f"`patch_sha256`: `{patch_sha256}`",
         "",
@@ -63,7 +79,8 @@ def render(
         f"    /ddra approve {short}",
         "",
         "Reply `/ddra reject` to stop this run before it is approved."
-        " An approval counts only for this hash and the current PR head.",
+        " An approval counts only for this hash and the current PR head, and only if it is posted after this"
+        " comment: a reply to an older proposal does not count.",
         "",
         *([f"**Note:** {notice}", ""] if notice else []),  # our own text (verification.outcomes), never the model's
         "#### Patch (exactly what would be pushed)",
@@ -95,24 +112,38 @@ def _fitted_block(text: str, info: str, room: int) -> list[str]:
 
 
 def find_proposal(
-    gh: GitHubClient, repo: str, pr: int, run_id: str, patch_sha256: str, *, author: str | None = None
+    gh: GitHubClient,
+    repo: str,
+    pr: int,
+    run_id: str,
+    patch_sha256: str,
+    *,
+    author: str | None = None,
+    instance: str | None = None,
 ) -> dict[str, Any] | None:
-    """Our proposal comment for this run and patch: the marker on its first line, posted by our bot login.
+    """Our proposal comment for this run instance and patch: the full marker as its top line, posted by our bot
+    login.
 
-    `author` is required: without it any Bot could plant a comment that we would then treat as ours.
+    `author` is required: without it any Bot could plant a comment that we would then treat as ours. `instance` is
+    required: without it a comment an earlier run posted under the same run id and hash would be taken as ours.
     """
     if not author:
         raise ValueError("the service's bot login is required to recognise its own proposal (set the App slug)")
-    tag = marker(run_id, patch_sha256)
+    if not instance:
+        raise ValueError("the run's instance id is required to recognise its own proposal")
+    tag = marker(run_id, patch_sha256, instance)
     for comment in list_all(gh, f"/repos/{repo}/issues/{pr}/comments"):
         login = str((comment.get("user") or {}).get("login", ""))
-        if str(comment.get("body", "")).startswith(tag) and login == author:
+        top = str(comment.get("body", "")).split("\n", 1)[0]
+        if top == tag and login == author:
             return comment
     return None
 
 
-def _find_or_post(gh: GitHubClient, repo: str, pr: int, run_id: str, patch_sha256: str, body: str, author: str) -> int:
-    found = find_proposal(gh, repo, pr, run_id, patch_sha256, author=author)
+def _find_or_post(
+    gh: GitHubClient, repo: str, pr: int, run_id: str, patch_sha256: str, body: str, author: str, instance: str
+) -> int:
+    found = find_proposal(gh, repo, pr, run_id, patch_sha256, author=author, instance=instance)
     if found is not None:
         return int(found["id"])
     created = gh.post(f"/repos/{repo}/issues/{pr}/comments", {"body": body})
@@ -128,19 +159,24 @@ def post_once(
     body: str,
     *,
     author: str | None = None,
+    instance: str | None = None,
     lock_conn: psycopg.Connection[Any] | None = None,
 ) -> int:
     """Reconcile by marker first, then post. On an unclear answer the caller calls this again; never post blind.
 
-    `author` is the service's bot login (required). With `lock_conn`, find + post run under a Postgres advisory
-    lock keyed on the run id, so two processes cannot both find nothing and both post.
+    `author` is the service's bot login and `instance` the run's instance id (both required). With `lock_conn`,
+    find + post run under a Postgres advisory lock keyed on the run id, so two processes cannot both find nothing
+    and both post.
     """
-    if not body.startswith(marker(run_id, patch_sha256)):
+    if not instance:
+        raise ValueError("the run's instance id is required to recognise its own proposal")
+    if not body.startswith(marker(run_id, patch_sha256, instance) + "\n"):
         raise ValueError("proposal body must start with its marker; build it with render()")
     if not author:
         raise ValueError("the service's bot login is required to recognise its own proposal (set the App slug)")
+    args = (gh, repo, pr, run_id, patch_sha256, body, author, instance)
     if lock_conn is None:
-        return _find_or_post(gh, repo, pr, run_id, patch_sha256, body, author)
+        return _find_or_post(*args)
     with lock_conn.transaction():
         lock_conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"ddra:proposal:{run_id}",))
-        return _find_or_post(gh, repo, pr, run_id, patch_sha256, body, author)
+        return _find_or_post(*args)

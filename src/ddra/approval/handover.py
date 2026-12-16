@@ -19,16 +19,21 @@ NOT_PUSHED = "The patch ddra made (not pushed: ddra will not push this; review i
 NO_DIFF = "The patch ddra made could not be shown (its work folder was gone)."
 
 
-def marker(run_id: str) -> str:
-    return f"<!-- ddra:handover run={_RUN_ID.sub('_', run_id)} -->"
+def marker(run_id: str, instance: str = "") -> str:
+    """With `instance` (the run row's id, as the proposal marker has it) a hand-over an earlier run posted under the
+    same run id is not taken for this run's: this run then posts its own (handover_steps)."""
+    tail = f" instance={_RUN_ID.sub('_', instance)}" if instance else ""
+    return f"<!-- ddra:handover run={_RUN_ID.sub('_', run_id)}{tail} -->"
 
 
-def render(run_id: str, state: str, reason: str, diff_text: str | None = None, notice: str = "") -> str:
+def render(
+    run_id: str, state: str, reason: str, diff_text: str | None = None, notice: str = "", instance: str = ""
+) -> str:
     """`diff_text`: None when the run made no patch, "" when it made one that could not be diffed any more.
     `notice`: one plain sentence of ours (verification.outcomes), never the model's or the repo's."""
     state = outcome.CODE.sub("_", state)
     lines = [
-        marker(run_id),
+        marker(run_id, instance),
         f"### ddra: handed over to a human ({state})",
         "",
         f"Reason: `{outcome.CODE.sub('_', reason) or 'none'}`",

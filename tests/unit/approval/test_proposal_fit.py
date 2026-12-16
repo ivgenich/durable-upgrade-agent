@@ -5,7 +5,7 @@ import hashlib
 
 from ddra.approval.proposal import COMMENT_MAX_CHARS, HASH_PREFIX_MIN, marker, post_once, render
 from ddra.core.diff import unified_diff
-from tests.unit.approval.conftest import BOT, REPO, World
+from tests.unit.approval.conftest import BOT, INSTANCE, REPO, World
 from tests.unit.approval.conftest import world as world  # the fake GitHub, which refuses a body over the limit
 
 RUN = "ddra:v1:acme/widget:1:" + "a" * 40
@@ -62,7 +62,8 @@ def test_warnings_that_fit_are_unchanged() -> None:
 
 def test_the_fake_github_accepts_the_fitted_body(world: World) -> None:
     diff, sha = _big_diff()
-    body = render(RUN, sha, diff, summary="done", warnings=_warnings(10, 1_000))
-    cid = post_once(world.gh, REPO, 1, RUN, sha, body, author=BOT)
+    body = render(RUN, sha, diff, summary="done", warnings=_warnings(10, 1_000), instance=INSTANCE)
+    assert len(body) <= COMMENT_MAX_CHARS
+    cid = post_once(world.gh, REPO, 1, RUN, sha, body, author=BOT, instance=INSTANCE)
     [posted] = [c for c in world.fake.repo(REPO).comments[1] if c.id == cid]
     assert posted.body == body

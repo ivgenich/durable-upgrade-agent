@@ -94,3 +94,26 @@ def test_workflow_risk_without_workflows_dir() -> None:
     fake = FakeGitHub()
     fake.seed_pr(REPO, branch=BRANCH)
     assert workflow_risk(GitHubClient(fake.client()), REPO, "main") == []
+
+
+def test_with_since_a_review_dated_earlier_does_not_count(fake: FakeGitHub) -> None:
+    """Live 2026-12-16 (ddra-scratch#2): a review left on 13 Dec named the same commit id as the commit a new run
+    pushed on 16 Dec, and ended that run approved. With `since`, only a review GitHub dated later counts."""
+    gh, head = GitHubClient(fake.client()), fake.repo().pulls[1].head_sha
+    fake.set_role("alice", "write")
+    old = fake.add_review(1, "APPROVED", user="alice")
+    since = fake.state.now()
+    assert review_state(gh, REPO, 1, head) == "approved"  # no `since`: as before
+    assert review_state(gh, REPO, 1, head, since=since) == "none"
+    assert review_state(gh, REPO, 1, head, since=old.submitted_at) == "none"  # the same second is not later
+    fake.add_review(1, "APPROVED", user="alice")
+    assert review_state(gh, REPO, 1, head, since=since) == "approved"
+
+
+def test_with_an_unreadable_since_or_review_date_nothing_counts(fake: FakeGitHub) -> None:
+    gh, head = GitHubClient(fake.client()), fake.repo().pulls[1].head_sha
+    fake.set_role("alice", "write")
+    review = fake.add_review(1, "APPROVED", user="alice")
+    assert review_state(gh, REPO, 1, head, since="not a time") == "none"
+    review.submitted_at = ""
+    assert review_state(gh, REPO, 1, head, since="2000-01-01T00:00:00Z") == "none"

@@ -76,6 +76,12 @@ from ddra.core import hard_exit
 #         would also follow a recorded `approve_first`. A run that recorded `auto` before this change and has not
 #         pushed yet replays `auto`: its recorded policy_step output is followed. A run that had not reached its
 #         policy step records `approve_first`, as a fresh run does.
+#         Later within ddra-9 (no bump): the proposal and hand-over markers name the run row's random instance id
+#         (repair_runs.instance_id), and review_step counts only reviews GitHub dated after the proposal (it takes
+#         the proposal's comment id; with none, a recorded `auto`, no review counts). Step names, order and
+#         recorded values are unchanged. A run that recorded its proposal keeps that comment id on replay. A run
+#         that posted with the old marker but crashed before the step was recorded posts a new proposal and needs
+#         a new approval (fails closed).
 #         Later within ddra-9 (no bump): the npm per-test check is on (verification/npm_outcomes.py). Checks of an
 #         npm repo with a supported runner carry `outcomes` and `results_from_workers`; VERIFYING records
 #         `per_test`, `not_available_coverage_wrapper` for nyc/c8, or `not_available_script_runner` for any other

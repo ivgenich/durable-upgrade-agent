@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS repair_runs (
 ALTER TABLE repair_runs DROP COLUMN IF EXISTS patch_sha256;
 -- One active run per pull request.
 CREATE UNIQUE INDEX IF NOT EXISTS repair_runs_one_active_per_pr ON repair_runs (repo, pr_number) WHERE NOT terminal;
+-- A random id per run row. The run id is deterministic (a fresh database gives a new run for the same head the same
+-- id), so the proposal marker names this too: a run never takes an earlier run's proposal, or the approvals given to
+-- it, as its own (approval/proposal.py). Rows from before this column get their own random value.
+ALTER TABLE repair_runs ADD COLUMN IF NOT EXISTS instance_id text NOT NULL
+    DEFAULT replace(gen_random_uuid()::text, '-', '');
 
 CREATE TABLE IF NOT EXISTS action_ledger (
     op_key         text PRIMARY KEY,               -- written into the commit trailer: Ddra-Op: <op_key>
