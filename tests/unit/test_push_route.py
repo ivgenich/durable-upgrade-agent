@@ -51,7 +51,7 @@ def auto(monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]], tmp_path
     )
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
 
-    def propose(*a: Any) -> int:
+    def propose(*a: Any, **_k: Any) -> int:
         calls.append(("proposal", *a))
         return 41
 

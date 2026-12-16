@@ -13,7 +13,7 @@ from typing import Any
 
 import psycopg
 
-from ddra.approval import proposal_warning, summary_scope
+from ddra.approval import evidence_card_text, proposal_warning, summary_scope
 from ddra.core.diff import MAX_CHARS, cap, visible
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -63,12 +63,13 @@ def render(
     notice: str = "",
     warnings: list[dict[str, Any]] | None = None,
     instance: str = "",
+    card: list[dict[str, str]] | None = None,
 ) -> str:
     """The comment body. The marker is the first line and nothing else in the body is outside our own text: the
     real diff comes first and expanded, and the model's summary (untrusted) is shown only inside its own fence.
     `warnings` (verification.warnings) go right under the title, above the hash and the approve line. They are
     not part of what the hash covers: `patch_sha256` is the patch's own hash, and the warning is computed from
-    that patch."""
+    that patch. `card` (approval.evidence_card) goes right above the diff."""
     short = patch_sha256[:HASH_PREFIX_MIN]
     top = [marker(run_id, patch_sha256, instance), "### ddra: proposed repair (not pushed yet)", ""]
     rest = [
@@ -83,6 +84,7 @@ def render(
         " comment: a reply to an older proposal does not count.",
         "",
         *([f"**Note:** {notice}", ""] if notice else []),  # our own text (verification.outcomes), never the model's
+        *evidence_card_text.lines(card or []),  # our own text and recorded numbers only
         "#### Patch (exactly what would be pushed)",
         "",
         *fenced_block(cap(visible(diff_text), MAX_CHARS), "diff"),  # escapes can lengthen it: cap again

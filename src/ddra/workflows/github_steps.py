@@ -38,10 +38,12 @@ def post_proposal_step(
     summary: str,
     notice: str = "",
     warnings: list[dict[str, Any]] | None = None,
+    card: list[dict[str, str]] | None = None,
 ) -> int:
     """The diff is against the PR head tree (what the patch applies to), not the base branch. `notice`: one plain
     sentence of ours, e.g. that a script runner got no per-test check. `warnings`: findings shown at the top of the
-    comment instead of stopping the run (verification.warnings; approve_first only).
+    comment instead of stopping the run (verification.warnings; approve_first only). `card`: the evidence card
+    (approval.evidence_card), built by the workflow from recorded step outputs.
 
     Not wrapped in db_retry.with_db: the lock connection is held across the GitHub find-and-post, and running that
     again would rely on GitHub's comment list being current, or post the proposal twice. A connection lost here
@@ -52,7 +54,7 @@ def post_proposal_step(
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
     body = proposal.render(
-        run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings, instance=instance
+        run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings, instance=instance, card=card
     )
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)

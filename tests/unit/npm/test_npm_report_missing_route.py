@@ -41,7 +41,7 @@ def _setup(
     monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
     monkeypatch.setattr(wf, "repair_round", lambda spec: {**ROUND, "declared": []})
 
-    def post(*a: Any) -> int:
+    def post(*a: Any, **_k: Any) -> int:
         calls.append(("proposal", *a))
         return 41
 
