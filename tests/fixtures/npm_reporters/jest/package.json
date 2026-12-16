@@ -1,0 +1,6 @@
+{
+  "name": "ddra-reporter-fixture-jest",
+  "private": true,
+  "scripts": { "test": "jest" },
+  "devDependencies": { "jest": "30.5.2" }
+}

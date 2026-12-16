@@ -1,0 +1,6 @@
+{
+  "name": "ddra-reporter-fixture-mocha",
+  "private": true,
+  "scripts": { "test": "mocha" },
+  "devDependencies": { "mocha": "12.0.3" }
+}

@@ -242,6 +242,11 @@ REFUSED = {
         "nyc",
         "nyc --=x jest",
     ],
+    "node --test-force-exit: the process ends before our reporter writes its report": [
+        "node --test --test-force-exit",
+        "node --test --test_force_exit test/",
+        "c8 node --test --test-force-exit",
+    ],
     "shell syntax the tokenizer refuses": [
         "node --test ./**/*.test.ts",
         "jest src/*.test.js",

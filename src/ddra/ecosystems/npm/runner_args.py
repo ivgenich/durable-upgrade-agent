@@ -11,6 +11,9 @@ Only the flags listed here are accepted (see flags.py for spellings and values).
   would run the tests in node's own process;
 - flags that write files the tests compare against (`--updateSnapshot`);
 - `--passWithNoTests`: a run that finds no tests must not count as passing;
+- node's `--test-force-exit`: it ends the process before our reporter reads the last events, so no report is
+  written (node 20.19.4 and 22.23.1, even with one test). jest `--forceExit` and mocha `--exit` keep the report:
+  both exit only after the reporter's run-end hook has written it;
 - bail (`--bail`, mocha `-b`): on a base that already fails it stops later suites, so their tests are never seen
   as passed on base and escape the comparison; with workers the stopped set can differ from run to run.
 A `--config`/`-c` file is accepted only if the agent cannot write it (path_policy protects it), so it is base
@@ -105,7 +108,6 @@ NODE_TEST = FlagSpec(
     long={
         "testconcurrency": number,
         "testtimeout": number,
-        "testforceexit": None,
         "experimentaltestcoverage": None,
     },
     short={},
