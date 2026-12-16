@@ -26,14 +26,13 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Workflow version ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal; fork and non-bot PRs refused at load; no proposal for a PR closed or moved during the repair; call intents before each paid call; the approval read again before the push; the activity-log check on a publish retry; webhook catch-up poll | `src/ddra/verification/warnings.py`, `src/ddra/storage/call_intents.py`, `src/ddra/publish/publisher.py`, `src/ddra/app/main.py` |
 | `auto` applies only to runs with a per-test outcome check: npm and yarn runs (and Python repos that run their own test script) still wait for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_push_route.py` |
 | `auto` turned off for every ecosystem: an 8-line pytest test file forges the per-test report, pinned as a known bypass; every run waits for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_known_bypass_pytest_report.py` |
+| npm per-test check, step 5: the reporters wired into the sandbox runs; evidence for the approver, pass/fail unchanged (item 0, PR #21) | `src/ddra/ecosystems/npm/`, `tests/unit/npm/` |
+| An approval counts only for the run's own proposal: a random instance id in the proposal marker, and a review counts only if it is newer than the run's proposal (found live on 16 Dec, see 0b; PR #18) | [THREAT_MODEL.md](THREAT_MODEL.md) T30 |
+| Live checks of Issues read and the activity-log check, 16 Dec 2026, $0 (0b) | `scripts/live_checks_bc.sh`, `results/live/live-checks-bc-20261216T192747Z.json` |
 
 ## In progress
 
-- npm per-test check, step 5: wiring the reporters into the sandbox runs (item 0 below).
-- An approval counts only for the run's own proposal. A new run for the same PR head on a fresh database gets the
-  same run id and the same patch hash, and it took an earlier run's proposal and approval as its own (found live on
-  16 Dec, see 0b). Each run row now has a random instance id in the proposal marker, and a review counts only if it
-  is newer than the run's proposal ([THREAT_MODEL.md](THREAT_MODEL.md) T30).
+Nothing at the moment; the next items are under "Next".
 
 ## Next
 
@@ -89,8 +88,8 @@ hold-out cases whose human fix changed tests, so a wrong patch can be seen.
 
 ### 0b. Checks still to run live
 Confirm against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
-catch-up after a lost delivery. Issues read and the activity-log check are tested on the fake GitHub only; the
-catch-up is in part live.
+catch-up after a lost delivery. Issues read and the activity-log check are now done live; the catch-up is in part
+live.
 - Every crash and approval test so far ran against the fake GitHub. A small scripted run against a scratch repo
   covers the findings that depend on real API behaviour.
 - Done on 16 Dec 2026: the service ran on AWS EC2, with the sandbox under gVisor, against the real App. It made 3
@@ -103,8 +102,14 @@ catch-up is in part live.
   49 s after the comment's `created_at` (GitHub gives it to the second) and routed it as the webhook would (a wake
   of the PR's active run). A head that arrived both ways (`reopened` by webhook, then the catch-up) started one
   run. The record has the launch settings to repeat it.
-- Still to do: a lost `opened` or `synchronize` (it needs a new bot head, which no cheap action produces), Issues
-  read (the live App still has issues write), and the activity-log check (it needs a publish, so a model call).
+- Done on 16 Dec 2026, $0 in model cost
+  ([live-checks-bc-20261216T192747Z.json](../results/live/live-checks-bc-20261216T192747Z.json)): Issues read and
+  the activity-log check, with the real App and a scripted model (`scripts/live_checks_bc.sh`). The App had Issues:
+  read; the `/ddra approve` comment reached the service by webhook (1 delivery) and the run pushed. Three service
+  processes, killed at two failpoints: GitHub writes per phase 0/1/0, one activity-log read in phase 2, one App
+  commit on the branch, the ledger CONFIRMED after 2 attempts. That run recorded the App's permissions, not the
+  installation's; the script now records both.
+- Still to do: a lost `opened` or `synchronize` (it needs a new bot head, which no cheap action produces).
 
 ### 0c. Kill matrix nightly in the public repo
 Run the kill matrix on a schedule in the public repository and keep its summaries, so the crash-safety figures

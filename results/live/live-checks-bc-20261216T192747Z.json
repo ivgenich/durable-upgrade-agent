@@ -1,0 +1,718 @@
+{
+ "snapshots": [
+  {
+   "label": "phase1: killed at publish.before_write",
+   "at": "2026-12-16T20:28:44+00:00",
+   "app_permissions": {
+    "actions": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "read",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "read"
+   },
+   "pr": {
+    "state": "open",
+    "author": "dependabot[bot]",
+    "branch": "dependabot/pip/config/click-8.5.1",
+    "head_sha": "69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+    "same_repo": true,
+    "mergeable_state": "unstable"
+   },
+   "commits": [
+    {
+     "sha": "69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+     "author": "dependabot[bot]",
+     "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+    }
+   ],
+   "comments": [
+    {
+     "id": 7783078186,
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created_at": "2026-12-16T19:29:35Z",
+     "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+    },
+    {
+     "id": 7784739149,
+     "user": "ivgenich",
+     "created_at": "2026-12-16T20:28:34Z",
+     "first_line": "/ddra approve 7afa8837053b"
+    }
+   ],
+   "checks_on_head": [
+    {
+     "name": "test",
+     "status": "completed",
+     "conclusion": "failure"
+    }
+   ],
+   "db": {
+    "runs": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "state": "PUBLISHING",
+      "reason": null,
+      "terminal": false
+     }
+    ],
+    "ledger": [
+     {
+      "op_key": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de:commit:1",
+      "kind": "COMMIT",
+      "status": "INTENT",
+      "attempts": 1,
+      "result_sha": null,
+      "error": null
+     }
+    ],
+    "inbox": [
+     {
+      "delivery_id": "ecfcc780-f986-11f1-8c60-4c687eb9ab7d",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.221929+00:00",
+      "processed_at": "2026-12-16 19:28:54.246546+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed2c04aa-f986-11f1-8ae6-02912f4b611d",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:28:54.299194+00:00",
+      "processed_at": "2026-12-16 19:28:54.321826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed22b440-f986-11f1-91a9-b60efc9b0d19",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.443347+00:00",
+      "processed_at": "2026-12-16 19:28:54.458919+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed6523c0-f986-11f1-96fc-d2be2e019e6a",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.089088+00:00",
+      "processed_at": "2026-12-16 19:28:55.108826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed9adca4-f986-11f1-9c0a-b3b9a5a8360b",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.475545+00:00",
+      "processed_at": "2026-12-16 19:28:55.490858+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "07210ffe-f987-11f1-9b3f-acc280d257e7",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:29:37.820944+00:00",
+      "processed_at": "2026-12-16 19:29:37.846198+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "poll:opened:5872533489:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:42:58.329725+00:00",
+      "processed_at": "2026-12-16 19:42:59.175974+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "poll:issue_comment:7783078186:2026-12-16T19:29:35Z",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:42:58.738580+00:00",
+      "processed_at": "2026-12-16 19:42:59.186232+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "45164e34-f98f-11f1-8e5c-931f90bb6348",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 20:28:38.348952+00:00",
+      "processed_at": "2026-12-16 20:28:38.369090+00:00",
+      "comment_id": "7784739149",
+      "comment_user": "ivgenich",
+      "comment_first_line": "/ddra approve 7afa8837053b"
+     }
+    ],
+    "audit": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "created",
+      "at": "2026-12-16 19:28:54.321826+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:55.496535+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:57.692341+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:08.466079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:16.626155+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:24.877079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.859458+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.879439+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.888546+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:34.359342+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 20:28:41.140830+00:00"
+     }
+    ]
+   }
+  },
+  {
+   "label": "phase2: killed at publish.after_write_before_ledger",
+   "at": "2026-12-16T20:28:56+00:00",
+   "app_permissions": {
+    "actions": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "read",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "read"
+   },
+   "pr": {
+    "state": "open",
+    "author": "dependabot[bot]",
+    "branch": "dependabot/pip/config/click-8.5.1",
+    "head_sha": "e275443aef9915e115fca69fefb891d037370ae8",
+    "same_repo": true,
+    "mergeable_state": "unknown"
+   },
+   "commits": [
+    {
+     "sha": "69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+     "author": "dependabot[bot]",
+     "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+    },
+    {
+     "sha": "e275443aef9915e115fca69fefb891d037370ae8",
+     "author": "ddra-scratch-6ac64e[bot]",
+     "headline": "Fix code for click 8.5.1"
+    }
+   ],
+   "comments": [
+    {
+     "id": 7783078186,
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created_at": "2026-12-16T19:29:35Z",
+     "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+    },
+    {
+     "id": 7784739149,
+     "user": "ivgenich",
+     "created_at": "2026-12-16T20:28:34Z",
+     "first_line": "/ddra approve 7afa8837053b"
+    }
+   ],
+   "checks_on_head": [],
+   "db": {
+    "runs": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "state": "PUBLISHING",
+      "reason": null,
+      "terminal": false
+     }
+    ],
+    "ledger": [
+     {
+      "op_key": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de:commit:1",
+      "kind": "COMMIT",
+      "status": "INTENT",
+      "attempts": 2,
+      "result_sha": null,
+      "error": null
+     }
+    ],
+    "inbox": [
+     {
+      "delivery_id": "ecfcc780-f986-11f1-8c60-4c687eb9ab7d",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.221929+00:00",
+      "processed_at": "2026-12-16 19:28:54.246546+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed2c04aa-f986-11f1-8ae6-02912f4b611d",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:28:54.299194+00:00",
+      "processed_at": "2026-12-16 19:28:54.321826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed22b440-f986-11f1-91a9-b60efc9b0d19",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.443347+00:00",
+      "processed_at": "2026-12-16 19:28:54.458919+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed6523c0-f986-11f1-96fc-d2be2e019e6a",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.089088+00:00",
+      "processed_at": "2026-12-16 19:28:55.108826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed9adca4-f986-11f1-9c0a-b3b9a5a8360b",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.475545+00:00",
+      "processed_at": "2026-12-16 19:28:55.490858+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "07210ffe-f987-11f1-9b3f-acc280d257e7",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:29:37.820944+00:00",
+      "processed_at": "2026-12-16 19:29:37.846198+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "poll:opened:5872533489:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:42:58.329725+00:00",
+      "processed_at": "2026-12-16 19:42:59.175974+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "poll:issue_comment:7783078186:2026-12-16T19:29:35Z",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:42:58.738580+00:00",
+      "processed_at": "2026-12-16 19:42:59.186232+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "45164e34-f98f-11f1-8e5c-931f90bb6348",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 20:28:38.348952+00:00",
+      "processed_at": "2026-12-16 20:28:38.369090+00:00",
+      "comment_id": "7784739149",
+      "comment_user": "ivgenich",
+      "comment_first_line": "/ddra approve 7afa8837053b"
+     },
+     {
+      "delivery_id": "poll:issue_comment:7784739149:2026-12-16T20:28:34Z",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 20:28:51.076164+00:00",
+      "processed_at": "2026-12-16 20:28:51.510217+00:00",
+      "comment_id": "7784739149",
+      "comment_user": "ivgenich",
+      "comment_first_line": "/ddra approve 7afa8837053b"
+     }
+    ],
+    "audit": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "created",
+      "at": "2026-12-16 19:28:54.321826+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:55.496535+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:57.692341+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:08.466079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:16.626155+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:24.877079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.859458+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.879439+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.888546+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:34.359342+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 20:28:41.140830+00:00"
+     }
+    ]
+   }
+  },
+  {
+   "label": "phase3: reconciled",
+   "at": "2026-12-16T20:29:12+00:00",
+   "app_permissions": {
+    "actions": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "read",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "read"
+   },
+   "pr": {
+    "state": "open",
+    "author": "dependabot[bot]",
+    "branch": "dependabot/pip/config/click-8.5.1",
+    "head_sha": "e275443aef9915e115fca69fefb891d037370ae8",
+    "same_repo": true,
+    "mergeable_state": "unstable"
+   },
+   "commits": [
+    {
+     "sha": "69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+     "author": "dependabot[bot]",
+     "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+    },
+    {
+     "sha": "e275443aef9915e115fca69fefb891d037370ae8",
+     "author": "ddra-scratch-6ac64e[bot]",
+     "headline": "Fix code for click 8.5.1"
+    }
+   ],
+   "comments": [
+    {
+     "id": 7783078186,
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created_at": "2026-12-16T19:29:35Z",
+     "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+    },
+    {
+     "id": 7784739149,
+     "user": "ivgenich",
+     "created_at": "2026-12-16T20:28:34Z",
+     "first_line": "/ddra approve 7afa8837053b"
+    }
+   ],
+   "checks_on_head": [
+    {
+     "name": "test",
+     "status": "in_progress",
+     "conclusion": null
+    }
+   ],
+   "db": {
+    "runs": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "state": "AWAITING_CI",
+      "reason": null,
+      "terminal": false
+     }
+    ],
+    "ledger": [
+     {
+      "op_key": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de:commit:1",
+      "kind": "COMMIT",
+      "status": "CONFIRMED",
+      "attempts": 2,
+      "result_sha": "e275443aef9915e115fca69fefb891d037370ae8",
+      "error": null
+     }
+    ],
+    "inbox": [
+     {
+      "delivery_id": "ecfcc780-f986-11f1-8c60-4c687eb9ab7d",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.221929+00:00",
+      "processed_at": "2026-12-16 19:28:54.246546+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed2c04aa-f986-11f1-8ae6-02912f4b611d",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:28:54.299194+00:00",
+      "processed_at": "2026-12-16 19:28:54.321826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed22b440-f986-11f1-91a9-b60efc9b0d19",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:54.443347+00:00",
+      "processed_at": "2026-12-16 19:28:54.458919+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed6523c0-f986-11f1-96fc-d2be2e019e6a",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.089088+00:00",
+      "processed_at": "2026-12-16 19:28:55.108826+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "ed9adca4-f986-11f1-9c0a-b3b9a5a8360b",
+      "event": "pull_request",
+      "action": "labeled",
+      "received_at": "2026-12-16 19:28:55.475545+00:00",
+      "processed_at": "2026-12-16 19:28:55.490858+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "07210ffe-f987-11f1-9b3f-acc280d257e7",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:29:37.820944+00:00",
+      "processed_at": "2026-12-16 19:29:37.846198+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "poll:opened:5872533489:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 19:42:58.329725+00:00",
+      "processed_at": "2026-12-16 19:42:59.175974+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     },
+     {
+      "delivery_id": "poll:issue_comment:7783078186:2026-12-16T19:29:35Z",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 19:42:58.738580+00:00",
+      "processed_at": "2026-12-16 19:42:59.186232+00:00",
+      "comment_id": "7783078186",
+      "comment_user": "ddra-scratch-6ac64e[bot]",
+      "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=d4743a5f836046b8b11"
+     },
+     {
+      "delivery_id": "45164e34-f98f-11f1-8e5c-931f90bb6348",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 20:28:38.348952+00:00",
+      "processed_at": "2026-12-16 20:28:38.369090+00:00",
+      "comment_id": "7784739149",
+      "comment_user": "ivgenich",
+      "comment_first_line": "/ddra approve 7afa8837053b"
+     },
+     {
+      "delivery_id": "poll:issue_comment:7784739149:2026-12-16T20:28:34Z",
+      "event": "issue_comment",
+      "action": "created",
+      "received_at": "2026-12-16 20:28:51.076164+00:00",
+      "processed_at": "2026-12-16 20:28:51.510217+00:00",
+      "comment_id": "7784739149",
+      "comment_user": "ivgenich",
+      "comment_first_line": "/ddra approve 7afa8837053b"
+     },
+     {
+      "delivery_id": "poll:opened:5872533489:e275443aef9915e115fca69fefb891d037370ae8",
+      "event": "pull_request",
+      "action": "opened",
+      "received_at": "2026-12-16 20:29:01.757282+00:00",
+      "processed_at": "2026-12-16 20:29:02.935268+00:00",
+      "comment_id": null,
+      "comment_user": null,
+      "comment_first_line": null
+     }
+    ],
+    "audit": [
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "created",
+      "at": "2026-12-16 19:28:54.321826+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:55.496535+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:28:57.692341+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:08.466079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:16.626155+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:24.877079+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.859458+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.879439+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "evidence",
+      "at": "2026-12-16 19:29:33.888546+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 19:29:34.359342+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 20:28:41.140830+00:00"
+     },
+     {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-python:2:69b13ed3999f3b1aed04c5e095bc6b9c980470de",
+      "kind": "transition",
+      "at": "2026-12-16 20:29:02.936755+00:00"
+     }
+    ]
+   }
+  }
+ ],
+ "pr": "https://github.com/ivgenich/ddra-scratch-python/pull/2",
+ "model": "scripted (MockProvider), $0",
+ "verdict": {
+  "b_issues_read_approval": {
+   "issues_permission": "read",
+   "approval_webhook_deliveries": 1,
+   "commit_ledger": "CONFIRMED",
+   "app_commits_on_branch": 1,
+   "pass": true
+  },
+  "c_activity_log_retry": {
+   "phase1_writes": 0,
+   "phase2_activity_reads": 1,
+   "phase2_writes": 1,
+   "phase3_writes": 0,
+   "app_commits_on_branch": 1,
+   "commit_ledger": "CONFIRMED",
+   "commit_attempts": 2,
+   "pass": true
+  }
+ }
+}

@@ -35,7 +35,7 @@ module-name = "ddra"
 [tool.ruff]
 line-length = 120
 target-version = "py314"
-extend-exclude = ["spike", ".claude", "benchmarks", "docs/reviews"]  # benchmarks: case fixtures; docs/reviews: kept as written
+extend-exclude = ["spike", ".claude", "benchmarks", "docs/reviews", "scripts/live_bc/scratch_base"]  # benchmarks: case fixtures; docs/reviews: kept as written; scratch_base: another repo's files
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "RET", "PTH"]
@@ -47,8 +47,8 @@ ignore = ["S101"]
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["src", "tests"]
-exclude = ["^tests/fixtures/"]  # case repositories (data), not our code
+files = ["src", "tests", "scripts"]
+exclude = ["^tests/fixtures/", "^scripts/live_bc/scratch_base/"]  # case repositories (data), not our code
 
 [[tool.mypy.overrides]]
 # The optional `langgraph` group: CI type-checks without it, and ddra.agent.lg then sees langgraph as Any.
