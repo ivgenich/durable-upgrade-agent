@@ -5,7 +5,8 @@ folder. A later step mounts them read-only at REPORTER_DIR in the sandbox (npm-o
 step 5). Each writes one report in the common format that verification.npm_report reads.
 
 Only reporter words are added, so the same tests run:
-  jest       `--reporters=default --reporters=<dir>/jest.cjs` appended
+  jest       `--testLocationInResults --reporters=default --reporters=<dir>/jest.cjs` appended (the location
+             gives each test's declared position, so `#n` does not follow a `randomize` run order)
   vitest     `--reporter=default --reporter=<dir>/vitest.mjs` appended
   mocha      `--reporter=<dir>/mocha.cjs` appended (mocha takes one reporter; ours also prints mocha's spec output)
   node:test  `--test-reporter=spec --test-reporter-destination=stdout --test-reporter=<dir>/node_test.mjs
@@ -35,7 +36,7 @@ def reporter_words(kind: Kind, reporter_dir: str = REPORTER_DIR) -> tuple[str, .
     path = f"{reporter_dir.rstrip('/')}/{FILES[kind]}"
     match kind:
         case "jest":
-            return ("--reporters=default", f"--reporters={path}")
+            return ("--testLocationInResults", "--reporters=default", f"--reporters={path}")
         case "vitest":
             return ("--reporter=default", f"--reporter={path}")
         case "mocha":

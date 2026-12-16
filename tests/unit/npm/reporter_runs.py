@@ -92,6 +92,19 @@ def project(kind: str, work: Path, drop: tuple[str, ...] = ()) -> Path:
     return work
 
 
+def project_with(kind: str, work: Path, files: dict[str, str]) -> Path:
+    """A project with the fixture's package.json and lockfile, the cached node_modules, and only `files`."""
+    work.mkdir(parents=True)
+    for name in ("package.json", "package-lock.json"):
+        shutil.copy(FIXTURES / kind / name, work / name)
+    if PACKAGE[kind] is not None:
+        (work / "node_modules").symlink_to(CACHE / kind / "node_modules", target_is_directory=True)
+    for name, text in files.items():
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_text(text)
+    return work
+
+
 def run(work: Path, found: test_runner.Runner) -> Run:
     """Run `found` in `work` with our reporter, loaded from the repo's reporter folder."""
     argv = reporter_argv.instrument(found, str(reporter_argv.SOURCE_DIR))

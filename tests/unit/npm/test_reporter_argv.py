@@ -16,8 +16,12 @@ REAL_CASES = json.loads((ROOT / "tests" / "fixtures" / "npm_scripts" / "real_cas
 @pytest.mark.parametrize(
     ("script", "expected"),
     [
-        ("jest", ("jest", "--reporters=default", "--reporters=/ddra/jest.cjs")),
-        ("jest --ci -i src", ("jest", "--ci", "-i", "src", "--reporters=default", "--reporters=/ddra/jest.cjs")),
+        ("jest", ("jest", "--testLocationInResults", "--reporters=default", "--reporters=/ddra/jest.cjs")),
+        (
+            "jest --ci -i src",
+            ("jest", "--ci", "-i", "src", "--testLocationInResults", "--reporters=default",
+             "--reporters=/ddra/jest.cjs"),
+        ),
         ("vitest", ("vitest", "run", "--reporter=default", "--reporter=/ddra/vitest.mjs")),
         ("mocha --exit test/", ("mocha", "--exit", "test/", "--reporter=/ddra/mocha.cjs")),
         (

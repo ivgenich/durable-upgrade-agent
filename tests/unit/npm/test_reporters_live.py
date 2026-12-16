@@ -14,12 +14,16 @@ import pytest
 
 from ddra.ecosystems.npm.test_runner import Runner, parse
 from ddra.verification import npm_report
-from ddra.verification.outcomes import COLLECT_ERROR, ERROR, FAILED, PASSED, SKIPPED, compare
+from ddra.verification.npm_compare import compare
+from ddra.verification.npm_report import RUNNER_MADE
+from ddra.verification.outcomes import COLLECT_ERROR, ERROR, FAILED, PASSED, SKIPPED
 from tests.unit.npm import reporter_runs
 
 BASIC = "test/basic.test.js::"
 DELETED = "test/deleted.test.js::goes away"
 BROKEN = "test/broken.test.js"
+RM_BROKEN = RUNNER_MADE + BROKEN  # a runner-made entry (npm_report.RUNNER_MADE)
+RM_BASIC = RUNNER_MADE + BASIC
 COMMON = {
     BASIC + "adds": PASSED,
     BASIC + "fails": FAILED,
@@ -31,17 +35,18 @@ COMMON = {
     DELETED: PASSED,
 }
 EXPECTED = {
-    "jest": COMMON | {BASIC + "hooked \u203a never runs": FAILED, BROKEN: COLLECT_ERROR},
-    "vitest": COMMON | {BASIC + "hooked \u203a never runs": SKIPPED, BASIC + "hooked": ERROR, BROKEN: COLLECT_ERROR},
+    "jest": COMMON | {BASIC + "hooked \u203a never runs": FAILED, RM_BROKEN: COLLECT_ERROR},
+    "vitest": COMMON
+    | {BASIC + "hooked \u203a never runs": SKIPPED, RM_BASIC + "hooked": ERROR, RM_BROKEN: COLLECT_ERROR},
     # mocha stops the whole run when a file throws at import (see test_mocha_import_error_leaves_no_report).
-    "mocha": COMMON | {BASIC + 'hooked \u203a "before all" hook for "never runs"': ERROR},
+    "mocha": COMMON | {RM_BASIC + 'hooked \u203a "before all" hook for "never runs"': ERROR},
     "node_test": COMMON
     | {
         BASIC + "hooked \u203a never runs": ERROR,
-        BASIC + "hooked": ERROR,
+        RM_BASIC + "hooked": ERROR,
         BASIC + "with subtests \u203a child": PASSED,
         BASIC + "with subtests": PASSED,
-        BROKEN: COLLECT_ERROR,
+        RM_BROKEN: COLLECT_ERROR,
     },
 }
 KINDS = tuple(EXPECTED)
