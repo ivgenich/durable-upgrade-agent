@@ -27,6 +27,8 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
    run `uv run ddra-mac install`.
    A run whose proposal post lost its database connection ends `FAILED database_unavailable` and posts no
    hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`.
+   If GitHub had already accepted that proposal comment, it stays on the PR as "proposed repair (not pushed yet)" with
+   no outcome note, and nothing acts on an approval of it: ignore or delete it.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
 
 Runs resume on their own once it is back. Nothing a run waits for is lost while it is down: the first poll

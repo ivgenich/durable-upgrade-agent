@@ -440,7 +440,10 @@ uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case
 The test suite reads no settings and needs no `.env`. `DDRA_REQUIRE_DOCKER=1` makes a missing Docker daemon fail the
 sandbox, e2e and kill tests instead of skipping them (CI sets it). `ddra-bench run` writes its records to
 `.cache/bench-runs/<UTC timestamp>/` (or `--out <folder>`; `DDRA_WORK_DIR` moves `.cache`). Score them with
-`uv run ddra-bench score <that folder>`. The benchmark CLIs read `ANTHROPIC_API_KEY` from the environment only.
+`uv run ddra-bench score <that folder>`. `uv run pytest` makes no network access by default: the tests that need the
+real cases built skip unless `DDRA_REAL_CASES=1`, and the real cases are built under `DDRA_WORK_DIR` (default
+`./.cache`). `ddra-bench run --suite real --cases <id>` builds only the named cases, so a mined-only run does not need
+DepBench; a missing DepBench dataset names `ddra-bench cases fetch`. The benchmark CLIs read `ANTHROPIC_API_KEY` from the environment only.
 
 ## Running it
 

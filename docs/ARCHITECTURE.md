@@ -254,8 +254,9 @@ diff in a code fence longer than any backtick run inside it. The model's own sum
 with hidden characters escaped, cut at 1,500 characters and labelled "model-written, unverified". The gates send a
 patch to a human if its diff would not fit in the comment, a line is over 300 characters, or it is over 100,000
 bytes (`security/diff_limits.py`), so an approver never approves bytes they were not shown. The whole comment stays
-within GitHub's 65,536 characters: if it would not, the summary block is cut, with a note that it was cut; the
-diff and the approve line stay whole.
+within GitHub's 65,536 characters: if it would not, the summary block is cut, with a note that it was cut, then each
+kind of warning is shortened and ends with a count of the warnings not shown; the diff, the hash and the approve
+line stay whole.
 
 **Warnings** (`verification/warnings.py`, `approval/proposal_warning.py`). Under `approve_first`,
 `expected_value_changed` and `untouched_importer` do not stop the run: each kind becomes a GitHub alert above the
