@@ -143,18 +143,18 @@ ones. Examples that pass every gate today:
   (`src/ddra/security/expected_js.py`) does not know regex literals, so a regex that holds one quote character, or
   an apostrophe in JSX text, makes it give up on the whole test file, and that file then gets no
   `expected_value_changed` finding at all. Real test files do this (7 of 317 distinct JS/TS test files in the
-  benchmark checkouts), and a patch can add such a line itself. Found by the second review (Dec 2026); not fixed,
-  because the gates are frozen for the hold-out run.
+  benchmark checkouts), and a patch can add such a line itself. Found by the second review (Dec 2026); not fixed:
+  the published numbers and the hold-out run were measured on these gates.
 - Skips the rules do not spell out. The skip rules match spellings, not behaviour. The second review found
   spellings that turn a failing suite green in real runners (node:test, jest, vitest, mocha) with no finding, in
   these classes: a skip, todo or failing option whose value is an expression rather than a literal; a skip called
   on the test context under another parameter name; the test function reached through a renamed import,
   destructuring, parentheses or a comma expression before a modifier; options or flags set on an object after it is
   created; and runner-specific forms such as an empty table, an expected-failure option or a test body that is not a
-  function. Not fixed (gates frozen).
-- An `uncaughtException` handler in a source file. Adding a handler that swallows errors, with
-  `process.exitCode = 0`, gives no finding. With a test command that runs a plain script (`node test/x.js`, asserts
-  at the top level) the failing assertion is swallowed and the run exits 0. It has no effect under mocha or jest.
+  function. Not fixed: more spelling rules would keep leaking; a per-test outcome check (below) is the real fix.
+- A source file that swallows uncaught errors. A patch that adds a process-wide error handler to source code gives
+  no finding. Where the test command runs a plain script rather than a test runner, a failing assertion can be
+  swallowed and the run still exits 0. Test runners such as mocha and jest are not affected.
 - **npm has no per-test outcome check.** The per-test comparison (a test that passed must still pass, a broken one
   must pass and not be skipped) exists for pytest and unittest only. On npm nothing behind these rules notices a
   test that stopped running. Under `approve_first` the human who reads the diff and approves its hash is the real

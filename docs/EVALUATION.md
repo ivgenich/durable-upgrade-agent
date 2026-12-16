@@ -283,7 +283,9 @@ says nothing about correctness.
 | cucumber-js 2597 | none | patch proposed | 7 | $0.1896 | `compatibility/features/attachments/attachments.ts` | yes | yes (visible tests) |
 
 Each model patch edits the same single file as the human fix (checked against the PR diffs). That is all that can be
-said about the patches; no gate fired on any of them.
+said about the patches; no gate fired on any of them. On cucumber-js 2597 that file is test-support code (step
+definitions the compatibility tests run), so both the human fix and the model patch change what the tests exercise,
+the same shape as eslint-config-love 2178 above.
 
 n = 5 cases, 4 of them trigger cases; intervals are Wilson 95% (`src/ddra/bench/stats.py`).
 
@@ -887,7 +889,7 @@ hidden tests, where "correct" means "passes the visible tests".
    check's 18 firings and every decision the gate changes after the review made on model patches, apart from the
    305 pattern, are on those 13 cases.
 4. **The gates were tuned on these cases.** The importer check was written after synthetic run 1's miss; the
-   injection gates were built from the same attacks. No held-out set: every catch is in-sample.
+   injection gates were built from the same attacks. Every catch above is in-sample. The one held-out run (5 cases, "Hold-out run 1 against the predictions") cannot show a false accept.
 5. **Small n and repeats.** 30 distinct real cases; the three runs repeat them, so pooled rows are not
    independent. The importer cost sits on 6 cases; one changed case moves it a lot.
 6. **Post-hoc removal is not loop removal.** The agent iterates on the visible tests; L-vis and T measure the accept
