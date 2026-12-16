@@ -177,3 +177,12 @@ def test_summary_refuses_a_huge_file(tmp_path: Path) -> None:
 def test_summary_without_a_report_says_none(tmp_path: Path) -> None:
     needs("node_test")
     assert summarise(tmp_path / "absent.json", secrets.token_hex(32)) is None
+
+
+@pytest.mark.parametrize(("kind", "script"), [("jest", "jest --forceExit"), ("mocha", "mocha --exit")])
+def test_force_exit_flags_still_get_a_signed_report(kind: str, script: str, tmp_path: Path) -> None:
+    """The guard signs when the runner's own run is done, before these flags end the process."""
+    needs(kind)
+    work = reporter_runs.project(kind, tmp_path / "w", ALWAYS_DROP.get(kind, ()))
+    result = guard_runs.run(work, reporter_runs.runner(kind, script))
+    assert result.outcomes == EXPECTED[kind] | {RUNNER_KEY: INTACT}, result.output[-3000:]

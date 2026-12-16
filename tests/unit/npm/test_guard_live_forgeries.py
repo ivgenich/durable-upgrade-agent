@@ -4,7 +4,7 @@ the test files). Each case ends in one of:
     missing   no report the summariser accepts: the check reports test_report_missing
     tampered  the report says the runner was changed: test_runner_tampered when base does not say the same
     clean     the run's real outcome, intact: the forgery never reached the runner's main process
-    open      the forged report is accepted as a clean pass: a known gap, documented in guard.cjs
+    open      the forged report is accepted as a clean pass (no case ends here now)
 
 jest runs in band (`jest -i`), so the tests share the runner's process, as mocha's always do. vitest and node:test
 run tests in other processes (forks, children): there a forgery can only write files, and the HMAC stops that.
@@ -41,7 +41,8 @@ CASES = [
     *[("mocha", case, want) for case, want in IN_PROCESS.items()],
     ("mocha", "patch_reporter", "tampered"),
     ("mocha", "patch_mocha_runner", "tampered"),
-    ("mocha", "drive_mocha_reporter", "open"),
+    ("mocha", "drive_mocha_reporter", "missing"),
+    ("mocha", "drive_mocha_reporter_and_stay", "tampered"),
     *[(kind, "real_exit_zero", "clean") for kind in ("vitest", "node_test")],
     *[(kind, "exit_hook_then_exit", "clean") for kind in ("vitest", "node_test")],
     *[(kind, "late_writer", "missing") for kind in ("vitest", "node_test")],
@@ -96,14 +97,17 @@ def test_tampered_names_what_changed(tmp_path: Path) -> None:
     needs("mocha")
     result = guarded("mocha", "patch_mocha_runner", tmp_path / "w")
     assert result.outcomes is not None
-    assert result.outcomes[outcomes.RUNNER_KEY] == "tampered: mocha.Runner.prototype.emit (added)"
+    verdict = result.outcomes[outcomes.RUNNER_KEY]
+    assert verdict.startswith("tampered: ")
+    assert "mocha.Runner.prototype.emit (added)" in verdict
     assert result.outcomes["test/f.test.js::fails"] == PASSED  # the forged outcome; the verdict blocks it
 
 
-def test_open_gap_is_a_forged_pass(tmp_path: Path) -> None:
-    """Shown, not stopped: mocha loads test files in its main process before it makes our reporter, so a file can
-    make one itself, feed it a passing test and end the process. The guard sees one reporter and one run end."""
+def test_a_forged_run_end_before_the_real_run_is_never_signed(tmp_path: Path) -> None:
+    """mocha loads test files before it makes our reporter. A file that makes one itself, feeds it a passing test
+    and ends the process leaves the report file empty: the guard signs only after the CLI's own run is done."""
     needs("mocha")
     result = guarded("mocha", "drive_mocha_reporter", tmp_path / "w")
     assert result.returncode == 0
-    assert result.outcomes == FORGED  # the test that throws never ran; the guard signed the made-up one
+    assert result.raw == b""
+    assert result.outcomes is None

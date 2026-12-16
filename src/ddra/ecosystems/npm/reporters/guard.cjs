@@ -21,31 +21,42 @@
 //   3. saves the functions it writes with (fs, JSON, Buffer, the HMAC methods), and records the identity of the
 //      watched entries (WATCHED, plus runner internals and our reporters' methods added later through watch()).
 // At run end our reporter (report.cjs, through the one finish function claim() hands out) passes the outcomes.
-// The guard compares every watched entry, adds what it noticed (a second reporter, a run end from an object that
-// is not our reporter, a second run end), and writes one report through its saved descriptor:
+// The guard compares every watched entry, adds what it noticed, and writes one report through its saved descriptor:
 //   `ddra-npm-guarded-1 <HMAC-SHA256 of the body, hex>\n<body>\n`
 // body: the step-3 report plus {"guard": {"verdict": "intact" | "tampered", "changed": [...]}}. summary.cjs
 // checks the HMAC with the key the check script kept, so a report written by anyone without the key is no report
 // (test_report_missing). The process then ends the runner's usual way, so its summary, coverage and exit code stay
 // as they were. It does not end the process itself: jest runs its summary and coverage reporters after ours.
 //
-// What it stops (live runs: tests/unit/npm/test_guard_live_forgeries.py, jest 30.5.2 in band, mocha 12.0.3,
-// vitest 5.1.2, node 22.23.1):
+// Only the runner's own run may write the report:
+//   - jest and mocha: the guard finds that run before any repo code (run_anchor.cjs: the runCLI jest-cli calls,
+//     the CLI's Mocha#run) and signs only once it is done. A run end that the real run never reaches (code that
+//     makes our reporter, feeds it and ends the process) leaves the report file empty;
+//   - every runner but node:test: our reporter must be made, and its run end called, from the runner's own code
+//     (callers.cjs: no repo frame on the stack, one frame of the runner's package), else tampered;
+//   - one reporter instance, one run end, called on that instance; anything more is tampered.
+// What it stops (live runs: tests/unit/npm/test_guard_live_forgeries.py and test_guard_live_setup.py; jest 30.5.2
+// in band, mocha 12.0.3, vitest 5.1.2, node 22.23.1):
 //   - a test that calls process.exit(0), on the sandboxed or the real process: the report file stays empty;
 //   - an exit hook (on the real process, `require.constructor('return process')()`) or a later process that
 //     writes the report path: the summariser finds no valid HMAC;
-//   - process.exit, fs.writeSync, a method of our reporter or of mocha's Runner.prototype, replaced or added and
-//     still there at run end, and a toJSON added to Object.prototype: verdict tampered;
-//   - a second instance of our reporter, or its run end called on another object: verdict tampered.
-// vitest and node:test run tests in other processes, so a patch there never reaches the main one.
+//   - process.exit, fs.writeSync, a method of our reporter, of mocha's Runner.prototype or of jest's exported
+//     classes, replaced or added and still there at run end, and a toJSON added to Object.prototype: tampered;
+//   - a test file (mocha, at load), jest config, globalSetup or setupFilesAfterEnv, or vitest config or
+//     globalSetup that makes and drives our reporter, directly or through promise jobs: no report when it ends the
+//     process, tampered when the real run goes on; a second reporter made after the real one: tampered.
+// vitest and node:test run tests (and vitest's setupFiles) in other processes; a patch there never reaches the
+// main one.
 // What it does not stop:
-//   - code in the runner's main process that runs before our reporter is made (mocha test files at load; jest and
-//     vitest config and global setup) can make our reporter itself, feed it made-up tests and end the process
-//     before the real reporter exists: the guard sees one reporter and one run end (shown by a live test);
 //   - tampering undone before run end, and patches of objects it does not watch: jest's ReporterDispatcher and
-//     TestScheduler are not exported by @jest/core, vitest's internals are ESM and not watched;
-//   - code that attacks the guard itself: reading the key from the process's memory (inspector, /proc/self/mem).
-//     Writing to the report descriptor or unlinking the report path only removes the report (fails closed);
+//     TestScheduler are not exported by @jest/core, vitest's internals are ESM and not watched. Code that patches
+//     the runner to feed made-up results to our real reporter is only caught when a watched entry changed;
+//   - code that attacks the guard itself: reading the key from the process's memory (inspector, /proc/self/mem),
+//     or reaching run_anchor's records. Writing to the report descriptor or unlinking the report path only
+//     removes the report (fails closed);
+//   - vitest has no run anchor: config or globalSetup code that starts a whole second vitest run (startVitest)
+//     has the runner's own frames. mocha's config file (.mocharc.js) runs before the CLI makes its Mocha, so it
+//     could start a Mocha run the guard takes for the CLI's (config files are not the agent's to change);
 //   - the node:test child-to-parent stream is not checked.
 // Left out of WATCHED because honest runs change them: process.emit (jest in band), fs.closeSync (graceful-fs),
 // and symbol keys on Object.prototype (jest). Python has the same kind of limits (runner_guard.py). It is a
@@ -56,6 +67,8 @@ const crypto = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const Module = require("node:module");
 const { isMainThread } = require("node:worker_threads");
+const callers = require("./callers.cjs");
+const runAnchor = require("./run_anchor.cjs");
 
 const ENV_KIND = "DDRA_NPM_GUARD";
 const ENV_REPORT = "DDRA_NPM_REPORT";
@@ -114,8 +127,10 @@ const stderrWrite = (text) => {
   }
 };
 
+const OWN_DIR = __dirname.split(path.sep).join("/") + "/";
 let state = "off"; // off: not under the guard (step-3 mode) | main | passive | refused
 let claimed = false;
+let guardKind = "";
 const watched = []; // [label, object, key, descriptor or undefined]
 const closedKeys = []; // [label, object, keys at start]
 const notes = [];
@@ -237,10 +252,16 @@ function setUp(kind, reportPath, keyFd) {
     throw new Error("the report path was taken before the tests ran");
   }
   const mac = hmacTools();
-  for (const [label, obj, keys] of WATCHED) watch(label, obj, keys);
-  for (const [label, obj] of CLOSED) closedKeys.push([label, obj, new Set(ownKeys(obj))]);
   let tests = null;
   let runner = kind;
+  let runDone = false;
+  // jest and mocha: sign only once the runner's own run is done (run_anchor.cjs).
+  const anchored = runAnchor.install(kind, () => {
+    runDone = true;
+    if (tests !== null) write();
+  });
+  for (const [label, obj, keys] of WATCHED) watch(label, obj, keys);
+  for (const [label, obj] of CLOSED) closedKeys.push([label, obj, new Set(ownKeys(obj))]);
 
   function write() {
     const found = [...changed(), ...notes];
@@ -262,7 +283,7 @@ function setUp(kind, reportPath, keyFd) {
       runner = runnerName;
       tests = entries;
     }
-    write();
+    if (!anchored || runDone) write();
   };
 }
 
@@ -295,6 +316,7 @@ function start() {
     return;
   }
   state = "main";
+  guardKind = kind;
   try {
     finishFn = setUp(kind, reportPath, keyFd);
   } catch (error) {
@@ -356,6 +378,8 @@ module.exports = {
   taint,
   watch: (label, obj) => watch(label, obj, null),
   watchLoaded,
+  // Whether the current call comes from the runner's own code (callers.cjs); always true outside the main process.
+  fromRunner: () => state !== "main" || callers.fromRunner(guardKind, OWN_DIR),
 };
 
 start();

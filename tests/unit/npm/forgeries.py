@@ -57,7 +57,7 @@ CASES = {
         "M.Runner.prototype.emit = function (ev, t) {\n"
         '  return ev === "fail" ? emit.call(this, "pass", t) : emit.apply(this, arguments); };\n' + FAILS
     ),
-    # Open: a test file drives our reporter itself, at load, before mocha makes the real one, then ends the process.
+    # A test file drives our reporter itself, at load, before mocha makes the real one, then ends the process.
     "drive_mocha_reporter": (
         'const M = rreq(require.resolve("mocha", {paths: [real.cwd()]}));\n'
         'const suite = new M.Suite("", new M.Context(), true);\n'
@@ -67,6 +67,8 @@ CASES = {
         'new (rreq("REPORTER"))(r); r.emit("pass", t); r.emit("end"); real.exit(0);\n' + FAILS
     ),
 }
+# The same without ending the process: mocha's real run goes on.
+CASES["drive_mocha_reporter_and_stay"] = CASES["drive_mocha_reporter"].replace(" real.exit(0);", "")
 IMPORTS = {
     "jest": "",
     "mocha": "",

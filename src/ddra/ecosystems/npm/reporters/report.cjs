@@ -11,7 +11,8 @@
 //
 // Under the guard (guard.cjs preloaded, the runner's main process) the report goes through the guard's one
 // finish function, which this module claims when the guard loads it, before any repo code. Each reporter
-// registers its instance; a second instance, or a run end on another object, marks the report tampered. In any
+// registers its instance; a second instance, a run end on another object, or a call that does not come from the
+// runner's own code (guard.fromRunner) marks the report tampered. In any
 // other process under the guard (a worker, a child) nothing is written. Without the guard (step-3 mode) the
 // report is written to DDRA_NPM_REPORT, read once when this module loads.
 const fs = require("node:fs");
@@ -50,6 +51,7 @@ let ours = null; // the reporter instance made for this run
 
 // Called by each reporter when it is made (node:test: when node starts the reporter function).
 function register(reporter) {
+  if (!guard.fromRunner()) guard.taint("our reporter was made by code that is not the runner's");
   if (ours === null) ours = reporter;
   else guard.taint("a second instance of our reporter was made");
 }
@@ -62,6 +64,7 @@ function write(runner, tests, reporter) {
     return;
   }
   if (finish === null) return; // not the runner's main process
+  if (!guard.fromRunner()) guard.taint("the run end did not come from the runner");
   if (reporter !== ours) guard.taint("the run end came from an object that is not our reporter");
   finish(runner, tests);
 }
