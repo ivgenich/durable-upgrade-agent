@@ -21,7 +21,7 @@ def proposed(monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]) -> l
     """Gates find only a changed expected value; a proposal is recorded, and nobody approves."""
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": ["expected_value_changed"], "where": WHERE})
 
-    def post(*a: Any) -> int:
+    def post(*a: Any, **_k: Any) -> int:
         calls.append(("proposal", *a))
         return 41
 
@@ -107,7 +107,7 @@ def test_a_lost_database_ends_the_run_without_blaming_a_bug(
     monkeypatch.setattr(s, "fail_step", fail)
     monkeypatch.setattr(wf, "ended_state", lambda run_id: {"state": "FAILED", "reason": ended[-1]})
 
-    def lost(*_a: Any) -> int:
+    def lost(*_a: Any, **_k: Any) -> int:
         raise LOST
 
     monkeypatch.setattr(s, "post_proposal_step", lost)
@@ -137,7 +137,7 @@ def test_the_run_id_fixture_is_the_shared_one(tmp_path: Path) -> None:
 def approved(monkeypatch: pytest.MonkeyPatch, calls: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
     """A clean patch, proposed and approved; the re-check before the push answers what the test sets."""
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": []})
-    monkeypatch.setattr(s, "post_proposal_step", lambda *a: 41)
+    monkeypatch.setattr(s, "post_proposal_step", lambda *a, **k: 41)
     monkeypatch.setattr(wf, "wait_for", lambda *a, **k: {"kind": "approved", "by": "mona", "reason": ""})
 
     def publish(*a: Any) -> dict[str, Any]:

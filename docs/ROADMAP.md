@@ -22,6 +22,7 @@ down before it ships. Estimates are planning numbers, not commitments.
 | Live tests: Python scratch PR approved and pushed; a Python project with its own test script handed over (Garmin) | `results/live/ddra-scratch-python-pr1.json`, `results/live/garmin-pr37-handover.json` |
 | Ablation study: each gate switched off on committed records, pre-registered, per-kind tables with denominators | `docs/EVALUATION.md` "Ablation", `results/ablation/`, `uv run ddra-bench ablate` |
 | Pre-release review fixes (Dec 2026): output cap, wider skip and exit rules, unclear GitHub answers reconciled, database outages waited out, the importer rule narrowed, `expected_value_changed`; today's gates re-checked on the same patches (in-sample) | `docs/reviews/`, `docs/EVALUATION.md` "After the review", `results/ablation/today-gates.json` |
+| Verification evidence card in each proposal (item 1) | `src/ddra/approval/evidence_card.py`, `tests/unit/approval/test_evidence_card.py` |
 | Workflow version ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal; fork and non-bot PRs refused at load; no proposal for a PR closed or moved during the repair; call intents before each paid call; the approval read again before the push; the activity-log check on a publish retry; webhook catch-up poll | `src/ddra/verification/warnings.py`, `src/ddra/storage/call_intents.py`, `src/ddra/publish/publisher.py`, `src/ddra/app/main.py` |
 | `auto` applies only to runs with a per-test outcome check: npm and yarn runs (and Python repos that run their own test script) still wait for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_push_route.py` |
 | `auto` turned off for every ecosystem: an 8-line pytest test file forges the per-test report, pinned as a known bypass; every run waits for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_known_bypass_pytest_report.py` |
@@ -42,12 +43,21 @@ is offered to others.
 
 ### `auto` behind pristine test files and a canary, after adversarial review
 `auto` is off for every ecosystem: a test file can forge the per-test results
-([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). It comes back only behind a stronger rule:
-- The run that decides the route uses the test files from the PR head, not the patched ones, so a test the patch
-  adds or edits cannot touch the report.
-- A harness canary test that must fail is added to that run; if the report shows it passed, the run goes to a
-  person.
-- More adversarial review of that rule (new forgery attempts from source files too) before it is turned on.
+([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). It comes back only behind a stronger rule.
+Built, and off by default (`DDRA_AUTO_RULE=off`; it needs `DDRA_PUSH_POLICY=auto` too):
+- Done: the run that decides the route uses the test files from the PR head, not the patched ones. A patch goes to
+  a person when it touches a test path, a file the base run collected a test from (`tests.py`, doctests in
+  source), a doctest, or a pytest plugin module the head names. A test the patch adds elsewhere shows up as a new
+  test id and goes to a person too.
+- Done: a harness canary test that must fail is added to that run; if the report shows it passed, or it is missing,
+  the run goes to a person. Python with pytest only.
+- Done: forgery tries from test files, `conftest.py`, config, plugin modules, collected source files and doctests,
+  source files, tamper then restore and `atexit`, each with a test
+  ([THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)).
+- Known limit: source code that changes only the target test and spares the canary passes the rule. Pinned in
+  `tests/unit/auto_rule/test_known_limits.py`.
+- Left: more adversarial review, then the owner's decision. A canary for unittest and the npm runners. A check of
+  results made outside the process that runs the patched code, which the known limit needs.
 
 ### 0. Per-test outcome check for npm (next release)
 The biggest safety gap. Python compares each test's result on base, head and head + patch, so a skipped or weakened
@@ -97,18 +107,27 @@ catch-up is in part live.
   read (the live App still has issues write), and the activity-log check (it needs a publish, so a model call).
 
 ### 0c. Kill matrix nightly in the public repo
-Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures
-stay current with the code. In progress: `.github/workflows/nightly-kill-matrix.yml` runs nightly and its `publish`
-job commits each night's summary, pass or fail, to the
-[`nightly-results`](https://github.com/ivgenich/durable-upgrade-agent/tree/nightly-results/results/nightly) branch.
-Still to do: the results page reads the latest of these instead of the committed run.
+Run the kill matrix on a schedule in the public repository and keep its summaries, so the crash-safety figures
+stay current with the code. Built: `.github/workflows/nightly-kill-matrix.yml` runs nightly (one run at a time) with
+a scripted model and the fake GitHub. Its `publish` job commits each night's summary, pass or fail, to the
+[`nightly-results`](https://github.com/ivgenich/durable-upgrade-agent/tree/nightly-results/results/nightly) branch,
+never to main. The pages workflow runs after each nightly run, fetches that branch, and the results page shows the
+latest summary in a "Nightly" section (`ddra-bench site --nightly DIR`, `src/ddra/bench/site/nightly.py`).
+Not yet seen on GitHub: no nightly run has happened yet, so the branch and the page section are untested live.
+The README and the "Crash tests" table still quote the committed local run.
 
-### 1. Verification evidence card (about 1–2 days)
-Each proposal lists the checks that actually ran, each with one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.
-- Repair verification (tests, structure, behaviour, edge cases) is shown apart from publishing safety (approval,
-  hash match, authorization).
-- No confidence percentage: the benchmark is too small to calibrate one. The card says it describes executed
-  checks and is not a probability that the patch is correct.
+### 1. Verification evidence card
+Built: each proposal has a card of the checks that ran outside the model (`src/ddra/approval/evidence_card.py`).
+Each check has one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.
+- Repair verification (base, head and head + patch test runs, the per-test comparison, the test runner check, the
+  integrity, scope and risk rules) is shown apart from publishing safety (PR head unchanged, approval of the hash,
+  the approver's write access, the read again before the push).
+- Every state and number comes from the run's recorded step outputs, so a replay builds the same card. No
+  repository text goes in.
+- No confidence percentage: the benchmark is too small to calibrate one. The card says it lists executed checks
+  and is not a probability that the patch is correct.
+- Still to do: the publishing rows are NOT RUN on the proposal, because those checks run after it. The outcome edit
+  does not update the card yet. Not yet seen on a live proposal.
 
 ### 2. Release-notes edge-input gate (about one week)
 Derive extra edge inputs for the changed dependency behaviour and run them against the patch.

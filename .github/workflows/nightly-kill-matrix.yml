@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time, so two runs never race their pushes to nightly-results. A run started while one is in progress
+# waits as pending; a newer pending run replaces an older pending one (GitHub keeps one pending run per group).
+concurrency:
+  group: nightly-kill-matrix
+  cancel-in-progress: false
+
 jobs:
   kill-matrix:
     runs-on: ubuntu-24.04
@@ -26,7 +32,8 @@ jobs:
     timeout-minutes: 180
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        # Docker Hub's official image via Google's mirror (same digest): Docker Hub refused runner pulls on 16 Dec 2026.
+        image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: ddra
         ports:

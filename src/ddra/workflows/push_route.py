@@ -7,14 +7,18 @@ exit 0, and the source checks find nothing in it (tests/unit/test_known_bypass_p
 check (evidence only) was shown forgeable from test files too. So every run takes the `approve_first` route when
 the policy is `auto`, whatever the ecosystem: it posts the proposal and waits for a person to approve the patch hash.
 
-`reason` keeps its `test_outcomes` argument so a later rule can turn `auto` back on for some runs. The planned rule:
-the deciding run uses pristine test files from the PR head plus a harness canary test, after more adversarial
-review (docs/ROADMAP.md).
+`reason` keeps its `test_outcomes` argument so a later rule can turn `auto` back on for some runs. The stronger rule
+is built but off (verification/auto_rule.py): the deciding run uses the PR head's test files plus a harness canary.
+Its result reaches this module as `rule` only when DDRA_AUTO_RULE=pristine_canary is set too (default `off`);
+`rule` None (every default run) keeps `auto` off as before. It awaits more adversarial review and the owner's
+decision (docs/THREAT_MODEL.md, "The auto rule (off)").
 
 `policy_step` records the route as a plain policy value (`approve_first` or `auto`), so code from before this rule,
 if it were deployed again, would still follow a recorded `approve_first`. A run that recorded `auto` before this
 change and has not pushed yet replays `auto`: its recorded step output is followed, not this function.
 """
+
+from ddra.verification import auto_rule
 
 AUTO = "auto"
 APPROVE_FIRST = "approve_first"
@@ -23,18 +27,30 @@ NOTICE = (
     "DDRA_PUSH_POLICY is auto, but auto is turned off: a test file can forge the per-test results, so a person "
     "approves before ddra pushes."
 )
+RULE_NOTICE = (
+    "DDRA_PUSH_POLICY is auto with DDRA_AUTO_RULE=pristine_canary, but this run did not pass that rule ({why}), so "
+    "a person approves before ddra pushes."
+)
 
 
-def reason(policy: str, test_outcomes: str | None) -> str | None:
-    """REASON when the policy is `auto` (for every run and ecosystem today), else None. `test_outcomes` is kept
-    for a later rule that may turn `auto` back on for checked runs."""
-    del test_outcomes  # no run qualifies for `auto` today
-    if policy == AUTO:
+def reason(policy: str, test_outcomes: str | None, rule: str | None = None) -> str | None:
+    """Why `auto` is not followed, or None. Not `auto`: None. `rule` None (the rule did not run, the default):
+    REASON, as for every run before the rule. `rule` is auto_rule.PASSED: None. Any other `rule`: that code."""
+    del test_outcomes  # the rule reads it (auto_rule.precheck); kept so callers stay the same
+    if policy != AUTO:
+        return None
+    if rule is None:
         return REASON
-    return None
+    return None if rule == auto_rule.PASSED else rule
 
 
-def decide(policy: str, test_outcomes: str | None) -> str:
-    """The route to record: `auto` only when the policy is exactly `auto` and `reason` gives none (no run today);
-    `approve_first` for everything else, including a value that is neither, so an unexpected value fails closed."""
-    return AUTO if policy == AUTO and reason(policy, test_outcomes) is None else APPROVE_FIRST
+def decide(policy: str, test_outcomes: str | None, rule: str | None = None) -> str:
+    """The route to record: `auto` only when the policy is exactly `auto` and `reason` gives none (only a run that
+    passed the off-by-default rule); `approve_first` for everything else, including a value that is neither, so an
+    unexpected value fails closed."""
+    return AUTO if policy == AUTO and reason(policy, test_outcomes, rule) is None else APPROVE_FIRST
+
+
+def notice(why: str) -> str:
+    """The proposal's sentence for a `reason` code."""
+    return NOTICE if why == REASON else RULE_NOTICE.format(why=why)

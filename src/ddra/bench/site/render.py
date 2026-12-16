@@ -8,6 +8,7 @@ from ddra.bench.site.ablation import Cell
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
+from ddra.bench.site.nightly_html import section as nightly_section
 from ddra.bench.site.proof import interval, proof_items, usd
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
@@ -381,7 +382,9 @@ def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
     """Return the page and the repo files it links to."""
     ln = Links(root, prefix)
     sections = [_proof, _repair, _false_accepts, _ablation, _crash, _live, _injection, _limits]
-    body = "".join(section(ev, ln) for section in sections)
+    parts = [section(ev, ln) for section in sections]
+    parts.insert(sections.index(_crash) + 1, nightly_section(ev.nightly))
+    body = "".join(parts)
     nav = " ".join(
         f'<a href="#{i}">{t}</a>'
         for i, t in [
@@ -390,6 +393,7 @@ def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
             ("false-accepts", "False accepts"),
             ("ablation", "Ablation"),
             ("crash", "Crash tests"),
+            ("nightly", "Nightly"),
             ("live", "Live"),
             ("injection", "Injection"),
             ("limits", "Limits"),

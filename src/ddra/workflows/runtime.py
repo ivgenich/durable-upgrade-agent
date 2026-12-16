@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ddra.agent.pricing import PriceTable
 from ddra.agent.provider import Provider
-from ddra.core.config import PushPolicy
+from ddra.core.config import AutoRule, PushPolicy
 from ddra.core.images import NODE_IMAGE
 from ddra.github.client import GitHubClient
 
@@ -28,6 +28,7 @@ class Runtime:
     trace_dir: Path | None = None  # one <run>.spans.jsonl per run; None: <work_dir>/traces
     image: str = NODE_IMAGE  # pinned by digest, like every image that runs repository code
     push_policy: PushPolicy = "approve_first"
+    auto_rule: AutoRule = "off"  # Settings.auto_rule: off unless set (verification/auto_rule.py)
     bot_login: str | None = None
     wait_poll_s: float = 900.0  # a lost webhook is picked up by the next poll
     # A green CI is read again after this long before it counts: checks that register late (a workflow chained by

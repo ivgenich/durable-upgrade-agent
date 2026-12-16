@@ -42,7 +42,7 @@ def _setup(
     round_result = {**ROUND, "declared": declared} if declared is not None else dict(ROUND)
     monkeypatch.setattr(wf, "repair_round", lambda spec: round_result)
 
-    def post(*a: Any) -> int:
+    def post(*a: Any, **_k: Any) -> int:
         calls.append(("proposal", *a))
         return 41
 

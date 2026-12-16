@@ -88,7 +88,9 @@ Terms used below:
 ecosystem: a run under `auto` takes the `approve_first` route, with a notice in the proposal and
 `policy_route: auto_disabled_forgeable_checks` in the audit row (`src/ddra/workflows/push_route.py`). A test file can
 forge the per-test results ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). A run that recorded `auto` before this
-change replays it. The policy is one setting for the
+change replays it. A stronger rule is built but off (`DDRA_AUTO_RULE=off` by default): with
+`DDRA_AUTO_RULE=pristine_canary` and `auto`, one more check with the PR head's test files and a canary test decides
+the route ([THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)). It awaits review and the owner's decision. The policy is one setting for the
 whole service, not per repo. The route is decided once per run through a step (`policy_step`), so a config change
 during a crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
