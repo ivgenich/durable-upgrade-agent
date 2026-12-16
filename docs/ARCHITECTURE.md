@@ -454,8 +454,10 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    GitHub. A lost webhook only delays a run that already waits. A lost delivery that would start a run is caught
    up when `DDRA_REPOS` is set: the poll mode's poller lists those repos' open PRs at start and every
    `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off; `app/main.py`, `app/poller.py`). A head
-   delivered both ways starts one run, because the run id comes from the repo, PR, head and generation. Tested on
-   the fake GitHub only. A lost `opened` older than 72 hours, or older than the first service start, is not
+   delivered both ways starts one run, because the run id comes from the repo, PR, head and generation. A lost
+   comment caught up this way, and one head delivered both ways, were checked against the real App
+   (`results/live/webhook-catchup-2026-12-16.json`); a lost run-starting delivery is tested on the fake GitHub
+   only. A lost `opened` older than 72 hours, or older than the first service start, is not
    recovered. Wake messages already queued are drained after one wake, so a burst of
    CI events costs one check. Each waiting run holds a thread; that is fine at this scale, and an async wait is
    future work.

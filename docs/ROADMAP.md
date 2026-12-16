@@ -77,12 +77,21 @@ hold-out cases whose human fix changed tests, so a wrong patch can be seen.
 
 ### 0b. Checks still to run live
 Confirm against a real GitHub App: Issues read still delivers the approval comment, the activity-log check, and the webhook
-catch-up after a lost delivery. All three are tested on the fake GitHub only.
+catch-up after a lost delivery. Issues read and the activity-log check are tested on the fake GitHub only; the
+catch-up is in part live.
 - Every crash and approval test so far ran against the fake GitHub. A small scripted run against a scratch repo
   covers the findings that depend on real API behaviour.
 - Done on 16 Dec 2026: the service ran on AWS EC2, with the sandbox under gVisor, against the real App. It made 3
   real pushes with green CI and one correct hand-over for merge conflicts, for about $0.07 in model cost. This run
   found the approval-reuse bug (a new run counted an approval given to an earlier run); it is fixed (In progress).
+- Done on 16 Dec 2026, $0 in model cost
+  ([webhook-catchup-2026-12-16.json](../results/live/webhook-catchup-2026-12-16.json)): `ddra-serve` in webhook
+  mode with the catch-up every 60 s, the real App, deliveries through a smee relay. A comment posted while the relay
+  was stopped never reached the service; GitHub's delivery log shows it was sent. The next catch-up pass stored it
+  49 s later and routed it as the webhook would (a wake of the PR's active run). A head that arrived both ways
+  (`reopened` by webhook, then the catch-up) started one run.
+- Still to do: a lost `opened` or `synchronize` (it needs a new bot head, which no cheap action produces), Issues
+  read (the live App still has issues write), and the activity-log check (it needs a publish, so a model call).
 
 ### 0c. Kill matrix nightly in the public repo
 Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures

@@ -1,0 +1,212 @@
+{
+ "check": "webhook catch-up after a lost delivery, against the real GitHub App (docs/ROADMAP.md 0b)",
+ "date": "2026-12-16",
+ "code": "git 9098dcb (origin/main), worktree branch webhook-catchup-live",
+ "repo": "ivgenich/ddra-scratch",
+ "cases": [
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/1",
+   "test": "webhook catch-up after a lost delivery (real App, ddra-serve, smee relay)",
+   "action": "comment posted while the relay was stopped",
+   "run": "caught up by the next catch-up pass 49 s later and routed as the webhook would (wake of the active run); $0 model"
+  }
+ ],
+ "pr_title": "Dependabot: Bump js-yaml from 3.14.1 to 5.6.0",
+ "setup": {
+  "service": "ddra-serve --port 8765, DDRA_INGEST=webhook, DDRA_REPOS=ivgenich/ddra-scratch, DDRA_WEBHOOK_CATCH_UP_S=60 (the minimum)",
+  "database": "new database ddra_catchup_live_1216 in the local Postgres container",
+  "webhooks": "the App's webhook URL is a smee.io channel; `npx smee-client` forwarded it to the service. Stopping the forwarder loses deliveries: GitHub gets a 200 from smee and does not send them again",
+  "no_model_spend": "ANTHROPIC_API_KEY set to a dummy value, DDRA_BUDGET_USD_PER_RUN and DDRA_BUDGET_USD_PER_DAY 0.0001, and DOCKER_HOST pointed at a missing socket so the run waits for Docker before any install, test or model step"
+ },
+ "steps": [
+  "forwarder on: closed and reopened PR #1; both deliveries arrived by webhook; `reopened` started a run, which then waited for Docker (state REPAIRING, still active)",
+  "the next catch-up pass (60 s after start): poll:opened for the same head was stored and woke the run; no second run (a head delivered both ways starts one run)",
+  "forwarder stopped; posted comment 7781176952 on PR #1; GitHub's delivery log shows the issue_comment delivery (738e5098...) sent, and the local inbox never got it",
+  "next catch-up pass (48 s later): poll:issue_comment:7781176952 stored and routed to wake_run of the active run",
+  "forwarder on again: posted comment 7781204917; it arrived by webhook and was routed to wake_run of the same run; the next catch-up pass stored it again under its poll id and woke the run again (harmless: a wake makes the run read GitHub)",
+  "service and forwarder stopped; the run was left in flight in the throwaway database"
+ ],
+ "result": {
+  "lost_delivery_recovered": true,
+  "lost_comment_seconds_to_inbox": 48.8,
+  "same_routing_both_ways": "webhook comment and catch-up comment both: wake_run -> ddra:v1:ivgenich/ddra-scratch:1:36e7876...",
+  "model_spend_usd": 0,
+  "usage_records": 0,
+  "call_intents": 0,
+  "spend_reservations": 0
+ },
+ "not_tested_live": [
+  "a lost run-starting delivery (opened or synchronize) recovered by catch-up: needs a new bot head on a PR the service knows, which no cheap action produces; a reopened delivery is not recoverable by design (docs/OPERATIONS.md, limits of poll mode)",
+  "Issues: read for the approval comment: the live App still has issues: write (see app_permissions), so this run says nothing about Issues: read",
+  "the activity-log check on a publish retry: needs a proposal and a publish, which need a model call"
+ ],
+ "github_writes": [
+  "closed and reopened ivgenich/ddra-scratch#1 (18:19:54Z / 18:19:56Z); open again on the same head 36e7876",
+  "comment 7781176952 on #1 (posted while the forwarder was stopped)",
+  "comment 7781204917 on #1 (posted with the forwarder running)"
+ ],
+ "app_permissions": {
+  "checks": "read",
+  "issues": "write",
+  "actions": "read",
+  "contents": "write",
+  "metadata": "read",
+  "statuses": "read",
+  "pull_requests": "write"
+ },
+ "app_events": [
+  "check_run",
+  "check_suite",
+  "issue_comment",
+  "pull_request",
+  "pull_request_review",
+  "workflow_run"
+ ],
+ "github_delivery_log": [
+  {
+   "guid": "976e37ee-f97d-11f1-99b5-71edb1363cac",
+   "delivered_at": "2026-12-16T18:22:05.487Z",
+   "redelivery": false,
+   "status": "OK",
+   "status_code": 200,
+   "event": "issue_comment",
+   "action": "created",
+   "in_local_inbox": true,
+   "note": "status_code is the smee relay's answer to GitHub, not the service's"
+  },
+  {
+   "guid": "738e5098-f97d-11f1-8c98-f1a19aac357a",
+   "delivered_at": "2026-12-16T18:21:06.264Z",
+   "redelivery": false,
+   "status": "OK",
+   "status_code": 200,
+   "event": "issue_comment",
+   "action": "created",
+   "in_local_inbox": false,
+   "note": "status_code is the smee relay's answer to GitHub, not the service's"
+  },
+  {
+   "guid": "4bea29fe-f97d-11f1-8ca9-11bbbe1cfeb0",
+   "delivered_at": "2026-12-16T18:19:59.458Z",
+   "redelivery": false,
+   "status": "OK",
+   "status_code": 200,
+   "event": "pull_request",
+   "action": "reopened",
+   "in_local_inbox": true,
+   "note": "status_code is the smee relay's answer to GitHub, not the service's"
+  },
+  {
+   "guid": "4af398c8-f97d-11f1-87e3-6fd26990ebf9",
+   "delivered_at": "2026-12-16T18:19:56.886Z",
+   "redelivery": false,
+   "status": "OK",
+   "status_code": 200,
+   "event": "pull_request",
+   "action": "closed",
+   "in_local_inbox": true,
+   "note": "status_code is the smee relay's answer to GitHub, not the service's"
+  }
+ ],
+ "webhook_inbox": [
+  {
+   "delivery_id": "4af398c8-f97d-11f1-87e3-6fd26990ebf9",
+   "event": "pull_request",
+   "action": "closed",
+   "comment_id": null,
+   "source": "webhook",
+   "received_at": "2026-12-16T18:19:57.12762+00:00",
+   "processed_at": "2026-12-16T18:19:57.140629+00:00",
+   "run_id": null
+  },
+  {
+   "delivery_id": "4bea29fe-f97d-11f1-8ca9-11bbbe1cfeb0",
+   "event": "pull_request",
+   "action": "reopened",
+   "comment_id": null,
+   "source": "webhook",
+   "received_at": "2026-12-16T18:19:59.538445+00:00",
+   "processed_at": "2026-12-16T18:19:59.566418+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  },
+  {
+   "delivery_id": "poll:opened:5806405436:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+   "event": "pull_request",
+   "action": "opened",
+   "comment_id": null,
+   "source": "catch-up poll",
+   "received_at": "2026-12-16T18:20:48.008419+00:00",
+   "processed_at": "2026-12-16T18:20:48.894532+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  },
+  {
+   "delivery_id": "poll:pull_request_review:6321478368:2026-12-13T18:32:46Z",
+   "event": "pull_request_review",
+   "action": "submitted",
+   "comment_id": null,
+   "source": "catch-up poll",
+   "received_at": "2026-12-16T18:20:48.879213+00:00",
+   "processed_at": "2026-12-16T18:20:48.90672+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  },
+  {
+   "delivery_id": "poll:issue_comment:7781176952:2026-12-16T18:21:01Z",
+   "event": "issue_comment",
+   "action": "created",
+   "comment_id": 7781176952,
+   "source": "catch-up poll",
+   "received_at": "2026-12-16T18:21:49.794151+00:00",
+   "processed_at": "2026-12-16T18:21:50.311209+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  },
+  {
+   "delivery_id": "976e37ee-f97d-11f1-99b5-71edb1363cac",
+   "event": "issue_comment",
+   "action": "created",
+   "comment_id": 7781204917,
+   "source": "webhook",
+   "received_at": "2026-12-16T18:22:05.562916+00:00",
+   "processed_at": "2026-12-16T18:22:05.577106+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  },
+  {
+   "delivery_id": "poll:issue_comment:7781204917:2026-12-16T18:22:02Z",
+   "event": "issue_comment",
+   "action": "created",
+   "comment_id": 7781204917,
+   "source": "catch-up poll",
+   "received_at": "2026-12-16T18:22:51.170198+00:00",
+   "processed_at": "2026-12-16T18:22:51.667843+00:00",
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db"
+  }
+ ],
+ "runs": [
+  {
+   "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+   "state": "REPAIRING",
+   "terminal": false,
+   "reason_code": null,
+   "created_at": "2026-12-16T18:19:59.566418+00:00",
+   "updated_at": "2026-12-16T18:20:02.504354+00:00"
+  }
+ ],
+ "service_log": [
+  "2026-12-16 20:19:47,628 INFO ddra.app.poller: catch-up poll: 0 new events from 0 seen, skipped []",
+  "2026-12-16 20:19:47,632 INFO uvicorn.error: Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)",
+  "2026-12-16 20:19:57,132 INFO uvicorn.access: \"POST /webhooks/github HTTP/1.1\" 202",
+  "2026-12-16 20:19:57,146 INFO ddra.app.drainer: delivery 4af398c8-f97d-11f1-87e3-6fd26990ebf9 -> wake_run ",
+  "2026-12-16 20:19:59,548 INFO uvicorn.access: \"POST /webhooks/github HTTP/1.1\" 202",
+  "2026-12-16 20:19:59,591 INFO ddra.app.drainer: delivery 4bea29fe-f97d-11f1-8ca9-11bbbe1cfeb0 -> start_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:20:48,884 INFO ddra.app.poller: poll: 2 new events from 2 seen",
+  "2026-12-16 20:20:48,916 INFO ddra.app.drainer: delivery poll:opened:5806405436:36e7876065eb6e799dfd6e172bd5e4552f7449db -> wake_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:20:48,916 INFO ddra.app.drainer: delivery poll:pull_request_review:6321478368:2026-12-13T18:32:46Z -> wake_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:21:50,295 INFO ddra.app.poller: poll: 1 new events from 3 seen",
+  "2026-12-16 20:21:50,328 INFO ddra.app.drainer: delivery poll:issue_comment:7781176952:2026-12-16T18:21:01Z -> wake_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:22:05,567 INFO uvicorn.access: \"POST /webhooks/github HTTP/1.1\" 202",
+  "2026-12-16 20:22:05,586 INFO ddra.app.drainer: delivery 976e37ee-f97d-11f1-99b5-71edb1363cac -> wake_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:22:51,642 INFO ddra.app.poller: poll: 1 new events from 4 seen",
+  "2026-12-16 20:22:51,687 INFO ddra.app.drainer: delivery poll:issue_comment:7781204917:2026-12-16T18:22:02Z -> wake_run ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+  "2026-12-16 20:22:58,618 INFO uvicorn.error: Shutting down"
+ ],
+ "service_log_note": "service_log times are the Mac's local time (UTC+2); every other time is UTC. Client addresses removed."
+}
