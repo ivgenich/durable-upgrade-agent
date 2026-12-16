@@ -88,8 +88,9 @@ catch-up is in part live.
   ([webhook-catchup-2026-12-16.json](../results/live/webhook-catchup-2026-12-16.json)): `ddra-serve` in webhook
   mode with the catch-up every 60 s, the real App, deliveries through a smee relay. A comment posted while the relay
   was stopped never reached the service; GitHub's delivery log shows it was sent. The next catch-up pass stored it
-  49 s later and routed it as the webhook would (a wake of the PR's active run). A head that arrived both ways
-  (`reopened` by webhook, then the catch-up) started one run.
+  49 s after the comment's `created_at` (GitHub gives it to the second) and routed it as the webhook would (a wake
+  of the PR's active run). A head that arrived both ways (`reopened` by webhook, then the catch-up) started one
+  run. The record has the launch settings to repeat it.
 - Still to do: a lost `opened` or `synchronize` (it needs a new bot head, which no cheap action produces), Issues
   read (the live App still has issues write), and the activity-log check (it needs a publish, so a model call).
 
