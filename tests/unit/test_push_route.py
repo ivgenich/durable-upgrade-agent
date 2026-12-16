@@ -1,6 +1,6 @@
-"""`auto` pushes without a person only where the per-test outcome check runs (workflows/push_route.py): an npm run,
-or a Python repo whose tests run through its own script, posts a proposal and waits for approval instead. Steps
-stubbed except the policy step (no DBOS, Docker, GitHub or database)."""
+"""`auto` is turned off for every ecosystem (workflows/push_route.py): under DDRA_PUSH_POLICY=auto every run posts
+a proposal and waits for approval, with the notice and the audit's `policy_route`. A run that recorded `auto` before
+this change still replays it. Steps stubbed except the policy step (no DBOS, Docker, GitHub or database)."""
 
 from pathlib import Path
 from typing import Any
@@ -18,14 +18,16 @@ from tests.unit.test_handover_wiring import calls as calls  # the stubbed run (f
 NPM = {"findings": [], "advisory": [], "bumps": [["js-yaml", "3.14.1", "4.1.0"]], "ecosystem": "npm"}
 YARN = {k: v for k, v in NPM.items() if k != "ecosystem"}  # a yarn v1 preflight names no ecosystem: npm
 PYTEST = {**PRE, "ecosystem": "uv", "test_cmd": "python -m pytest -q"}
+UNITTEST = {**PRE, "ecosystem": "uv", "test_cmd": "python -m unittest"}
 
 
 @pytest.mark.parametrize(
     ("policy", "test_outcomes", "recorded", "why"),
     [
-        ("auto", outcomes.CHECKED, "auto", None),
+        ("auto", outcomes.CHECKED, "approve_first", push_route.REASON),  # pytest, unittest: forgeable report
         ("auto", None, "approve_first", push_route.REASON),  # npm and yarn
         ("auto", outcomes.SCRIPT_RUNNER, "approve_first", push_route.REASON),
+        ("auto", outcomes.NO_BASE_TESTS, "approve_first", push_route.REASON),
         ("approve_first", None, "approve_first", None),
         ("approve_first", outcomes.CHECKED, "approve_first", None),
     ],
@@ -100,11 +102,37 @@ def test_a_python_script_runner_under_auto_waits_too(auto: list[tuple[Any, ...]]
     assert not [c for c in auto if c[0] == "publish"]
 
 
-def test_pytest_under_auto_still_pushes_without_a_proposal(
-    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
+@pytest.mark.parametrize(
+    ("pre", "checks", "notice"),
+    [
+        (PYTEST, True, push_route.NOTICE),
+        (UNITTEST, True, push_route.NOTICE),
+        (NPM, False, push_route.NOTICE),
+        (YARN, False, push_route.NOTICE),
+        (PRE, False, f"{outcomes.SCRIPT_RUNNER_NOTICE} {push_route.NOTICE}"),
+    ],
+    ids=["python-pytest", "python-unittest", "npm", "yarn", "script-runner"],
+)
+def test_auto_takes_the_approval_route_for_every_runner(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]], pre: dict[str, Any], checks: bool, notice: str
 ) -> None:
+    """auto is off: a clean run of each kind posts a proposal with the notice, records why, and pushes nothing."""
+    monkeypatch.setattr(s, "preflight_step", lambda *a: pre)
+    if checks:
+        monkeypatch.setattr(s, "verify_check_step", _pytest_check)
+    assert _run()["reason"] == "approval_timeout"
+    assert not [c for c in auto if c[0] == "publish"]
+    [post] = [c for c in auto if c[0] == "proposal"]
+    assert post[-2] == notice
+    [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
+    assert awaiting[3] == {"policy_route": "auto_disabled_forgeable_checks"}
+
+
+def test_a_recorded_auto_still_pushes_on_replay(monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]) -> None:
+    """Replay: a run that recorded `auto` before auto was turned off follows its recorded route and pushes."""
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
+    monkeypatch.setattr(s, "policy_step", lambda *a: "auto")
     assert _run()["reason"] == "publish_unknown"  # it pushed
     assert [c for c in auto if c[0] == "publish"]
     assert not [c for c in auto if c[0] == "proposal"]
@@ -140,7 +168,7 @@ def test_a_recorded_approve_first_is_followed_whatever_the_settings(
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
     monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
-    assert _run()["reason"] == "approval_timeout"  # proposed: the same run pushes under a recorded `auto`
+    assert _run()["reason"] == "approval_timeout"  # proposed
     assert [c for c in auto if c[0] == "proposal"]
     assert not [c for c in auto if c[0] == "publish"]
 
@@ -209,7 +237,7 @@ def test_pytest_with_no_test_on_base_under_approve_first_says_why(
 def test_the_policy_step_gets_the_status_after_the_base_check(
     monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]]
 ) -> None:
-    """The normal pytest run: the policy step still gets `per_test` and the run pushes without a proposal."""
+    """The normal pytest run: the policy step still gets `per_test`; auto is off, so it waits for approval."""
     got: list[Any] = []
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
@@ -219,7 +247,7 @@ def test_the_policy_step_gets_the_status_after_the_base_check(
         return run_steps.policy_step(*a)
 
     monkeypatch.setattr(s, "policy_step", policy)
-    assert _run()["reason"] == "publish_unknown"
+    assert _run()["reason"] == "approval_timeout"
     assert got == [(outcomes.CHECKED,)]
     [verifying] = [c for c in auto if c[:2] == ("transition", "VERIFYING")]
     assert verifying[3] == {"test_outcomes": outcomes.CHECKED}
@@ -236,3 +264,8 @@ def test_npm_with_a_recorded_runner_still_waits_for_approval(
     assert not [c for c in auto if c[:2] == ("transition", "VERIFYING") and c[3]]  # no test_outcomes recorded
     [awaiting] = [c for c in auto if c[:2] == ("transition", "AWAITING_APPROVAL")]
     assert awaiting[3] == {"policy_route": push_route.REASON}
+
+
+@pytest.mark.parametrize("policy", ["AUTO", "approve-first", "", "auto ", "anything"])
+def test_an_unexpected_policy_value_takes_the_approval_route(policy: str) -> None:
+    assert push_route.decide(policy, outcomes.CHECKED) == push_route.APPROVE_FIRST

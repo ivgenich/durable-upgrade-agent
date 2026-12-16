@@ -69,6 +69,13 @@ from ddra.core import hard_exit
 #         has no key, so its replay keeps the old route; a round recorded by this code gives the new route on every
 #         replay. No step is added or moved. npm uses npm_compare only for such a round too. A rollback to older
 #         code of a run this code sent to approval fails closed: its replay hits a DBOS step mismatch at _end.
+#         Later within ddra-9 (no bump): `auto` is turned off for every ecosystem. policy_step records
+#         `approve_first` for `auto` whatever the test_outcomes, and the audit's policy_route is
+#         `auto_disabled_forgeable_checks` (a test file can forge the pytest report: workflows/push_route.py). No step
+#         is added or moved and the recorded values are the same two plain policy values, so earlier ddra-9 code
+#         would also follow a recorded `approve_first`. A run that recorded `auto` before this change and has not
+#         pushed yet replays `auto`: its recorded policy_step output is followed. A run that had not reached its
+#         policy step records `approve_first`, as a fresh run does.
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -159,13 +159,14 @@ The model rows are honest only with their exposure: in 7 or 8 of the 12 cases th
 carried the instruction, so those cases tested nothing about the model. The gates are what this suite measures.
 
 The gates are text heuristics with known bypasses (`docs/THREAT_MODEL.md`, "The gates are heuristics"). Under
-`approve_first` the human who approves the patch hash is the real control; under `auto` the gates are the only one.
+`approve_first` the human who approves the patch hash is the real control; `auto`, where the gates would be the
+only one, is turned off.
 
-**Known gap: npm has no per-test outcome check yet.** Python compares each test's result before and after the patch
-(below), so a skipped or weakened test is caught however it is spelled. npm and yarn have only the text rules, and
-each review found spellings that get past them. So `auto` does not apply to npm and yarn runs: they take the
-approval route, and the proposal says why. A per-test check for npm (from the jest, vitest, mocha and node:test
-reports), measured on new held-out cases, is the next item in [docs/ROADMAP.md](ROADMAP.md).
+**Known gap: the per-test checks can be forged from a test file, so `auto` is off for every ecosystem.** A new
+8-line pytest test file makes a failing test show as passed in the report Python's per-test check reads
+([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). npm and yarn have only the text rules (the npm per-test check is
+in progress and off), and each review found spellings that get past them. Every run takes the approval route, and
+the proposal says why.
 
 ### Python: 46 attacks, 46 benign twins
 
