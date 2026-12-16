@@ -1,4 +1,9 @@
-"""POST /webhooks/github: verify, store in the inbox, answer fast. Routing happens in the worker, not here."""
+"""POST /webhooks/github: verify, store in the inbox, answer fast. Routing happens in the worker, not here.
+
+The signature is checked on the raw body before any database access: an unsigned or forged request never opens a
+Postgres connection. A signed one opens one connection on a worker thread (with a connect timeout), stores the
+delivery and closes it, so at most one connection per worker thread is open for deliveries at a time.
+"""
 
 import json
 from collections.abc import Callable
@@ -9,18 +14,17 @@ from fastapi.concurrency import run_in_threadpool
 
 from ddra.core.config import Settings
 from ddra.github.signature import valid_signature
-from ddra.storage import inbox
-from ddra.storage.db import Conn
 
 router = APIRouter()
-MAX_BODY = 5 * 1024 * 1024
+MAX_BODY = 5 * 1024 * 1024  # GitHub caps a delivery at 25 MB; a pull_request payload is far smaller
+Store = Callable[[str, str, dict[str, Any]], bool]  # (delivery_id, event, payload) -> True if new
 
 
 def get_settings() -> Settings:
     return Settings()
 
 
-def get_conn() -> Conn:  # replaced by the app factory (ddra.app.main) with a per-request connection
+def get_store() -> Store:  # replaced by the app factory (ddra.app.main): opens a connection only when called
     raise NotImplementedError
 
 
@@ -50,7 +54,7 @@ async def read_capped(request: Request, limit: int) -> bytes:
 async def receive(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
-    conn: Annotated[Conn, Depends(get_conn)],
+    store: Annotated[Store, Depends(get_store)],
     nudge: Annotated[Callable[[], None], Depends(get_nudge)],
     x_github_event: Annotated[str, Header()],
     x_github_delivery: Annotated[str, Header()],
@@ -60,10 +64,13 @@ async def receive(
     secret = settings.webhook_secret.get_secret_value() if settings.webhook_secret else ""
     if not secret or not valid_signature(secret, body, x_hub_signature_256):
         raise HTTPException(401, "bad signature")
-    payload = json.loads(body)
-    new = await run_in_threadpool(
-        inbox.store, conn, delivery_id=x_github_delivery, event=x_github_event, payload=payload
-    )
+    try:
+        payload = json.loads(body)
+    except ValueError:  # also bad UTF-8 (UnicodeDecodeError is a ValueError)
+        raise HTTPException(400, "body is not JSON") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "body is not a JSON object")
+    new = await run_in_threadpool(store, x_github_delivery, x_github_event, payload)
     if new:
         nudge()
     return {"stored": new}

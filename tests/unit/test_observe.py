@@ -50,6 +50,15 @@ def test_ci_paginates_check_runs(fake: FakeGitHub) -> None:
     assert ci_status(gh, REPO, sha) == {"state": "failure", "failing": ["last"]}
 
 
+def test_ci_paginates_commit_statuses(fake: FakeGitHub) -> None:
+    gh, sha = GitHubClient(fake.client()), fake.repo().branches[BRANCH]
+    fake.repo().check_runs.clear()
+    for i in range(150):
+        fake.set_status(sha, f"ci/ok-{i}", "success")
+    fake.set_status(sha, "ci/last", "failure")
+    assert ci_status(gh, REPO, sha) == {"state": "failure", "failing": ["ci/last"]}
+
+
 def test_review_on_older_commit_not_counted(fake: FakeGitHub) -> None:
     gh = GitHubClient(fake.client())
     fake.set_role("alice", "write")

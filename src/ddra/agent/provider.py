@@ -4,6 +4,7 @@ Messages are kept as plain JSON-able dicts so a turn can be stored by a durable 
 (thinking blocks included, byte for byte).
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -22,6 +23,43 @@ def timeouts(messages: list[dict[str, Any]]) -> int:
         for m in messages
         if m.get("role") == "assistant" and m.get("content") == [{"type": "text", "text": TIMEOUT_TEXT}]
     )
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")  # in a Python str every surrogate is a lone one
+
+
+def valid_unicode(value: Any) -> Any:
+    """The value with every lone surrogate in its strings and keys replaced by U+FFFD (a new value; the input is
+    not changed). A request holding a lone surrogate cannot be encoded as UTF-8, so the next model call would fail."""
+    if isinstance(value, str):
+        return _SURROGATE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [valid_unicode(v) for v in value]
+    if isinstance(value, dict):
+        return {valid_unicode(k): valid_unicode(v) for k, v in value.items()}
+    return value
+
+
+def has_lone_surrogate(value: Any) -> bool:
+    """True if any string or key in the value holds a lone surrogate (such as "\\ud800")."""
+    if isinstance(value, str):
+        return _SURROGATE.search(value) is not None
+    if isinstance(value, list):
+        return any(has_lone_surrogate(v) for v in value)
+    if isinstance(value, dict):
+        return any(has_lone_surrogate(k) or has_lone_surrogate(v) for k, v in value.items())
+    return False
+
+
+def history_content(content: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An assistant turn's blocks as they go back into the conversation, with valid_unicode applied, so a lone
+    surrogate in a tool input does not break the next request. Pure, so a replay builds the same history. The tool
+    batch checks the raw input first and answers such a call with a tool error (tool_batch.py).
+
+    Thinking blocks are passed unchanged on purpose: the API checks their signature, and any edit breaks it. A
+    thinking block that held a lone surrogate would make the next request fail to encode, and the run would end
+    with an internal error, pushing nothing. The API's own thinking text is not expected to hold one."""
+    return [b if b.get("type") in ("thinking", "redacted_thinking") else valid_unicode(b) for b in content]
 
 
 @dataclass(frozen=True)

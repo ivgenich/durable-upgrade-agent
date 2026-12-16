@@ -6,7 +6,9 @@ name: nightly kill matrix
 # the recovery times (median, P95, n per kill point and overall) from kill-matrix-writes.times.jsonl, which the
 # kill tests write next to the writes log (tests/faults/recovery.py). Times on a shared runner against the fake.
 # Each run's summary is kept on the `nightly-results` branch (results/nightly/<date>-<run id>.json), pass or fail,
-# by a separate job: the test job stays read-only, and only the small publish job can write, to that branch only.
+# by a separate job: the test job stays read-only, and only the small publish job has write access. GitHub cannot
+# limit `contents: write` to one branch: that token could push to any branch the repository's rules allow. The job
+# keeps it narrow by what it runs: no checkout of main's code, one artifact file, one push to nightly-results.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -72,6 +74,8 @@ jobs:
   publish:
     # Keeps every night's summary, pass or fail, on the nightly-results branch. It never checks out or runs main's
     # test code with write access: it only downloads the summary artifact and commits that one JSON file.
+    # `contents: write` is repository-wide (GitHub has no per-branch token scope). main's branch protection (a
+    # required check) is what keeps this token from pushing to main; other branches are not protected that way.
     needs: kill-matrix
     if: always() && needs.kill-matrix.result != 'cancelled' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

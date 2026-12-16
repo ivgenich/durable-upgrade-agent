@@ -1,5 +1,7 @@
 # Architecture
 
+> Commit ids in this file are from before the history was rewritten; [COMMIT-MAP.md](COMMIT-MAP.md) gives the new ones.
+
 How the service works, in one page. Short version: one Python process takes GitHub webhooks, stores them in
 Postgres, and runs one durable workflow per pull request. Each workflow checks out the PR, lets a model fix the code
 inside throw-away Docker containers, checks the fix again without the model, asks a human to approve, then writes
