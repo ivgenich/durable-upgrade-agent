@@ -60,17 +60,14 @@ def test_paths_must_be_plain_and_absolute(path: str) -> None:
     with pytest.raises(ValueError, match="plain absolute path"):
         instrument.instrument(Runner("jest", ("jest",)), path)
     with pytest.raises(ValueError, match="plain absolute path"):
-        instrument.summary_argv("n", "k", "/ddra", path)
+        instrument.summary_argv("/ddra", path)
 
 
-def test_summary_argv() -> None:
-    assert instrument.summary_argv("abc", "0f" * 16) == (
-        "node",
-        "/ddra/summary.cjs",
-        "abc",
-        "0f" * 16,
-        REPORT,
-    )
+def test_summary_argv_has_no_secret() -> None:
+    assert instrument.summary_argv() == ("node", "/ddra/summary.cjs", REPORT)
+    assert instrument.summary_input("abc", "0f" * 16) == b"abc\n" + b"0f" * 16 + b"\n"
+    with pytest.raises(ValueError, match="one line"):
+        instrument.summary_input("a\nb", "k")
 
 
 def test_the_js_files_are_next_to_the_reporters() -> None:

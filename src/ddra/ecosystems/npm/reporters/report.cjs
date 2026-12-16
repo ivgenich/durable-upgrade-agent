@@ -56,6 +56,11 @@ function register(reporter) {
   else guard.taint("a second instance of our reporter was made");
 }
 
+// Called by the reporters on every runner event: the guard checks its watched entries then (guard.check).
+function observe() {
+  guard.check();
+}
+
 function write(runner, tests, reporter) {
   if (guard.state === "off") {
     const body = JSON.stringify({ format: "ddra-npm-report", version: 1, runner, tests });
@@ -69,5 +74,5 @@ function write(runner, tests, reporter) {
   finish(runner, tests);
 }
 
-module.exports = { register, relative, runnerMade, test, worst, write };
+module.exports = { observe, register, relative, runnerMade, test, worst, write };
 guard.watch("report", module.exports);

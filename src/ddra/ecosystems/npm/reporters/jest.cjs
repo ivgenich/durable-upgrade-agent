@@ -5,10 +5,10 @@
 // cannot be told apart, so they are folded into one entry with the worst state.
 const path = require("node:path");
 const guard = require("./guard.cjs");
-const { register, relative, runnerMade, test, worst, write } = require("./report.cjs");
+const { observe, register, relative, runnerMade, test, worst, write } = require("./report.cjs");
 
 const JEST_MODULES = ["/@jest/core/build/index.js", "/@jest/reporters/build/index.js",
-  "/@jest/test-result/build/index.js", "/jest-runner/build/index.js"];
+  "/@jest/test-result/build/index.js", "/jest-runner/build/index.js", "/emittery/index.js"];
 const STATES = { passed: "passed", failed: "failed", pending: "skipped", skipped: "skipped", todo: "skipped",
   disabled: "skipped" };
 
@@ -27,15 +27,27 @@ function declared(a, b) {
   return la.line - lb.line || la.column - lb.column;
 }
 
+// A file's test states must agree with jest's own counts for it (a second source, kept apart in the result).
+function checkCounts(result) {
+  const n = { passed: 0, failed: 0 };
+  for (const c of result.testResults || []) if (c.status in n) n[c.status] += 1;
+  if (result.numFailingTests !== n.failed || result.numPassingTests !== n.passed) {
+    guard.taint("jest's test counts for a file differ from its test states");
+  }
+}
+
 class DdraJestReporter {
   constructor() {
     this.tests = [];
+    this.failed = 0; // failing test states seen, to compare with jest's own count at run end
     register(this);
     // jest loaded these before it made its reporters; their exports and classes are watched from here on.
     guard.watchLoaded("jest", JEST_MODULES);
   }
 
   onTestResult(run, result) {
+    observe();
+    checkCounts(result);
     const proj = project(run && run.context && run.context.config);
     const file = result.testFilePath;
     const cases = [...(result.testResults || [])].sort(declared);
@@ -46,6 +58,7 @@ class DdraJestReporter {
     }
     const folded = new Map();
     for (const c of cases) {
+      if (c.status === "failed") this.failed += 1;
       const item = test(proj, file, [...(c.ancestorTitles || []), c.title], STATES[c.status] || "error");
       const at = c.location ? JSON.stringify([item.titles, c.location.line, c.location.column]) : null;
       const known = at && folded.get(at);
@@ -58,7 +71,11 @@ class DdraJestReporter {
     }
   }
 
-  onRunComplete() {
+  onRunComplete(contexts, results) {
+    observe();
+    if (results && typeof results.numFailedTests === "number" && results.numFailedTests !== this.failed) {
+      guard.taint("jest's failed-test count differs from the test states our reporter got");
+    }
     write("jest", this.tests, this);
   }
 

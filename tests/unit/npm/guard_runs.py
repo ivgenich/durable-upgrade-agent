@@ -25,6 +25,7 @@ class GuardRun:
     output: str
     raw: bytes | None  # the report file as the guard left it
     outcomes: dict[str, str] | None  # what the check would read: None is test_report_missing
+    results_from_workers: bool | None
 
 
 def run(work: Path, found: test_runner.Runner, key: str | None = None, settle: float = 0) -> GuardRun:
@@ -41,17 +42,18 @@ def run(work: Path, found: test_runner.Runner, key: str | None = None, settle: f
     time.sleep(settle)
     nonce = secrets.token_hex(8)
     summary = subprocess.run(
-        [shutil.which("node") or "node", *instrument.summary_argv(nonce, key, REPORTERS, str(report))[1:]],
+        [shutil.which("node") or "node", *instrument.summary_argv(REPORTERS, str(report))[1:]],
         cwd="/",
         env={},
+        input=instrument.summary_input(nonce, key),
         capture_output=True,
-        text=True,
         timeout=60,
         check=False,
     )
-    _, found_outcomes = npm_marker.split_output(f"{summary.stdout}{outcomes.END}{nonce}\n", nonce)
+    _, got = npm_marker.split_output(f"{summary.stdout.decode()}{outcomes.END}{nonce}\n", nonce)
     raw = report.read_bytes() if report.is_file() else None
-    return GuardRun(done.returncode, done.stdout + done.stderr, raw, found_outcomes)
+    workers = got.results_from_workers if got else None
+    return GuardRun(done.returncode, done.stdout + done.stderr, raw, got.outcomes if got else None, workers)
 
 
 def _with_key(argv: tuple[str, ...], work: Path, env: dict[str, str], key: str) -> subprocess.CompletedProcess[str]:

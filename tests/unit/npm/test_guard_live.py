@@ -116,11 +116,14 @@ def test_no_key_refuses_the_run(tmp_path: Path) -> None:
 
 def summarise(report: Path, key: str) -> dict[str, str] | None:
     nonce = secrets.token_hex(8)
-    argv = instrument.summary_argv(nonce, key, guard_runs.REPORTERS, str(report))
+    argv = instrument.summary_argv(guard_runs.REPORTERS, str(report))
     node = shutil.which("node") or "node"
-    done = subprocess.run([node, *argv[1:]], cwd="/", env={}, capture_output=True, text=True, timeout=30, check=True)
-    assert done.stdout.count("\n") == 1
-    return npm_marker.split_output(done.stdout + outcomes.END + nonce, nonce)[1]
+    stdin = instrument.summary_input(nonce, key)
+    done = subprocess.run([node, *argv[1:]], cwd="/", env={}, input=stdin, capture_output=True, timeout=30, check=True)
+    out = done.stdout.decode()
+    assert out.count("\n") == 1
+    found = npm_marker.split_output(out + outcomes.END + nonce, nonce)[1]
+    return found.outcomes if found else None
 
 
 @pytest.fixture
@@ -186,3 +189,16 @@ def test_force_exit_flags_still_get_a_signed_report(kind: str, script: str, tmp_
     work = reporter_runs.project(kind, tmp_path / "w", ALWAYS_DROP.get(kind, ()))
     result = guard_runs.run(work, reporter_runs.runner(kind, script))
     assert result.outcomes == EXPECTED[kind] | {RUNNER_KEY: INTACT}, result.output[-3000:]
+
+
+@pytest.mark.parametrize(
+    ("kind", "script", "workers"),
+    [("jest", None, True), ("jest", "jest -i", False), ("mocha", None, False), ("vitest", None, True),
+     ("node_test", None, True)],
+)  # fmt: skip
+def test_the_report_says_where_results_were_made(kind: str, script: str | None, workers: bool, tmp_path: Path) -> None:
+    needs(kind)
+    work = reporter_runs.project(kind, tmp_path / "w", ALWAYS_DROP.get(kind, ()))
+    result = guard_runs.run(work, reporter_runs.runner(kind, script))
+    assert result.outcomes is not None
+    assert result.results_from_workers is workers

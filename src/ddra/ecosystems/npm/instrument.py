@@ -11,7 +11,8 @@ this layer, and verification may not import ecosystems.)
 
 The key never goes through the environment (a test could read it from /proc/<pid>/environ): the caller opens a
 pipe or file holding it on descriptor KEY_FD. After the tests, the summariser (summary_argv, run with `env -i` and
-cwd `/`) checks the report's HMAC with the same key and prints the marker verification.npm_marker reads.
+cwd `/`, the nonce and key on its stdin from summary_input, never in argv) checks the report's HMAC with the same
+key and prints the marker verification.npm_marker reads.
 
 NODE_OPTIONS cannot come from the repo: step 1 takes only ENV_NAMES from `scripts.test`, and NODE_OPTIONS is not
 one of them (test_runner.py); instrument() checks that again. A runner behind nyc or c8 gets None (no per-test
@@ -65,11 +66,16 @@ def instrument(
     return Instrumented(reporter_argv.instrument(runner, reporter_dir), env)
 
 
-def summary_argv(
-    nonce: str, key: str, reporter_dir: str = reporter_argv.REPORTER_DIR, report_path: str = REPORT_PATH
-) -> tuple[str, ...]:
-    """`node <dir>/summary.cjs NONCE KEY REPORT`; the caller runs it with `env -i` and cwd `/`."""
-    return ("node", _path(reporter_dir, SUMMARY_FILE), nonce, key, _checked(report_path))
+def summary_argv(reporter_dir: str = reporter_argv.REPORTER_DIR, report_path: str = REPORT_PATH) -> tuple[str, ...]:
+    """`node <dir>/summary.cjs REPORT`; the caller runs it with `env -i`, cwd `/`, and summary_input on stdin."""
+    return ("node", _path(reporter_dir, SUMMARY_FILE), _checked(report_path))
+
+
+def summary_input(nonce: str, key: str) -> bytes:
+    """The summariser's stdin: the nonce and the key, one per line."""
+    if "\n" in nonce or "\n" in key:
+        raise ValueError("the nonce and the key are one line each")
+    return f"{nonce}\n{key}\n".encode()
 
 
 def _path(reporter_dir: str, name: str) -> str:

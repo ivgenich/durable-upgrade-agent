@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const load = createRequire(import.meta.url);
 const guard = load("./guard.cjs");
-const { register, runnerMade, test, write } = load("./report.cjs");
+const { observe, register, runnerMade, test, write } = load("./report.cjs");
 // "pending" at run end means the test never finished (an interrupted run): not a pass.
 const STATES = { passed: "passed", failed: "failed", skipped: "skipped" };
 
@@ -36,7 +36,12 @@ export default class DdraVitestReporter {
     register(this);
   }
 
+  onTestCaseResult() {
+    observe();
+  }
+
   onTestRunEnd(testModules) {
+    observe();
     const tests = [];
     for (const mod of testModules) {
       const proj = (mod.project && mod.project.name) || "";

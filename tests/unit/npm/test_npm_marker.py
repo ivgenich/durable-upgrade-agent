@@ -14,7 +14,9 @@ NONCE = "n0nce"
 ENTRY = {"kind": "test", "project": "", "file": "test/a.test.js", "titles": ["t"], "state": "passed"}
 
 
-def body(guard: object, tests: list[object] | None = None) -> bytes:
+def body(guard: object, tests: list[object] | None = None, workers: object = False) -> bytes:
+    if isinstance(guard, dict):
+        guard = guard | {"results_from_workers": workers}
     report = {"format": "ddra-npm-report", "version": 1, "runner": "mocha", "tests": tests or [ENTRY], "guard": guard}
     return json.dumps(report).encode()
 
@@ -27,20 +29,31 @@ def marker(payload: bytes | str, nonce: str = NONCE) -> str:
 def test_intact_report() -> None:
     rest, found = npm_marker.split_output(marker(body({"verdict": "intact", "changed": []})), NONCE)
     assert rest == "test output"
-    assert found == {"test/a.test.js::t": "passed", RUNNER_KEY: INTACT}
+    assert found == npm_marker.NpmReport({"test/a.test.js::t": "passed", RUNNER_KEY: INTACT}, False)
+
+
+def test_results_from_workers_is_kept() -> None:
+    found = npm_marker.from_body(body({"verdict": "intact", "changed": []}, workers=True))
+    assert found is not None
+    assert found.results_from_workers is True
+
+
+@pytest.mark.parametrize("workers", [None, "true", 1])
+def test_results_from_workers_must_be_a_bool(workers: object) -> None:
+    assert npm_marker.from_body(body({"verdict": "intact", "changed": []}, workers=workers)) is None
 
 
 def test_tampered_names_what_changed() -> None:
     found = npm_marker.from_body(body({"verdict": "tampered", "changed": ["fs.writeSync", "process.exit"]}))
     assert found is not None
-    assert found[RUNNER_KEY] == "tampered: fs.writeSync, process.exit"
+    assert found.outcomes[RUNNER_KEY] == "tampered: fs.writeSync, process.exit"
 
 
 def test_at_most_twenty_names() -> None:
     names = [f"x{i}" for i in range(30)]
     found = npm_marker.from_body(body({"verdict": "tampered", "changed": names}))
     assert found is not None
-    assert found[RUNNER_KEY] == "tampered: " + ", ".join(names[:20])
+    assert found.outcomes[RUNNER_KEY] == "tampered: " + ", ".join(names[:20])
 
 
 @pytest.mark.parametrize(

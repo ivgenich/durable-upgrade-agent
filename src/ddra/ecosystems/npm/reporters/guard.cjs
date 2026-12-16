@@ -35,32 +35,43 @@
 //   - every runner but node:test: our reporter must be made, and its run end called, from the runner's own code
 //     (callers.cjs: no repo frame on the stack, one frame of the runner's package), else tampered;
 //   - one reporter instance, one run end, called on that instance; anything more is tampered.
-// What it stops (live runs: tests/unit/npm/test_guard_live_forgeries.py and test_guard_live_setup.py; jest 30.5.2
-// in band, mocha 12.0.3, vitest 5.1.2, node 22.23.1):
+// The npm check is evidence only: `auto` is off for every ecosystem (docs/THREAT_MODEL.md, "The npm per-test check
+// is evidence only"). The guard makes honest results reliable and cheap forgeries visible; it is not a control.
+//
+// On every runner event our reporter gets, the guard checks its watched entries, and what it saw changed stays in
+// the verdict even if it is put back later. Our mocha reporter subscribes with EventEmitter's on/once saved
+// before any repo code, and compares each pass event with mocha's own test state; our jest reporter compares the
+// test states with jest's own per-file and total counts. The report also says whether the results were made in
+// worker or child processes (`results_from_workers`).
+//
+// What it stops (live runs: tests/unit/npm/test_guard_live_forgeries.py, test_guard_live_setup.py and
+// test_guard_live_restore.py; jest 30.5.2, mocha 12.0.3, vitest 5.1.2, node 22.23.1):
 //   - a test that calls process.exit(0), on the sandboxed or the real process: the report file stays empty;
 //   - an exit hook (on the real process, `require.constructor('return process')()`) or a later process that
 //     writes the report path: the summariser finds no valid HMAC;
 //   - process.exit, fs.writeSync, a method of our reporter, of mocha's Runner.prototype or of jest's exported
-//     classes, replaced or added and still there at run end, and a toJSON added to Object.prototype: tampered;
+//     classes, replaced or added at any event, even if put back before run end, and a toJSON added to
+//     Object.prototype: tampered;
+//   - flipping a failing test to passed on its way to our reporter while mocha's state or jest's counts still
+//     say failed: tampered;
 //   - a test file (mocha, at load), jest config, globalSetup or setupFilesAfterEnv, or vitest config or
-//     globalSetup that makes and drives our reporter, directly or through promise jobs: no report when it ends the
-//     process, tampered when the real run goes on; a second reporter made after the real one: tampered.
-// vitest and node:test run tests (and vitest's setupFiles) in other processes; a patch there never reaches the
-// main one.
-// What it does not stop:
-//   - tampering undone before run end, and patches of objects it does not watch: jest's ReporterDispatcher and
-//     TestScheduler are not exported by @jest/core, vitest's internals are ESM and not watched. Code that patches
-//     the runner to feed made-up results to our real reporter is only caught when a watched entry changed;
-//   - code that attacks the guard itself: reading the key from the process's memory (inspector, /proc/self/mem),
+//     globalSetup that makes and drives our reporter: no report when it ends the process, tampered otherwise.
+// Known bypasses (the report can be signed and intact while a test's real result was failed):
+//   - results made in worker or child processes are not checked: a test there can rewrite them (jest's
+//     process.send, vitest's worker RPC; tests/unit/npm/test_known_bypass_npm_workers.py). The report then says
+//     results_from_workers: true;
+//   - in the runner's own process: a patch put back before the next event our reporter gets, a rewrite that keeps
+//     mocha's state or jest's counts in step with the forged events, and patches of objects it does not watch
+//     (jest's ReporterDispatcher and TestScheduler are not exported by @jest/core; vitest's internals are ESM);
+//   - code that attacks the guard itself: reading the key from the process's memory (inspector, /proc/self/mem)
 //     or reaching run_anchor's records. Writing to the report descriptor or unlinking the report path only
 //     removes the report (fails closed);
 //   - vitest has no run anchor: config or globalSetup code that starts a whole second vitest run (startVitest)
-//     has the runner's own frames. mocha's config file (.mocharc.js) runs before the CLI makes its Mocha, so it
-//     could start a Mocha run the guard takes for the CLI's (config files are not the agent's to change);
+//     has the runner's own frames. mocha's config file (.mocharc.js) runs before the CLI makes its Mocha. Files a
+//     base config points at are not the agent's to change (config_refs.py), but the repo's own may do this;
 //   - the node:test child-to-parent stream is not checked.
 // Left out of WATCHED because honest runs change them: process.emit (jest in band), fs.closeSync (graceful-fs),
-// and symbol keys on Object.prototype (jest). Python has the same kind of limits (runner_guard.py). It is a
-// heuristic like the source gates; the human approving the diff is the control.
+// and symbol keys on Object.prototype (jest). Python has the same kind of limits (runner_guard.py).
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -119,6 +130,9 @@ const writeSync = fs.writeSync;
 const ftruncateSync = fs.ftruncateSync;
 const closeSync = fs.closeSync;
 const readSync = fs.readSync;
+const emitterOn = EventEmitter.prototype.on;
+const emitterOnce = EventEmitter.prototype.once;
+const ChildProcess = require("node:child_process").ChildProcess;
 const stderrWrite = (text) => {
   try {
     writeSync(2, text);
@@ -131,6 +145,8 @@ const OWN_DIR = __dirname.split(path.sep).join("/") + "/";
 let state = "off"; // off: not under the guard (step-3 mode) | main | passive | refused
 let claimed = false;
 let guardKind = "";
+const seenChanged = new Set(); // watched entries seen changed at any event, kept even if put back later
+let otherProcesses = false; // the main process started a child process or a worker thread
 const watched = []; // [label, object, key, descriptor or undefined]
 const closedKeys = []; // [label, object, keys at start]
 const notes = [];
@@ -163,6 +179,26 @@ function changed() {
     for (const key of ownKeys(obj)) if (typeof key === "string" && !keys.has(key)) out.push(`${label}.${key} (added)`);
   }
   return out;
+}
+
+// Called by our reporters on every runner event: what is changed now stays in the verdict, even if it is put back
+// before run end.
+function check() {
+  if (state !== "main") return;
+  for (const label of changed()) seenChanged.add(label);
+}
+
+// Results come from other processes when the runner always uses them (vitest's pool, node:test's children) or the
+// main process started a child process or a worker thread (jest's and mocha --parallel's workers).
+function watchProcesses() {
+  const spawn = ChildProcess.prototype.spawn;
+  ChildProcess.prototype.spawn = function (...args) {
+    otherProcesses = true;
+    return apply(spawn, this, args);
+  };
+  apply(emitterOn, process, ["worker", () => {
+    otherProcesses = true;
+  }]);
 }
 
 function taint(reason) {
@@ -264,8 +300,9 @@ function setUp(kind, reportPath, keyFd) {
   for (const [label, obj] of CLOSED) closedKeys.push([label, obj, new Set(ownKeys(obj))]);
 
   function write() {
-    const found = [...changed(), ...notes];
-    const guard = { verdict: found.length === 0 ? "intact" : "tampered", changed: found };
+    const found = [...new Set([...seenChanged, ...changed(), ...notes])];
+    const workers = kind === "vitest" || kind === "node_test" || otherProcesses;
+    const guard = { verdict: found.length === 0 ? "intact" : "tampered", changed: found, results_from_workers: workers };
     apply(ftruncateSync, fs, [reportFd, 0]);
     if (!mac.intact()) return; // the HMAC could be steered: leave no report (fails closed)
     const body = stringify({ format: "ddra-npm-report", version: 1, runner, tests, guard });
@@ -317,6 +354,7 @@ function start() {
   }
   state = "main";
   guardKind = kind;
+  watchProcesses();
   try {
     finishFn = setUp(kind, reportPath, keyFd);
   } catch (error) {
@@ -380,6 +418,11 @@ module.exports = {
   watchLoaded,
   // Whether the current call comes from the runner's own code (callers.cjs); always true outside the main process.
   fromRunner: () => state !== "main" || callers.fromRunner(guardKind, OWN_DIR),
+  check,
+  // Subscribe with EventEmitter's own on/once as they were before any repo code, so a patched `on` cannot drop
+  // or wrap our listener.
+  listen: (emitter, event, fn) => apply(emitterOn, emitter, [event, fn]),
+  listenOnce: (emitter, event, fn) => apply(emitterOnce, emitter, [event, fn]),
 };
 
 start();

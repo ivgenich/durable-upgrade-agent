@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ddra.core import path_policy
-from ddra.ecosystems.npm import test_runner
+from ddra.ecosystems.npm import config_refs, test_runner
 from ddra.ecosystems.python import layout as py_layout
 from ddra.ecosystems.python import paths as py_paths
 from ddra.ecosystems.python import repo_config
@@ -103,6 +103,8 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     """The write allowlist of a tree: the ecosystem's, plus the config file and the test command's own files
     when .github/ddra.toml decided the layout (the agent must not change what "the tests" are)."""
     base = write_refusal(ecosystem_of(found))
+    if found is None:  # npm: the files the base runner configs point at (ecosystems/npm/config_refs)
+        return _npm_refusal(base, config_refs.protected(read))
     if not (isinstance(found, py_layout.Layout) and found.configured):
         return base
     data = read(repo_config.CONFIG_PATH)
@@ -114,6 +116,15 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     def refusal(rel: str) -> str | None:
         if rel in pinned:
             return f"{rel} is protected: {repo_config.CONFIG_PATH} names it as part of how the tests run"
+        return base(rel)
+
+    return refusal
+
+
+def _npm_refusal(base: Callable[[str], str | None], pinned: frozenset[str]) -> Callable[[str], str | None]:
+    def refusal(rel: str) -> str | None:
+        if rel in pinned:
+            return f"{rel} is protected: a test-runner config on the base branch runs it at config or test time"
         return base(rel)
 
     return refusal

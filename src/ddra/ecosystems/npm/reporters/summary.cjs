@@ -1,11 +1,12 @@
 "use strict";
-// The npm summariser: `env -i node <dir>/summary.cjs NONCE KEY [REPORT]`, run by the check script with cwd `/`
-// after the tests and after it killed their leftovers. Only node's built-in modules are loaded (`node:` names).
+// The npm summariser: `env -i node <dir>/summary.cjs [REPORT]`, run by the check script with cwd `/` after the
+// tests and after it killed their leftovers. It reads two lines on stdin, the run's NONCE and KEY, so neither is
+// ever in a command line. Only node's built-in modules are loaded (`node:` names).
 //
 // It reads the guarded report (guard.cjs) at REPORT (default /tmp/ddra-report/npm.json): a regular file only,
 // opened without following a link and without waiting on a FIFO, at most MAX_BYTES. It checks the HMAC with KEY
 // (the hex key the check script gave the guard), then the outline: format, version, runner, a tests list, and the
-// guard's verdict. It prints one line to stdout:
+// guard's verdict and whether the results came from worker or child processes. It prints one line to stdout:
 //   DDRA-NPM-OUTCOMES:<NONCE>:<base64 of the zlib-compressed body>   (a report that passed every check)
 //   DDRA-NPM-OUTCOMES:<NONCE>:none                                    (anything else)
 // verification.npm_marker reads that line (each test entry is checked there, by npm_report.parse).
@@ -68,11 +69,23 @@ function checked(data, keyHex) {
   if (!guard || !VERDICTS.has(guard.verdict) || !Array.isArray(guard.changed)) return null;
   if (!guard.changed.every((c) => typeof c === "string")) return null;
   if ((guard.verdict === "intact") !== (guard.changed.length === 0)) return null;
+  if (typeof guard.results_from_workers !== "boolean") return null;
   return body;
 }
 
+function readStdin() {
+  try {
+    return fs.readFileSync(0, "latin1").slice(0, 1000).split("\n");
+  } catch {
+    return [];
+  }
+}
+
 function main(argv) {
-  const [nonce = "", keyHex = "", file = DEFAULT_REPORT] = argv;
+  const [file = DEFAULT_REPORT] = argv;
+  const [rawNonce = "", rawKey = ""] = readStdin();
+  const nonce = /^[0-9A-Za-z_-]{1,128}$/.test(rawNonce.trim()) ? rawNonce.trim() : "";
+  const keyHex = rawKey.trim();
   let line = "none";
   try {
     const data = regular(file);

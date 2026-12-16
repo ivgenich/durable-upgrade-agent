@@ -10,7 +10,7 @@
 // skipped), so a target under a broken hook cannot vanish unseen. With --parallel the hook's suite is not known in
 // this process, so a failing hook leaves no report at all, and the check fails closed.
 const guard = require("./guard.cjs");
-const { register, runnerMade, test, worst, write } = require("./report.cjs");
+const { observe, register, runnerMade, test, worst, write } = require("./report.cjs");
 // mocha's classes, watched from when mocha loads this file (before it loads any test file).
 const WATCHED = ["Runner", "Runnable", "Test", "Hook", "Suite", "Mocha", "Context"];
 
@@ -47,6 +47,16 @@ function make(runnable, state) {
   return runnerMade("", file(runnable), titles(runnable), "collect_error");
 }
 
+// A test whose pass event came while mocha itself marked it failed: the events were changed on the way.
+function checkStates(order) {
+  for (const [runnable, item] of order) {
+    if (runnable.type === "test" && item.state === "passed" && runnable.state === "failed") {
+      guard.taint("a test reported as passed has mocha's own state failed");
+      return;
+    }
+  }
+}
+
 function* walk(suite) {
   for (const t of suite.tests || []) yield t;
   for (const s of suite.suites || []) yield* walk(s);
@@ -62,6 +72,7 @@ class DdraMochaReporter {
     const stopped = new Set(); // tests under a failed hook's suite
     let blind = false;
     const add = (runnable, state) => {
+      observe();
       const item = make(runnable, state);
       const known = seen.get(key(runnable));
       if (known) {
@@ -71,17 +82,19 @@ class DdraMochaReporter {
       seen.set(key(runnable), item);
       order.push([runnable, item]);
     };
-    runner.on("pass", (t) => add(t, "passed"));
-    runner.on("fail", (t) => {
+    guard.listen(runner, "pass", (t) => add(t, "passed"));
+    guard.listen(runner, "fail", (t) => {
       add(t, "failed");
       if (t.type !== "hook") return;
       const suite = t.parent;
       if (!suite || !Array.isArray(suite.tests)) blind = true;
       else for (const s of walk(suite)) stopped.add(s);
     });
-    runner.on("pending", (t) => add(t, "skipped"));
-    runner.once("end", () => {
+    guard.listen(runner, "pending", (t) => add(t, "skipped"));
+    guard.listenOnce(runner, "end", () => {
+      observe();
       if (blind) return;
+      checkStates(order);
       const tests = [];
       const listed = new Set();
       for (const t of walk(runner.suite || {})) {
