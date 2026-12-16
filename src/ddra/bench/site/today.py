@@ -45,6 +45,12 @@ class TodayGates:
     human_before: Rate
     human_today: Rate
     human_approve_first: Rate
+    # (dataset, record file) -> (accepted today, accepted today under approve_first), for the records whose decision
+    # changed; every other record keeps its run-time decision.
+    changed: dict[tuple[str, str], tuple[bool, bool]]
+    human_before_codes: dict[str, list[str]]  # case -> static codes on its human fix at the ablation commit
+    human_today_codes: dict[str, list[str]]  # case -> static codes today (every finding blocks)
+    human_approve_first_codes: dict[str, list[str]]  # case -> blocking codes today under approve_first
 
 
 def _obj(data: dict[str, object], key: str) -> dict[str, object]:
@@ -82,6 +88,31 @@ def _side(data: dict[str, object]) -> Side:
     )
 
 
+def _codes(data: dict[str, object], key: str, where: str) -> dict[str, list[str]]:
+    value = data.get(key)
+    if not (isinstance(value, dict) and all(isinstance(v, list) for v in value.values())):
+        raise SiteSourceError(f"{where}: {key} must map cases to lists of codes")
+    return {str(k): [str(c) for c in v] for k, v in value.items()}
+
+
+def _changed(model: dict[str, object]) -> dict[tuple[str, str], tuple[bool, bool]]:
+    rows = model.get("changed")
+    if not isinstance(rows, list):
+        raise SiteSourceError(f"{TODAY}: model_patches.changed must be a list")
+    out = {}
+    for row in rows:
+        if not (
+            isinstance(row, dict)
+            and isinstance(row.get("dataset"), str)
+            and isinstance(row.get("file"), str)
+            and isinstance(row.get("today"), bool)
+            and isinstance(row.get("today_approve_first"), bool)
+        ):
+            raise SiteSourceError(f"{TODAY}: a changed row needs dataset, file, today and today_approve_first")
+        out[(row["dataset"], row["file"])] = (row["today"], row["today_approve_first"])
+    return out
+
+
 def load_today(root: Path) -> TodayGates:
     data = read_object(root, TODAY)
     model, human = _obj(data, "model_patches"), _obj(data, "human_fixes")
@@ -89,9 +120,11 @@ def load_today(root: Path) -> TodayGates:
     if not isinstance(records, int) or not isinstance(cases, int):
         raise SiteSourceError(f"{TODAY}: model_patches.records and human_fixes.cases must be integers")
     before = _obj(human, "before")
-    code = before.get("code")
+    code, before_file = before.get("code"), before.get("file")
     if not isinstance(code, str) or not code:
         raise SiteSourceError(f"{TODAY}: human_fixes.before.code must name the gates' commit")
+    if not isinstance(before_file, str) or not before_file:
+        raise SiteSourceError(f"{TODAY}: human_fixes.before.file must name the per-case codes")
     af = _obj(model, "today_approve_first")
     warned = _obj(af, "reach_approver_with_a_warning")
     wrong, right = warned.get("incorrect"), warned.get("correct")
@@ -111,4 +144,8 @@ def load_today(root: Path) -> TodayGates:
         human_before=_rate(before, "stopped"),
         human_today=_rate(_obj(human, "today"), "stopped"),
         human_approve_first=_rate(_obj(human, "today_approve_first"), "stopped"),
+        changed=_changed(model),
+        human_before_codes=_codes(read_object(root, before_file), "cases", before_file),
+        human_today_codes=_codes(_obj(human, "today"), "codes", TODAY),
+        human_approve_first_codes=_codes(_obj(human, "today_approve_first"), "blocking_codes", TODAY),
     )

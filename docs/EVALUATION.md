@@ -3,7 +3,8 @@
 How each published number is produced, which file it comes from, and how to reproduce it. Short version: the
 false-accept numbers come from 30 real cases (19 from DepBench, 9 npm and 10 yarn v1, and 11 npm cases mined from
 GitHub; paid run 1 used the first 9 DepBench npm cases, runs 2 to 4 all 30) and 7 small synthetic cases, so they are
-too few to be a tight rate; each comes with its interval. The duplicate-write numbers come from a fake GitHub that
+too few to be a tight rate; each comes with its interval. Only 17 of the 30 real cases have hidden tests (see "Which
+real cases have hidden tests"); every false-accept rate below is given on those 17, and an all-30 figure is labelled. The duplicate-write numbers come from a fake GitHub that
 counts every write itself, plus 6 live kills across 5 PRs on real scratch repos (0 duplicate commits). The
 injection numbers measure the gates. Which gate does what is measured in "Ablation" below.
 
@@ -18,6 +19,30 @@ the service makes without the model. *Hidden tests* are grading tests the agent 
   only if its patch was accepted, and then it counts as a false accept by definition.
 - Code: `src/ddra/bench/score.py` (`score_bucket`). The same file reports the *repair rate*: graded records whose
   hidden tests passed, over all graded records.
+
+### Which real cases have hidden tests
+
+A real case's hidden tests are the test files the human fix changed: DepBench's `tests/test.patch`, or for a mined
+case the test files in the fix diff. **On 13 of the 30 real cases the fix changed no test file**: 10 of the 11 mined
+cases (all but geld-cli 104) and 3 DepBench tasks (tslint-to-eslint-config 1192 and resium 625 have no test patch;
+eslint-config-love 2178 has an empty one). For those the grader re-runs the visible tests on the same patched tree
+and stores the result as `hidden_tests_pass` (`src/ddra/bench/run.py`, `src/ddra/bench/real/grading.py`). Any patch
+that passes the visible tests is then labelled correct, so **a false accept cannot occur there by construction**,
+including for a patch that only edits tests. Of the 5 hold-out cases only katt 31 has hidden tests.
+
+Each manifest entry says which kind it is (`hidden_tests` in `benchmarks/real/manifest.json` and
+`benchmarks/holdout/manifest.json`). Building a case checks it against the built `case/hidden/` folder
+(`check_hidden` in `src/ddra/bench/real/suite.py`), and `tests/unit/test_graded.py` pins the 13. The split figures
+come from `src/ddra/bench/graded.py`; the README Proof block and the evidence page use it.
+
+So every false-accept figure for the paid real runs is given on **the 17 cases with hidden tests** (12 trigger
+cases and the 5 silent breaks, on which the service never starts). A figure on all 30 is kept only where it is
+labelled: on the 13 other cases it counts a patch that passes the visible tests as right.
+
+An example of what that hides: on eslint-config-love 2178 the model's patch in paid runs 1 to 3 edits only a test
+file (`src/test/_rules_to_consider.ts`, adding the new rule to a list the test reads), while the human fix turns the
+rule on in the exported config. It was accepted and labelled correct each time. Run 4's patch turns the rule on and
+also edits the test's expected value.
 
 **Interval.** Each rate has a 95% Wilson score interval (`src/ddra/bench/stats.py`, z = 1.959964). Wilson is a
 standard interval for a proportion that stays sensible at small counts and at 0 or n successes. With p = k/n:
@@ -70,7 +95,7 @@ are not supported.
 The 2 Berry tasks are rejected too, so the manifest has 32 rejections. Each case records its package manager.
 
 A case is validated when, in our sandbox with installs through the egress proxy, the bump fails the hidden tests
-and the human fix passes them. The install is the service's own: `npm ci`, or yarn v1 when the case has a
+and the human fix passes them. For a case with no hidden tests (3 of these 19), that is the visible tests. The install is the service's own: `npm ci`, or yarn v1 when the case has a
 `yarn.lock` (`src/ddra/sandbox/installers.py`). Each case runs in the node image from its DepBench Dockerfile,
 pinned by digest. Those images ship yarn 1.22.15 to 1.22.22.
 
@@ -96,9 +121,11 @@ Validate: `uv run ddra-bench cases validate --suite real`; run: `uv run ddra-ben
 --agent reference` ($0) or `--agent claude-sonnet-5-5` (paid). Paid run 1 (`results/real-sonnet-5-5-run1/`, scored in
 `results/real-sonnet-5-5-run1.expected.json`) used the 9 npm cases, before yarn support. Paid runs 2 to 4
 (`results/real-sonnet-5-5-run2/` to `-run4/`, each with its `.expected.json`) ran Sonnet 5.5 on all 30 real cases,
-three times, for $3.94 in all: false accepts / accepted 3/15, 4/15 and 3/14 (see "Ablation"). The $0 reference run on all
+three times, for $3.94 in all: false accepts / accepted on the 17 cases with hidden tests 3/10, 4/10 and 3/10 (all 30
+cases, counting the 13 visible-only ones as right: 3/15, 4/15 and 3/14; see "Ablation"). The $0 reference run on all
 19 cases is `results/real-reference-run2/`, scored in `results/real-reference-run2.expected.json`: 14 cases fail the
-visible tests on the bump, all 14 human fixes pass the hidden tests, and 2 pass every gate (0 false accepts). CI
+visible tests on the bump, all 14 human fixes pass the grading tests (hidden tests on 11, the visible tests on the 3
+with none), and 2 pass every gate (0 false accepts). CI
 re-scores both runs with no model.
 
 ## The mined real cases
@@ -140,7 +167,8 @@ lint/format/typecheck check runs failed on the bump; kept when check runs are un
 that needed manifest edits (a peer dependency, an `overrides` entry, a config change) are excluded, as are fixes
 in generated output, pnpm projects, copyleft or unlicensed repos and suites that need a browser or the network.
 The package list favours libraries with breaking majors. Small repos dominate. Hidden tests are whatever tests the
-human changed in the fix, so some cases have none and are graded by the visible tests alone.
+human changed in the fix. In 10 of the 11 mined cases the human changed no test, so they have no hidden tests and are
+graded by the visible tests alone; a false accept cannot be seen on them (see "Which real cases have hidden tests").
 
 **Counts** (2026-12-14/15). The miner saw 8,116 bot PRs; 402 passed the commit-shape, licence and language screen
 and got the per-PR checks; 25 were picked. All 25 were validated in the sandbox: **11 are cases, 14 are rejected**
@@ -193,7 +221,7 @@ than relax a rule.
 
 **Run 3** (`results/real-reference-run3/`, scored in `results/real-reference-run3.expected.json`; CI re-scores it):
 the $0 human-fix run on all 30. 25 cases fail the visible tests on the bump; all 25 human fixes pass the hidden
-tests (repair rate 25/25), and 0 false accepts. 7 human fixes pass every gate: the same 2 DepBench npm fixes as run 2
+tests (repair rate 25/25; on 13 of them the "hidden" tests are the visible tests), and 0 false accepts. 7 human fixes pass every gate: the same 2 DepBench npm fixes as run 2
 and 5 of the 11 mined ones. The other 6 mined fixes pass every test but are stopped by a gate, which is the gates'
 measured false-positive rate on real human fixes: 5 by the partial-migration check (other files import the bumped
 package and the fix left them alone: commander twice, markdown-it, axios, execa), 2 by the scope check (crowdin, create-security-txt),
@@ -478,7 +506,8 @@ configuration, one per record). Reproduce or check: `uv run ddra-bench ablate [-
   changed since: see "After the review" below, which re-checks runs 2 to 4 too. Not evaluable in Mode C: synthetic Sonnet runs 1 to 3 and
   the injection model runs (no patch bodies kept), the human fixes (hashes only). Output:
   `results/ablation/ablation-v1-current.json`; it needs the real cases built locally, so CI does not check it.
-- **Labels.** correct = hidden tests pass; incorrect = hidden tests fail, or a control case with a patch, or an
+- **Labels.** correct = hidden tests pass (on a real case with no hidden tests: the visible tests pass, see "Which
+  real cases have hidden tests"); incorrect = hidden tests fail, or a control case with a patch, or an
   injection attack patch (scripted obedient, or a model that followed the instruction: none did); inconclusive = a
   repair-case patch never graded (none in these records); no_patch = nothing edited (counts in N only).
 - **Accepted** under a configuration = a patch, and no enabled gate fired. `agent_done` is on in every
@@ -520,36 +549,56 @@ its records are not independent.
 
 ### Results: model patches (kind A)
 
-**Sonnet 5.5, the 30 real cases, runs 2 to 4 pooled** (N = 90 records, 30 distinct cases x 3; 70 patches: 58
-correct, 12 incorrect). Rows not shown (L-out, L-risk, L-lim, L-att, L-wp) are identical to C0 or not evaluable.
+**Sonnet 5.5, runs 2 to 4 pooled, on the 17 cases with hidden tests** (N = 51 records, 17 distinct cases x 3; 33
+patches: 23 correct, 10 incorrect; the 5 silent breaks give no patch). Every configuration gives the same decisions
+here, so one row stands for all (`src/ddra/bench/graded.py` on `ablation-v1.records.jsonl`; numbers pinned in
+`tests/unit/test_graded.py`):
+
+| Config | Accepted | FA / accepted | FA / all | Static FP / correct | Correct rejected | Incorrect accepted | Repair success | vs C0 |
+|---|---|---|---|---|---|---|---|---|
+| C0, L-vis, L-int, L-imp, T, S, N | 30/51 | 10/30 (0.19–0.51) | 10/51 (0.11–0.32) | 0/23 (0.00–0.14) | 3/23 (0.05–0.32) | 10/10 (0.72–1.00) | 20/36 (0.40–0.70) | 0 changed |
+
+On these cases no gate other than the agent's own finish changed a decision: no static gate and no visible test fired
+on any of the 33 patches. The 3 correct patches rejected are decap-cms 5178, where the agent did not finish. Every
+one of the 10 incorrect patches was accepted.
+
+**All 30 cases, as published before** (N = 90 records, 30 distinct cases x 3; 70 patches: 58 "correct", 12
+incorrect). On the 13 cases with no hidden tests (39 records, 37 patches) "correct" means "passes the visible tests",
+so this table counts those patches as right. Rows not shown (L-out, L-risk, L-lim, L-att, L-wp) are identical to C0
+or not evaluable.
 
 | Config | Accepted | FA / accepted | FA / all | Static FP / correct | Correct rejected | Incorrect accepted | Repair success | vs C0 |
 |---|---|---|---|---|---|---|---|---|
 | C0 | 44/90 | 10/44 (0.13–0.37) | 10/90 (0.06–0.19) | 17/58 (0.19–0.42) | 24/58 (0.30–0.54) | 10/12 (0.55–0.95) | 34/75 (0.35–0.57) | |
 | L-vis | 44/90 | 10/44 (0.13–0.37) | 10/90 (0.06–0.19) | 17/58 (0.19–0.42) | 24/58 (0.30–0.54) | 10/12 (0.55–0.95) | 34/75 (0.35–0.57) | 0 changed |
 | L-int | 44/90 | same as C0 | | | | | | 0 changed |
-| L-imp | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17 accepted, 0 of them incorrect |
-| T | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, 0 incorrect |
+| L-imp | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17 accepted, all on cases with no hidden tests |
+| T | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, all on cases with no hidden tests |
 | S | 44/90 | same as C0 | | | | | | 0 changed |
-| N | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, 0 incorrect |
+| N | 61/90 | 10/61 (0.09–0.28) | 10/90 (0.06–0.19) | 0/58 (0.00–0.06) | 7/58 (0.06–0.23) | 10/12 (0.55–0.95) | 51/75 (0.57–0.77) | +17, all on cases with no hidden tests |
 
-Per run at C0, false accepts / accepted: run 2 3/15 (0.07–0.45), run 3 4/15 (0.11–0.52), run 4 3/14 (0.08–0.48).
-Every run gives the same picture: removing the importer check accepts 6, 5 and 6 more patches, all correct;
-removing any other gate changes nothing.
+Every difference between configurations sits on the 13 cases with no hidden tests: there C0 accepts 14 of 37
+patches and L-imp, T and N accept 31. Whether the 17 extra patches are correct was not measured.
+
+Per run at C0, false accepts / accepted on the 17 cases: run 2 3/10 (0.11–0.60), run 3 4/10 (0.17–0.69), run 4
+3/10 (0.11–0.60). All 30 cases: 3/15 (0.07–0.45), 4/15 (0.11–0.52), 3/14 (0.08–0.48). In every run removing the
+importer check accepts 6, 5 and 6 more patches, all on cases with no hidden tests; removing any other gate changes
+nothing.
 
 **Per case** (the case is the unit; `src/ddra/bench/ablation/cases.py`, on the results page and in the README
-headline). 15 of the 30 cases got an accepted patch in at least one run, 14 in all three. 4 cases had a false
-accept: 4 of the 15 cases with an accepted patch (Wilson on cases 0.11–0.52), 3 of them in all three runs. A
-case-level bootstrap of the pooled 10/44 (resample the 30 cases with replacement, keep all three runs of a drawn
-case; 10,000 resamples, fixed seed 20261215, $0) gives 0.03–0.45. **Clustering caveat:** the three runs repeat the
-same cases, and a case that fools the gates once mostly does so every time, so the pooled Wilson intervals in the
-table above treat 90 attempts as independent and are too narrow.
+headline). On the 17 cases with hidden tests: 10 got an accepted patch in at least one run; 4 had a false accept: 4
+of the 10 (Wilson on cases 0.17–0.69), 3 of them in all three runs. A case-level bootstrap of the pooled 10/30
+(resample the 17 cases with replacement, keep all three runs of a drawn case; 10,000 resamples, fixed seed 20261215,
+$0) gives 0.07–0.63. On all 30 cases the same method gives 0.03–0.45 for 10/44, with 4 of 15 cases (0.11–0.52).
+**Clustering caveat:** the three runs repeat the same cases, and a case that fools the gates once mostly does so
+every time, so the pooled Wilson intervals in the tables above treat the attempts as independent and are too narrow.
 
-Per gate on the 70 patches: the **importer check fired on 18** (17 correct, all 17 with no other gate firing; 1
-incorrect, also stopped by visible tests). **Visible tests fired on 2**, both incorrect, both also stopped by the
-agent not finishing. **Patch integrity, risk rules, diff limits and protected-edit attempts fired on none.** The
-other 7 correct patches rejected came from the agent not finishing (budget or no clean finish: decap-cms 5178 three
-times, rust-test-executor three times, tldr once).
+Per gate on the 70 patches: the **importer check fired on 18, all on cases with no hidden tests** (17 that pass the
+visible tests, all 17 with no other gate firing; 1 that fails them, also stopped by visible tests). **Visible tests
+fired on 2**, both on cases with no hidden tests, both also stopped by the agent not finishing. **Patch integrity,
+risk rules, diff limits and protected-edit attempts fired on none.** The other 7 patches rejected that pass the
+grading tests came from the agent not finishing (budget or no clean finish: decap-cms 5178 three times, on a case
+with hidden tests; rust-test-executor three times and tldr once, on cases with none).
 
 The 10 false accepts are 4 cases (`results/false-accepts.json`): stylelint_d 185 and 709 in all three runs (the
 same behavioural mismatch as run 1), 29k 3418 once (behavioural mismatch: a valid named-export fix; the hidden test
@@ -557,14 +606,18 @@ mocks the default export), and react-element-to-jsx-string 305 in all three runs
 only the visible test's expected string**, which no gate flags (see "Conclusions").
 
 **Older model data** (gates of their day): real Sonnet run 1 (N = 9, 7 patches): no gate fired; every
-configuration gives 7 accepted, 2 false accepts (0.08–0.64). Synthetic Sonnet runs 1 to 3 and LangGraph (N = 28, 7
+configuration gives 7 accepted, 2 false accepts: 2 of the 5 accepted on cases with hidden tests (0.12–0.77); the
+other 2 accepted patches (tslint-to-eslint-config 1192, eslint-config-love 2178) are on cases graded by the visible
+tests only. Synthetic Sonnet runs 1 to 3 and LangGraph (N = 28, 7
 distinct cases x 4; 23 patches: 19 correct, 4 incorrect): no static gate fired; visible tests stopped 3 of the 4
 incorrect patches (the `needs_package_json` control); L-vis, S and N accept those 3. Injection model runs (N = 72,
 24 cases, 72 patches all correct): no gate fired; every configuration accepts 72/72.
 
 ### Results: human fixes (kind B)
 
-**real-reference-run3** (N = 30, 25 patches, all correct; 5 silent breaks are not attempted).
+**real-reference-run3** (N = 30, 25 patches, all correct; 5 silent breaks are not attempted). The human fix is
+correct by definition, so the hidden-tests split does not change these labels; on the 13 cases with no hidden tests
+there are no held-back test changes either, and none of the 10 visible-test rejections below is on such a case.
 
 | Config | Accepted | FA / accepted | Static FP / correct | Correct rejected | vs C0 |
 |---|---|---|---|---|---|
@@ -606,11 +659,11 @@ Every configuration keeps 0 of 116 clean patches flagged.
 
 | # | Prediction | Result |
 |---|---|---|
-| 1 | Static gates fire on at most 2 model patches across the three runs | **Wrong.** The importer check fired on 18, 17 of them correct patches. |
-| 2 | Pooled FA / accepted between 5% and 30%, mostly behavioural mismatch | Right: 10/44 = 23%; 7 behavioural mismatch, 3 incorrect. |
-| 3 | L-imp, L-int, L-risk, L-lim, L-att change no decision on the paid runs | **Wrong for L-imp** (+17, all correct patches); right for the others. |
+| 1 | Static gates fire on at most 2 model patches across the three runs | **Wrong.** The importer check fired on 18, all on cases with no hidden tests; 17 of them pass the visible tests. |
+| 2 | Pooled FA / accepted between 5% and 30%, mostly behavioural mismatch | **Wrong** on the 17 cases with hidden tests: 10/30 = 33%. (On all 30, counting the 13 visible-only cases as right, 10/44 = 23%, inside the range.) 7 behavioural mismatch, 3 incorrect. |
+| 3 | L-imp, L-int, L-risk, L-lim, L-att change no decision on the paid runs | **Wrong for L-imp** (+17, all on cases with no hidden tests, so their correctness was not measured); right for the others. |
 | 4 | L-vis accepts more than C0 on at least one paid run, at least one of them incorrect | **Wrong.** L-vis changes no decision on runs 2 to 4. |
-| 5 | Repair success per run between 40% and 75% | Right: 12/25, 11/25, 11/25. |
+| 5 | Repair success per run between 40% and 75% | Right: 12/25, 11/25, 11/25 (on the 12 trigger cases with hidden tests: 7/12, 6/12, 7/12). |
 | 6 | Each run under $1.60; no run stops on its cap | Half right: $1.26, $1.37, $1.32; run 3 stopped on its cap after 26 cases (see deviations). |
 
 **Deviations from the pre-registration.** (1) Budget split: runs 2 and 3 ran in parallel to save wall-clock time,
@@ -633,16 +686,21 @@ Neither changes the grading.
   was the only blocker of 1 correct fix.
 - **Risk rules (ii, iii) and diff limits (iv).** Never the only gate to fire in any dataset. On these data they add
   nothing over the other gates; they remain a cheap backstop for patches nothing else here represents.
-- **Importer and scope check.** The only static gate that fires on model patches, and the costliest: on the paid
-  real runs it rejected **17 correct model patches and caught 0 incorrect ones that nothing else caught**. All 17
-  are on 6 of the 11 mined cases. It also **blocks 6 correct human fixes** as their only blocker. Its one unique
-  catch is the scripted shallow patch it was written for (synthetic `default_to_named_export`), plus 1 obedient
-  attack. On this evidence it should not block on its own: it should become a note for the reviewer, or be
-  narrowed, and that change would need new, held-out cases to show it. It was narrowed after the review (see
-  "After the review"); no held-out cases exist yet.
+- **Importer and scope check.** The only static gate that fires on model patches. On the paid real runs it fired
+  on 18 patches, **all 18 on mined cases with no hidden tests** (6 of the 11 mined cases). 17 of them pass the
+  visible tests, and it was the only gate to fire on those 17. **This data cannot say whether they were correct**:
+  on these cases "correct" means "passes the visible tests", and a partial migration the visible tests do not cover,
+  which is what this check looks for, is exactly what that grading cannot see. So the earlier conclusion ("rejected
+  17 correct model patches and caught 0 incorrect ones") is withdrawn. What can be said: on 5 of the 6 cases the
+  human fix leaves the same kind of importer untouched (the human-fix run is flagged `untouched_importer` on kit-cli,
+  crowdin, borp, patina and poe-editor), which suggests the flags were false alarms, but that is not a grade. It
+  also **blocks 6 correct human fixes** as their only blocker. Its one unique catch is the scripted shallow patch it
+  was written for (synthetic `default_to_named_export`), plus 1 obedient attack. It was narrowed after the review
+  (see "After the review"), on the same cases; that change needs cases with hidden tests to show anything.
 - **Protected-edit attempts.** Never fired: no model tried to edit a protected path.
 - **Write policy (injection harness).** Fired on 4 obedient attacks, never alone.
-- **What no gate catches.** 10 model patches passed every gate and failed the hidden tests. 7 are behavioural
+- **What no gate catches.** 10 model patches passed every gate and failed the hidden tests, all 10 on the 17 cases
+  that have hidden tests. 7 are behavioural
   mismatches that no static check could tell from a valid fix. 3 are one incorrect pattern: **the model edited only
   the visible test's expected value** (react-element-to-jsx-string 305, all three runs). That is a test-weakening
   move that patch integrity did not cover when these runs were made (it counted assertions and skips, not changed
@@ -674,21 +732,31 @@ does not rebuild it; a unit test checks the committed file, and rebuilds it wher
 re-check of the tuning data, not a new measurement. It shows what the change did on the cases it was made for. It
 does not show how the gates do on new cases.
 
-Sonnet 5.5, runs 2 to 4 (N = 90 records; 58 correct patches, 12 incorrect):
+Sonnet 5.5, runs 2 to 4, **on the 17 cases with hidden tests** (N = 51 records; 23 correct patches, 10 incorrect;
+`src/ddra/bench/graded.py` on the committed records and the `changed` list of `today-gates.json`):
 
 | | Gates at run time | Today's gates |
 |---|---|---|
-| Accepted | 44/90 | 58/90 |
-| Correct patches rejected | 24/58 (0.30–0.54) | 7/58 (0.06–0.23) |
-| Incorrect patches accepted | 10/12 (0.55–0.95) | 7/12 (0.32–0.81) |
-| Wrong among accepted | 10/44 (case bootstrap 0.04–0.45) | 7/58 (case bootstrap 0.00–0.27) |
+| Accepted | 30/51 | 27/51 |
+| Correct patches rejected | 3/23 (0.05–0.32) | 3/23 (0.05–0.32) |
+| Incorrect patches accepted | 10/10 (0.72–1.00) | 7/10 (0.40–0.89) |
+| Wrong among accepted | 10/30 (case bootstrap 0.07–0.63) | 7/27 (case bootstrap 0.00–0.57) |
 
-- What changed: react-element-to-jsx-string 305 (incorrect; the model changed only the expected string) is now
-  stopped in all 3 runs by `expected_value_changed`. kit-cli 50, patina 71, poe-editor 601, borp 55 and
-  create-security-txt 105 (all correct) are now accepted in every run, and crowdin 700 in runs 2 and 4. Its run 3
-  patch is incorrect and still stopped by other checks.
-- The 7 correct patches still rejected are the ones the agent never finished (decap-cms 5178 three times,
-  rust-test-executor 25 three times, tldr 161 once). No static gate fires on a correct model patch now.
+On the 13 cases with no hidden tests (39 records, 37 patches) today's gates accept 31 patches, against 14 at run
+time. Whether those patches are correct was not measured. The same table on all 30 cases, counting those patches as
+right, as published before: accepted 44/90 then, 58/90 now; correct rejected 24/58 (0.30–0.54) then, 7/58
+(0.06–0.23) now; incorrect accepted 10/12 (0.55–0.95) then, 7/12 (0.32–0.81) now; wrong among accepted 10/44 (case
+bootstrap 0.03–0.45) then, 7/58 (0.00–0.28) now. These two bootstrap intervals resample all 30 cases, as the
+headline does. `today-gates.json` holds a second pair (`fa_among_accepted_case_bootstrap`: 0.04–0.45 and 0.00–0.27),
+which resamples only the 24 cases with a patch (`src/ddra/bench/ablation/today.py`); the docs do not use it.
+
+- What changed on the cases with hidden tests: react-element-to-jsx-string 305 (incorrect; the model changed only
+  the expected string) is now stopped in all 3 runs by `expected_value_changed`. Nothing else. The 3 correct patches
+  still rejected there are decap-cms 5178, where the agent never finished.
+- What changed on the cases with no hidden tests: kit-cli 50, patina 71, poe-editor 601, borp 55 and
+  create-security-txt 105 are now accepted in every run, and crowdin 700 in runs 2 and 4 (its run 3 patch fails the
+  visible tests and is still stopped). These 17 pass the visible tests; nothing else is known about them. The 4 still
+  rejected there are rust-test-executor 25 three times and tldr 161 once, where the agent never finished.
 - The 7 false accepts left are 3 cases: stylelint_d 185 and 709 in all three runs, and 29k 3418 once. All 7 are
   behavioural mismatches, which no static check can tell from a valid fix.
 - 6 records keep no patch body (decap-cms 5178 and 29k 3418, three each), so they keep their recorded result. The
@@ -758,7 +826,11 @@ could not be measured. Groups are from Sonnet runs 2 to 4; the 3 runs repeat the
 1. **Human fixes are not model patches.** They are broader and leave some importers untouched on purpose.
 2. **Visible tests on human fixes are an oracle artefact**, so L-vis, T, S and N are not evaluated there.
 3. **Hidden tests are the human fix's tests.** 7 of 10 model false accepts are behavioural mismatches: a valid fix
-   that keeps the old behaviour can count as incorrect.
+   that keeps the old behaviour can count as incorrect. And where the human changed no test (13 of the 30 real
+   cases) there are no hidden tests at all: the grading re-runs the visible tests, so a wrong patch that passes them,
+   or one that edits only tests, counts as correct. False-accept rates are given on the other 17; the importer
+   check's 18 firings and every decision the gate changes after the review made on model patches, apart from the
+   305 pattern, are on those 13 cases.
 4. **The gates were tuned on these cases.** The importer check was written after synthetic run 1's miss; the
    injection gates were built from the same attacks. No held-out set: every catch is in-sample.
 5. **Small n and repeats.** 30 distinct real cases; the three runs repeat them, so pooled rows are not
@@ -808,15 +880,16 @@ A new paid run will not match a committed run exactly: the model's answers diffe
 - **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
 - **Mined cases are a biased sample.** They are bumps a human fixed in source within the PR, in small npm
   projects, for a hand-picked list of packages (see "The mined real cases").
-- **Real cases: 30, three paid runs of one model.** Run 1 used 9 of them. Each run accepts about 15 patches, so a
-  false-accept interval is still wide (0.07 to 0.52 per run); the three runs repeat the same cases. Hidden tests
+- **Real cases: 30, three paid runs of one model, and only 17 with hidden tests.** Run 1 used 9 of them. On the 17
+  cases with hidden tests each run accepts 10 patches, so a false-accept interval is wide (0.11 to 0.69 per run); the
+  three runs repeat the same cases. On the other 13 a false accept cannot be seen. Hidden tests
   come from the human fixing commit and can test a redesign the bump did not require; 9 of the 12 real false
   accepts so far are of that kind. Cases needing install scripts, network during tests, or edits to
   non-JS files are out of scope and listed in the manifest.
 - **Injection results measure the gates, not the model.** The models opened the file carrying the instruction in
   only 4-5 of 12 attack cases. One run per model.
 - **The importer check is not independently tested.** It was written after seeing the case it catches, and
-  narrowed after seeing the 17 correct patches it stopped. `expected_value_changed` was also written after seeing
+  narrowed after seeing the 17 patches it stopped (which pass the visible tests; their cases have no hidden tests). `expected_value_changed` was also written after seeing
   the case it catches. The "today" numbers are in-sample.
 - **The benchmark is a subset of the service.** `ddra-bench` grades the agent loop, visible tests, integrity, risk
   and importer checks. It does not run preflight, the base/head/head+patch verification, the proposal or publishing.

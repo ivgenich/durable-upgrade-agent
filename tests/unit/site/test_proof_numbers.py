@@ -20,13 +20,17 @@ def _items() -> dict[str, str]:
 
 def test_headline_counts_accepted_model_patches_and_reports_per_case() -> None:
     text = _items()["Why a human approves patches"]
-    assert text.startswith("10 of 44 accepted model patches were wrong (about 1 in 4)")
+    assert text.startswith(
+        "On the 17 of 30 real cases graded by hidden tests, 10 of 30 accepted model patches were wrong (about 1 in 3)"
+    )
     assert "30 real npm and yarn v1 cases (20 npm, 10 yarn v1) x 3 runs (90 attempts)" in text
+    assert "On the other 13 cases the human fix changed no test file" in text
+    assert "their 14 accepted patches are left out of the rate (all 30 cases together: 10 of 44" in text
     assert "this interval is approximate" in text
     assert "not independent" in text
-    assert "95% interval 0.03 to 0.45 (case-level bootstrap;" in text
-    assert "4 of the 15 cases with an accepted patch had a wrong one" in text
-    assert "0.13 to 0.37" not in text  # the run-pooled Wilson interval is replaced by the case-level one
+    assert "95% interval 0.07 to 0.63 (case-level bootstrap over the 17 cases;" in text
+    assert "4 of the 10 graded cases with an accepted patch had a wrong one (95% interval 0.17 to 0.69)" in text
+    assert "0.19 to 0.51" not in text  # the run-pooled Wilson interval is replaced by the case-level one
 
 
 def test_human_fixes_sit_next_to_the_clean_patches() -> None:
@@ -142,21 +146,28 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
     title, text = items[1]
     assert title == "The same patches under today's gates (in-sample)"
     assert "in-sample, not an independent measurement" in text
-    assert "correct patches rejected 24 of 58 then, 7 of 58 now (95% interval 0.06 to 0.23; all 7:" in text
-    assert "no static gate stops a correct model patch now" in text
-    assert "wrong patches accepted 10 of 12 then, 7 of 12 now (95% interval 0.32 to 0.81)" in text
+    assert "On the 17 cases graded by hidden tests:" in text
+    assert "correct patches rejected 3 of 23 then, 3 of 23 now (95% interval 0.05 to 0.32; all 3:" in text
+    assert "wrong patches accepted 10 of 10 then, 7 of 10 now (95% interval 0.40 to 0.89)" in text
     assert "These two intervals (Wilson) treat every attempt as independent" in text
-    assert "Wrong among accepted: 7 of 58 (95% interval 0.00 to 0.27, case-level bootstrap; with only 3 cases" in text
-    assert "this interval is approximate" in text
     assert (
-        "10 of 30 with the gates at the ablation commit (git:75498e7), 4 of 30 now (95% interval 0.05 to 0.30)" in text
+        "Wrong among accepted: 10 of 30 then, 7 of 27 now (95% interval 0.00 to 0.57, case-level bootstrap over the "
+        "same 17 cases; with only 3 cases" in text
+    )
+    assert "this interval is approximate" in text
+    assert "today's gates accept 31 of their 37 patches, against 14 at run time" in text
+    assert "no static gate stops a correct model patch now" not in text  # not measured on the 13 cases
+    assert (
+        "on the 25 cases where the service starts: 9 of 25 with the gates at the ablation commit (git:75498e7), "
+        "4 of 25 now (95% interval 0.06 to 0.35)" in text
     )
     assert "6 of the 90 records keep no patch body" in text
     assert "counted as blocks, as under `auto`" in text
     assert (
         "Under the default `approve_first`, `expected_value_changed` and `untouched_importer` are shown to the "
-        "approver as a warning instead of stopping the run: 10 of 12 wrong patches reach the approver (3 of them "
-        "with a warning), 7 of 58 correct patches are stopped, and 4 of 30 human fixes are stopped." in text
+        "approver as a warning instead of stopping the run: on the graded cases 10 of 10 wrong patches reach the "
+        "approver (3 of them with a warning) and 3 of 23 correct ones are stopped; 4 of 25 human fixes are "
+        "stopped." in text
     )
 
 
@@ -167,13 +178,24 @@ def test_headline_names_the_dirty_code_versions() -> None:
         assert v in text
 
 
-def test_today_line_counts_static_gate_rejections(repo: Path) -> None:
+def test_today_line_follows_the_changed_decisions(repo: Path) -> None:
     rel = repo / "results/ablation/today-gates.json"
     data = json.loads(rel.read_text(encoding="utf-8"))
-    data["model_patches"]["today"]["correct_rejected_why"] = {"static_gate": 2, "tests": 0, "agent_did_not_finish": 5}
+    data["model_patches"]["changed"] = [
+        c for c in data["model_patches"]["changed"] if c["case_id"] != "algolia__react-element-to-jsx-string__305"
+    ]
     rel.write_text(json.dumps(data), encoding="utf-8")
     text = {i.title: i.text for i in proof_items(collect(repo))}["The same patches under today's gates (in-sample)"]
-    assert "0.23; 2 of 7 stopped by a static gate)" in text
+    assert "wrong patches accepted 10 of 10 then, 10 of 10 now" in text
+
+
+def test_every_real_case_must_say_whether_it_has_hidden_tests(repo: Path) -> None:
+    rel = repo / "benchmarks/real/manifest.json"
+    data = json.loads(rel.read_text(encoding="utf-8"))
+    del data["cases"][0]["hidden_tests"]
+    rel.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SiteSourceError, match="does not record hidden_tests"):
+        collect(repo)
 
 
 def test_today_file_must_agree_with_the_ablation(repo: Path) -> None:

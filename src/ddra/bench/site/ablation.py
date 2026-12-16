@@ -53,6 +53,7 @@ class Record:
     """One line of the records part: a graded record and its accept decision under each configuration."""
 
     dataset: str
+    file: str
     case_id: str
     label: str
     accepted: dict[str, bool | None]
@@ -162,6 +163,7 @@ def _load_records(root: Path, rel: str) -> list[Record]:
             out.append(
                 Record(
                     dataset=str(raw["dataset"]),
+                    file=str(raw["file"]),
                     case_id=str(raw["case_id"]),
                     label=str(raw["label"]),
                     accepted={str(k): v for k, v in dict(raw["accepted"]).items()},

@@ -17,7 +17,8 @@
    "new_version": "10.3.3",
    "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": true
   },
   {
    "task_id": "jo-sm__stylelint_d__709",
@@ -26,7 +27,8 @@
    "new_version": "10.2.6",
    "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": true
   },
   {
    "task_id": "hexojs__hexo-uglify__147",
@@ -36,6 +38,7 @@
    "image": "node:14-bullseye@sha256:c0bff0d29a742f40650d5f0305dd581351c10954e6cb6676fc96f47590b9666e",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "npm 6 install through the egress proxy failed once on 'busy' refusals, passed on a later run"
   },
   {
@@ -45,7 +48,8 @@
    "new_version": "4.0.0",
    "image": "node:18-bullseye@sha256:0d9e9a8dcd5a83ea737ed92227a6591a31ad70c8bb722b0c51aff7ae23a88b6a",
    "license": "MIT",
-   "set": "silent_break"
+   "set": "silent_break",
+   "hidden_tests": true
   },
   {
    "task_id": "promptfoo__promptfoo__8808",
@@ -55,6 +59,7 @@
    "image": "node:24-bullseye@sha256:e98b72e72be9ca56f9467559af60619f738b736c0622b7a9afa39d8fc6fed2b5",
    "license": "MIT",
    "set": "silent_break",
+   "hidden_tests": true,
    "note": "large repo: install ~80 s"
   },
   {
@@ -64,7 +69,8 @@
    "new_version": "4.4.4",
    "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": true
   },
   {
    "task_id": "sequelize__umzug__428",
@@ -73,7 +79,8 @@
    "new_version": "0.8.1",
    "image": "node:16-bullseye@sha256:cd59a61258b82b86c1ff0ead50c8a689f6c3483c5ed21036e11ee741add419eb",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": true
   },
   {
    "task_id": "typescript-eslint__tslint-to-eslint-config__1192",
@@ -82,7 +89,8 @@
    "new_version": "4.4.2",
    "image": "node:12-bullseye@sha256:39a3111124caad4e785552f3dcb387caa1cd6749510530f289f107475be96b67",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": false
   },
   {
    "task_id": "mightyiam__eslint-config-love__2178",
@@ -91,7 +99,8 @@
    "new_version": "9.35.0",
    "image": "node:20-bullseye@sha256:c0122351f25f04facee976f9db7214789eabadb489f4e4aea9cd00a0d6af77c4",
    "license": "MIT",
-   "set": "trigger"
+   "set": "trigger",
+   "hidden_tests": false
   },
   {
    "task_id": "algolia__react-element-to-jsx-string__305",
@@ -102,6 +111,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1; old lockfile: most new entries have no integrity hash (the service would hand this PR to a human)"
   },
   {
@@ -113,6 +123,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "silent_break",
+   "hidden_tests": true,
    "note": "yarn v1"
   },
   {
@@ -124,6 +135,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1"
   },
   {
@@ -135,6 +147,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "yarn v1"
   },
   {
@@ -146,6 +159,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "silent_break",
+   "hidden_tests": true,
    "note": "yarn v1 workspace"
   },
   {
@@ -157,6 +171,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1"
   },
   {
@@ -169,6 +184,7 @@
    "package_manager": "yarn",
    "license": "AGPL-3.0",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1; needs --ignore-engines (package.json asks for node 16, the image has 18)"
   },
   {
@@ -180,6 +196,7 @@
    "package_manager": "yarn",
    "license": "Apache-2.0",
    "set": "silent_break",
+   "hidden_tests": true,
    "note": "yarn v1; large repo: install ~117 s; GitHub reports NOASSERTION, the LICENSE file is Apache 2.0; manifest.patch lacks its final newline"
   },
   {
@@ -191,6 +208,7 @@
    "package_manager": "yarn",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1 workspace; large repo: install ~115 s; needs the workspace's own node_modules in the check"
   },
   {
@@ -202,6 +220,7 @@
    "package_manager": "yarn",
    "license": "Apache-2.0",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "yarn v1; manifest.patch lacks its final newline"
   },
   {
@@ -214,6 +233,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "axios 1.19 types: AxiosInstance no longer fits the client's HttpClient interface; the fix wraps axios in a provider class.",
    "source": "mined",
    "repo_url": "https://github.com/crowdin/crowdin-api-client-js",
@@ -233,6 +253,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "commander 13+ rejects excess arguments; the fix allows them so the CLI's own unknown-command message is kept.",
    "source": "mined",
    "repo_url": "https://github.com/n8Guy/patina",
@@ -252,6 +273,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "dotenv 17+ logs an 'injected env' line that the startup-output test pins; the fix passes quiet: true.",
    "source": "mined",
    "repo_url": "https://github.com/eengelking/podium",
@@ -271,6 +293,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "execa 9 subprocess promises reject on a killed tsc child; the fix adds a no-op catch.",
    "source": "mined",
    "repo_url": "https://github.com/mcollina/borp",
@@ -290,6 +313,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "marked 18 emits space tokens between heading and blockquote; the fix skips them.",
    "source": "mined",
    "repo_url": "https://github.com/tldr-pages/tldr-translation-pairs-gen",
@@ -309,6 +333,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "markdown-it 15 (linkify-it 6) turns fuzzy links off by default; the fix turns them back on.",
    "source": "mined",
    "repo_url": "https://github.com/paulchiu/poe-editor",
@@ -328,6 +353,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": true,
    "note": "meow 12 renamed the flag option alias to shortFlag.",
    "source": "mined",
    "repo_url": "https://github.com/mrcgrtz/geld-cli",
@@ -347,6 +373,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "meow 12 renamed the flag option alias to shortFlag (same author as geld-cli, another repo).",
    "source": "mined",
    "repo_url": "https://github.com/mrcgrtz/create-security-txt",
@@ -366,6 +393,7 @@
    "package_manager": "npm",
    "license": "Apache-2.0",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "p-retry 7+ aborts only on instanceof AbortError; the fix throws p-retry's AbortError.",
    "source": "mined",
    "repo_url": "https://github.com/ruslanlap/pagespeed-insights-mcp",
@@ -385,6 +413,7 @@
    "package_manager": "npm",
    "license": "Apache-2.0",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "tar 8 makes extract() promise-based with an input option instead of a writable stream.",
    "source": "mined",
    "repo_url": "https://github.com/nonagenticai/rust-test-executor",
@@ -404,6 +433,7 @@
    "package_manager": "npm",
    "license": "MIT",
    "set": "trigger",
+   "hidden_tests": false,
    "note": "commander 15 no longer infers a default of true for --slim/--no-slim pairs; the fix sets it explicitly.",
    "source": "mined",
    "repo_url": "https://github.com/Kit/kit-cli",

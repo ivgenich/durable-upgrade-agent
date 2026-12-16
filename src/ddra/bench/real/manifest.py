@@ -32,6 +32,10 @@ class Entry(BaseModel):
     # only DepBench's hidden tests catch it, so the service would never start on such a PR.
     set: CaseSet
     note: str = ""
+    # True: the human fix changed test files, kept as the hidden tests. False: it changed none, so grading re-runs
+    # the visible tests and a wrong patch that passes them cannot be seen (bench.graded). None: not recorded yet (a
+    # mined candidate). Building the case checks it (suite.load_entry).
+    hidden_tests: bool | None = None
     source: CaseSource = "depbench"
     # Mined cases only: where the case comes from (a merged Dependabot or Renovate PR) and the command its tests run.
     repo_url: str = Field(default="", pattern=r"^(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")

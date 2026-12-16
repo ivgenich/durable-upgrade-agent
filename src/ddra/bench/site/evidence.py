@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddra.bench.ablation.cases import CaseLevel
+from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.ablation import Ablation, case_level_c0, load_ablation
+from ddra.bench.site.graded import GradedEvidence, graded_evidence
 from ddra.bench.site.injection import Injection, Scripted, check_writeups, load_injection, scripted
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
 from ddra.bench.site.live import LiveEvidence, load_live
@@ -26,6 +28,7 @@ class Evidence:
     model_cases: CaseLevel  # the paid real runs pooled in MODEL_GROUP, per case
     model_managers: dict[str, int]  # package manager -> cases in MODEL_GROUP (benchmarks/real/manifest.json)
     today: TodayGates  # the same stored patches under today's static gates (in-sample)
+    graded: GradedEvidence  # the same figures on the cases graded by hidden tests (bench.graded)
 
 
 # The paid real runs the headline pools: three runs of one model on the same 30 cases (bench.ablation.datasets).
@@ -63,6 +66,7 @@ def collect(root: Path) -> Evidence:
         raise SiteSourceError(
             f"{TODAY}: its run-time numbers do not match {ablation.results} (re-run ablate --mode today)"
         )
+    graded = graded_evidence(root, ablation.group(MODEL_GROUP), today)
     return Evidence(
         runs,
         false_accepts(root, runs),
@@ -74,12 +78,15 @@ def collect(root: Path) -> Evidence:
         cases,
         managers,
         today,
+        graded,
     )
 
 
 def headline_run(runs: list[Run]) -> Run | None:
-    """The latest paid run on the real suite: the README's false-accept and cost lines come from it."""
-    real = [r for r in runs if r.paid and not r.hand_copied and any(s.suite == "real" for s in r.suites)]
+    """The latest paid run of the headline group (all 30 real cases): the README's cost line comes from it. The
+    hold-out run is scored on its own and is not a headline run."""
+    members = next(g.members for g in GROUPS if g.name == MODEL_GROUP)
+    real = [r for r in runs if r.paid and not r.hand_copied and r.name in members]
     return max(real, key=lambda r: (r.started, r.name)) if real else None
 
 

@@ -3,6 +3,7 @@
 from html import escape
 from pathlib import Path
 
+from ddra.bench.ablation.cases import CaseLevel
 from ddra.bench.site.ablation import Cell
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
@@ -106,7 +107,11 @@ def _repair(ev: Evidence, ln: Links) -> str:
         "<p>Repair rate: graded cases whose hidden tests pass. False accept: a patch that passed every gate but "
         "fails hidden tests the agent never saw. Each row is the committed score file, re-checked against its "
         f"records when this page was built. How each number is made: {ln.a(EVALUATION, EVALUATION)}.</p>"
-        + _table(head, rows)
+        "<p>A case whose human fix changed no test file has no hidden tests: there the scorer re-runs the visible "
+        "tests, so a wrong patch that passes them counts as a repair and a false accept cannot be seen. That is "
+        f"{sum(not h for h in ev.graded.hidden.values())} of the {len(ev.graded.hidden)} real cases "
+        f"({ln.a('hidden_tests', 'benchmarks/real/manifest.json')} is false); the hold-out manifest marks its cases "
+        "the same way. These rows count them as the scorer does.</p>" + _table(head, rows)
     )
 
 
@@ -186,9 +191,8 @@ def _ablation(ev: Evidence, ln: Links) -> str:
     )
 
 
-def _per_case(ev: Evidence, ln: Links) -> str:
-    c, f = ev.model_cases, ev.ablation.records_file
-    rows = [
+def _per_case_rows(c: CaseLevel, f: str, ln: Links) -> list[list[str]]:
+    return [
         ["Attempts (cases x runs)", ln.a(f"{c.attempts} ({c.cases} x {c.runs})", f), ""],
         [
             "False accepts / accepted attempts",
@@ -204,12 +208,25 @@ def _per_case(ev: Evidence, ln: Links) -> str:
         ],
         [f"Cases with a false accept in all {c.runs} runs", ln.a(f"{c.cases_wrong_all} of {c.cases}", f), ""],
     ]
+
+
+def _per_case(ev: Evidence, ln: Links) -> str:
+    c, g, f = ev.model_cases, ev.graded.then, ev.ablation.records_file
     return (
         '<h3 id="per-case">Model patches per case (production gates)</h3>'
         f"<p>The {c.runs} runs repeat the same {c.cases} cases, so the {c.attempts} attempts are not independent: a "
         "case that fools the gates once tends to fool them every time. Intervals that treat each attempt as "
         "independent are too narrow. Here the case is the unit. The bootstrap resamples cases, keeping all runs of "
-        "a drawn case.</p>" + _table(["What", "Count", "Interval"], rows)
+        "a drawn case.</p>"
+        f"<p>On {g.visible_only_cases} of the {c.cases} cases the human fix changed no test file "
+        f"({ln.a('hidden_tests', 'benchmarks/real/manifest.json')} is false), so their grading re-runs the visible "
+        "tests and a wrong patch that passes them cannot be seen. The first table is the "
+        f"{g.cases} cases graded by hidden tests; the second is all {c.cases}, and counts the "
+        f"{g.visible_only_accepted} accepted patches on the other cases as right.</p>"
+        f"<h4>The {g.cases} cases graded by hidden tests</h4>"
+        + _table(["What", "Count", "Interval"], _per_case_rows(g.graded, f, ln))
+        + f"<h4>All {c.cases} cases ({g.visible_only_cases} graded by the visible tests only)</h4>"
+        + _table(["What", "Count", "Interval"], _per_case_rows(c, f, ln))
     )
 
 
