@@ -12,6 +12,7 @@ from ddra.workflows.github_steps import publish_step as publish_step
 from ddra.workflows.github_steps import review_step as review_step
 from ddra.workflows.handover_steps import handover_comment_step as handover_comment_step
 from ddra.workflows.outcome_steps import outcome_comment_step as outcome_comment_step
+from ddra.workflows.pristine_steps import deciding_check_step as deciding_check_step
 from ddra.workflows.run_steps import cleanup_step as cleanup_step
 from ddra.workflows.run_steps import fail_step as fail_step
 from ddra.workflows.run_steps import needs_work_folders as needs_work_folders

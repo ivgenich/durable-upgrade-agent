@@ -341,6 +341,8 @@ Both resume unfinished runs after a restart, and both honour the same settings: 
 `DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; `auto` is turned off for
 every ecosystem, so every run still waits for an approval, because a test file can forge the per-test results
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)); a run that recorded `auto` before this change keeps that route),
+`DDRA_AUTO_RULE` (`off`, the default; leave it off: `pristine_canary` is a rule still under review, with a known
+limit, [THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)),
 the per-run limits
 `DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
 `DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours) and `DDRA_WORK_DIR`. `ddra-live` falls back

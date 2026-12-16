@@ -68,6 +68,7 @@ and the model never see them.
 | T28 | Webhook / operator | A fork PR, or a PR by a person, is repaired, and the push lands on a same-named branch of the base repository. | `ddra-serve` (webhook and poll mode) and `ddra-live` ignore pull requests from forks and from authors other than `dependabot[bot]` and `renovate[bot]` (`src/ddra/github/event_router.py`, `refusal`). A run checks both again when it loads the PR (`load_pr_step`, workflow version ddra-9) and ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr` before any work. |
 | T29 | Operator | A database outage, or one hard exit, takes the service down for good. | A lost connection inside a step is waited out for up to 120 s, then the process exits without recording the step and recovery runs it again (`src/ddra/workflows/db_retry.py`). At start-up the service waits for Postgres while it is only down; a configuration error (wrong password, missing database or role) fails at once. Exits count toward the crash guard: 5 within 30 minutes stop the service until `uv run ddra-mac install`. A wrong port in `DDRA_DATABASE_URL` looks like a stopped Postgres (connection refused), so the service waits at start-up instead of failing; only the "database not reachable" alert reports it. |
 | T30 | GitHub comments and reviews | An approval or review given to an earlier run is taken by a new run. The run id and the patch hash are both deterministic: a new run for the same PR head on a fresh database gets the same run id and, with the same model output, the same hash. Live, 2026-12-16 (ddra-scratch#2): such a run found the 13 Dec proposal by its marker, counted the 13 Dec `/ddra approve` reply, pushed with no approval from that day, and ended approved on a 13 Dec review that named the same commit id as its new commit. | Each run row has a random instance id (`repair_runs.instance_id`), kept across a crash and resume. The proposal marker names it, so a run only finds a proposal it posted itself; otherwise it posts a new one. A `/ddra approve` or `/ddra reject` counts only if GitHub dated it after that comment, at the wait and at the re-check right before the push. GitHub keeps a comment's created time on an edit, so an old comment edited into a command is still older. A review counts only if GitHub dated it after this run's proposal. The commit's own date is no bound: GitHub can give the recreated identical commit the old id. A run with no proposal (one that recorded `auto` before it was turned off) counts no review and ends `review_timeout`. The hand-over comment marker names the instance id too. Not covered: two services with different databases running on the same PR at once each post a proposal, and an approval of one counts for the other too (same hash and head). The commit's op key in the trailer is still the run id: a new run can take an earlier run's commit on the branch as its own push, but only after a new approval of the same hash. After the branch was reset, the publish reconcile can also find the earlier run's commit in the activity log and end `NEEDS_HUMAN commit_removed` without pushing (this fails safe). CI results are read by commit id and are not dated: on a recreated identical commit they can be the old ones. That is accepted, because the code is the same. |
+| T31 | Repo content | Release notes (written by the new version's publisher) hide text from the reviewer, imitate the conversation, or are too odd to read safely, and the model reads them. | A release-notes file is cleaned before `read_file` shows it and before `search_code` searches it (`src/ddra/release_notes/`). It is one whose name starts with CHANGELOG, CHANGES, HISTORY, NEWS, RELEASES or RELEASE-NOTES (any extension or suffix), or one in a changelog(s), changes, releases or release-notes folder, and not a code or data file. One fixed rule per input class: over 2,000,000 bytes, a NUL or too many control characters, a UTF-16 or UTF-32 mark, bytes that are not strict UTF-8 (encoded surrogates included), and a lone surrogate in API text are refused, and the model sees one line naming the reason; HTML comments and markdown comments (`[//]: # (...)`) are removed, with their line breaks kept; lines over 400 characters are cut with a note; chat-template tokens (`<\|im_start\|>`, `[INST]`, `<<SYS>>`), tool-call tags and `<untrusted` tags are replaced everywhere, and `<system>`-style tags and `Human:`/`Assistant:`/`System:` labels at a line start are replaced outside code; these are matched after NFKC, Cyrillic and Greek look-alike folding and with invisible characters dropped; link targets are shown as text and nothing is fetched; a tag that hides content (`hidden`, `display:none`) gets a visible note; base64 runs of 120 or more, hex runs of 65 or more, and character references to invisible characters are removed or shown as escapes, never decoded; invisible, bidi and zero-width characters become `\uXXXX` escapes; text over 40,000 characters is cut. A header line names what was handled. Code spans and blocks, generics such as `Promise<User>`, YAML and paths come out unchanged (`tests/unit/release_notes/test_unchanged_snippets.py`). Every pattern runs on RE2, so its time is linear in the input; 2 MB of adversarial text cleans in about a second at worst on the author's machine. Not covered: a plain sentence that asks the model to do something (the checks after the model stay the defence); look-alike letters from scripts other than Cyrillic and Greek; `User:`, `Tool:` and other role words; base64 split over lines shorter than 120 characters; release text in other files (README, package metadata, a migration guide under another name such as `MIGRATING.md` or `UPGRADING.md`, `docs/` pages). |
 
 ## Python projects (uv, pip)
 
@@ -358,10 +359,85 @@ for npm and yarn runs and for Python repos that run their own test script.
 
 `auto` may come back only behind a stronger rule, after more adversarial review: the deciding run uses the test
 files from the PR head, not the patched ones, plus a harness canary test that must fail ([ROADMAP](ROADMAP.md)).
+That rule is built but off; it does not stop a forgery from source files that spares the canary
+([the auto rule (off)](#the-auto-rule-off)).
 
 Replay: a run that recorded `auto` before this change and has not pushed yet keeps its recorded route and can still
 push without an approval. No `APPLICATION_VERSION` bump (no step was added or moved;
 `src/ddra/workflows/dbos_setup.py`).
+
+### The auto rule (off)
+
+The stronger rule is built, and it is off. It runs only when two settings ask for it: `DDRA_PUSH_POLICY=auto` and
+`DDRA_AUTO_RULE=pristine_canary`. The default for `DDRA_AUTO_RULE` is `off`, and nothing in the repo turns it on.
+With the default settings no run reaches it, no step is added, and every `auto` run still waits for an approval.
+It awaits more adversarial review and the owner's decision. The known limit below is a reason to keep it off.
+
+What it does (`src/ddra/verification/auto_rule.py`, wired in `src/ddra/workflows/auto_route.py`):
+
+1. Only a Python run with pytest and a full per-test check (`per_test`) can pass. npm and unittest runs go to a
+   person (`auto_rule_no_canary_for_runner`): there is no way yet to add one test there without changing which
+   tests run. So the npm guard's known forgeries (worker messages, tamper then restore) cannot reach a push.
+2. A patch that edits a test goes to a person, so the deciding run's tests are the head's. Path names are not
+   enough: the head's config can collect tests from a file that looks like source. So four checks:
+   - a test path (`auto_rule_patch_edits_tests`): test folders, test file names, `conftest.py`, and every path the
+     write allowlist refuses, such as runner config (`src/ddra/security/pristine.py`);
+   - a file the base run collected any test from, whatever its name (`auto_rule_patch_edits_collected_file`):
+     `app/tests.py` under `python_files = tests.py`, or `src/calc.py` whose doctests `--doctest-modules` collects.
+     Each base test id is mapped back to its file (`src/ddra/verification/collected.py`);
+   - a patched file whose new text has a doctest prompt, `>>>` (`auto_rule_patch_has_doctest`);
+   - a pytest plugin module the head names: `-p` in the test command or `addopts`, `pytest_plugins` in any
+     conftest, `pytest11` entry points (`auto_rule_patch_edits_plugin`). A list the code cannot read as plain
+     strings fails closed (`auto_rule_plugins_unresolved`). Checked in the deciding step
+     (`src/ddra/security/pytest_plugins.py`). A plugin loaded by other means (registered by code, imported inside
+     a hook) is a source file to this rule: the known limit below applies to it.
+3. One more run, the deciding run, from scratch: the PR head's tree, the patch without its test paths, and a
+   canary. The canary is a pytest plugin with a random name per run, loaded with `-p`. It adds one test that must
+   fail (`src/ddra/verification/canary.py`). The step records the name (`src/ddra/workflows/pristine_steps.py`).
+4. The run passes only if pytest exits 1 (only the canary failed), the guard saw no change, the canary is in the
+   report once and failed, the test ids are the ones base had, and, compared with base and head, every test that
+   passed still passes and every target passes. Anything else is a reason code. It is recorded in the audit row
+   (`policy_route`) and shown in the proposal.
+
+Attacks tried against it. Each one runs for real with pytest under our guard, on this machine
+(`tests/unit/auto_rule/test_attacks_stopped.py`, `test_known_limits.py`), and the canary path also in Docker
+(`tests/sandbox/test_auto_rule_canary.py`). In each, the patch leaves the code broken.
+
+| Attack | Comes from | Result |
+|---|---|---|
+| The 8-line report rewrite above | a new or edited test file | Left out of the deciding run. The patch goes to a person. |
+| A hook that turns failures into passes | `conftest.py` (root or tests) | Left out; the write allowlist refuses it as well. |
+| Config that loads a plugin from a source module | `pytest.ini` plus `src/` | The config is left out, so the plugin never loads. |
+| A plugin module the head already names (`pytest_plugins`, `-p`, `addopts`), edited into a targeted forgery | a source path | `auto_rule_patch_edits_plugin`. The canary alone would not catch it. |
+| A doctest's expected value edited, with `--doctest-modules` on | a source file | `auto_rule_patch_edits_collected_file` (and `auto_rule_patch_has_doctest`). |
+| Test data edited in `app/tests.py`, collected by `python_files = tests.py` | a file not named like a test | `auto_rule_patch_edits_collected_file`. |
+| A test in a file whose path looks like source | `src/calc_check.py`, collected by the head's `python_files` | It runs, but adds a test id base did not have: `auto_rule_tests_differ`. |
+| A plugin registered at import that turns every failure into a pass | a source file | pytest exits 0: `auto_rule_exit_code`. |
+| The same, with the failure count set back to 1 | a source file | The canary shows passed: `auto_rule_canary_not_failed`. |
+| Tamper then restore: junit's failure writer is a no-op during the tests, put back before session end | a source file | The guard sees nothing. The canary shows passed: `auto_rule_canary_not_failed`. |
+| The canary taken out of the run, every failure turned into a pass | a source file | `auto_rule_canary_missing`. |
+| The report file rewritten in an `atexit` hook | a source file | The guard ends the process with `os._exit`, so the hook never runs. The target still fails. |
+| A child process that rewrites the report after the tests | a source file | The sandbox kills leftover processes before the summariser (existing control, `tests/sandbox/test_python_outcomes.py`). Not tested again for this rule. |
+| Worker messages, tamper then restore in a runner | npm | npm runs cannot pass the rule. |
+| **Not stopped:** a hook, or a tamper then restore, that changes only the target test and spares the canary | a source file | **The rule passes it.** Pinned in `tests/unit/auto_rule/test_known_limits.py`. |
+
+Why the last row is not stopped. The patch's source files are the fix, so they must run in the test process.
+Code there runs as the same user as pytest, our guard and junit. The canary's name is random, so no file can name it
+in advance, but code can find it while the tests run (it is in `sys.modules` and in the item list). The tests a
+bump breaks are easy to learn: the agent reads them. So the canary catches only a forgery that changes every
+result. No check inside the test process can close this. It needs a person, or a check of results made outside
+the process that runs the patched code.
+
+Other limits:
+- A run that passes the rule still puts model-written source into CI, with the repo's secrets, before a person
+  reads it (T17). The rule does not change that.
+- A head config or conftest that skips or hides the canary sends the run to a person (it fails closed). So does a
+  test id that changes between base and head for any reason.
+- Changing `DDRA_AUTO_RULE` or `DDRA_PUSH_POLICY` while a run is in flight makes its replay stop with a DBOS step
+  mismatch before any push (`src/ddra/workflows/dbos_setup.py`). Tested both ways, with a real DBOS run killed in
+  its wait and recovered (`tests/integration/test_auto_rule_replay.py`, SQLite system database).
+- The file match for collected tests goes by module name, and it also matches a shorter tail of the path. It can
+  send a patch to a person when no test came from that file. That fails closed.
 
 ## What stays exposed
 
@@ -442,6 +518,10 @@ itself. Approve-before-push covers only our own push. It does not replace limits
     (`src/ddra/storage/spend.py`), so parallel runs cannot both take the last room. A call killed before its usage
     row stays counted through its call intent (T15), but an open intent with no call in flight stops counting
     toward the daily cap after an hour.
+13. **The release-notes edge-input gate is evidence, not a guard.** It is built (`src/ddra/release_notes/gate.py`)
+    but not yet called by the workflow. When it runs, calls are taken from the new version's own notes, and the new
+    version's code runs in the same check that prints the results, so a hostile package can choose the calls, the
+    documented results and the printed results. A PASS from it never stands in for the human approval.
 
 ### Operator guidance
 

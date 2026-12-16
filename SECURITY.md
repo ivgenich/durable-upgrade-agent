@@ -46,7 +46,8 @@ human approver under `approve_first` (for example by making the diff show someth
 `DDRA_PUSH_POLICY=auto` (push without an approval) is turned off for every ecosystem: a new test file can forge
 the Python per-test results, so every run waits for an approval
 ([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#auto-is-off)). A way around the per-test check is a hardening item
-while `auto` stays off.
+while `auto` stays off. The same holds for the off-by-default `DDRA_AUTO_RULE=pristine_canary` rule, which is under
+review and has a known limit ([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#the-auto-rule-off)).
 
 Out of scope:
 

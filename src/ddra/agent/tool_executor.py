@@ -14,6 +14,7 @@ from ddra.agent import code_search, declare_tool
 from ddra.agent.tool_schemas import TOOL_NAMES
 from ddra.core import path_policy
 from ddra.core.path_policy import PolicyError
+from ddra.release_notes import channel
 from ddra.sandbox.canonical_tree import CanonicalTree, StaleEditError
 from ddra.sandbox.checks import CheckResult
 
@@ -80,6 +81,14 @@ def refused_edit(
     return rel if refusal(rel) is not None else None
 
 
+def _read(tree: CanonicalTree, path: str) -> str:
+    """A file's text. Release notes (a changelog, anywhere) are cleaned by the release-notes gate."""
+    found = tree.read(path)
+    if channel.is_release_notes(found.path):
+        return channel.present(found.content)
+    return found.content.decode(errors="replace")
+
+
 def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: RunCheck) -> ToolResult:
     if name not in TOOL_NAMES:
         return ToolResult(f"unknown tool {name}", is_error=True)
@@ -99,7 +108,7 @@ def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: Run
             case "list_files":
                 out = _list(tree, args["directory"])
             case "read_file":
-                out = tree.read(args["path"]).content.decode(errors="replace")
+                out = _read(tree, args["path"])
             case "search_code":
                 out = code_search.search(tree, args["pattern"])
             case "edit_file":

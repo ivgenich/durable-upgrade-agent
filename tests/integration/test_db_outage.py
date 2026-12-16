@@ -207,7 +207,7 @@ def test_an_evidence_write_waits_out_a_cut_instead_of_dropping_the_record(conn: 
     try:
         runtime.configure(runtime.Runtime(MockProvider([]), PRICES, _url(conn, port=proxy.port), work_dir=tmp_path))
         proxy.cut(2.0)
-        verify_steps._evidence(RUN_ID, "check_output", "patched", {"exit_code": 0})
+        verify_steps.record_evidence(RUN_ID, "check_output", "patched", {"exit_code": 0})
     finally:
         proxy.close()
     row = conn.execute("SELECT content FROM evidence WHERE run_id = %s AND label = 'patched'", (RUN_ID,)).fetchone()

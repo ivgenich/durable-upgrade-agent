@@ -88,7 +88,9 @@ Terms used below:
 ecosystem: a run under `auto` takes the `approve_first` route, with a notice in the proposal and
 `policy_route: auto_disabled_forgeable_checks` in the audit row (`src/ddra/workflows/push_route.py`). A test file can
 forge the per-test results ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). A run that recorded `auto` before this
-change replays it. The policy is one setting for the
+change replays it. A stronger rule is built but off (`DDRA_AUTO_RULE=off` by default): with
+`DDRA_AUTO_RULE=pristine_canary` and `auto`, one more check with the PR head's test files and a canary test decides
+the route ([THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)). It awaits review and the owner's decision. The policy is one setting for the
 whole service, not per repo. The route is decided once per run through a step (`policy_step`), so a config change
 during a crash cannot change a run's path. The five terminal states are APPROVED_AWAITING_HUMAN_MERGE, NEEDS_HUMAN, FAILED,
 SUPERSEDED and CANCELLED; `states.py` rejects any other move. Each run has one repair round; nothing moves back to
@@ -501,6 +503,10 @@ outcome check, then `auto` turned off for every ecosystem); a PR closed or moved
 each paid call; the approval read again right before the push; the publisher's activity-log check on a retry). DBOS uses this to decide which saved workflows a process
 may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
+
+The release-notes gate (later within ddra-9) changes what `read_file` and `search_code` return for a changelog
+file, and adds no step. A run resumed after that deploy keeps its saved model turns; its later model calls see the
+cleaned text.
 
 **What a bump does to runs in flight.** DBOS resumes only workflows saved under the running version, so the new
 process does not resume runs started under the old one. The reaper ends them: at start-up and then every minute,

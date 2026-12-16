@@ -13,6 +13,7 @@ from ddra.publish import ledger
 from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
+from ddra.verification import auto_rule
 from ddra.workflows import push_route, run_endings, runtime
 from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
@@ -31,10 +32,13 @@ def now_step() -> float:
 
 @DBOS.step()
 @traced
-def policy_step(test_outcomes: str | None = None) -> str:
+def policy_step(test_outcomes: str | None = None, rule: str | None = None) -> str:
     """The run's push route, recorded once, so a config change between a crash and the restart cannot change a
-    run's path. `auto` records `approve_first` for every run today: auto is turned off (workflows/push_route.py)."""
-    return push_route.decide(runtime.current().push_policy, test_outcomes)
+    run's path. `auto` records `approve_first` for every run: auto is turned off (workflows/push_route.py). The one
+    way past that is `rule`, the off-by-default auto rule's result; it counts only while DDRA_AUTO_RULE names it."""
+    rt = runtime.current()
+    counted = rule if rt.auto_rule == auto_rule.PRISTINE_CANARY else None
+    return push_route.decide(rt.push_policy, test_outcomes, counted)
 
 
 @DBOS.step()

@@ -35,6 +35,7 @@ def build_runtime(settings: Settings) -> Runtime:
         work_dir=settings.work_dir.expanduser() / "runs",
         image=NODE_IMAGE,
         push_policy=settings.push_policy,
+        auto_rule=settings.auto_rule,
         bot_login=f"{settings.github_app_slug}[bot]",
         budget_usd_per_run=settings.budget_usd_per_run,
         budget_usd_per_day=settings.budget_usd_per_day,
