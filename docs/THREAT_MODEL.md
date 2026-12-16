@@ -252,6 +252,15 @@ What the human control means per push policy:
   `expected_value_changed` and `untouched_importer`, which since ddra-9 are a warning above the patch hash in the
   proposal (files and lines named); under `auto` they block too, for the runs `auto` applies to. The gates are defence
   in depth in front of a person who reads the exact diff and types its hash.
+  Since 2026-12-16 three more text rules, `test_skip_added`, `test_file_deleted` and `process_exit_added`, are
+  warnings here too, but only for a run whose tests were checked one by one (`per_test`, today Python with pytest or
+  unittest) and whose per-test comparison found nothing. This change affects Python runs: a patch that adds a skip
+  now reaches the approver with a warning instead of stopping, as long as every test that passed on base still
+  passes and every test the bump broke now passes. The per-test check is also code in the test process's reach
+  (see "What this does NOT stop" in `verification/outcomes.py`), so this leans more on the person reading the diff.
+  A test the agent declares removed (`declare_removed_test`) is a warning with the agent's reason, which is model
+  text and is shown escaped. A declaration can only send a run to a person: it never removes another finding, and
+  under `auto` it blocks.
 - Under `auto` these gates are the only control between model output and a commit that CI runs with the repo's
   secrets. Use `auto` only where CI holds no secrets worth protecting and the default branch requires a human review.
   Since 2026-12-16 `auto` applies only to runs whose tests are checked one by one (Python with pytest or unittest).

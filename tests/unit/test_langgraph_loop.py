@@ -35,6 +35,14 @@ PAUSE = Turn("pause_turn", [{"type": "text", "text": "..."}], usage=Usage(7, 3),
 SCENARIOS: dict[str, tuple[list[Turn], dict[str, Any]]] = {
     "repair": (REPAIR, {}),
     "refused_protected_edit": ([tool_turn(PROTECTED, FIX), tool_turn(("run_tests", {})), final_turn("ok")], {}),
+    "declared_removal": (
+        [
+            tool_turn(("declare_removed_test", {"test_id": "t::a", "reason": "gone"}), FIX),
+            tool_turn(("declare_removed_test", {"test_id": "t::a", "reason": "again"})),
+            final_turn("ok"),
+        ],
+        {},
+    ),
     "budget_usd_exhausted": (REPAIR, {"max_usd": 0.115}),
     "max_llm_calls_exhausted": (REPAIR, {"max_llm_calls": 2}),
     "max_tool_calls_mid_batch": (REPAIR, {"max_tool_calls": 1}),

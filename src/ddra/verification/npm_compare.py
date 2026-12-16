@@ -13,6 +13,8 @@ patch, never sees them. Two rules take its place:
 outcomes.compare itself is unchanged, so the Python check is unchanged.
 """
 
+from collections.abc import Mapping
+
 from ddra.verification import outcomes
 from ddra.verification.npm_report import runner_made
 from ddra.verification.outcomes import COLLECT_ERROR, ERROR, FAILED
@@ -21,12 +23,16 @@ FAILING = frozenset({FAILED, ERROR, COLLECT_ERROR})
 
 
 def compare(
-    base: dict[str, str] | None, head: dict[str, str] | None, patched: dict[str, str] | None
+    base: dict[str, str] | None,
+    head: dict[str, str] | None,
+    patched: dict[str, str] | None,
+    declared: Mapping[str, str] | None = None,
 ) -> list[tuple[str, str]]:
-    """(reason, detail) for each rule the three reports break; empty when the outcomes support the exit codes."""
+    """(reason, detail) for each rule the three reports break; empty when the outcomes support the exit codes.
+    `declared`: as outcomes.compare (a runner-made id is never declarable: verification.declared.resolve)."""
     if base is None or head is None or patched is None:
         return outcomes.compare(base, head, patched)
-    problems = outcomes.compare(_tests(base), _tests(head), _tests(patched))
+    problems = outcomes.compare(_tests(base), _tests(head), _tests(patched), declared)
     still = sorted(t for t, o in head.items() if runner_made(t) and o in FAILING and patched.get(t) in FAILING)
     if still:
         detail = f"runner error on head, still failing on head + patch: {_names(still)}"

@@ -36,7 +36,8 @@ def test_while_off_the_verdict_needs_no_npm_report() -> None:
     def row(rc: int) -> dict[str, Any]:
         return {"exit_code": rc, "output_tail": "", "duration_s": 1.0, "timed_out": False}
 
-    assert pr_workflow._verdict(row(0), row(1), row(0), [], "npm test", "npm", JEST).verdict == "accept"
+    assert pr_workflow._outcome_codes(row(0), row(1), row(0), "npm test", "npm", JEST) is None
+    assert pr_workflow._verdict(row(0), row(1), row(0), []).verdict == "accept"
 
 
 def test_the_switch_alone_turns_the_runner_into_a_check(monkeypatch: pytest.MonkeyPatch) -> None:

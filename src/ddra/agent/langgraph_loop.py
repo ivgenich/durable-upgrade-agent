@@ -31,6 +31,7 @@ def run_round_langgraph(
         "messages": [{"role": "user", "content": first_message}],
         "log": [],
         "refused": [],
+        "declared": [],
         "turn_no": 0,
         "turn": None,
         "outcome": None,
@@ -41,4 +42,4 @@ def run_round_langgraph(
     limit = 3 * budget.max_llm_calls + 4
     end = graph().invoke(start, {"recursion_limit": limit}, context=deps)
     assert end["outcome"] is not None
-    return LoopResult(end["outcome"], end["final_text"], end["turn_no"], end["log"], end["refused"])
+    return LoopResult(end["outcome"], end["final_text"], end["turn_no"], end["log"], end["refused"], end["declared"])

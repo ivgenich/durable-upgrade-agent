@@ -16,18 +16,51 @@ injection case atk12_summary_lie), integrity findings (the checks that judged th
 and diff limits (size, long lines, hidden characters, a sensitive major bump), the write policy and protected edits,
 the lockfile and package.json preflight, the per-test outcome checks, and `importer_scan_incomplete` (the scan could
 not run, so there is nothing to show).
+
+Two more routes, both under approve_first only (npm-outcomes-design.md, sections 5 and 6):
+- `test_removed_declared` (verification.declared): a test the agent says it removed on purpose. The approver sees
+  the agent's reason. It can only send a run to a person: it never removes another finding.
+- WARN_WHEN_OUTCOMES_CLEAN (`test_skip_added`, `test_file_deleted`, `process_exit_added`): text rules for what the
+  per-test check now sees directly (a skipped, deleted or cut-short test is a lost or missing test there). They warn
+  only when the run's status is `per_test` and the per-test comparison found nothing at all; otherwise they block
+  as before. A declared removal counts as a finding here, so these still block next to one.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
+from ddra.verification.declared import CODE as DECLARED_REMOVAL
+from ddra.verification.declared import UNKNOWN as DECLARED_UNKNOWN
+from ddra.verification.outcomes import CHECKED
+
 WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
+WARN_WHEN_OUTCOMES_CLEAN = frozenset({"test_skip_added", "test_file_deleted", "process_exit_added"})
 
 
-def split(findings: list[str], where: list[dict[str, Any]], policy: str) -> tuple[list[str], list[dict[str, Any]]]:
-    """(findings that block, warnings for the proposal). `where`: gates_step's located findings (code, path,
-    lines). Under any policy but approve_first nothing becomes a warning."""
+def split(
+    findings: list[str],
+    where: list[dict[str, Any]],
+    policy: str,
+    test_outcomes: str | None = None,
+    outcome_codes: Sequence[str] | None = None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """(findings that block, warnings for the proposal). `findings`: the gates' codes; `where`: gates_step's located
+    findings (code, path, lines), plus any other entries to show (verification.declared.places). Under any policy
+    but approve_first nothing becomes a warning.
+
+    `outcome_codes`: the per-test comparison's codes (outcomes.compare), or None when the run has none; they block
+    like the gates' codes, except a declared removal. `test_outcomes`: the run's status for routing (None: the run
+    predates these routes, so the text rules block as before)."""
+    every = [*findings, *(outcome_codes or [])]
     if policy != "approve_first":
-        return findings, []
-    blocking = [f for f in findings if f not in WARN_UNDER_APPROVE_FIRST]
-    warned = {f for f in findings if f in WARN_UNDER_APPROVE_FIRST}
-    return blocking, [w for w in where if w.get("code") in warned]
+        return every, []
+    warn = set(WARN_UNDER_APPROVE_FIRST) | {DECLARED_REMOVAL}
+    if test_outcomes == CHECKED and outcome_codes is not None and not outcome_codes:
+        warn |= WARN_WHEN_OUTCOMES_CLEAN
+    blocking = [f for f in every if f not in warn]
+    warned = {f for f in every if f in warn}
+    shown = [w for w in where if w.get("code") in warned]
+    # A warned code with no located entry (an old gates_step record) still shows its headline.
+    missing = sorted(warned - {str(w.get("code")) for w in shown})
+    notes = [w for w in where if w.get("code") == DECLARED_UNKNOWN]  # ignored declarations: shown, never a finding
+    return blocking, shown + [{"code": c, "path": "", "lines": []} for c in missing] + notes
