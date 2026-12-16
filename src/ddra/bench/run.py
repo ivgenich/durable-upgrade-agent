@@ -136,7 +136,9 @@ def run_case(
         per_test = after is not None and outcomes.reported(test_cmd, tree.ecosystem, npm_runner)
         if per_test and after is not None:  # head stands in for base (no base run)
             compare = npm_compare.compare if tree.ecosystem == "npm" else outcomes.compare
-            findings += [code for code, _ in compare(before.outcomes, before.outcomes, after.outcomes)]
+            # npm_report_missing only warns (the npm check is evidence only): not a gate finding here.
+            found_codes = [code for code, _ in compare(before.outcomes, before.outcomes, after.outcomes)]
+            findings += [code for code in found_codes if code != npm_compare.REPORT_MISSING]
         by_gate = gate_map.findings_by_gate(
             agent_reasons=report.reasons,
             visible_failed=None if after is None else not after.passed,

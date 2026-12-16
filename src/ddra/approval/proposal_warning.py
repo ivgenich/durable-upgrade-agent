@@ -46,6 +46,11 @@ HEADLINES = {
         "**This patch adds code that can end the process early.** The per-test check found every test reported"
         " as before, so this is a warning, not a stop. Check that the exit is right before you approve."
     ),
+    "npm_report_missing": (
+        "**ddra's per-test report is missing after the bump or the patch.** The base branch gave one. The runner"
+        " may have changed, or the tests may have ended the run early. The pass or fail shown is plain"
+        " `npm test`'s. Check the test output before you approve."
+    ),
 }
 FALLBACK = "**ddra's checks flagged this patch.** Read the places below before you approve."
 

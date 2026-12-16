@@ -67,7 +67,7 @@ _script = npm_check_script.script  # the install's script, and the unguarded che
 
 
 def _result(done: Completed, limit: int) -> CheckResult:
-    return CheckResult(done.exit_code, done.output[-limit:], done.duration_s, done.timed_out)
+    return CheckResult(done.exit_code, npm_check_script.plain(done.output)[-limit:], done.duration_s, done.timed_out)
 
 
 def install_run(
@@ -172,9 +172,30 @@ def run_check(
         raise RuntimeError("run install() before run_check()")
     made = guarded(tree, command)
     if made is not None:
-        return _guarded_check(tree, made, run_id, check_no, image, timeout_s, output_limit, work_bytes)
+        found = _guarded_check(tree, made, run_id, check_no, image, timeout_s, output_limit, work_bytes)
+        if found.outcomes is not None or found.timed_out:
+            return found
+        # No report (the guard or our reporter failed, or the tests ended the run): the pass or fail is plain
+        # `npm test`'s, as without the check, so the check never changes the tests' exit code.
+        purpose = f"check-{check_no}-plain"
+    else:
+        purpose = f"check-{check_no}-run"
+    return _plain_check(tree, command, purpose, run_id, image, timeout_s, output_limit, work_bytes)
+
+
+def _plain_check(
+    tree: CanonicalTree,
+    command: str,
+    purpose: str,
+    run_id: str,
+    image: str,
+    timeout_s: int,
+    output_limit: int,
+    work_bytes: int | None,
+) -> CheckResult:
+    """The npm check without our reporter: the command as it is, stdout and stderr together."""
     spec = RunSpec(
-        name=resource_name(run_id, f"check-{check_no}-run"),
+        name=resource_name(run_id, purpose),
         image=image,
         mounts=(Mount(deps_volume(run_id), _DEPS_MOUNT, read_only=True),),
         script=npm_check_script.check_script(command, output_limit),
@@ -199,7 +220,7 @@ def guarded(tree: CanonicalTree, command: str) -> npm_instrument.Instrumented | 
     if command != dispatch.NPM_TEST_CMD or npm_outcomes.runner(tree.npm_runner) is None:
         return None
     assert tree.npm_runner is not None  # npm_outcomes.runner gave a kind
-    return npm_instrument.instrument(tree.npm_runner)
+    return npm_instrument.through_npm(tree.npm_runner)
 
 
 def reporter_files() -> dict[str, bytes]:
@@ -248,6 +269,7 @@ def _guarded_check(
     if done.exit_code == SETUP_FAILED and not done.timed_out:
         raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
     tail, report = npm_check_script.split(done.stdout, done.stderr, nonce)
+    tail = npm_check_script.plain(tail)
     if report is None:
         return CheckResult(done.exit_code, tail[-output_limit:], done.duration_s, done.timed_out)
     return CheckResult(

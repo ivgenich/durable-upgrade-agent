@@ -2,13 +2,15 @@
 // The runtime runner check for npm, loaded with `NODE_OPTIONS=--require <dir>/guard.cjs` before any repo code.
 // ecosystems/npm/instrument.py sets it up; the Python twin is verification/runner_guard.py.
 //
-// Which process: NODE_OPTIONS reaches every node process of the run (workers, node:test children, anything a test
-// starts), so the guard acts only where DDRA_NPM_GUARD names the runner kind and all of these hold:
+// Which process: NODE_OPTIONS reaches the first node process the test script starts (in the sandbox, npm puts it
+// there through its node-options setting). That process takes our --require back out of NODE_OPTIONS, so later
+// processes (workers, node:test children, anything a test starts) do not load the guard and see the NODE_OPTIONS
+// they would see without the check. The guard acts only where DDRA_NPM_GUARD names the runner kind and all hold:
 //   - the main thread (not a worker thread);
 //   - jest, vitest, mocha: process.argv[1], with links resolved, is the runner's own bin file in a node_modules
 //     folder (jest/bin/jest.js or jest-cli/bin/jest.js, vitest/vitest.mjs, mocha/bin/mocha.js);
 //   - node:test: `--test` is in process.execArgv and NODE_TEST_CONTEXT is unset (node sets it in its children).
-// Every process deletes DDRA_NPM_GUARD, DDRA_NPM_REPORT and DDRA_NPM_KEY_FD from its environment as it starts, so
+// Every process deletes DDRA_NPM_GUARD, DDRA_NPM_REPORT and the key variables from its environment as it starts, so
 // no process the runner or a test starts later can act as the main one. nyc and c8 start the runner as a child:
 // they are refused. In a wrapper the guard drops the variables and closes the key, so the runner under it writes
 // no report and the check fails closed (npm_instrument also refuses those runners). Their config can be JS that
@@ -84,6 +86,9 @@ const runAnchor = require("./run_anchor.cjs");
 const ENV_KIND = "DDRA_NPM_GUARD";
 const ENV_REPORT = "DDRA_NPM_REPORT";
 const ENV_KEY_FD = "DDRA_NPM_KEY_FD";
+// Or a file that holds the key: opened without following a link and removed at once, in the first process that
+// loads the guard (the sandbox runs the tests through npm, which does not pass a descriptor on to the script).
+const ENV_KEY_FILE = "DDRA_NPM_KEY_FILE";
 const HEADER = "ddra-npm-guarded-1";
 const ENTRIES = {
   jest: ["/node_modules/jest/bin/jest.js", "/node_modules/jest-cli/bin/jest.js"],
@@ -334,8 +339,11 @@ function start() {
     return;
   }
   const reportPath = process.env[ENV_REPORT];
-  const keyFd = process.env[ENV_KEY_FD];
-  for (const name of [ENV_KIND, ENV_REPORT, ENV_KEY_FD]) delete process.env[name];
+  let keyFd = process.env[ENV_KEY_FD];
+  const keyFile = process.env[ENV_KEY_FILE];
+  for (const name of [ENV_KIND, ENV_REPORT, ENV_KEY_FD, ENV_KEY_FILE]) delete process.env[name];
+  dropOwnOption();
+  if (keyFile !== undefined) keyFd = openKeyFile(keyFile);
   if (!isMainThread) {
     state = "passive";
     return;
@@ -372,6 +380,34 @@ function closeQuietly(fd) {
   } catch {
     // already closed
   }
+}
+
+// Take our --require out of NODE_OPTIONS for every process started from here on, so the tests see the NODE_OPTIONS
+// they would see without the check (a test may read it or start node itself). No later process needs the guard:
+// it acts only in the runner's main process, and every other one was passive.
+function dropOwnOption() {
+  const opts = process.env.NODE_OPTIONS;
+  if (typeof opts !== "string") return;
+  const rest = opts.split(`--require=${__filename}`).join(" ").trim();
+  if (rest === "") delete process.env.NODE_OPTIONS;
+  else process.env.NODE_OPTIONS = rest;
+}
+
+// The key file as a descriptor (undefined when it cannot be opened), removed right away so no later process finds
+// it. A link or anything already gone gives no key: the main process then stops (no report, fails closed).
+function openKeyFile(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  } catch {
+    fd = undefined;
+  }
+  try {
+    fs.unlinkSync(file);
+  } catch {
+    // already gone
+  }
+  return fd;
 }
 
 // The one finish function, handed out once (to report.cjs, which the guard loads right away below).

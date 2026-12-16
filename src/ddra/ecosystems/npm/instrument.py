@@ -28,9 +28,10 @@ from ddra.verification.runner_guard import REPORT_DIR
 
 REPORT_PATH = f"{REPORT_DIR}/npm.json"
 KEY_FD = 3
+KEY_FILE = "/tmp/ddra-key"  # noqa: S108 - the check container's own tmpfs; through_npm only
 GUARD_FILE = "guard.cjs"
 SUMMARY_FILE = "summary.cjs"
-GUARD_ENV = ("NODE_OPTIONS", "DDRA_NPM_GUARD", "DDRA_NPM_REPORT", "DDRA_NPM_KEY_FD")
+GUARD_ENV = ("NODE_OPTIONS", "DDRA_NPM_GUARD", "DDRA_NPM_REPORT", "DDRA_NPM_KEY_FD", "DDRA_NPM_KEY_FILE")
 _SAFE_PATH = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-")
 
 
@@ -64,6 +65,30 @@ def instrument(
         ("DDRA_NPM_KEY_FD", str(KEY_FD)),
     )
     return Instrumented(reporter_argv.instrument(runner, reporter_dir), env)
+
+
+def through_npm(
+    runner: Runner, reporter_dir: str = reporter_argv.REPORTER_DIR, report_path: str = REPORT_PATH
+) -> Instrumented | None:
+    """The guarded run as the sandbox starts it: `npm test -- <our reporter words>`, so npm runs the repo's own
+    script with its own environment (npm_package_*, npm_lifecycle_event, INIT_CWD, node_modules/.bin on PATH) as
+    without the check. npm adds the words after `--` to the end of `scripts.test`; step 1's allowlists refuse `--`
+    and every reporter flag there, so they are read as flags of the runner (node accepts its test flags after a
+    file path too). The guard reaches the runner through npm's `node-options` setting
+    (npm_config_node_options), which npm puts in NODE_OPTIONS for the script only: npm itself runs without the
+    guard, so the guard's variables reach the runner. npm does not pass descriptor 3 on to the script, so the key
+    is in KEY_FILE (written mode 600 just before npm starts; the guard opens and removes it before any repo code).
+    None for a coverage wrapper (unsupported, as instrument)."""
+    if not supported(runner):
+        return None
+    guard = _path(reporter_dir, GUARD_FILE)
+    env = (
+        ("npm_config_node_options", f"--require={guard}"),
+        ("DDRA_NPM_GUARD", runner.kind),
+        ("DDRA_NPM_REPORT", _checked(report_path)),
+        ("DDRA_NPM_KEY_FILE", KEY_FILE),
+    )
+    return Instrumented(("npm", "test", "--", *reporter_argv.reporter_words(runner.kind, reporter_dir)), env)
 
 
 def summary_argv(reporter_dir: str = reporter_argv.REPORTER_DIR, report_path: str = REPORT_PATH) -> tuple[str, ...]:

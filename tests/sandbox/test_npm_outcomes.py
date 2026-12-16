@@ -23,7 +23,7 @@ from ddra.ecosystems.npm import reporter_argv
 from ddra.ecosystems.npm.test_runner import Kind
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.verification import npm_compare, npm_marker, outcomes, runner_guard
+from ddra.verification import npm_compare, npm_marker, npm_outcomes, outcomes, runner_guard
 from ddra.verification.outcomes import FAILED, INTACT, PASSED
 from tests.unit.npm import forgeries
 
@@ -186,3 +186,87 @@ def test_a_forged_marker_and_a_leftover_writer_are_not_read(tmp_path: Path, run_
     assert done.outcomes is not None
     assert done.outcomes["test/f.test.js::fails"] == FAILED
     assert done.exit_code != 0
+
+
+# What a test sees of npm's environment: npm runs the script with the check on and off alike, so a test that
+# reads npm's variables passes either way (the review's case: npm_package_name was undefined when ddra ran the
+# runner itself).
+ENV_PROBE = """test("npm env", () => {
+  const e = process.env, want = [
+    [e.npm_package_name, /^ddra-reporter-fixture-/], [e.npm_lifecycle_event, /^test$/],
+    [e.npm_config_user_agent, /^npm\\//], [e.INIT_CWD, /^\\/sandbox\\/repo$/], [e.npm_package_json, /package\\.json$/],
+    [e.npm_execpath, /npm-cli\\.js$/], [e.PATH, /\\/sandbox\\/repo\\/node_modules\\/\\.bin/],
+  ];
+  if (e.NODE_OPTIONS !== "--no-deprecation") throw new Error("NODE_OPTIONS: " + e.NODE_OPTIONS);
+  for (const [got, re] of want) if (typeof got !== "string" || !got.match(re)) throw new Error("npm env: " + got);
+});
+"""
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_check_on_or_off_gives_the_same_exit_code_and_npm_environment(
+    kind: Kind, tmp_path: Path, run_id: str, node_image: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probe = forgeries.IMPORTS[kind] + ENV_PROBE
+    probe = probe.replace("test(", "it(") if kind == "mocha" else probe
+    sets = {
+        # the repo's own npm config sets node-options: the tests see exactly it, without the guard's --require
+        "pass": {
+            "test/a.test.js": _body(kind, {"adds": "pass"}),
+            "test/env.test.js": probe,
+            ".npmrc": "node-options=--no-deprecation\n",
+        },
+        "fail": {"test/a.test.js": _body(kind, {"adds": "pass", "breaks": "fail"})},
+    }
+    base = _project(kind, tmp_path / "base", sets["pass"])
+    assert checks.install(base, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    no = 0
+    seen: dict[tuple[str, bool], checks.CheckResult] = {}
+    for name, files in sets.items():
+        for on in (True, False):
+            monkeypatch.setattr(npm_outcomes, "NPM_PER_TEST_ENABLED", on)
+            no += 1
+            tree = _project(kind, tmp_path / f"t{no}", files)
+            tree.deps_snapshot = base.deps_snapshot
+            seen[name, on] = checks.run_check(tree, run_id=run_id, check_no=no, image=node_image, command="npm test")
+        assert seen[name, True].outcomes is not None, seen[name, True].output_tail
+        assert seen[name, False].outcomes is None
+        assert seen[name, True].exit_code == seen[name, False].exit_code, (name, seen[name, True].output_tail)
+    assert seen["pass", True].exit_code == 0, seen["pass", True].output_tail
+    assert seen["fail", True].exit_code != 0
+    assert "\x1b[" not in seen["pass", True].output_tail  # no colour codes in what the agent and approver read
+
+
+def test_a_reporter_that_fails_to_load_falls_back_to_plain_npm_test(
+    tmp_path: Path, run_id: str, node_image: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """jest cannot load our reporter (left out of /ddra): no report, so the result is plain `npm test`'s."""
+    files = {"test/a.test.js": _body("jest", {"adds": "pass"})}
+    tree = _project("jest", tmp_path / "p", files)
+    assert checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    every = checks.reporter_files()
+    monkeypatch.setattr(checks, "reporter_files", lambda: {k: v for k, v in every.items() if k != "jest.cjs"})
+    done = checks.run_check(tree, run_id=run_id, check_no=1, image=node_image, command="npm test")
+    assert done.outcomes is None
+    assert done.exit_code == 0, done.output_tail  # the guarded run failed; plain npm test passes
+    assert "/ddra/jest.cjs" not in done.output_tail  # the output is the plain run's
+
+
+READ_ONLY = """const { test } = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+test("the reporters cannot be changed", () => {
+  assert.throws(() => fs.writeFileSync("/ddra/guard.cjs", "// replaced"), /EROFS|EACCES|EPERM/);
+  assert.throws(() => fs.writeFileSync("/ddra/new.cjs", "x"), /EROFS|EACCES|EPERM/);
+  assert.throws(() => fs.unlinkSync("/ddra/summary.cjs"), /EROFS|EACCES|EPERM/);
+});
+"""
+
+
+def test_the_ddra_mount_is_read_only(tmp_path: Path, run_id: str, node_image: str) -> None:
+    tree = _project("node_test", tmp_path / "p", {"test/ro.test.js": READ_ONLY})
+    assert checks.install(tree, run_id=run_id, image=node_image, snapshot_dir=tmp_path / "deps").passed
+    done = checks.run_check(tree, run_id=run_id, check_no=1, image=node_image, command="npm test")
+    assert done.outcomes is not None, done.output_tail
+    assert done.outcomes["test/ro.test.js::the reporters cannot be changed"] == PASSED, done.output_tail
+    assert done.exit_code == 0

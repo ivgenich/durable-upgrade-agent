@@ -44,18 +44,22 @@ def _marker(body: dict[str, object], nonce: str = NONCE) -> str:
 
 
 def test_the_guarded_script_runs_its_steps_in_order() -> None:
-    made = instrument.instrument(JEST)
+    made = instrument.through_npm(JEST)
     assert made is not None
     text = ncs.guarded_check_script(made, 6000)
     steps = [
         f'N="${runner_guard.NONCE_ENV}"; unset {runner_guard.NONCE_ENV}',  # the nonce leaves the environment first
         "tar -xf - -C /sandbox",
         ncs.MAKE_KEY,
-        "NODE_ENV=test",  # the runner's own env from scripts.test, then the guard's
-        "NODE_OPTIONS=--require=/ddra/guard.cjs",
+        "( umask 077 && printf '%s\\n' \"$K\" > /tmp/ddra-key )",
+        ncs.OWN_NODE_OPTIONS,  # the repo's own node-options, kept after the guard's
+        'npm_config_node_options="--require=/ddra/guard.cjs${O:+ $O}"',  # npm puts it in NODE_OPTIONS for the script
         "DDRA_NPM_GUARD=jest",
-        "jest --ci --testLocationInResults --reporters=default --reporters=/ddra/jest.cjs 3<&0 </dev/null",
+        "DDRA_NPM_KEY_FILE=/tmp/ddra-key",
+        # through npm, so the script and npm's environment are the repo's own; our words go after `--`
+        "npm test -- --testLocationInResults --reporters=default --reporters=/ddra/jest.cjs </dev/null",
         outcomes.KILL_LEFTOVERS,  # before the summary: no leftover writes after our END
+        "rm -f /tmp/ddra-key",
         "tail -c 6000 /tmp/ddra-out",
         "env -i /usr/local/bin/node /ddra/summary.cjs /tmp/ddra-report/npm.json",
         f'echo {outcomes.END}"$N"',
@@ -66,6 +70,7 @@ def test_the_guarded_script_runs_its_steps_in_order() -> None:
     assert "( cd / && env -i" in text  # the summariser starts from /, with no repo file near it
     assert "DDRA_NPM_KEY=" not in text  # the key is never in an environment
     assert "export K" not in text
+    assert "NODE_ENV=test" not in text  # npm runs the script, with its own assignments
 
 
 def test_the_unguarded_script_is_the_old_one() -> None:
@@ -83,23 +88,15 @@ def test_the_key_is_64_hex_digits_and_fresh_each_time() -> None:
     assert all(len(k) == 64 and set(k) <= set("0123456789abcdef") for k in keys)
 
 
-def test_the_key_reaches_the_runner_on_descriptor_3_and_not_in_its_environment() -> None:
-    probe = 'read k <&3; echo "len=${#k}"; env | grep -c "$k" || true; read rest || echo "stdin=empty"'
-    made = Instrumented(("sh", "-c", probe), (("DDRA_NPM_KEY_FD", "3"),))
+def test_the_key_reaches_the_runner_in_a_private_file_and_not_in_its_environment(tmp_path: Path) -> None:
+    key_file = tmp_path / "key"
+    probe = 'ls -l "$DDRA_NPM_KEY_FILE" | cut -c1-10; k=$(cat "$DDRA_NPM_KEY_FILE"); echo "len=${#k}"; '
+    probe += 'env | grep -c "$k" || true'
+    made = Instrumented(("sh", "-c", probe), (("DDRA_NPM_KEY_FILE", str(key_file)),))
     key = secrets.token_hex(32)
-    done = _sh(f"K={key}; {ncs.run_tests(made)}")
-    assert done.stdout.split() == ["len=64", "0", "stdin=empty"], done
+    done = _sh(f"K={key}; {ncs.run_tests(made, str(key_file))}")
+    assert done.stdout.split() == ["-rw-------", "len=64", "0"], done
     assert key not in done.stdout
-
-
-def test_node_modules_bin_comes_first_on_path(tmp_path: Path) -> None:
-    bin_dir = tmp_path / "node_modules" / ".bin"
-    bin_dir.mkdir(parents=True)
-    (bin_dir / "ddra-probe-runner").write_text("#!/bin/sh\necho from-node-modules\n")
-    (bin_dir / "ddra-probe-runner").chmod(0o755)
-    made = Instrumented(("ddra-probe-runner",), ())
-    done = _sh(f"cd {tmp_path} && K=00; {ncs.run_tests(made)}")
-    assert done.stdout.strip() == "from-node-modules", done
 
 
 def _signed(key: str, body: dict[str, object]) -> bytes:
@@ -185,3 +182,16 @@ def test_the_mounted_files_are_every_reporter_and_its_helpers() -> None:
     assert needed <= set(files)
     assert {"report.cjs", "callers.cjs", "run_anchor.cjs"} <= set(files)  # what the others load
     assert all("/" not in name for name in files)
+
+
+@pytest.mark.parametrize(
+    ("own", "want"),
+    [("", "--require=/ddra/guard.cjs"), ("--no-deprecation", "--require=/ddra/guard.cjs --no-deprecation")],
+)
+def test_the_repos_own_node_options_are_kept(own: str, want: str) -> None:
+    made = Instrumented(
+        ("sh", "-c", 'printf "%s" "$npm_config_node_options"'),
+        (("npm_config_node_options", "--require=/ddra/guard.cjs"),),
+    )
+    text = ncs.run_tests(made, "/dev/null").replace(ncs.OWN_NODE_OPTIONS, f"O='{own}'")
+    assert _sh(f"K=00; {text}").stdout == want

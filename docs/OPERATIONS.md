@@ -340,19 +340,21 @@ lines; the patch can still be approved. The warning is not part of the hashed pa
 (`NEEDS_HUMAN`). Under `auto` all findings would block, but `auto` is off for every ecosystem, so every run takes
 the approval route and these two findings are warnings.
 
-**npm test results, one by one** (since 2026-12-16). For an npm repo whose `scripts.test` starts jest, vitest,
-mocha or node:test directly, every check runs that runner itself, not `npm test`, with a reporter and a guard of
-ours, and the verify checks compare each test's result on base, head and head + patch. The approver may see new
-findings (`test_outcome_regressed`, `target_test_not_passing`, `test_count_reduced`, `test_report_missing`,
+**npm test results, one by one** (since 2026-12-16). For an npm repo whose `scripts.test` starts jest, vitest, mocha
+or node:test directly, every check runs `npm test` with a reporter and a guard of ours added (npm runs the repo's
+own script, with npm's own environment), and the verify checks compare each test's result on base, head and head +
+patch. The approver may see new findings (`test_outcome_regressed`, `target_test_not_passing`, `test_count_reduced`,
 `test_runner_tampered`), and, next to a clean comparison, `test_skip_added`, `test_file_deleted` and
 `process_exit_added` as warnings instead of blocks (as for Python). The check's evidence rows (`check_output`) keep
-each report and `results_from_workers`: true means the results came from worker or child processes, which the
-guard does not check. The runner runs without npm, so npm's own variables (`npm_package_*`,
-`npm_lifecycle_event`) are not set for the tests. Other npm repos keep the old check, and the proposal says why: a
-script, chain or workspace (`not_available_script_runner`), a coverage tool such as nyc or c8
-(`not_available_coverage_wrapper`), or no report from our reporter on the base branch
-(`not_available_no_base_report`, for example an older runner). This is evidence for the approver only
-([THREAT_MODEL.md](THREAT_MODEL.md#the-npm-per-test-check-is-evidence-only)); it never allows a push.
+each report and `results_from_workers`: true means the results came from worker or child processes, which the guard
+does not check. The check never changes the tests' own pass or fail (the exit code): with no report it runs plain
+`npm test` again and takes its exit code, and a report on base but not after the bump or the patch is a warning
+(`npm_report_missing`), not a block. Colour codes are taken out of the test output the agent and the approver read.
+Other npm repos keep the old check, and the proposal says why: a script, chain or workspace
+(`not_available_script_runner`), a coverage tool such as nyc or c8 (`not_available_coverage_wrapper`), or no report
+from our reporter on the base branch (`not_available_no_base_report`, for example an older runner). This is evidence
+for the approver only ([THREAT_MODEL.md](THREAT_MODEL.md#the-npm-per-test-check-is-evidence-only)); it never allows
+a push.
 
 Right before the push, the approval is read again: the same hash, the approver's write access and the same head.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).

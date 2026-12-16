@@ -69,11 +69,11 @@ def test_no_base_report_falls_back_with_its_own_reason() -> None:
     assert "no report on the base branch" in outcomes.NOTICES[outcomes.NO_BASE_REPORT]
 
 
-def test_a_missing_report_on_head_plus_patch_still_blocks() -> None:
+def test_a_missing_report_on_head_plus_patch_is_a_warning_code() -> None:
     k = outcomes.RUNNER_KEY
     base = {**_row(0), "outcomes": {"a.test.js::t": "passed", k: "intact"}}
     codes = pr_workflow._outcome_codes(base, base, _row(0), "npm test", "npm", JEST, new_routes=True)
-    assert codes == ["test_report_missing"]
+    assert codes == ["npm_report_missing"]
 
 
 @pytest.mark.parametrize("cmd", ["python -m pytest -q", "python -B scripts/ci.py"])

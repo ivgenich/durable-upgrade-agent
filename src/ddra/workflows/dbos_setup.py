@@ -82,7 +82,8 @@ from ddra.core import hard_exit
 #         npm repo (it recorded nothing before), each with its notice. No step is added or moved. npm always uses
 #         npm_compare, and a base check with no report (one recorded before this change, or an older runner)
 #         gives no per-test finding and the status `not_available_no_base_report`, so an npm run in flight replays
-#         the verdict it had: only the proposal notice text can differ for a proposal not yet posted.
+#         the verdict it had: only the proposal notice text can differ for a proposal not yet posted. A report on
+#         base but not on head or head + patch is `npm_report_missing`, a proposal warning (never a block).
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
