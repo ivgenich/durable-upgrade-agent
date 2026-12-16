@@ -2,6 +2,7 @@
 reconciled against GitHub's state), CI and review."""
 
 import base64
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,12 @@ from ddra.approval import decision, proposal
 from ddra.core import failpoints
 from ddra.core.diff import unified_diff
 from ddra.github import observe
+from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest
-from ddra.github.errors import RateLimitedError
+from ddra.github.errors import RateLimitedError, RequestRejectedError
 from ddra.github.retry import TRANSIENT, transient_retry
 from ddra.publish.publisher import PublishResult, publish
+from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
@@ -44,12 +47,16 @@ def post_proposal_step(
     again would rely on GitHub's comment list being current, or post the proposal twice. A connection lost here
     still fails the step, and the run ends FAILED `database_unavailable` (pr_workflow.pr_run), with no hand-over."""
     rt = runtime.current()
+    with connect(rt.database_url) as conn:  # the run row's instance id: the marker names it (approval/proposal.py)
+        instance = runs.instance_id(conn, run_id)
     before = {p: read_or_empty(Path(head_dir) / p) for p in patch_b64 if (Path(head_dir) / p).is_file()}
     diff = unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})  # capped by unified_diff
-    body = proposal.render(run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings)
+    body = proposal.render(
+        run_id, patch_sha256, diff, summary=summary, notice=notice, warnings=warnings, instance=instance
+    )
     with connect(rt.database_url) as lock_conn:  # advisory lock: one find + post per run across processes
         args = (rt.github(repo), repo, pr, run_id, patch_sha256, body)
-        comment_id = proposal.post_once(*args, author=rt.bot_login, lock_conn=lock_conn)
+        comment_id = proposal.post_once(*args, author=rt.bot_login, instance=instance, lock_conn=lock_conn)
     failpoints.failpoint("pr.after_proposal_post")  # posted, but the step's output is not recorded yet
     annotate(comment_id=comment_id)
     return comment_id
@@ -132,10 +139,27 @@ def ci_step(repo: str, sha: str) -> dict[str, Any]:
 @DBOS.step()
 @traced
 @transient_retry
-def review_step(repo: str, pr: int, sha: str) -> str:
-    state = observe.review_state(runtime.current().github(repo), repo, pr, sha)
+def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = None) -> str:
+    """Reviews of our commit `sha` count only if GitHub dated them after this run's proposal comment (both times
+    from GitHub's clock). A review left for an earlier run can name the same commit id as ours (live 2026-12-16,
+    ddra-scratch#2: a 13 Dec review named the commit id of the 16 Dec push). The commit's own date is no bound:
+    GitHub can give a recreated identical commit the old id, and the date is part of what the id covers.
+
+    With no proposal (a run that recorded `auto` before it was turned off) no review counts: the run ends
+    `review_timeout` for a human, never approved on a review that may be older than the run."""
+    gh = runtime.current().github(repo)
+    start = _comment_time(gh, repo, proposal_comment_id) if proposal_comment_id is not None else None
+    # No proposal, a deleted one, or an unreadable date: no review can be shown to be newer.
+    state = "none" if start is None else observe.review_state(gh, repo, pr, sha, since=start.isoformat())
     annotate(state=state)
     return state
+
+
+def _comment_time(gh: GitHubClient, repo: str, comment_id: int) -> datetime | None:
+    try:
+        return observe.parse_time(gh.get(f"/repos/{repo}/issues/comments/{comment_id}").get("created_at"))
+    except RequestRejectedError:
+        return None  # the proposal comment was deleted
 
 
 @DBOS.step()

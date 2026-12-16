@@ -107,7 +107,7 @@ def test_a_kill_after_the_hand_over_post_still_leaves_one_comment(conn: Conn, fa
     assert [w["kind"] for w in writes].count("comment") == 1, writes  # the hand-over, never posted twice
     assert [w["kind"] for w in writes].count("commit") == 0, writes  # nothing pushed
     comments = httpx.get(f"{fake_url}/_fake/pull", params={"repo": REPO, "number": 7}, timeout=5).json()["comments"]
-    ours = [c["body"] for c in comments if c["body"].startswith(handover.marker(run.run_id))]
+    ours = [c["body"] for c in comments if c["body"].startswith(f"<!-- ddra:handover run={run.run_id} instance=")]
     assert len(ours) == 1, comments
     assert "Reason: `empty_catch_added`" in ours[0]
     assert "catch (e) {}" in ours[0]  # the patch, folded away under the not-pushed label

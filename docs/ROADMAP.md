@@ -28,7 +28,11 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 ## In progress
 
-Nothing at the moment. The ablation's findings (see `docs/EVALUATION.md` "Ablation") shape the next items.
+- npm per-test check, step 5: wiring the reporters into the sandbox runs (item 0 below).
+- An approval counts only for the run's own proposal. A new run for the same PR head on a fresh database gets the
+  same run id and the same patch hash, and it took an earlier run's proposal and approval as its own (found live on
+  16 Dec, see 0b). Each run row now has a random instance id in the proposal marker, and a review counts only if it
+  is newer than the run's proposal ([THREAT_MODEL.md](THREAT_MODEL.md) T30).
 
 ## Next
 
@@ -67,6 +71,8 @@ tests, and that one is a silent break ([EVALUATION.md](EVALUATION.md#hold-out-ru
 hold-out cases whose human fix changed tests, so a wrong patch can be seen.
 - A case counts only if its hidden test set is non-empty; cases without one stay labelled apart (as the 13 are now).
 - Hold-out cases are never used to tune a gate, so the "now" figures are not in-sample.
+- Mining round 2 found no new cases: 2,024 PRs screened, 6 picked, 1 with test changes, 0 valid.
+- Next evidence step: shadow mode on new public Dependabot PRs (run, record, never post or push).
 - More real cases with hidden tests, so a rate can be stated beyond the 17 gradeable cases and one model.
 
 ### 0b. Checks still to run live
@@ -74,6 +80,9 @@ Confirm against a real GitHub App: Issues read still delivers the approval comme
 catch-up after a lost delivery. All three are tested on the fake GitHub only.
 - Every crash and approval test so far ran against the fake GitHub. A small scripted run against a scratch repo
   covers the findings that depend on real API behaviour.
+- Done on 16 Dec 2026: the service ran on AWS EC2, with the sandbox under gVisor, against the real App. It made 3
+  real pushes with green CI and one correct hand-over for merge conflicts, for about $0.07 in model cost. This run
+  found the approval-reuse bug (a new run counted an approval given to an earlier run); it is fixed (In progress).
 
 ### 0c. Kill matrix nightly in the public repo
 Run the kill matrix on a schedule in the public repository and commit its summaries, so the crash-safety figures
@@ -112,6 +121,8 @@ Derive extra edge inputs for the changed dependency behaviour and run them again
   Pruning of the DBOS and audit tables. Two-instance behaviour tested, or a hard refusal to start a second
   instance. A smaller blast radius: the service holds the Docker socket on the same host as the App key; a sandbox
   on a separate host or a rootless runtime removes that.
+  Now: [LINUX.md](LINUX.md) says how to run it on a Linux host. Still left: alerts on Linux, a health endpoint,
+  versioned migrations, a refusal to start a second instance, and the sandbox away from the App key.
 
 - **Dependency risk gate.** Deterministic policy before repair (ALLOW, REQUIRE_HUMAN_REVIEW, BLOCK): advisories
   and malware reports, new or changed lifecycle scripts, very recent releases, publisher changes where verifiable,

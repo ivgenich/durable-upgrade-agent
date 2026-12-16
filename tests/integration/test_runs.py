@@ -32,3 +32,23 @@ def test_after_a_terminal_state_a_new_run_can_start(conn: Conn) -> None:
     assert run is not None
     runs.transition(conn, run.run_id, State.CANCELLED, reason="pr_closed")
     assert runs.create(conn, repo="o/r", pr_number=1, head_sha="h2", base_sha="b") is not None
+
+
+def test_the_instance_id_is_kept_by_the_row_and_new_for_a_new_row(conn: Conn) -> None:
+    """A crash and resume read the same row, so the same instance id. A fresh database (here: the row deleted and
+    created again) gives the same deterministic run id but a new instance id: the proposal marker names it, so an
+    earlier run's proposal and its approvals are never taken as this run's (live 2026-12-16, ddra-scratch#2)."""
+    run = runs.create(conn, repo="o/r", pr_number=1, head_sha="h1", base_sha="b")
+    assert run is not None
+    before = runs.instance_id(conn, run.run_id)
+    assert runs.instance_id(conn, run.run_id) == before
+    assert len(before) == 32
+    assert before.isalnum()
+    conn.execute("DELETE FROM audit_events WHERE run_id = %s", (run.run_id,))
+    conn.execute("DELETE FROM repair_runs WHERE run_id = %s", (run.run_id,))
+    again = runs.create(conn, repo="o/r", pr_number=1, head_sha="h1", base_sha="b")
+    assert again is not None
+    assert again.run_id == run.run_id
+    assert runs.instance_id(conn, again.run_id) != before
+    with pytest.raises(KeyError):
+        runs.instance_id(conn, "ddra:v1:o/r:9:none")

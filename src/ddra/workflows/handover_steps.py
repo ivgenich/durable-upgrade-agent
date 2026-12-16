@@ -24,6 +24,7 @@ from ddra.github.observe import list_all
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
+from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
@@ -62,17 +63,18 @@ def handover_comment_step(
     """Returns the ledger status of the post."""
     rt = runtime.current()
     key = op_key(run_id)
-    body = handover.render(run_id, state, reason, diff_of(head_dir, patch_b64), notice)
     with connect(rt.database_url) as conn:
         conn.autocommit = True  # every ledger change is durable before the next GitHub call
         entry = ledger.record_comment_intent(conn, op_key=key, run_id=run_id, repo=repo)
         if entry.status is Status.CONFIRMED:
             return entry.status.value
+        instance = runs.instance_id(conn, run_id)
+        body = handover.render(run_id, state, reason, diff_of(head_dir, patch_b64), notice, instance)
         error: str | None = None
         try:
             with connect(rt.database_url) as lock_conn, lock_conn.transaction():
                 lock_conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"ddra:handover:{run_id}",))
-                status = _find_or_post(repo, pr, run_id, body, rt.bot_login)
+                status = _find_or_post(repo, pr, run_id, instance, body, rt.bot_login)
         except RequestRejectedError as exc:  # the PR is locked, or the App lost access
             status, error = Status.REJECTED, str(exc)[:300]
         except (GitHubError, psycopg.Error) as exc:
@@ -85,14 +87,14 @@ def handover_comment_step(
 
 
 @transient_retry
-def _find_or_post(repo: str, pr: int, run_id: str, body: str, author: str | None) -> Status:
+def _find_or_post(repo: str, pr: int, run_id: str, instance: str, body: str, author: str | None) -> Status:
     if not author:
         raise ValueError("the service's bot login is required to recognise its own comment (set the App slug)")
     gh = runtime.current().github(repo)
-    tag = handover.marker(run_id)
+    tag = handover.marker(run_id, instance)  # this run instance's: an earlier run's hand-over is not ours
     for comment in list_all(gh, f"/repos/{repo}/issues/{pr}/comments"):
         login = str((comment.get("user") or {}).get("login", ""))
-        if str(comment.get("body", "")).startswith(tag) and login == author:
+        if str(comment.get("body", "")).split("\n", 1)[0] == tag and login == author:
             return Status.CONFIRMED  # an earlier post landed; its ledger update was lost
     gh.post(f"/repos/{repo}/issues/{pr}/comments", {"body": body})
     failpoints.failpoint("pr.after_handover_post")  # posted, ledger not updated yet

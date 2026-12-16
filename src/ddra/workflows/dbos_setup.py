@@ -76,6 +76,12 @@ from ddra.core import hard_exit
 #         would also follow a recorded `approve_first`. A run that recorded `auto` before this change and has not
 #         pushed yet replays `auto`: its recorded policy_step output is followed. A run that had not reached its
 #         policy step records `approve_first`, as a fresh run does.
+#         Later within ddra-9 (no bump): the proposal and hand-over markers name the run row's random instance id
+#         (repair_runs.instance_id), and review_step counts only reviews GitHub dated after the proposal (it takes
+#         the proposal's comment id; with none, a recorded `auto`, no review counts). Step names, order and
+#         recorded values are unchanged. A run that recorded its proposal keeps that comment id on replay. A run
+#         that posted with the old marker but crashed before the step was recorded posts a new proposal and needs
+#         a new approval (fails closed).
 APPLICATION_VERSION = "ddra-9"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

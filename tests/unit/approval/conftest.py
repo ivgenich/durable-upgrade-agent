@@ -12,6 +12,7 @@ REPO, RUN = "acme/widget", "ddra:v1:acme/widget:1:abc"
 BOT = "ddra-app[bot]"  # FakeGitHub's default author for our own writes
 BASE = {"src/a.js": "const a = 1;\nmodule.exports = a;\n"}
 CHANGES: dict[str, str | None] = {"src/a.js": "const a = 2;\nmodule.exports = a;\n"}
+INSTANCE = "a1b2c3d4e5f60718"  # this run row's instance id (repair_runs.instance_id)
 PATCH_SHA = hashlib.sha256(b"patch-1").hexdigest()
 OLD_SHA = hashlib.sha256(b"patch-0").hexdigest()
 
@@ -22,9 +23,9 @@ class World:
     gh: GitHubClient
     head: str
 
-    def propose(self, sha: str = PATCH_SHA) -> int:
-        body = render(RUN, sha, unified_diff(BASE, CHANGES))
-        return post_once(self.gh, REPO, 1, RUN, sha, body, author=BOT)
+    def propose(self, sha: str = PATCH_SHA, *, run: str = RUN, instance: str = INSTANCE) -> int:
+        body = render(run, sha, unified_diff(BASE, CHANGES), instance=instance)
+        return post_once(self.gh, REPO, 1, run, sha, body, author=BOT, instance=instance)
 
 
 @pytest.fixture
