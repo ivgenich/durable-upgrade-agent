@@ -13,7 +13,7 @@ Record in two windows side by side: a terminal on the left, the PR in a browser 
    let Dependabot open a breaking bump (or ask it to with `@dependabot recreate` on an old one) and wait for CI to
    fail.
 2. Postgres up, the App installed on the scratch repo only, settings in `~/.config/ddra/ddra.env`
-   (`uv run ddra-setup-app ...` wrote them; see the README, "Running it"):
+   (`uv run ddra-setup-app ...` wrote them; see [OPERATIONS.md](OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host)):
 
    ```sh
    docker compose up -d
