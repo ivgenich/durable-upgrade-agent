@@ -242,6 +242,8 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 - [ ] Approval comments: an edited or hidden approval no longer counts. Post a new one.
 - [ ] If you list approvers in the settings file, each is `{ login = "...", id = ... }` (the numeric user id:
       `gh api users/<login> --jq .id`).
+- [ ] A budget per account is `[accounts.<id>]`, keyed by the id of the user or organization that installed the
+      App (`gh api users/<login> --jq .id`), not the installation id: a reinstall keeps the same cap.
 
 1. Look at what is in flight: `uv run ddra-mac report`.
 2. Read the diff of `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`.

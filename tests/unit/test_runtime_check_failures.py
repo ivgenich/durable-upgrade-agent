@@ -72,5 +72,16 @@ def test_exit_0_with_no_server_section_is_an_outage(monkeypatch: pytest.MonkeyPa
 def test_exit_0_with_no_server_section_and_a_tls_error_is_named_tls(monkeypatch: pytest.MonkeyPatch) -> None:
     err = b"tls: failed to verify certificate: x509: certificate has expired or is not yet valid"
     monkeypatch.setattr("ddra.sandbox.runtime_check.subprocess.run", lambda *_a, **_k: _Done(b"null\n", err))
-    with pytest.raises(SandboxEngineTLSError):
+    with pytest.raises(SandboxEngineTLSError, match=r"TLS handshake \(no server answer\)") as info:
         runtime_check.check("runsc", "runsc")
+    assert "exit" not in str(info.value)  # not "docker info exit -1000"
+
+
+def test_a_tls_failure_with_a_real_exit_names_the_exit() -> None:
+    with pytest.raises(SandboxEngineTLSError, match=r"docker info exit 1\)"):
+        _check(1, "tls: failed to verify certificate: x509: certificate has expired or is not yet valid")
+
+
+def test_no_server_cannot_be_a_real_exit_or_signal() -> None:
+    """A process killed by signal N returns -N (SIGINT: -2); an exit status is 0 to 255."""
+    assert runtime_check.NO_SERVER < -255
