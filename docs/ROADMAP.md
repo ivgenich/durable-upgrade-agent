@@ -49,7 +49,7 @@ On main:
   publish step refuses to change published lines, so a bad line stays until the branch is rewritten by hand. Fix:
   write with `ensure_ascii=True`, read by `\n` only (in `read()` and `check_append_only()`), and check every added
   line before publishing. Size: hours.
-- **A version bump strands approvals without a word.** Done (PR #43). The reaper ended a run of an older workflow
+- **A version bump strands approvals without a word.** Done (PR #44). The reaper ended a run of an older workflow
   version with `workflow_version_retired`, posted nothing, and left the proposal comment looking open. Now every run
   the reaper ends gets a notice workflow under the current version: it edits the proposal to state the ending and
   the next step (push a new commit, or close and reopen the PR), or posts a hand-over when there was no proposal.
