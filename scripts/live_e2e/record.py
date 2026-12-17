@@ -31,8 +31,10 @@ def case_line(entry: dict[str, Any], bot: str) -> dict[str, Any]:
 
 
 def document(meta: dict[str, Any], scenarios: list[dict[str, Any]], bot: str) -> dict[str, Any]:
-    cases = [case_line(s, bot) for s in scenarios if s["record"].get("pr")]
+    not_run = [s for s in scenarios if s["verdict"].get("result") == "NOT RUN"]
+    cases = [case_line(s, bot) for s in scenarios if s["record"].get("pr") and s not in not_run]
     skipped = [f"e2e s{s['id']}: SKIPPED, {s['verdict'].get('reason', '')}" for s in scenarios if s["skipped"]]
+    skipped += [f"e2e s{s['id']}: NOT RUN, {s['verdict'].get('reason', '')}" for s in not_run]
     local = [{"scenario": s["id"], **s["verdict"]} for s in scenarios if s.get("local")]
     return {
         **meta,

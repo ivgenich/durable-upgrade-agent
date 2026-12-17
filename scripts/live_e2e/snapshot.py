@@ -1,15 +1,17 @@
 """One labelled capture of a scenario's state: GitHub as the App sees it, and the scenario's database. Read-only.
 
 The GitHub part and most of the database part are scripts/live_bc/reads; dbreads adds the audit data and the
-spend. Comment bodies are reduced to their opening line; no token, key or database URL is stored.
+spend. Comment bodies are reduced to their opening line and the proposal marker they carry (ours.view); no token,
+key or database URL is stored.
 """
 
 from datetime import UTC, datetime
 from typing import Any
 
 from ddra.core.config import Settings
+from ddra.github.observe import list_all
 from scripts.live_bc import reads
-from scripts.live_e2e import dbreads
+from scripts.live_e2e import dbreads, ours
 
 
 def capture(cfg: Settings, repo: str, pr: int, label: str) -> dict[str, Any]:
@@ -21,7 +23,7 @@ def capture(cfg: Settings, repo: str, pr: int, label: str) -> dict[str, Any]:
         "installation_permissions": reads.installation_permissions(cfg, repo),
         "pr": pull,
         "commits": reads.commits(gh, repo, pr),
-        "comments": reads.comments(gh, repo, pr),
+        "comments": [ours.view(c) for c in list_all(gh, f"/repos/{repo}/issues/{pr}/comments")],
         "checks_on_head": reads.check_conclusions(gh, repo, pull["head_sha"]),
         "db": reads.database(cfg.database_url, repo, pr),
         "audit": dbreads.audit(cfg.database_url, repo, pr),

@@ -5,10 +5,11 @@ A wait that times out returns None; the caller decides."""
 from typing import Any
 
 from ddra.core.config import Settings
+from ddra.github.observe import list_all
 from ddra.storage.db import connect
 from scripts.live_bc import reads
 from scripts.live_bc.evidence import APPROVE, poll
-from scripts.live_e2e import facts
+from scripts.live_e2e import ours
 
 BOTS = frozenset({"dependabot[bot]"})
 ENDED = frozenset({"NEEDS_HUMAN", "FAILED", "CANCELLED", "SUPERSEDED", "APPROVED_AWAITING_HUMAN_MERGE"})
@@ -47,6 +48,23 @@ def _runs(database_url: str, repo: str, pr: int) -> list[dict[str, Any]]:
     return list(reads.database(database_url, repo, pr)["runs"])
 
 
+def runs_now(database_url: str, repo: str, pr: int) -> bool:
+    """Any run row for the PR in the scenario's database (a fresh one has none before the trigger)."""
+    return bool(_runs(database_url, repo, pr))
+
+
+def pr_state(cfg: Settings, repo: str, pr: int, wanted: str, timeout: float) -> str | None:
+    """The PR's state once it is `wanted`; the last state read at the timeout."""
+    gh = reads.client(cfg, repo)
+    seen: list[str] = []
+
+    def step() -> str | None:
+        seen.append(str(reads.pull(gh, repo, pr)["state"]))
+        return seen[-1] if seen[-1] == wanted else None
+
+    return poll(step, timeout=timeout, interval=5, waiting=f"#{pr} not {wanted} yet") or (seen[-1] if seen else None)
+
+
 def run_for_head(database_url: str, repo: str, pr: int, sha: str, timeout: float) -> dict[str, Any] | None:
     def step() -> dict[str, Any] | None:
         return next((r for r in _runs(database_url, repo, pr) if str(r["run_id"]).endswith(f":{sha}")), None)
@@ -66,29 +84,37 @@ def run_state(database_url: str, run_id: str, wanted: frozenset[str], timeout: f
     return poll(step, timeout=timeout, interval=10, waiting=f"run not in {sorted(wanted)} yet")
 
 
-def approve_line(cfg: Settings, repo: str, pr: int, bot: str, run_id: str, timeout: float) -> str | None:
-    """The `/ddra approve <hash>` line of this run's proposal (its marker names the run)."""
+def _ours(gh: Any, repo: str, pr: int, bot: str, instance: str) -> list[dict[str, Any]]:
+    """This run instance's proposal comments, whole (the App's own text)."""
+    raw = list_all(gh, f"/repos/{repo}/issues/{pr}/comments")
+    ids = {c["id"] for c in ours.proposals([ours.view(c) for c in raw], bot, instance)}
+    return [c for c in raw if c["id"] in ids]
+
+
+def approve_line(cfg: Settings, repo: str, pr: int, bot: str, instance: str, timeout: float) -> str | None:
+    """The `/ddra approve <hash>` line of this run instance's proposal, still as posted (no outcome on top). An
+    earlier scenario's proposal on the same PR has the same run id but another instance: it is never used."""
     gh = reads.client(cfg, repo)
 
     def step() -> str | None:
-        body = reads.proposal_body(gh, repo, pr, bot)
-        if not body or f"run={run_id} " not in body.split("\n", 1)[0]:
+        found = [c for c in _ours(gh, repo, pr, bot, instance) if str(c["body"]).startswith(ours.OPENING)]
+        if len(found) != 1:
             return None
-        found = APPROVE.search(body)
-        return found.group(0) if found else None
+        hit = APPROVE.search(str(found[0]["body"]))
+        return hit.group(0) if hit else None
 
-    return poll(step, timeout=timeout, interval=15, waiting=f"no proposal from the App for {run_id[-12:]} yet")
+    return poll(step, timeout=timeout, interval=15, waiting=f"no proposal from instance {instance[:8]} yet")
 
 
-def proposal_id(cfg: Settings, repo: str, pr: int, bot: str, run_id: str, timeout: float) -> int | None:
-    """The id of this run's proposal comment (as posted or after its outcome edit; facts.proposals)."""
+def proposal_id(cfg: Settings, repo: str, pr: int, bot: str, instance: str, timeout: float) -> int | None:
+    """The id of this run instance's one proposal comment (as posted or after its outcome edit)."""
     gh = reads.client(cfg, repo)
 
     def step() -> int | None:
-        found = facts.proposals({"comments": reads.comments(gh, repo, pr)}, bot, run_id)
+        found = _ours(gh, repo, pr, bot, instance)
         return int(found[0]["id"]) if len(found) == 1 else None
 
-    return poll(step, timeout=timeout, interval=15, waiting=f"no single proposal comment for {run_id[-12:]} yet")
+    return poll(step, timeout=timeout, interval=15, waiting=f"no single proposal from instance {instance[:8]} yet")
 
 
 def mergeable_state(cfg: Settings, repo: str, pr: int, wanted: str, timeout: float) -> str | None:

@@ -22,8 +22,13 @@ def cleanup(scenario_id: str, repo: str, pr: int, events: dict[str, Any]) -> str
         )
         return line(f"main of {repo} may still hold the conflict commit {commit[:12]}", fix)
     if scenario_id == "08":
-        return line(f"{repo}#{pr} may still be closed", f"gh pr reopen {pr} -R {repo}")
+        return closed_pr(repo, pr)
     return line(f"scenario {scenario_id} cleanup on {repo}", "see the scenario's record")
+
+
+def closed_pr(repo: str, pr: int) -> str:
+    fix = f"gh pr reopen {pr} -R {repo} (if GitHub refuses, the branch is gone: comment `@dependabot recreate`)"
+    return line(f"{repo}#{pr} may still be closed", fix)
 
 
 def database(name: str) -> str:

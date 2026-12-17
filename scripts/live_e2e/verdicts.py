@@ -1,7 +1,8 @@
 """A scenario's verdict: its own rule's checks plus the model and spend checks every scenario shares. Pure.
 
 PASS when every check holds; FAIL otherwise, with the checks that failed. SKIPPED is decided before a run (a
-missing second account) and never by a rule.
+missing second account) and never by a rule. NOT RUN: the scenario's trigger never happened (no run started, or
+Dependabot did not act); nothing about ddra is judged then, so it is never a FAIL.
 """
 
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from scripts.live_e2e import rules_hold, rules_push
 from scripts.live_e2e.scenarios import Scenario
 
 Rule = Callable[[f.Record, str], dict[str, bool]]
-PASS, FAIL, SKIPPED = "PASS", "FAIL", "SKIPPED"
+PASS, FAIL, SKIPPED, NOT_RUN = "PASS", "FAIL", "SKIPPED", "NOT RUN"
 
 RULES: dict[str, Rule] = {
     "01": rules_push.approved_and_green,
@@ -51,6 +52,8 @@ def model_checks(scenario: Scenario, record: f.Record) -> dict[str, bool]:
 
 
 def verdict(scenario: Scenario, record: f.Record, bot: str) -> dict[str, Any]:
+    if record.get("not_run"):
+        return {"result": NOT_RUN, "reason": str(record["not_run"]), "checks": {}, "failed": []}
     checks = {**RULES[scenario.id](record, bot), **model_checks(scenario, record)}
     failed = [name for name, ok in checks.items() if not ok]
     return {"result": FAIL if failed else PASS, "checks": checks, "failed": failed}

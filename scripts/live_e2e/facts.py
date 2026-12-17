@@ -9,10 +9,9 @@ A record is a dict:
 
 from typing import Any
 
-from ddra.approval import outcome
+from scripts.live_e2e import ours
 
 Record = dict[str, Any]
-PROPOSAL = "<!-- ddra:proposal "
 COMMIT_MUTATION = "createCommitOnBranch"
 
 
@@ -31,16 +30,16 @@ def run_id(record: Record, name: str = "start") -> str | None:
     return str(rid) if rid else None
 
 
-def proposals(snap: dict[str, Any], bot: str, run: str | None) -> list[dict[str, Any]]:
-    """The App's proposal comments of this one run: as posted (the proposal marker names the run) or after the
-    outcome edit (approval/outcome.py puts its own marker on top). Comments left by earlier runs on the same PR
-    name other run ids and are not counted. No run id: none."""
-    if not run:
-        return []
-    heads = (f"{PROPOSAL}run={run} ", *outcome.markers(run))
-    return [
-        c for c in snap.get("comments", []) if c.get("user") == bot and str(c.get("first_line", "")).startswith(heads)
-    ]
+def instance(record: Record, name: str = "start") -> str | None:
+    """That run row's instance id, read from the scenario's database when the run started."""
+    found = event(record, name).get("instance_id")
+    return str(found) if found else None
+
+
+def proposals(snap: dict[str, Any], bot: str, instance_id: str | None) -> list[dict[str, Any]]:
+    """The App's proposal comments of this run instance, as posted or after the outcome edit (ours.py). Comments
+    of earlier scenarios on the same PR carry the same run id but another instance id: they are not counted."""
+    return ours.proposals(list(snap.get("comments", [])), bot, instance_id)
 
 
 def runs(snap: dict[str, Any]) -> list[dict[str, Any]]:

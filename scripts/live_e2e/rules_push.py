@@ -62,7 +62,7 @@ def killed_twice(record: f.Record, bot: str) -> Checks:
     return {
         "phase 1 stopped at its failpoint (137)": f.event(record, "kill1").get("exit") == 137,
         "phase 2 stopped at its failpoint (137)": f.event(record, "kill2").get("exit") == 137,
-        "one proposal comment from this run": len(f.proposals(snap, bot, f.run_id(record))) == 1,
+        "one proposal comment from this run": len(f.proposals(snap, bot, f.instance(record))) == 1,
         "one comment post in the request log": len(f.comment_posts(requests, pr)) == 1,
         **_pushed_once(snap, requests, bot),
         "the commit was written in phase 2": f.commit_mutations(requests, "10:2") == 1,
@@ -84,7 +84,7 @@ def auto_rule(record: f.Record, bot: str) -> Checks:
         "b: no App commit": f.app_commits(snap_b, bot) == 0,
         "b: no commit mutation": f.commit_mutations(b.get("requests") or []) == 0,
         "a: no approve line was posted": not f.event(a, "approve"),
-        "a: no proposal from its run": run_a is not None and not f.proposals(snap_a, bot, run_a),
+        "a: no proposal from its run": f.instance(a) is not None and not f.proposals(snap_a, bot, f.instance(a)),
         "a: never AWAITING_APPROVAL": run_a is not None and f.reached(snap_a, "AWAITING_APPROVAL", run_a) is None,
         "a: reached PUBLISHING": run_a is not None and f.reached(snap_a, "PUBLISHING", run_a) is not None,
         **{f"a: {k}": v for k, v in _pushed_once(snap_a, a.get("requests") or [], bot).items()},

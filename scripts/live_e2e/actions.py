@@ -14,12 +14,18 @@ class Stop(Exception):  # noqa: N818  # a planned stop, not an error
     """The play cannot go on (a wait ended otherwise or timed out); the driver still captures and judges."""
 
 
+class NotRun(Stop):
+    """The scenario's trigger never happened: no run started, or Dependabot did not act. The scenario is NOT RUN
+    with this reason, never FAIL: a FAIL must mean ddra did something wrong."""
+
+
 class Actions(Protocol):
     def part(self, name: str) -> None: ...
     def service(self, model: str, phase: str, failpoint: str = "") -> None: ...
     def expect_kill(self, event: str, timeout: float) -> None: ...
     def stop_service(self) -> None: ...
     def find_pr(self) -> int: ...
+    def retrigger(self, event: str) -> str: ...
     def recreate(self, event: str) -> str: ...
     def wait_run(self, event: str) -> str: ...
     def wait_state(self, *wanted: str, timeout: float = 3600) -> str: ...
@@ -69,6 +75,10 @@ class DryActions:
     def find_pr(self) -> int:
         self._say(f"find the lane's open Dependabot PR on {self.repo} (GET /repos/{self.repo}/pulls)")
         return 0
+
+    def retrigger(self, event: str) -> str:
+        self._say(f"owner closes the PR and reopens it at once (gh); the `reopened` webhook starts the run [{event}]")
+        return "<head>"
 
     def recreate(self, event: str) -> str:
         self._say(f"owner comments '@dependabot recreate'; wait for a new head with only Dependabot commits [{event}]")

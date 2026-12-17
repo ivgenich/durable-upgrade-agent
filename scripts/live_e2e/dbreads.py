@@ -20,6 +20,13 @@ def audit(database_url: str, repo: str, pr: int) -> list[dict[str, Any]]:
     return [{"run_id": r[0], "kind": r[1], "at": str(r[2]), "data": r[3]} for r in rows]
 
 
+def instance(database_url: str, run_id: str) -> str | None:
+    """The run row's random instance id (repair_runs.instance_id): the proposal marker names it."""
+    with connect(database_url) as conn:
+        row = conn.execute("SELECT instance_id FROM repair_runs WHERE run_id = %s", (run_id,)).fetchone()
+    return str(row[0]) if row else None
+
+
 def spend(database_url: str) -> dict[str, Any]:
     """What this database's runs spent: paid usage rows, plus calls killed or in flight at their worst case
     (call_intents not settled, and their orphaned attempts). Each scenario has a fresh database, so all of it is

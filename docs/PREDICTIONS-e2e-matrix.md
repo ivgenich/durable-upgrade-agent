@@ -1,5 +1,8 @@
 # Pre-registration: the live end-to-end matrix (written before any run)
 
+> Note added 2026-12-17, after run 1: run 1's results and the changes for run 2 are in
+> [PREDICTIONS-e2e-matrix-2.md](PREDICTIONS-e2e-matrix-2.md). Nothing below this note was changed.
+
 Written on 2026-12-17, before any live run of the matrix. **This file is not edited after the run.** Results go
 to `results/live/e2e-matrix-<UTC stamp>.json` (with `.requests.jsonl` and `.model.jsonl`) and are reported in a
 separate file, against the table below.

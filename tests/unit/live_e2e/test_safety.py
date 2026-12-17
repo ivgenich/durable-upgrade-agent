@@ -261,10 +261,9 @@ def test_leftover_notes_name_the_manual_fix() -> None:
     restore = leftovers.cleanup("04", "o/r", 3, {"conflict_commit": {"commit": "abc123def4567890"}})
     assert restore.startswith("NOT CLEANED: main of o/r")
     assert "revert --no-edit abc123def4567890" in restore
-    assert (
-        leftovers.cleanup("08", "o/r", 3, {})
-        == "NOT CLEANED: o/r#3 may still be closed — manual fix: gh pr reopen 3 -R o/r"
-    )
+    reopen = leftovers.cleanup("08", "o/r", 3, {})
+    assert reopen.startswith("NOT CLEANED: o/r#3 may still be closed — manual fix: gh pr reopen 3 -R o/r")
+    assert "@dependabot recreate" in reopen  # when the branch is gone, a reopen cannot work
     assert "DROP DATABASE" in leftovers.database("ddra_e2e_x")
     assert SECRET_URL not in leftovers.database("ddra_e2e_x")
 

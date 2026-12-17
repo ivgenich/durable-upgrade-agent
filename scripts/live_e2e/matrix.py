@@ -10,6 +10,7 @@ service, runs its cleanup, drops its database and is written as INTERRUPTED. A c
 import os
 import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -30,7 +31,8 @@ from scripts.live_e2e import (
     record,
     verdicts,
 )
-from scripts.live_e2e.actions import Stop
+from scripts.live_e2e.actions import NotRun, Stop
+from scripts.live_e2e.hook_filter import Allow
 from scripts.live_e2e.lanes import LANES
 from scripts.live_e2e.live_actions import LiveActions
 from scripts.live_e2e.owner import Gh, second_token_file
@@ -39,6 +41,9 @@ from scripts.live_e2e.scrub import scrub
 from scripts.live_e2e.toolenv import tool_env
 
 INTERRUPTED = "INTERRUPTED"
+# After a scenario: the filter is closed, and the matrix waits this long before the next one, so a late webhook of
+# this scenario's close, reopen or cleanup (smee can lag) cannot reach the next scenario's service.
+QUIET_S = 30.0
 
 
 @contextmanager
@@ -95,6 +100,9 @@ def _github(sc: Scenario, act: LiveActions, paths: Paths) -> None:
         try:
             act.begin()
             plays.PLAYS[sc.id](act, sc)
+        except NotRun as e:  # the trigger never happened: not a result
+            act.record["not_run"] = scrub(str(e))
+            status(f"s{sc.id}: NOT RUN: {act.record['not_run']}")
         except Stop as e:
             act.record["stopped"] = scrub(str(e))
             status(f"s{sc.id}: stopped: {act.record['stopped']}")
@@ -105,7 +113,7 @@ def _github(sc: Scenario, act: LiveActions, paths: Paths) -> None:
             act.record["interrupted"] = type(e).__name__
             status(f"s{sc.id}: interrupted ({type(e).__name__}); cleaning up")
             raise
-        if "stopped" in act.record or "error" in act.record:
+        if {"stopped", "error", "not_run"} & act.record.keys():
             try:
                 act.capture("after the stop")
             except Exception as e:
@@ -121,6 +129,7 @@ def _stop_and_clean(sc: Scenario, act: LiveActions, paths: Paths) -> None:
     except Exception:
         notes.append(leftovers.process("scripts.live_e2e.service", act.svc.proc.pid if act.svc.proc else None))
         leftovers.say(notes[-1])
+    act.hooks.allow = Allow()  # nothing reaches a service until the next scenario's begin()
     if cleanup := plays.CLEANUPS.get(sc.id):
         try:
             cleanup(act)
@@ -132,6 +141,8 @@ def _stop_and_clean(sc: Scenario, act: LiveActions, paths: Paths) -> None:
     act.finish(paths.requests, paths.model)  # drops the database; a failed drop adds its own note
     if not notes:
         act.record.pop("not_cleaned")
+    if "interrupted" not in act.record:
+        time.sleep(QUIET_S)
 
 
 def _spend_unknown(rec: dict[str, Any]) -> bool:
@@ -225,7 +236,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
             meta.update(spent_usd=ledger.total, red=ledger.red_reason)
             out = record.write(record.document(meta, done, app.bot), paths.results, paths.cache, paths.stamp)
             status(f"evidence: {out}")
-    failed = [e["id"] for e in done if e["verdict"]["result"] == verdicts.FAIL]
+    failed = [e["id"] for e in done if e["verdict"]["result"] in (verdicts.FAIL, verdicts.NOT_RUN)]
     return 1 if failed or ledger.red_reason else 0
 
 

@@ -15,7 +15,7 @@ from typing import Any
 from ddra.core.config import Settings
 from scripts.live_bc.evidence import poll, status
 from scripts.live_e2e import cited, dbreads, env, lanes, leftovers, procs, snapshot, waits
-from scripts.live_e2e.actions import Stop
+from scripts.live_e2e.actions import NotRun, Stop
 from scripts.live_e2e.hook_filter import Allow, FilterServer
 from scripts.live_e2e.owner import Gh
 from scripts.live_e2e.scenarios import Scenario
@@ -48,6 +48,7 @@ class LiveActions:
     _url: str = ""
     _pr: int = 0
     _run: str = ""
+    _instance: str = ""  # the run row's instance id: it tells this scenario's proposal from earlier ones (ours.py)
     _saved_main: str | None = None
 
     def __post_init__(self) -> None:
@@ -60,7 +61,7 @@ class LiveActions:
     def begin(self) -> None:
         refused = lanes.repo_refusal(self.lane.repo)
         if refused:
-            raise Stop(refused)
+            raise NotRun(refused)
         self.hooks.allow = Allow(repo=self.lane.repo, branch_has=self.lane.branch_has, prs=set())
         self._new_db("main")
 
@@ -91,7 +92,7 @@ class LiveActions:
         self._close_db()
         self.record.setdefault("parts", {})[name] = {"events": {}, "snapshots": [], "pr_number": self._pr}
         self._rec = self.record["parts"][name]
-        self._run = ""
+        self._run = self._instance = ""
         self._new_db(name)
 
     def finish(self, request_log: Path, model_log: Path) -> None:
@@ -166,15 +167,44 @@ class LiveActions:
     def find_pr(self) -> int:
         found = waits.find_pr(self.cfg, self.lane.repo, self.lane.title_has, timeout=7200)
         if found is None:
-            raise Stop(f"no open Dependabot PR with {self.lane.title_has!r} on {self.lane.repo}")
+            raise NotRun(f"no open Dependabot PR with {self.lane.title_has!r} on {self.lane.repo}")
         refused = cited.refusal(self.lane.repo, found)
         if refused:
-            raise Stop(refused)
+            raise NotRun(refused)
         self._pr = found
         self.hooks.allow.prs.add(found)
         self.record.update(pr_number=found, pr=f"https://github.com/{self.lane.repo}/pull/{found}")
         self._rec["pr_number"] = found
         return found
+
+    def retrigger(self, event: str) -> str:
+        """Close the lane's PR and reopen it at once, as the owner: the `reopened` webhook starts the run.
+
+        Closing a Dependabot PR makes Dependabot comment that it will ignore that version; reopening is expected to
+        resume it, but that is not verified here. If the reopen fails (Dependabot deleted its branch, say), the PR
+        stays closed: a loud NOT CLEANED line names the fix, and the scenario is NOT RUN.
+        """
+        if waits.runs_now(self._url, self.lane.repo, self._pr):
+            raise NotRun("a run existed before the trigger (a stray webhook); the scenario did not start cleanly")
+        head = waits.head(self.cfg, self.lane.repo, self._pr)
+        self.owner.set_state(self.lane.repo, self._pr, "closed")
+        closed_ts = round(time.time(), 3)
+        try:
+            self.owner.set_state(self.lane.repo, self._pr, "open")
+        except Exception as e:
+            note = leftovers.closed_pr(self.lane.repo, self._pr)
+            self.record.setdefault("not_cleaned", []).append(note)
+            leftovers.say(note)
+            raise NotRun(f"the PR was closed but could not be reopened: {scrub(str(e))[:200]}") from e
+        state = waits.pr_state(self.cfg, self.lane.repo, self._pr, "open", timeout=120)
+        now = waits.head(self.cfg, self.lane.repo, self._pr)
+        self._event(event, head=now, old_head=head, closed_ts=closed_ts, state=state)
+        if state != "open":
+            note = leftovers.closed_pr(self.lane.repo, self._pr)
+            self.record.setdefault("not_cleaned", []).append(note)
+            leftovers.say(note)
+            raise NotRun("GitHub did not show the PR open again within 120 s after the reopen")
+        return now
 
     def recreate(self, event: str) -> str:
         old = waits.head(self.cfg, self.lane.repo, self._pr)
@@ -182,16 +212,17 @@ class LiveActions:
         new = waits.fresh_head(self.cfg, self.lane.repo, self._pr, old, timeout=1800)
         self._event(event, old_head=old, head=new, comment_id=posted["comment_id"])
         if new is None:
-            raise Stop("Dependabot did not recreate the PR within 30 minutes")
+            raise NotRun("Dependabot did not act on `@dependabot recreate` within 30 minutes")
         return new
 
     def wait_run(self, event: str) -> str:
         sha = str(self._rec["events"][event]["head"])
         run = waits.run_for_head(self._url, self.lane.repo, self._pr, sha, timeout=900)
         if run is None:
-            raise Stop(f"no run started for {sha[:12]} within 15 minutes")
+            raise NotRun(f"no run started for {sha[:12]} within 15 minutes of the trigger")
         self._run = str(run["run_id"])
-        self._rec["events"][event]["run_id"] = self._run
+        self._instance = dbreads.instance(self._url, self._run) or ""
+        self._rec["events"][event].update(run_id=self._run, instance_id=self._instance)
         return self._run
 
     def wait_state(self, *wanted: str, timeout: float = 3600) -> str:
@@ -207,7 +238,7 @@ class LiveActions:
     # --- comments and PR state ---
 
     def _approve_line(self) -> str:
-        line = waits.approve_line(self.cfg, self.lane.repo, self._pr, self.app.bot, self._run, timeout=1800)
+        line = waits.approve_line(self.cfg, self.lane.repo, self._pr, self.app.bot, self._instance, timeout=1800)
         if line is None:
             raise Stop("no proposal from the App for this run")
         return line
@@ -245,7 +276,7 @@ class LiveActions:
 
     def wait_outcome_edit(self, event: str) -> None:
         """Wait until the request log shows the PATCH of this run's own proposal comment, after `event`."""
-        cid = waits.proposal_id(self.cfg, self.lane.repo, self._pr, self.app.bot, self._run, timeout=300)
+        cid = waits.proposal_id(self.cfg, self.lane.repo, self._pr, self.app.bot, self._instance, timeout=300)
         if cid is None:
             raise Stop("no single proposal comment from this run")
         after = float(self._rec["events"][event]["ts"])
