@@ -117,7 +117,7 @@ def test_dry_run_counts_and_deletes_nothing(staged: Conn, url: str) -> None:
     assert "dry run: nothing deleted" in text
     planned = _prune(url, "--export-audit", "/nonexistent/never-written.jsonl")
     assert "would delete: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2," in planned
-    assert "audit_events with no run 1 (exported first), processed webhook_inbox 1" in planned
+    assert "audit_events with no run 1 (in the export file), processed webhook_inbox 1" in planned
     assert (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged)) == before
 
 
@@ -138,7 +138,7 @@ def test_an_export_that_cannot_be_written_deletes_nothing(staged: Conn, url: str
     out = io.StringIO()
     code = main(["--database-url", url, "prune", "--apply", "--export-audit", str(tmp_path)], out=out)
     assert code == 1
-    assert "cannot write the audit export" in out.getvalue()
+    assert "is a directory" in out.getvalue()
     assert (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged)) == before
 
 
@@ -163,13 +163,13 @@ def test_apply_deletes_only_ended_runs_whose_workflows_are_done(staged: Conn, ur
     assert inbox == [("d-new",), ("d-open",)]
     assert staged.execute("SELECT count(*) FROM audit_events WHERE run_id IS NULL").fetchone() == (1,)
     staged.commit()
-    lines = [json.loads(line) for line in export.read_text().splitlines()]
+    lines = [json.loads(line) for line in export.read_text().split("\n")[:-1]]
     assert sorted(x["table"] for x in lines) == ["audit_events"] * 3 + ["evidence"] * 2
     assert {x["row"]["run_id"] for x in lines if x["row"].get("run_id")} == {"old-done", "old-no-workflow"}
     assert export.stat().st_mode & 0o777 == 0o600
     again = _prune(url, "--apply", "--export-audit", str(export))
     assert "deleted: DBOS workflows 0 (and 0 child workflows), audit_events 0, evidence 0," in again
-    assert len(export.read_text().splitlines()) == 5
+    assert len(export.read_text().split("\n")[:-1]) == 5
 
 
 @pytest.mark.parametrize("days", ["3", "nan", "inf", "-inf"])
@@ -235,8 +235,8 @@ def test_batches_give_the_same_result(staged: Conn, url: str, monkeypatch: pytes
     export = tmp_path / "audit.jsonl"
     text = _prune(url, "--apply", "--export-audit", str(export))
     assert "deleted: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2," in text
-    assert "audit_events with no run 2 (exported first), processed webhook_inbox 1" in text
-    assert len(export.read_text().splitlines()) == 6
+    assert "audit_events with no run 2 (in the export file), processed webhook_inbox 1" in text
+    assert len(export.read_text().split("\n")[:-1]) == 6
 
 
 def test_without_dbos_tables_only_our_rows_are_counted(conn: Conn, url: str, tmp_path: Path) -> None:

@@ -377,10 +377,14 @@ What goes, with `--apply`:
   `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.7.0; `tests/integration/test_prune.py`
   checks that list);
 - only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with
-  no run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE (one JSON
-  object per line: `{"table": ..., "row": {...}}`, created with mode 0600, never through a symlink) and fsynced
-  before its delete commits. If the file cannot be written, the delete rolls back. A crash between the write and
-  the commit can leave a row in the file that is still in the database; the next prune writes it again;
+  no run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced
+  before its delete commits. One JSON object per line, `{"table": ..., "row": {...}}`; split lines on `\n` only,
+  because row text can hold other line-break characters. FILE must be a regular file of the user running prune
+  with mode 0600 or tighter (a new one is created that way); a symlink, a directory, or a file others can read is
+  refused before anything is deleted. A write that fails, for example on a full disk, is cut back and its batch
+  rolls back; batches before it stay deleted and in the file. A crash between the write and the commit can leave
+  a row in the file that is still in the database, and the next prune writes it again: `(table, row.id)`
+  identifies a row. A dry run does not open FILE;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0.
 

@@ -57,7 +57,7 @@ def run(
     verb = "deleted" if apply else "would delete"
     audit = (
         f" audit_events {t.counts.audit_events}, evidence {t.counts.evidence},"
-        f" audit_events with no run {t.counts.audit_events_no_run} (exported first),"
+        f" audit_events with no run {t.counts.audit_events_no_run} (in the export file),"
     )
     lines = [
         f"retention: {days:g} days",

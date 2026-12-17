@@ -213,8 +213,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   Grading waits for a person to fix the same PR, and many failing bot PRs are never fixed that way, so a rate
   with a useful interval (50 or more graded cases) is weeks to months away, not one or two weeks. A paid shadow
   run on 17 Dec 2026 (run 49987789927) attempted 11 cases: 0 graded, 5 could not install.
-- Fix the install failures that are ours before reading any rate: npm 10 in the default node image against
-  npm 11 lockfiles, and the yarn pin check on npm's bundled packages ([SHADOW.md](SHADOW.md)).
+- Look into the install failures that may come from our sandbox before reading any rate: npm 10 in the default
+  node image against npm 11 lockfiles, and the yarn pin check on npm's bundled packages ([SHADOW.md](SHADOW.md)).
 - More cases with hidden tests, so a rate can carry a denominator and an interval.
 - The case cap may need to rise: since the per-call reservation, a request over about 33,300 tokens cannot start
   under the $0.50 default ([SHADOW.md](SHADOW.md)).
