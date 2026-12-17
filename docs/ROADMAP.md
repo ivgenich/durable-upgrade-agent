@@ -78,7 +78,8 @@ On main:
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
   under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
   flag; it has not run on real gVisor.
-- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both.
+- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both: an
+  allowlist in every mode, and `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`.
 
 Live evidence:
 
@@ -96,10 +97,12 @@ Live evidence:
   `ddra-live`, and no container was inspected for `runsc` during them. Two of the three pushes or ends used an old
   approval or review (the bug PR #18 fixed). It does not count as the run in the setup others would use.
 
-Step 5 branch, before it merges: an approver list that an edited comment can bypass; a GitHub outage at push time
-that ends a publish after about 28 minutes, where main reconciles for 24 hours; successor runs that skip the
-allowlist; caps keyed by installation id, so a reinstall (a new id) starts with a fresh cap, and the id is cached
-for the life of the process.
+Step 5 branch, fixed on the branch since: an approver list that an edited comment could bypass (an edited or hidden
+approval no longer counts, and approvers are matched by user id); a GitHub outage at push time that ended a publish
+after about 28 minutes (the retries now reconcile for 24 hours, and never write without a fresh read of the
+approval); successor runs that skipped the allowlist; the installation id cached for the life of the process (now
+looked up again with each new token and after a 401). A reinstall still starts a fresh cap under its new id; that
+is documented ([SETTINGS.md](SETTINGS.md)).
 
 Step 4 branch, before it merges: the service crash-loops when the sandbox engine is down at start; the runbook's
 recovery command starts only Postgres; the certificate-expiry alert is off by default with 90-day certificates;
