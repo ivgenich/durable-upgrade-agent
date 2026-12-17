@@ -94,3 +94,33 @@ def test_ping_counts_only_a_2xx() -> None:
     assert deadman.ping("u", get=lambda _u: 200)
     assert not deadman.ping("u", get=lambda _u: 500)
     assert not deadman.ping("u", get=lambda _u: -1)
+
+
+def test_the_dead_man_ping_is_skipped_when_an_alert_could_not_be_sent(tmp_path: Path) -> None:
+    pinged: list[str] = []
+    script = tmp_path / "fail.sh"
+    script.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
+    script.chmod(0o755)
+    env = {
+        "DDRA_ALERT_COMMAND": str(script),
+        "DDRA_ALERT_STATE": str(tmp_path / "sent.json"),
+        "DDRA_ALERT_HEARTBEAT_URL": "https://deadman.example/ok",
+    }
+    out = StringIO()
+
+    def ping(url: str) -> bool:
+        pinged.append(url)
+        return True
+
+    code = cli.main(["check"], env=env, settings=Settings, out=out, now=lambda: 1000.0,
+                    collect=lambda _s, _e: [Alert("down:never", "No heartbeat")], ping=ping)  # fmt: skip
+    assert code == 1
+    assert pinged == []
+    assert "dead-man ping: skipped" in out.getvalue()
+
+
+def test_the_linux_database_alert_names_a_linux_restart() -> None:
+    alert = cli.database_alerts(Settings(_env_file=None, database_url="postgresql://u@127.0.0.1:1/x"))  # type: ignore[call-arg]
+    assert len(alert) == 1
+    assert "ddra-mac" not in alert[0].text
+    assert "systemctl restart ddra-serve" in alert[0].text

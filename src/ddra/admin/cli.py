@@ -27,6 +27,7 @@ from dbos._error import DBOSException  # not exported by dbos itself (as in app/
 
 from ddra.admin import prune_errors, prune_run
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
+from ddra.core import secret_files
 from ddra.core.config import Settings
 from ddra.storage.db import connect
 from ddra.storage.migrate import MigrationError, applied, check, migrate
@@ -67,6 +68,7 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     write = (out or sys.stdout).write
+    secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
     if args.command == "prune" and not (math.isfinite(args.days) and args.days >= MIN_RETENTION_DAYS):
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2

@@ -5,7 +5,11 @@ from the environment, so a remote engine needs no code path of its own. Files ne
 host path: the tree goes in as a tar on stdin and node_modules comes out as a tar on stdout (sandbox/volumes.py),
 so the same calls work on a remote engine (docs/REMOTE-SANDBOX.md).
 
-This module only reads those variables. `remote()` tells docker_host not to start Docker Desktop for a remote
+With DOCKER_HOST empty, the CLI uses a Docker context instead (DOCKER_CONTEXT, or the config file's
+currentContext); its endpoint gets the same rules (sandbox/docker_context.py). A context on a local socket, such
+as Docker Desktop's `desktop-linux`, is the local engine.
+
+This module only reads those settings. `remote()` tells docker_host not to start Docker Desktop for a remote
 engine. `check()` refuses, at service start, a `tcp://` engine without TLS verification: a plain TCP Docker API
 gives root on that host to anyone who can reach the port.
 """
@@ -16,8 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from ddra.sandbox import docker_context
+from ddra.sandbox.docker_context import Inspect
+
 Kind = Literal["local", "tcp-tls", "ssh"]
 REMOTE_SCHEMES = ("tcp://", "ssh://")
+LOCAL_SCHEMES = ("unix://", "npipe://")
 CERT_FILES = ("ca.pem", "cert.pem", "key.pem")
 
 
@@ -35,18 +43,30 @@ class Endpoint:
         return "local Docker socket" if self.kind == "local" else f"remote Docker engine ({self.kind}, {self.host})"
 
 
-def remote(env: Mapping[str, str] | None = None) -> bool:
-    """True when DOCKER_HOST names a `tcp://` or `ssh://` engine."""
-    value = (os.environ if env is None else env).get("DOCKER_HOST", "")
-    return value.startswith(REMOTE_SCHEMES)
-
-
-def check(env: Mapping[str, str] | None = None) -> Endpoint:
-    """The endpoint DOCKER_HOST names. Raises DockerEndpointError for `tcp://` without DOCKER_TLS_VERIFY=1 and a
-    DOCKER_CERT_PATH that holds ca.pem, cert.pem and key.pem, and for a scheme the CLI would not use remotely."""
+def remote(env: Mapping[str, str] | None = None, inspect: Inspect = docker_context.run_inspect) -> bool:
+    """True when DOCKER_HOST, or with it empty the Docker context, names a `tcp://` or `ssh://` engine."""
     env = os.environ if env is None else env
     value = env.get("DOCKER_HOST", "").strip()
-    if not value or value.startswith(("unix://", "npipe://")):
+    if value:
+        return value.startswith(REMOTE_SCHEMES)
+    name = docker_context.current_name(env)
+    if name in docker_context.LOCAL_NAMES:
+        return False
+    try:
+        return docker_context.endpoint(name, env, inspect).host.startswith(REMOTE_SCHEMES)
+    except docker_context.DockerContextError:
+        return True  # unknown: do not start Docker Desktop for it
+
+
+def check(env: Mapping[str, str] | None = None, inspect: Inspect = docker_context.run_inspect) -> Endpoint:
+    """The endpoint DOCKER_HOST names, or with it empty the Docker context. Raises DockerEndpointError for `tcp://`
+    without mutual TLS (DOCKER_TLS_VERIFY=1 and a DOCKER_CERT_PATH with ca.pem, cert.pem and key.pem; for a
+    context: all three files and no skip-tls-verify), for an unreadable context, and for an unknown scheme."""
+    env = os.environ if env is None else env
+    value = env.get("DOCKER_HOST", "").strip()
+    if not value:
+        return _from_context(env, inspect)
+    if value.startswith(LOCAL_SCHEMES):
         return Endpoint("local", "")
     if value.startswith("ssh://"):
         return Endpoint("ssh", value.removeprefix("ssh://"))
@@ -64,4 +84,27 @@ def check(env: Mapping[str, str] | None = None) -> Endpoint:
     missing = [name for name in CERT_FILES if not Path(cert_path, name).is_file()]
     if missing:
         raise DockerEndpointError(f"DOCKER_CERT_PATH lacks {', '.join(missing)}")
+    return Endpoint("tcp-tls", host)
+
+
+def _from_context(env: Mapping[str, str], inspect: Inspect) -> Endpoint:
+    name = docker_context.current_name(env)
+    if name in docker_context.LOCAL_NAMES:
+        return Endpoint("local", "")
+    try:
+        ctx = docker_context.endpoint(name, env, inspect)
+    except docker_context.DockerContextError as exc:
+        raise DockerEndpointError(str(exc)) from exc
+    if ctx.host.startswith(LOCAL_SCHEMES):
+        return Endpoint("local", "")
+    if ctx.host.startswith("ssh://"):
+        return Endpoint("ssh", ctx.host.removeprefix("ssh://"))
+    if not ctx.host.startswith("tcp://"):
+        raise DockerEndpointError(f"Docker context {name}: unknown endpoint scheme {ctx.host.split(':')[0]}")
+    host = ctx.host.removeprefix("tcp://")
+    if ctx.skip_tls_verify or not ctx.tls_files >= set(CERT_FILES):
+        raise DockerEndpointError(
+            f"Docker context {name} is tcp://{host} without mutual TLS (it needs ca.pem, cert.pem and key.pem and "
+            "no skip-tls-verify): the Docker API without mutual TLS is root on that host (docs/REMOTE-SANDBOX.md)"
+        )
     return Endpoint("tcp-tls", host)

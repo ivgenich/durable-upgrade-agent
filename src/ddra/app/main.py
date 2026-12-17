@@ -11,6 +11,7 @@ with a stub engine.
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -90,7 +91,10 @@ def create_app(
     check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
     docker_host.configure(start_s=cfg.docker_start_s, runtime=cfg.sandbox_runtime)
     log.info("sandbox engine: %s", docker_endpoint.check().describe())  # tcp:// without mutual TLS: refused here
-    runtime_check.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # unset: no check, no Docker call
+    try:
+        runtime_check.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # unset: no check, no Docker call
+    except runtime_check.SandboxEngineUnreachableError as exc:  # down, not misconfigured: do not crash-loop
+        log.warning("%s. Starting anyway: runs wait for the sandbox engine; /healthz shows sandbox_runtime.", exc)
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
     eng = engine or DBOSEngine(cfg, runtime_factory)
@@ -172,6 +176,7 @@ def create_app(
     app.dependency_overrides[webhooks.get_store] = lambda: store
     app.dependency_overrides[webhooks.get_nudge] = lambda: drainer.nudge
     served = ops_routes.Ops(ops)
+    served.sandbox.result(ops.sandbox_runtime, ops.require_sandbox_runtime, time.monotonic())  # probe in background
     app.dependency_overrides[ops_routes.get_ops] = lambda: served
     app.state.drainer = drainer
     app.state.ops = ops

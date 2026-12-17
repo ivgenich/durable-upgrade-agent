@@ -25,6 +25,7 @@ import psycopg
 
 from ddra.alert import deadman, healthz, host_checks
 from ddra.alert.channel import Channel
+from ddra.core import secret_files
 from ddra.core.config import Settings
 from ddra.mac import alerts, report
 from ddra.mac.alerts import Alert
@@ -33,6 +34,7 @@ from ddra.storage.db_errors import is_connection_loss
 
 DEFAULT_STATE = Path("/var/lib/ddra/alerts-sent.json")
 TEST_TEXT = "ddra: test alert from ddra-alert test"
+RESTART = "restart ddra-serve (systemctl restart ddra-serve, or compose up with its profile)"
 
 
 def database_alerts(settings: Settings) -> list[Alert]:
@@ -41,7 +43,7 @@ def database_alerts(settings: Settings) -> list[Alert]:
         with connect(settings.database_url, connect_timeout=10) as conn:
             summary = report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
     except psycopg.Error as exc:
-        return [alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc))]
+        return [alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc), restart=RESTART)]
     return alerts.check(summary)
 
 
@@ -66,7 +68,9 @@ def main(
     p = argparse.ArgumentParser(prog="ddra-alert", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("command", choices=("check", "test"))
     args = p.parse_args(argv)
-    env = os.environ if env is None else env
+    if env is None:
+        secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
+        env = os.environ
     write = (out or sys.stdout).write
     channel = Channel.from_env(env)
     if not channel.configured:
@@ -83,7 +87,10 @@ def main(
     if not fresh:
         write("ddra-alert: nothing due\n")
     pinged = True
-    if heartbeat := env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip():
+    heartbeat = env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip()
+    if heartbeat and failed:  # the channel is broken: let the dead-man check fire instead of saying "all well"
+        write("dead-man ping: skipped, an alert could not be sent\n")
+    elif heartbeat:
         pinged = ping(heartbeat)
         write("dead-man ping: " + ("sent\n" if pinged else "FAILED\n"))
     return 1 if failed or not pinged else 0

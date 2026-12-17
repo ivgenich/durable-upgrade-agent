@@ -19,30 +19,58 @@ from ddra.storage.db import connect
 CONNECT_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_MS = 5000
 SANDBOX_TTL_S = 60.0
+NOT_CHECKED = "not checked yet"
 
 SandboxCheck = Callable[[str, str | None], None]  # runtime_check.check: raises when the runtime is not there
 
 
+def _in_thread(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, name="ddra-sandbox-probe", daemon=True).start()
+
+
 class SandboxCache:
-    def __init__(self, check: SandboxCheck = runtime_check.check, ttl_s: float = SANDBOX_TTL_S) -> None:
+    """The sandbox runtime check, refreshed off the request path: a stale answer starts one background `docker
+    info` and the request gets the last answer at once ("not checked yet" until one has come back). So an engine that
+    hangs cannot hold /healthz, or the container's liveness check that reads it."""
+
+    def __init__(
+        self,
+        check: SandboxCheck = runtime_check.check,
+        ttl_s: float = SANDBOX_TTL_S,
+        spawn: Callable[[Callable[[], None]], None] = _in_thread,
+    ) -> None:
         self._check = check
         self._ttl_s = ttl_s
+        self._spawn = spawn
         self._at: float | None = None
-        self._result = health.OK
+        self._running = False
+        self._result = NOT_CHECKED
         self._lock = threading.Lock()
 
     def result(self, configured: str, required: str | None, now: float) -> str:
         if required is None:
             return "off"
         with self._lock:
-            if self._at is None or now - self._at >= self._ttl_s:
-                try:
-                    self._check(configured, required)
-                    self._result = health.OK
-                except runtime_check.SandboxRuntimeError:
-                    self._result = f"runtime {required} not available"
-                self._at = now
+            start = not self._running and (self._at is None or now - self._at >= self._ttl_s)
+            if start:
+                self._running, self._at = True, now
+        if start:
+            self._spawn(lambda: self._refresh(configured, required))
+        with self._lock:
             return self._result
+
+    def _refresh(self, configured: str, required: str) -> None:
+        try:
+            self._check(configured, required)
+            found = health.OK
+        except runtime_check.SandboxEngineUnreachableError:
+            found = "sandbox engine not reachable"
+        except runtime_check.SandboxRuntimeError:
+            found = f"runtime {required} not available"
+        except Exception:  # never let the probe thread die silently with the flag set
+            found = f"runtime {required} not checked (error)"
+        with self._lock:
+            self._result, self._running = found, False
 
 
 def _database(state: OpsState) -> tuple[bool, bool | None]:

@@ -20,6 +20,11 @@ class SandboxRuntimeError(RuntimeError):
     """The required runtime is not the configured one, or Docker does not have it."""
 
 
+class SandboxEngineUnreachableError(SandboxRuntimeError):
+    """`docker info` did not answer: the engine is down or unreachable, not misconfigured. ddra-serve starts anyway
+    (app/main.py): runs wait for the engine, and /healthz shows `sandbox_runtime` failing until it answers."""
+
+
 def run_output(argv: list[str]) -> tuple[int, str]:
     try:
         done = subprocess.run(argv, capture_output=True, timeout=TIMEOUT_S, check=False)  # noqa: S603 - fixed argv
@@ -39,7 +44,7 @@ def check(configured: str, required: str | None, run: Output = run_output) -> No
         )
     code, out = run(INFO)
     if code != 0:
-        raise SandboxRuntimeError(
+        raise SandboxEngineUnreachableError(
             f"cannot ask Docker for its runtimes (docker info exit {code}); is the Docker daemon running?"
         )
     try:
