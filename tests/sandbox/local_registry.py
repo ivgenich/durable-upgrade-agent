@@ -58,12 +58,21 @@ def publish(www: Path, name: str, version: str, files: dict[str, str]) -> tuple[
     return url, sri(data)
 
 
+def _readable(src: Path) -> None:
+    """Let the container's user (10001) read the bind-mounted tree. pytest's tmp folders are 0700 for the runner
+    user; Docker Desktop ignores that, a Linux engine (CI) does not."""
+    for path in [src, *src.rglob("*")]:
+        if not path.is_symlink():
+            path.chmod(path.stat().st_mode | (0o555 if path.is_dir() else 0o444))
+
+
 def run_in_node(
     src: Path, image: str, script: str, env: tuple[tuple[str, str], ...] = (), volume: str | None = None
 ) -> tuple[int, str]:
     """Run `script` in /sandbox/repo with the registry up; returns (its exit code, output). /sandbox is a tmpfs
     holding a copy of src/repo, or `volume` (a deps volume already filled, as sandbox.volumes.fill does)."""
     (src / "server.js").write_text(SERVER)
+    _readable(src)
     copy = "" if volume else "cp -a /src/repo /sandbox/repo && "
     full = (
         f"{copy}cd /sandbox/repo && (node /src/server.js &) &&"
