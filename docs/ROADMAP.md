@@ -57,8 +57,8 @@ On main:
   weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
   counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
-  Step 5 fixes it (a cap check on every attempt). Done meanwhile (PR #41): both workflows now stop after 20 starts
-  (`workflows/recovery_limit.py`).
+  Step 5 fixes it (a cap check on every attempt). Done meanwhile (PR #41): both workflows now stop after 20 recoveries
+  (21 runs at most, `workflows/recovery_limit.py`), and the drainer cancels the repair round with its run.
 - **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
   docs, or hold patches off the public branch until grading. Done (PR #40): SHADOW.md now says the patches are
   public before grading, and the ledger fix above is in the same PR.

@@ -36,7 +36,7 @@ def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropi
 
     The base URL is always API_BASE_URL: the SDK would otherwise take ANTHROPIC_BASE_URL from the environment."""
     other = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
-    if other and other.rstrip("/") != API_BASE_URL:
+    if other and other.rstrip("/").lower() != API_BASE_URL:
         log.warning("ANTHROPIC_BASE_URL is set; ignored, the service calls %s only", API_BASE_URL)
     return anthropic.Anthropic(
         api_key=api_key, base_url=API_BASE_URL, max_retries=sdk_retries, timeout=REQUEST_TIMEOUT_S
