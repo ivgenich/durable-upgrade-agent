@@ -3,7 +3,8 @@
 import pytest
 
 from ddra.agent.provider import Turn, Usage
-from ddra.storage.db import Conn, apply_schema
+from ddra.storage.db import Conn
+from ddra.storage.migrate import migrate
 from ddra.workflows.usage import record_usage, run_spent_usd
 
 pytestmark = pytest.mark.integration
@@ -54,9 +55,10 @@ def test_schema_migrates_the_first_usage_layout(conn: Conn) -> None:
         "INSERT INTO usage_records (call_key, run_id, model, input_tokens, output_tokens, usd, pricing_version)"
         " VALUES ('run-1:1:1', 'run-1', 'm', 1, 1, 0.1, 'p')"
     )
+    conn.execute("DROP TABLE schema_migrations")  # a database from before numbered migrations
     conn.commit()
-    apply_schema(conn)
-    apply_schema(conn)
+    assert migrate(conn).adopted_ran_baseline  # the older layout: adoption runs the idempotent baseline
+    assert migrate(conn).ran == []
     _record(conn, "req_b", 0.1)  # the same call_key, a new paid call: allowed now
     rows = conn.execute("SELECT call_key, request_id FROM usage_records ORDER BY request_id").fetchall()
     assert rows == [("run-1:1:1", "legacy:run-1:1:1"), ("run-1:1:1", "req_b")]

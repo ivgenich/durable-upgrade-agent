@@ -188,9 +188,13 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   that Docker runs, since the service starts it on demand). Where to check: `src/ddra/app/ops_routes.py`,
   `tests/app/test_ops_endpoints.py`, [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Still open: an alert that
   reads `/healthz` from outside launchd or systemd (Linux has no notification channel yet, step 4).
-- Schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An
-  upgrade test from today's schema.
-- Pruning of the DBOS and audit tables, with a stated retention.
+- Done: schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An
+  upgrade test from today's schema. A database from before is adopted without running the baseline again. Check:
+  `src/ddra/storage/migrate.py`, `src/ddra/storage/migrations/`, `tests/integration/test_migrate_upgrade.py`,
+  `tests/integration/test_migrate_rules.py`, [OPERATIONS.md](OPERATIONS.md#schema-migrations).
+- Done: pruning of the DBOS and audit tables, with a stated retention (90 days by default, dry run unless
+  `--apply`). Check: `uv run ddra-admin prune`, `src/ddra/admin/`, `src/ddra/storage/prune.py`,
+  `tests/integration/test_prune.py`, [OPERATIONS.md](OPERATIONS.md#pruning).
 
 ### 4. Packaged deployment and a smaller blast radius (about a week)
 - A service image and a compose file that start the service, Postgres and the egress proxy together.

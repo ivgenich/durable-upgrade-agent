@@ -475,8 +475,10 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error
-   fails at once and counts toward the crash guard; `app/db_wait.py`), apply the schema, sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
-   never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
+   fails at once and counts toward the crash guard; `app/db_wait.py`), take the instance lock (`app/instance_lock.py`;
+   a second `ddra-serve` on the same database stops here), apply pending schema migrations under their own advisory
+   lock (`storage/migrate.py`, [OPERATIONS.md](OPERATIONS.md#schema-migrations)), sweep Docker leftovers (terminal
+   runs at once, unknown owners after 12 h, never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
    the drainer.
 
 ## What runs where
@@ -484,7 +486,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 | Where | What |
 |---|---|
 | One Python process (`ddra-serve`, FastAPI + uvicorn) | Webhook endpoint, drainer, DBOS workflows and steps, agent loop, canonical tree, publisher. Holds the GitHub App key path and tokens. |
-| Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (`src/ddra/storage/schema.sql`). `evidence` keeps what verification saw (base/head/patched check results, the patch hashes, the gate findings), each row also named in the run's audit events. |
+| Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (numbered migrations in `src/ddra/storage/migrations/`, recorded in `schema_migrations`; DBOS migrates its own `dbos` schema). `evidence` keeps what verification saw (base/head/patched check results, the patch hashes, the gate findings), each row also named in the run's audit events. |
 | Docker on the same host | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |

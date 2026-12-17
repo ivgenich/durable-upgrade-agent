@@ -239,6 +239,11 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
 5. `uv run ddra-mac status`. The heartbeat should be under a minute old and show the new version.
 
+Schema migrations run by themselves at the restart (below). Take a backup before an upgrade: restoring it is the
+only way back. A release with numbered migrations refuses a database that a newer release migrated. Releases up
+to and including `fb7cdc5` have no migrations: they run their old `schema.sql` at every start and do not refuse.
+They are not a safe way back past this release either; restore the backup instead.
+
 If the templates changed, run `uv run ddra-mac install` again instead of step 4.
 
 ## Backups
@@ -254,10 +259,141 @@ If the templates changed, run `uv run ddra-mac install` again instead of step 4.
 
 Restore drill, 2026-12-14 (`results/ops/restore-drill-2026-12-14.json`): a copy of a database from the live
 runs (5 runs, 1,651 workflow steps) was backed up with `ddra-mac drill`, restored into a new database
-`ddra_restore_drill`, and every table counted. 22 tables, 1,748 rows, all equal. The schema then applied
-cleanly to the restored database, and `ddra-mac report` read it. The tools ran inside the compose Postgres 19
+`ddra_restore_drill`, and every table counted. 22 tables, 1,748 rows, all equal. The schema (then applied at
+every start, before numbered migrations) applied cleanly to the restored database, and `ddra-mac report` read it. The tools ran inside the compose Postgres 19
 container, because this Mac has no Homebrew Postgres yet. Not yet done: a drill with Homebrew's `pg_dump` 17,
 and a service run on a restored database.
+
+## Schema migrations
+
+Our tables are built by numbered SQL files in `src/ddra/storage/migrations/` (`0001_baseline.sql`, ...). The table
+`schema_migrations` records each applied one: version, name, the sha256 of the file, and when.
+
+How they apply. `ddra-serve`, `ddra-live` and `ddra-admin migrate` call `storage/migrate.py` at start-up:
+
+1. Take a Postgres session advisory lock (key `hashtext('ddra:schema-migrations')`), not the instance lock.
+   `ddra-serve` takes the instance lock before this step (see "One instance per database"), so a second
+   `ddra-serve` is refused before it gets here. This lock is for `ddra-live` and `ddra-admin migrate` starting at
+   the same time: a second starter waits for it, then finds nothing left to do. While it waits it logs
+   "waiting for the schema-migration lock". After 5 minutes it stops with an error naming the lock. That is
+   longer than the crash guard's 2-minute fast-failure window, so a stuck lock holder does not make the service
+   give up: launchd (on the Mac) and systemd (on Linux) start it again after 60 s, and it waits again. It
+   retries about every 6 minutes until the holder is gone.
+2. A database built before migrations (our tables, no `schema_migrations` rows) is adopted, see below.
+3. Check every recorded migration against its file, and look for versions this code does not know.
+4. Run each pending file in its own transaction, together with its `schema_migrations` row. Each transaction
+   sets `lock_timeout` to 10 s: a migration that would wait behind the running service's table locks fails
+   instead of stalling the service. A failing file leaves nothing of itself; the ones before it stay applied.
+
+`ddra-admin migrate` does the same by hand and lists the applied versions. Stop the service before you run it,
+and start the new release after. A running older release keeps using the old layout, and a migration may need a
+lock its queries hold. Normally you do not need it: the restart in the upgrade steps migrates.
+
+Adoption of a database from before migrations. The baseline, `0001_baseline.sql`, holds the old `schema.sql`
+statements unchanged. Adoption builds the baseline in a scratch schema (`ddra_adopt_probe`) inside a transaction
+that is rolled back, and compares it with our tables. What is compared, per table
+(`storage/schema_layout.py`):
+
+- the table's kind and persistence, and whether row-level security is on and forced;
+- each column's full type with length or precision, collation, NOT NULL, default, identity and generated;
+- every index (its whole definition) and every constraint;
+- every trigger that is not internal;
+- the parameters of each sequence the table owns (start, step, minimum, maximum, cache, cycle).
+
+Column order is not compared. Policies, grants, storage settings and comments are not compared. Anything extra
+blocks adoption too: an index added by hand, or an invalid `*_ccnew` index that an interrupted
+`REINDEX CONCURRENTLY` left behind. Drop it, then start again.
+
+- The same: the baseline is recorded as applied and none of its statements run.
+- Different, because an older release lacked a later column or index: the baseline runs, as that release's own
+  start-up ran it every time (the statements are idempotent), and the layouts must then match.
+- Still different, because a table was changed by hand: start-up stops with "cannot be adopted" and the list of
+  differences. Nothing is recorded. Undo the change or restore a backup.
+
+Database users and privileges:
+
+- A fresh install or an adoption creates tables and the scratch schema. Use the database's owner, or a user with
+  `CREATE` on the database and on schema `public`.
+- Once migrated, the schema migrations pass with a user that has only `SELECT`, `INSERT`, `UPDATE` and `DELETE`
+  on our tables (and `USAGE` on their sequences). A release that adds a migration needs the owner again for that
+  start, or a `ddra-admin migrate` run as the owner.
+- DBOS's own schema needs more: `USAGE` on schema `dbos` and rights on its tables, and `CREATE` when DBOS adds a
+  migration of its own. A DML-only user is not tested with DBOS, so the service as a whole is not tested with one
+  ([LINUX.md](LINUX.md#4-postgres)).
+- A missing privilege stops start-up with a message that names the grant. A "must be owner" error needs the owner
+  of the table it names.
+
+How to add a migration:
+
+1. Add `src/ddra/storage/migrations/NNNN_short_name.sql`, the next number, no gap.
+2. Write plain SQL. It runs in one transaction, so no `CREATE INDEX CONCURRENTLY`.
+3. Never edit a file once it is merged. Fix a mistake with a new file. `.gitattributes` keeps these files at LF
+   line endings, so a checkout on Windows does not change their hashes.
+4. Add an integration test that migrates a database holding rows, like `tests/integration/test_migrate_upgrade.py`.
+
+What the errors mean:
+
+| Message | Meaning | What to do |
+|---|---|---|
+| `migration NNNN_name was applied with sha256 ..., but its file now has ...` | A migration file changed after it ran here. | Restore the file from git. Put the change in a new migration. |
+| `the database has schema version NNNN, newer than this code knows` | A newer release migrated this database. | Run that release or a newer one, or restore a backup taken before the upgrade. |
+| `the database's tables differ from the baseline schema, so it cannot be adopted` | A table of ours was changed by hand. | Undo the change the list shows, or restore a backup. |
+| `gave up after 300 s waiting for the schema-migration lock` | Another process holds the lock. | Find it in `pg_stat_activity` and `pg_locks` (locktype `advisory`). |
+| `migration NNNN_name waited 10 s for a lock on table ...` | Another session holds a lock on that table. | Find it in `pg_stat_activity`: often an open `ddra-live` run, or a `psql` session left inside a transaction. End it and start again. If it is the service itself, stop the service and run `ddra-admin migrate`. |
+| `the database user ... lacks a privilege` | See "Database users and privileges". | Use the owner, or grant what the message names. |
+| `a schema named ddra_adopt_probe already exists` | Someone else made that schema. | Drop or rename it. |
+| `the table schema_migrations has columns ...` | Another migration tool owns that table. | Give ddra its own database, or its own schema through the user's `search_path`. |
+
+DBOS's own tables live in the `dbos` schema. DBOS creates and migrates them itself when it launches. Our migrations
+never touch them.
+
+## Pruning
+
+`ddra-admin prune` deletes old rows of runs that ended. Without `--apply` it only prints counts. It never
+migrates: with migrations pending, or a database newer than the code, it refuses and changes nothing.
+
+```
+uv run ddra-admin prune                # dry run, retention 90 days
+uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
+uv run ddra-admin prune --apply        # delete
+```
+
+On the Linux VM, see [LINUX.md](LINUX.md#database-upkeep-ddra-admin).
+
+Retention: 90 days by default. A run counts as ended when its `repair_runs` row is terminal and last changed before
+the retention. Shorter than 7 days is refused: the successor reaper reads the audit rows of runs that ended in the
+last 24 hours.
+
+What goes, with `--apply`:
+
+- the DBOS workflows of those runs and their child workflows (the repair rounds), through DBOS's own client
+  (`DBOSClient.delete_workflows`). Only when the run's workflow and every child are in a terminal DBOS status
+  (`SUCCESS`, `ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`). A run with any workflow still active is held
+  back whole, and the output says how many. Right before the delete the statuses are read again; a workflow that
+  is no longer terminal is kept, with its run;
+- for each deleted workflow, DBOS removes its rows in `workflow_status`, `workflow_input`, `workflow_output` and
+  `operation_outputs`, and Postgres removes its rows in `notifications`, `workflow_events`,
+  `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.7.0; `tests/integration/test_prune.py`
+  checks that list);
+- `audit_events` and `evidence` rows of those runs;
+- `audit_events` rows with no run (`inbox_dead`, `reopen_refused`) older than the retention;
+- processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
+  days, so this count is usually 0.
+
+What is kept, always:
+
+- every `repair_runs` row: the run id is built from the PR's head, so the row stops a second run for the same head;
+- `action_ledger`: the crash-safety ledger of GitHub writes. The router uses it to recognise our own commits;
+- `usage_records`, `call_intents` and `spend_reservations`: spend;
+- every row of a run that is not terminal, and every row newer than the retention;
+- DBOS rows of workflows that are not one of our runs.
+
+How it runs. Runs go in batches of 500. For each batch, the DBOS workflows are deleted, then our rows in one
+transaction. Run-less rows go 5,000 per transaction. If a prune stops part-way, the next prune finishes it.
+
+It is safe to run while the service runs: it takes row locks only, on rows of runs that ended, and the service
+does not write those. Do not resume a DBOS workflow by hand while a prune runs: the second read narrows that race
+but cannot close it. Take a backup before the initial large prune.
 
 ## Monitoring
 
@@ -344,7 +480,7 @@ connection uses the same connection settings (`src/ddra/storage/lock_conn.py`), 
 on a check. That is acceptable: both lock connections go to the same server over the same path, and the instance
 lock's watch ends the whole process within about 45 s (a 15 s interval plus the 30 s timeout).
 
-**Connect directly.** Both the instance lock and the executor slots are session locks. A transaction-mode pooler
+**Connect directly.** The instance lock, the executor slots and the schema-migration lock are session locks. A transaction-mode pooler
 (pgbouncer with `pool_mode=transaction`) gives the session to other clients between statements, so the locks mean
 nothing through it. Point `DDRA_DATABASE_URL` at Postgres itself, or at a session-mode pooler. The lock
 connections set `idle_session_timeout=0` for their own session, so a server-wide idle timeout does not close them;

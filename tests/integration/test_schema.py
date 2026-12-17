@@ -3,7 +3,7 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from ddra.storage.db import apply_schema
+from ddra.storage.migrate import migrate
 
 pytestmark = pytest.mark.integration
 Conn = psycopg.Connection[tuple[object, ...]]
@@ -17,9 +17,9 @@ def _run(conn: Conn, run_id: str, *, terminal: bool = False) -> None:
     )
 
 
-def test_schema_apply_is_idempotent(conn: Conn) -> None:
-    apply_schema(conn)
-    apply_schema(conn)
+def test_migrate_again_changes_nothing(conn: Conn) -> None:
+    assert migrate(conn).ran == []
+    assert migrate(conn).ran == []
 
 
 def test_one_active_run_per_pull_request(conn: Conn) -> None:
@@ -66,7 +66,9 @@ def test_ledger_rejects_unknown_status(conn: Conn) -> None:
 
 def test_the_unused_patch_hash_column_is_dropped_even_from_an_old_layout(conn: Conn) -> None:
     conn.execute("ALTER TABLE repair_runs ADD COLUMN IF NOT EXISTS patch_sha256 text")  # the layout before
-    apply_schema(conn)
+    conn.execute("DROP TABLE schema_migrations")  # a database from before numbered migrations
+    conn.commit()
+    assert migrate(conn).adopted_ran_baseline
     cols = conn.execute(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'repair_runs'"
     ).fetchall()
