@@ -120,6 +120,7 @@ scenario again.
 ## Frozen code for run 2
 
 - Frozen commit: `9b57a36` (main after PR #44 and #45) (filled in by a separate commit before the run; nothing else in this file changes)
+- Frozen commit for the full rerun: `6b1e233` (main after PR #47, the driver fix, and #48, the install fixes). `9b57a36` above is the stopped attempt's (see the note at the top).
 
 ## The paid command
 
