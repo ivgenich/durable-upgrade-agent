@@ -4,9 +4,10 @@ The file is TOML, read once at start (app/main.py) and passed on. It is opened o
 link (O_NOFOLLOW), and the checks read that open file (fstat), so it cannot be swapped between check and read. It is
 refused, and the service does not start, when:
 - it is a symbolic link, not a regular file, or larger than MAX_BYTES;
-- it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks). The
-  folders are those of the path as written (read with lstat, so a link is checked as itself) and those of the path
-  with every link resolved;
+- it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks). A folder
+  owned by root with the sticky bit, such as /tmp, is the one exception: no one else can rename or replace an entry
+  in it. The folders are those of the path as written (read with lstat, so a link is checked as itself) and those of
+  the path with every link resolved;
 - it or any of those folders is owned by anyone but root or DDRA_REPO_SETTINGS_OWNER;
 - it or any of those folders is owned by the service's own user, even when DDRA_REPO_SETTINGS_OWNER names it: that
   user could rename or replace the file and raise its own caps at the next restart;
@@ -140,8 +141,14 @@ def _check_folders(path: Path, allowed: set[int]) -> None:
             _check_owner(folder, folder.stat(), allowed, "a folder above the file")
 
 
+def _shared_sticky(st: os.stat_result) -> bool:
+    """A folder like /tmp: owned by root, with the sticky bit. Others may add entries, but only an entry's owner or
+    root can rename or delete it, so the next folder down cannot be swapped. That folder is checked on its own."""
+    return stat.S_ISDIR(st.st_mode) and bool(st.st_mode & stat.S_ISVTX) and st.st_uid == 0
+
+
 def _check_owner(path: Path, st: os.stat_result, allowed: set[int], what: str, *, mode: bool = True) -> None:
-    if mode and st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+    if mode and st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not (what != "the file" and _shared_sticky(st)):
         raise RepoSettingsError(f"{path}: {what} is writable by group or others")
     if st.st_uid not in allowed:
         raise RepoSettingsError(

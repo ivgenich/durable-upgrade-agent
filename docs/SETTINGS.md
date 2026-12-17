@@ -85,7 +85,9 @@ Access, also checked at start:
   and the checks read that open file, so it cannot be swapped between the check and the read.
 - The file and every folder above it, up to `/`, must be owned by root or by the user named in
   `DDRA_REPO_SETTINGS_OWNER` (a user name or uid), and none of them may be writable by group or others. This is the
-  rule OpenSSH's StrictModes uses: whoever can write a folder on the way can replace what is below it. Two sets of
+  rule OpenSSH's StrictModes uses: whoever can write a folder on the way can replace what is below it. One
+  exception: a folder owned by root with the sticky bit, such as `/tmp`, where no one else can rename or replace an
+  entry. The folder below it is still checked. Two sets of
   folders are checked: those of the path as written, each read without following a link (a link is checked by its
   owner only, since a link's own mode means nothing), and those of the path with every link resolved. On macOS
   `/etc` is a link to `/private/etc`, so `/private` and `/private/etc` are checked too.

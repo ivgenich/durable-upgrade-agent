@@ -1,6 +1,7 @@
 """The per-repository settings file: strict validation, the unlisted-repo default, and narrowing only."""
 
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,7 @@ import pytest
 
 from ddra.core.config import Settings
 from ddra.core.repo_settings import RepoPolicy
-from ddra.core.repo_settings_file import RepoSettingsError, from_settings, load
+from ddra.core.repo_settings_file import RepoSettingsError, _check_owner, from_settings, load
 
 A = 'approvers = [{ login = "Wanda", id = 583 }, { login = "ops-user", id = 9001 }]'
 GOOD = """
@@ -129,6 +130,31 @@ def test_every_folder_up_to_the_root_is_checked(tmp_path: Path) -> None:
     tmp_path.chmod(0o777)
     with pytest.raises(RepoSettingsError, match=f"{tmp_path}: a folder above the file is writable"):
         load(path, owner=ME, euid=SERVICE)
+
+
+def _stat(mode: int, uid: int) -> os.stat_result:
+    return os.stat_result((mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+
+@pytest.mark.parametrize(
+    ("mode", "uid", "what", "accepted"),
+    [
+        (stat.S_IFDIR | 0o1777, 0, "a folder above the file", True),  # /tmp
+        (stat.S_IFDIR | 0o0777, 0, "a folder above the file", False),  # no sticky bit
+        (stat.S_IFDIR | 0o1777, 4242, "a folder above the file", False),  # sticky, but not root's
+        (stat.S_IFREG | 0o1666, 0, "the file", False),  # the sticky bit means nothing on a file
+    ],
+)
+def test_only_a_root_owned_sticky_folder_may_be_writable_by_others(
+    mode: int, uid: int, what: str, accepted: bool
+) -> None:
+    """A folder like /tmp is safe above the file: only an entry's owner or root can rename or delete the entry."""
+    st = _stat(mode, uid)
+    if accepted:
+        _check_owner(Path("/x"), st, {0, 4242}, what)
+    else:
+        with pytest.raises(RepoSettingsError, match="writable by group or others"):
+            _check_owner(Path("/x"), st, {0, 4242}, what)
 
 
 def test_a_folder_owned_by_the_service_user_is_refused(tmp_path: Path) -> None:
