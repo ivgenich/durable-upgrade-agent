@@ -27,6 +27,16 @@ def instance(database_url: str, run_id: str) -> str | None:
     return str(row[0]) if row else None
 
 
+def commit_sha(database_url: str, run_id: str) -> str | None:
+    """The commit id of the run's newest COMMIT ledger row, once it has one."""
+    with connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT result_sha FROM action_ledger WHERE run_id = %s AND kind = 'COMMIT' ORDER BY created_at DESC",
+            (run_id,),
+        ).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
 def deliveries(database_url: str, repo: str, pr: int, actions: tuple[str, ...], after_ts: float) -> int:
     """How many pull_request deliveries with one of `actions` for the PR reached the service after `after_ts`."""
     with connect(database_url) as conn:

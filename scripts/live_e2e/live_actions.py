@@ -80,7 +80,7 @@ class LiveActions:
         except Exception as e:  # recorded; the matrix treats the spend as unknown and stops after this scenario
             self._rec["spend_error"] = scrub(f"{type(e).__name__}: {e}")[:300]
             status(f"s{self.scenario.id}: could not read the spend: {self._rec['spend_error']}")
-        name, self._db, self._url = self._db, "", ""
+        name = self._db
         try:
             procs.drop_db(name)
             status(f"s{self.scenario.id}: database {name} dropped")
@@ -88,6 +88,8 @@ class LiveActions:
             note = leftovers.database(name)
             self.record.setdefault("not_cleaned", []).append(note)
             leftovers.say(note)
+        # Cleared only now: a Ctrl-C during the drop leaves the name, so finish() tries again or says NOT CLEANED.
+        self._db, self._url = "", ""
 
     def part(self, name: str) -> None:
         self.stop_service()
@@ -209,6 +211,20 @@ class LiveActions:
     def wait_ledger(self, status_wanted: str) -> None:
         if waits.ledger_status(self._url, self._run, status_wanted, timeout=1800) is None:
             raise Stop(f"the commit ledger row did not reach {status_wanted}")
+
+    def wait_pushed_head(self, event: str) -> None:
+        """Wait until the PR's head is this run's ledger commit (GitHub's commit list can lag behind the push)."""
+        sha = dbreads.commit_sha(self._url, self._run)
+        found = waits.pr_head(self.cfg, self.lane.repo, self._pr, sha, timeout=300) if sha else None
+        self._event(event, commit=sha, head=found)
+        if found is None:
+            raise Stop(f"the PR's head did not become the run's commit {str(sha)[:12]} within 300 s")
+
+    def quiet(self, seconds: float) -> None:
+        """Close the webhook filter and wait, so a late webhook of the last part reaches no service."""
+        self.hooks.allow = Allow()
+        status(f"s{self.scenario.id}: quiet {seconds:g} s")
+        time.sleep(seconds)
 
     # --- comments and PR state ---
 

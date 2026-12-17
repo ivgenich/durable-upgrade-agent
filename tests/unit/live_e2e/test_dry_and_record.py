@@ -31,7 +31,7 @@ def test_dry_run_has_no_side_effects(tmp_path: Path, monkeypatch: pytest.MonkeyP
     lines = dry.run(select("all"), 3.0, "linux", out=lambda _: None)
     text = "\n".join(lines)
     assert list(tmp_path.iterdir()) == []
-    for sid in ("01", "02", "03", "04", "05", "07", "08", "09", "10", "11", "12"):
+    for sid in ("01", "02", "03", "04", "05", "07", "08", "09", "10", "11", "12", "13"):
         assert f"--- scenario {sid}:" in text
     assert "SKIPPED: no second account" in text
     assert "'DDRA_SANDBOX_RUNTIME': 'runsc'" in text

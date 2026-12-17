@@ -80,9 +80,10 @@ Live evidence:
 - **A push went out on an old approval on 16 Dec 2026.** On ivgenich/ddra-scratch#2 the bot pushed (0162937) at
   16:20 UTC, after the owner reset the head at 16:13 UTC; the last `/ddra approve` and the last PR review were from
   13 Dec. PR #18 (merged at 17:14 UTC the same day) fixed the code.
-  No live run has repeated that case since. e2e run 2 (17 Dec 2026) did not include it: no matrix scenario resets
-  the head after an approval. Still to do: a scenario that does, and checks that no push follows without a new
-  approval.
+  No live run has repeated that case since. e2e run 2 (17 Dec 2026) did not include it. Scenario 13 now does: a
+  run pushes on an approval, the owner resets the head, and a new run on a fresh database must post its own
+  proposal and push nothing without a new approval. Its rules are in
+  [PREDICTIONS-e2e-stale-approval.md](PREDICTIONS-e2e-stale-approval.md). It has not been run yet.
 - **The 16 Dec EC2 run is not recorded.** Done (17 Dec 2026): what evidence exists is in
   [ec2-real-app-2026-12-16.json](../results/live/ec2-real-app-2026-12-16.json) and in [LINUX.md](LINUX.md#what-was-tested).
   It is weaker than a planned run: the VM and its databases are gone, the runs were started by hand with

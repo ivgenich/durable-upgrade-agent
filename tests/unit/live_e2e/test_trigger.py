@@ -90,7 +90,7 @@ def test_every_scenario_starts_by_close_and_reopen_and_only_5_asks_dependabot() 
         act = actions.DryActions(sc.id, LANES[sc.lane].repo, out=lambda _: None)
         plays.PLAYS[sc.id](act, sc)
         text = "\n".join(act.lines)
-        parts = 2 if sc.id == "11" else 1
+        parts = 2 if sc.id in ("11", "13") else 1
         assert text.count("closes the PR and reopens it") == parts, sc.id
         assert ("@dependabot recreate" in text) == (sc.id == "05"), sc.id
 

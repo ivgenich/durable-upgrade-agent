@@ -262,7 +262,7 @@ def test_wrong_hash_is_never_a_prefix() -> None:
 def test_selection_and_order() -> None:
     assert [s.id for s in scenarios.select("all")] == list(scenarios.ORDER)
     assert [s.id for s in scenarios.select("8,4")] == ["04", "08"]
-    with pytest.raises(ValueError, match="13"):
-        scenarios.select("13")
+    with pytest.raises(ValueError, match="14"):
+        scenarios.select("14")
     assert set(scenarios.ORDER) == set(scenarios.SCENARIOS)
     assert set(plays.PLAYS) == {i for i, s in scenarios.SCENARIOS.items() if s.lane != "local"}
