@@ -1,8 +1,8 @@
-"""The file `ddra-admin prune --export-audit` appends deleted audit and evidence rows to, before they go.
+"""The file `ddra-admin prune --export-audit` appends audit and evidence rows and DBOS workflows to, before they go.
 
-One JSON object per line, lines split on "\\n" only: {"table": "<table>", "row": {...}}. The row text is
-Postgres's to_jsonb output, which can hold characters such as U+2028 unescaped, so a reader must not split on
-other line breaks.
+One JSON object per line, lines split on "\\n" only: {"table": "<table>", "row": {...}}. For audit_events and
+evidence the row text is Postgres's to_jsonb output, which can hold characters such as U+2028 unescaped, so a reader
+must not split on other line breaks. For dbos_workflows the row is built by admin/dbos_export.py.
 
 The file must be a regular file that only its owner can read or write (mode 0600 or tighter); anything else is
 refused, and a new file is created with mode 0600. The last path component is never followed if it is a symlink.
@@ -10,7 +10,9 @@ refused, and a new file is created with mode 0600. The last path component is ne
 flock keeps a second prune off the same file while this one has it open. Each batch is written and fsynced before
 its delete commits; the file's directory is fsynced too, for a new file. A write that fails part-way is cut back to
 where it started, so the next batch never lands on a broken line. A crash between the fsync and the commit can leave
-rows in the file that are still in the database; the next prune writes them again. (table, row.id) identifies a row.
+rows in the file that are still in the database; the next prune writes them again. (table, row.id) identifies an
+audit_events or evidence row; (table, row.workflow_id) a dbos_workflows row. DBOS's delete is not in our transaction:
+its workflows are written before DBOS deletes them, and a crash between the two leaves them in both places.
 """
 
 import contextlib
@@ -19,7 +21,7 @@ import os
 import stat
 from pathlib import Path
 
-ALLOWED_TABLES = frozenset({"audit_events", "evidence"})
+ALLOWED_TABLES = frozenset({"audit_events", "evidence", "dbos_workflows"})
 
 
 class ExportFileError(Exception):
@@ -27,7 +29,7 @@ class ExportFileError(Exception):
 
 
 class ExportWriteError(ExportFileError):
-    """A batch could not be written; its delete rolls back. Batches before it are deleted and in the file."""
+    """A batch could not be written; nothing of it is deleted. Batches before it are deleted and in the file."""
 
 
 class AuditExport:

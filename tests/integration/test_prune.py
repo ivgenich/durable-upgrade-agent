@@ -6,7 +6,9 @@ test_workflow_health_dbos.py)."""
 
 import io
 import json
+import os
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -103,6 +105,16 @@ def _per_run(conn: Conn, table: str) -> dict[str, int]:
     return {str(r): int(str(n)) for r, n in rows}
 
 
+def _steps(conn: Conn) -> int:
+    row = conn.execute("SELECT count(*) FROM dbos.operation_outputs").fetchone()
+    conn.commit()
+    return int(str(row[0])) if row else 0
+
+
+def _records(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().split("\n")[:-1]]
+
+
 def _workflows(conn: Conn) -> set[str]:
     rows = conn.execute("SELECT workflow_uuid FROM dbos.workflow_status").fetchall()
     conn.commit()
@@ -113,25 +125,35 @@ def test_dry_run_counts_and_deletes_nothing(staged: Conn, url: str) -> None:
     before = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged))
     text = _prune(url)
     assert "runs ended before the retention: 4; held back, a DBOS workflow still active: 2" in text
-    assert "would delete: DBOS workflows 1 (and 1 child workflows), processed webhook_inbox 1" in text
-    assert "kept, the audit trail: audit_events 2, evidence 2 and audit_events with no run 1" in text
+    assert "would delete: processed webhook_inbox 1" in text
+    assert (
+        "kept, the audit trail: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2 and"
+        " audit_events with no run 1"
+    ) in text
     assert "dry run: nothing deleted" in text
     planned = _prune(url, "--export-audit", "/nonexistent/never-written.jsonl")
     assert "would delete: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2," in planned
-    assert "audit_events with no run 1 (in the export file), processed webhook_inbox 1" in planned
+    assert "audit_events with no run 1 (all in the export file), processed webhook_inbox 1" in planned
     assert (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged)) == before
 
 
 def test_apply_without_an_export_keeps_the_audit_trail(staged: Conn, url: str) -> None:
-    before = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"))
+    """DBOS workflows hold the model turns in their step outputs: without an export they stay, like audit rows."""
+    before = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged), _steps(staged))
     loose = staged.execute("SELECT count(*) FROM audit_events WHERE run_id IS NULL").fetchone()
     staged.commit()
     text = _prune(url, "--apply")
-    assert "deleted: DBOS workflows 1 (and 1 child workflows), processed webhook_inbox 1" in text
-    assert "kept, the audit trail: audit_events 2, evidence 2 and audit_events with no run 1" in text
-    assert (_per_run(staged, "audit_events"), _per_run(staged, "evidence")) == before
+    assert "deleted: processed webhook_inbox 1" in text
+    assert "DBOS workflows" not in text.split("deleted: ")[1].split("\n")[0]
+    assert (
+        "kept, the audit trail: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2 and"
+        " audit_events with no run 1"
+    ) in text
+    after = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged), _steps(staged))
+    assert after == before
     assert staged.execute("SELECT count(*) FROM audit_events WHERE run_id IS NULL").fetchone() == loose
-    assert "old-done" not in _workflows(staged)
+    assert staged.execute("SELECT delivery_id FROM webhook_inbox ORDER BY 1").fetchall() == [("d-new",), ("d-open",)]
+    staged.commit()
 
 
 def test_an_export_that_cannot_be_written_deletes_nothing(staged: Conn, url: str, tmp_path: Path) -> None:
@@ -166,13 +188,19 @@ def test_apply_deletes_only_ended_runs_whose_workflows_are_done(staged: Conn, ur
     assert inbox == [("d-new",), ("d-open",)]
     assert staged.execute("SELECT count(*) FROM audit_events WHERE run_id IS NULL").fetchone() == (1,)
     staged.commit()
-    lines = [json.loads(line) for line in export.read_text().split("\n")[:-1]]
-    assert sorted(x["table"] for x in lines) == ["audit_events"] * 3 + ["evidence"] * 2
+    lines = _records(export)
+    assert sorted(x["table"] for x in lines) == ["audit_events"] * 3 + ["dbos_workflows"] * 2 + ["evidence"] * 2
     assert {x["row"]["run_id"] for x in lines if x["row"].get("run_id")} == {"old-done", "old-no-workflow"}
+    workflows = {x["row"]["workflow_id"]: x["row"] for x in lines if x["table"] == "dbos_workflows"}
+    assert set(workflows) == {"old-done", "child-done"}
+    assert workflows["child-done"]["parent_workflow_id"] == "old-done"
+    assert workflows["old-done"]["status"] == "SUCCESS"
+    assert workflows["old-done"]["input"] == {"args": ["old-done"], "kwargs": {}}
+    assert workflows["old-done"]["steps"]  # the step outputs went into the file
     assert export.stat().st_mode & 0o777 == 0o600
     again = _prune(url, "--apply", "--export-audit", str(export))
     assert "deleted: DBOS workflows 0 (and 0 child workflows), audit_events 0, evidence 0," in again
-    assert len(export.read_text().split("\n")[:-1]) == 5
+    assert len(export.read_text().split("\n")[:-1]) == 7
 
 
 @pytest.mark.parametrize("days", ["3", "nan", "inf", "-inf"])
@@ -238,8 +266,8 @@ def test_batches_give_the_same_result(staged: Conn, url: str, monkeypatch: pytes
     export = tmp_path / "audit.jsonl"
     text = _prune(url, "--apply", "--export-audit", str(export))
     assert "deleted: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2," in text
-    assert "audit_events with no run 2 (in the export file), processed webhook_inbox 1" in text
-    assert len(export.read_text().split("\n")[:-1]) == 6
+    assert "audit_events with no run 2 (all in the export file), processed webhook_inbox 1" in text
+    assert len(export.read_text().split("\n")[:-1]) == 8
 
 
 def test_without_dbos_tables_only_our_rows_are_counted(conn: Conn, url: str, tmp_path: Path) -> None:
@@ -289,3 +317,47 @@ def test_a_runs_notice_workflow_goes_with_it_and_holds_it_back_while_active(
     finally:
         client.destroy()
     assert _workflows(conn) == {"n-held", notice_id("n-held")}
+
+
+def test_dbos_workflows_are_in_the_file_before_dbos_deletes_them(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export = tmp_path / "audit.jsonl"
+    real_delete = dbos_prune.delete
+    seen: list[set[str]] = []
+
+    def delete_after_checking(client: DBOSClient, workflows: list[str]) -> None:
+        if workflows:
+            in_file = {x["row"]["workflow_id"] for x in _records(export) if x["table"] == "dbos_workflows"}
+            assert in_file == {"old-done", "child-done"}
+            assert {"old-done", "child-done"} <= _workflows(staged)  # still in DBOS at this point
+            seen.append(in_file)
+        real_delete(client, workflows)
+
+    monkeypatch.setattr(dbos_prune, "delete", delete_after_checking)
+    _prune(url, "--apply", "--export-audit", str(export))
+    assert seen == [{"old-done", "child-done"}]
+    assert not {"old-done", "child-done"} & _workflows(staged)
+
+
+def test_a_failed_dbos_export_deletes_none_of_its_batch(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged), _steps(staged))
+    real_write = os.write
+
+    def full_disk_on_dbos(fd: int, data: bytes | memoryview) -> int:
+        if b'"table":"dbos_workflows"' in bytes(data):
+            raise OSError(28, "No space left on device")
+        return real_write(fd, data)
+
+    monkeypatch.setattr(os, "write", full_disk_on_dbos)
+    export = tmp_path / "audit.jsonl"
+    out = io.StringIO()
+    assert main(["--database-url", url, "prune", "--apply", "--export-audit", str(export)], out=out) == 1
+    assert "audit export failed" in out.getvalue()
+    assert "No space left" in out.getvalue()
+    assert "were not deleted" in out.getvalue()
+    after = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged), _steps(staged))
+    assert after == before
+    assert export.read_text() == ""  # cut back: no half record

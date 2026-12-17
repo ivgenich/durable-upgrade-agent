@@ -366,7 +366,7 @@ migrates: with migrations pending, or a database newer than the code, it refuses
 ```
 uv run ddra-admin prune                # dry run, retention 90 days
 uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
-uv run ddra-admin prune --apply        # delete; audit rows and evidence are kept
+uv run ddra-admin prune --apply        # delete; DBOS workflows, audit rows and evidence are kept
 uv run ddra-admin prune --apply --export-audit ~/ddra-audit-2026.jsonl   # export them, then delete them too
 ```
 
@@ -378,11 +378,12 @@ last 24 hours.
 
 What goes, with `--apply`:
 
-- the DBOS workflows of those runs and their child workflows (the repair rounds), through DBOS's own client
-  (`DBOSClient.delete_workflows`). Only when the run's workflow and every child are in a terminal DBOS status
-  (`SUCCESS`, `ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`). A run with any workflow still active is held
-  back whole, and the output says how many. Right before the delete the statuses are read again; a workflow that
-  is no longer terminal is kept, with its run;
+- only with `--export-audit FILE`: the DBOS workflows of those runs and their child workflows (the repair rounds),
+  through DBOS's own client (`DBOSClient.delete_workflows`). Their step outputs hold the model turns, so each
+  workflow is written to FILE before it goes (see the format below). Only when the run's workflow and every child
+  are in a terminal DBOS status (`SUCCESS`, `ERROR`, `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`). A run with
+  any workflow still active is held back whole, and the output says how many. Right before the delete the statuses
+  are read again; a workflow that is no longer terminal is kept, with its run;
 - for each deleted workflow, DBOS removes its rows in `workflow_status`, `workflow_input`, `workflow_output` and
   `operation_outputs`, and Postgres removes its rows in `notifications`, `workflow_events`,
   `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.7.0; `tests/integration/test_prune.py`
@@ -390,28 +391,38 @@ What goes, with `--apply`:
 - only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with no
   run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before its
   delete commits. One JSON object per line, `{"table": ..., "row": {...}}`; split lines on `\n` only, because row text
-  can hold other line-break characters. FILE must be a regular file of the user running prune with mode 0600 or
+  can hold other line-break characters. DBOS workflows are lines with `"table": "dbos_workflows"`: one per workflow,
+  the run's own and each descendant. The row holds the status fields `DBOSClient.list_workflows` returns (`input`,
+  `output` and `error` among them), `run_id`, and `steps`: what `DBOSClient.list_workflow_steps` returns for it,
+  each step's `output` and `error` included. A value DBOS cannot deserialise is stored as the string DBOS returns;
+  a value JSON cannot hold is stored as text (an exception as `{"exception", "message"}`, bytes as `{"base64"}`,
+  other objects as their Python repr). FILE must be a regular file of the user running prune with mode 0600 or
   tighter (a new one is created that way); a symlink, a directory, or a file others can read (by its mode bits; a
   macOS ACL does not show there) is refused before anything is deleted, and so is a file another prune has open (an
-  exclusive lock). A write that fails, for example on a full disk, is cut back and its batch rolls back; batches
-  before it stay deleted and in the file. A crash between the write and the commit can leave a row in the file that is
-  still in the database, and the next prune writes it again: `(table, row.id)` identifies a row; a line that is not
-  valid JSON can only be such a copy, so a reader may skip it. A dry run does not open FILE;
+  exclusive lock). A write that fails, for example on a full disk, is cut back and nothing of its batch is
+  deleted; batches before it stay deleted and in the file. A crash between the write and the commit can leave a row
+  in the file that is still in the database, and the next prune writes it again: `(table, row.id)` identifies an
+  `audit_events` or `evidence` row, `(table, row.workflow_id)` a `dbos_workflows` row; a line that is not valid JSON
+  can only be such a copy, so a reader may skip it. DBOS's delete cannot share a transaction with the file, so a
+  batch's workflows are written and fsynced, and only then deleted. A crash between the two leaves them in the file
+  and in DBOS, and the next prune writes them again with the same key. A dry run does not open FILE;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0.
 
 What is kept, always:
 
-- without `--export-audit`, every `audit_events` and `evidence` row. They are the audit trail. Move the export
-  file off the host if you need it to survive the host;
+- without `--export-audit`, every DBOS workflow and every `audit_events` and `evidence` row. They are the audit
+  trail; the output says how many of them are older than the retention. Move the export file off the host if you
+  need it to survive the host;
 - every `repair_runs` row: the run id is built from the PR's head, so the row stops a second run for the same head;
 - `action_ledger`: the crash-safety ledger of GitHub writes. The router uses it to recognise our own commits;
 - `usage_records`, `call_intents` and `spend_reservations`: spend;
 - every row of a run that is not terminal, and every row newer than the retention;
 - DBOS rows of workflows that are not one of our runs.
 
-How it runs. Runs go in batches of 500. For each batch, the DBOS workflows are deleted, then our rows in one
-transaction. Run-less rows go 5,000 per transaction. If a prune stops part-way, the next prune finishes it.
+How it runs. Runs go in batches of 500. For each batch, with `--export-audit`, the DBOS workflows are written to
+FILE and deleted, then our rows go in one transaction. Run-less rows go 5,000 per transaction. If a prune stops
+part-way, the next prune finishes it.
 
 It is safe to run while the service runs: it takes row locks only, on rows of runs that ended, and the service
 does not write those. Do not resume a DBOS workflow by hand while a prune runs: the second read narrows that race

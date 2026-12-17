@@ -51,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         metavar="FILE",
-        help="append old audit and evidence rows to FILE, then delete them (kept without this)",
+        help="append old DBOS workflows, audit and evidence rows to FILE, then delete them (kept without this)",
     )
     return p
 
@@ -103,8 +103,8 @@ def main(
     except ExportWriteError as exc:
         write(f"ddra-admin: audit export failed: {exc}\n")
         write(
-            "ddra-admin: the batch that failed was rolled back. Batches before it are deleted and are in the"
-            " export file; run prune again to finish.\n"
+            "ddra-admin: the rows of the write that failed were not deleted. Rows written before it are in the"
+            " export file; run prune again to finish (a row still in the database is written again).\n"
         )
         return 1
     except ExportFileError as exc:

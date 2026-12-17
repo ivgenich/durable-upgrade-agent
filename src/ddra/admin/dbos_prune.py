@@ -8,6 +8,8 @@ rows are kept too. DBOS's delete removes
 the workflow's status, input, output and step-output rows; its notifications, events, event history and streams go
 by foreign-key cascade (tests/integration/test_prune.py pins that list). No DBOS table is touched with our own SQL.
 recheck() reads the workflows again right before the delete, so one resumed by hand meanwhile is kept.
+delete() runs only after admin/dbos_export.py has written the workflows to the export file (admin/prune_run.py).
+The two cannot share one transaction: a crash between them leaves the workflows both in the file and in DBOS.
 """
 
 from dataclasses import dataclass

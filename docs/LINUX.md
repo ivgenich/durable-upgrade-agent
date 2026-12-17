@@ -277,12 +277,12 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
-  /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; audit rows are kept
+  /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; DBOS workflows and audit rows are kept
 ```
 
-To export the audit rows and then delete them too, add `--apply --export-audit /var/lib/ddra/audit-export.jsonl`:
-an absolute path in a directory `ddra` can write (its home under systemd-run). Copy the file off the host
-afterwards if it must survive the host.
+To export the DBOS workflows and audit rows and then delete them too, add
+`--apply --export-audit /var/lib/ddra/audit-export.jsonl`: an absolute path in a directory `ddra` can write (its
+home under systemd-run). Copy the file off the host afterwards if it must survive the host.
 
 For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. Do not pass
 `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
