@@ -31,6 +31,26 @@ def head(cfg: Settings, repo: str, pr: int) -> str:
     return str(reads.pull(reads.client(cfg, repo), repo, pr)["head_sha"])
 
 
+def commits(cfg: Settings, repo: str, pr: int) -> list[dict[str, Any]]:
+    return reads.commits(reads.client(cfg, repo), repo, pr)
+
+
+def pr_head(cfg: Settings, repo: str, pr: int, wanted: str, timeout: float) -> str | None:
+    """The PR's head once it is `wanted` (after the owner reset the branch), else None at the timeout."""
+    gh = reads.client(cfg, repo)
+
+    def step() -> str | None:
+        now = str(reads.pull(gh, repo, pr)["head_sha"])
+        return now if now == wanted else None
+
+    return poll(step, timeout=timeout, interval=5, waiting=f"#{pr} not at {wanted[:12]} yet")
+
+
+def is_open(cfg: Settings, repo: str, pr: int) -> bool:
+    """One read: is the PR open now."""
+    return str(reads.pull(reads.client(cfg, repo), repo, pr)["state"]) == "open"
+
+
 def fresh_head(cfg: Settings, repo: str, pr: int, old: str, timeout: float) -> str | None:
     """Wait until Dependabot replaced the PR's head (`@dependabot recreate`): a new head, every commit its own."""
     gh = reads.client(cfg, repo)

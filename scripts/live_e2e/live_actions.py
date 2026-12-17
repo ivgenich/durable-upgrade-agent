@@ -14,7 +14,7 @@ from typing import Any
 
 from ddra.core.config import Settings
 from scripts.live_bc.evidence import poll, status
-from scripts.live_e2e import cited, dbreads, env, lanes, leftovers, procs, snapshot, waits
+from scripts.live_e2e import cited, dbreads, env, lane_base, lanes, leftovers, procs, snapshot, triggers, waits
 from scripts.live_e2e.actions import NotRun, Stop
 from scripts.live_e2e.hook_filter import Allow, FilterServer
 from scripts.live_e2e.owner import Gh
@@ -50,6 +50,8 @@ class LiveActions:
     _run: str = ""
     _instance: str = ""  # the run row's instance id: it tells this scenario's proposal from earlier ones (ours.py)
     _saved_main: str | None = None
+    base: lane_base.Base | None = None  # the lane's Dependabot-only head, read when the matrix started
+    base_why: str = ""  # why the lane has no base
 
     def __post_init__(self) -> None:
         self.record.update(events={}, snapshots=[])
@@ -59,10 +61,10 @@ class LiveActions:
     # --- databases and parts ---
 
     def begin(self) -> None:
+        """The filter stays closed: reset_lane opens it once the branch is at its base."""
         refused = lanes.repo_refusal(self.lane.repo)
         if refused:
             raise NotRun(refused)
-        self.hooks.allow = Allow(repo=self.lane.repo, branch_has=self.lane.branch_has, prs=set())
         self._new_db("main")
 
     def _new_db(self, part: str) -> None:
@@ -110,7 +112,7 @@ class LiveActions:
     def cfg(self) -> Settings:
         return Settings(  # type: ignore[call-arg]  # pydantic-settings' init option
             _env_file=None,
-            database_url=self._url,
+            database_url=self._url or "postgresql://unused/none",  # GitHub reads only, between databases
             github_app_id=int(self.app.app_id),
             github_private_key_path=self.app.key_path,
             github_app_slug=self.app.slug,
@@ -164,66 +166,39 @@ class LiveActions:
 
     # --- the lane's PR and its run ---
 
+    def reset_lane(self) -> None:
+        triggers.reset_lane(self)
+
     def find_pr(self) -> int:
-        found = waits.find_pr(self.cfg, self.lane.repo, self.lane.title_has, timeout=7200)
-        if found is None:
-            raise NotRun(f"no open Dependabot PR with {self.lane.title_has!r} on {self.lane.repo}")
-        refused = cited.refusal(self.lane.repo, found)
-        if refused:
+        """The lane's PR, from its base (read once when the matrix started); it must still be open."""
+        if self.base is None:
+            raise NotRun(self.base_why or "the lane has no base")
+        found = self.base.pr
+        if refused := cited.refusal(self.lane.repo, found):
             raise NotRun(refused)
         self._pr = found
-        self.hooks.allow.prs.add(found)
         self.record.update(pr_number=found, pr=f"https://github.com/{self.lane.repo}/pull/{found}")
         self._rec["pr_number"] = found
+        if not waits.is_open(self.cfg, self.lane.repo, found):
+            self.record["lane_closed"] = True
+            raise NotRun(f"{self.lane.repo}#{found} is not open")
         return found
 
-    def retrigger(self, event: str) -> str:
-        """Close the lane's PR and reopen it at once, as the owner: the `reopened` webhook starts the run.
-
-        Closing a Dependabot PR makes Dependabot comment that it will ignore that version; reopening is expected to
-        resume it, but that is not verified here. If the reopen fails (Dependabot deleted its branch, say), the PR
-        stays closed: a loud NOT CLEANED line names the fix, and the scenario is NOT RUN.
-        """
-        if waits.runs_now(self._url, self.lane.repo, self._pr):
-            raise NotRun("a run existed before the trigger (a stray webhook); the scenario did not start cleanly")
-        head = waits.head(self.cfg, self.lane.repo, self._pr)
-        self.owner.set_state(self.lane.repo, self._pr, "closed")
-        closed_ts = round(time.time(), 3)
+    def lane_open(self) -> bool:
+        """After the scenario: is the lane's PR still open (a closed one ends the lane)."""
         try:
-            self.owner.set_state(self.lane.repo, self._pr, "open")
-        except Exception as e:
-            note = leftovers.closed_pr(self.lane.repo, self._pr)
-            self.record.setdefault("not_cleaned", []).append(note)
-            leftovers.say(note)
-            raise NotRun(f"the PR was closed but could not be reopened: {scrub(str(e))[:200]}") from e
-        state = waits.pr_state(self.cfg, self.lane.repo, self._pr, "open", timeout=120)
-        now = waits.head(self.cfg, self.lane.repo, self._pr)
-        self._event(event, head=now, old_head=head, closed_ts=closed_ts, state=state)
-        if state != "open":
-            note = leftovers.closed_pr(self.lane.repo, self._pr)
-            self.record.setdefault("not_cleaned", []).append(note)
-            leftovers.say(note)
-            raise NotRun("GitHub did not show the PR open again within 120 s after the reopen")
-        return now
+            return self.base is None or waits.is_open(self.cfg, self.lane.repo, self.base.pr)
+        except Exception:
+            return False
+
+    def retrigger(self, event: str) -> str:
+        return triggers.retrigger(self, event)
 
     def recreate(self, event: str) -> str:
-        old = waits.head(self.cfg, self.lane.repo, self._pr)
-        posted = self.owner.comment(self.lane.repo, self._pr, "@dependabot recreate")
-        new = waits.fresh_head(self.cfg, self.lane.repo, self._pr, old, timeout=1800)
-        self._event(event, old_head=old, head=new, comment_id=posted["comment_id"])
-        if new is None:
-            raise NotRun("Dependabot did not act on `@dependabot recreate` within 30 minutes")
-        return new
+        return triggers.recreate(self, event)
 
     def wait_run(self, event: str) -> str:
-        sha = str(self._rec["events"][event]["head"])
-        run = waits.run_for_head(self._url, self.lane.repo, self._pr, sha, timeout=900)
-        if run is None:
-            raise NotRun(f"no run started for {sha[:12]} within 15 minutes of the trigger")
-        self._run = str(run["run_id"])
-        self._instance = dbreads.instance(self._url, self._run) or ""
-        self._rec["events"][event].update(run_id=self._run, instance_id=self._instance)
-        return self._run
+        return triggers.wait_run(self, event)
 
     def wait_state(self, *wanted: str, timeout: float = 3600) -> str:
         state = waits.run_state(self._url, self._run, frozenset(wanted), timeout)

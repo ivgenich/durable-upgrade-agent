@@ -27,7 +27,11 @@ def cleanup(scenario_id: str, repo: str, pr: int, events: dict[str, Any]) -> str
 
 
 def closed_pr(repo: str, pr: int) -> str:
-    fix = f"gh pr reopen {pr} -R {repo} (if GitHub refuses, the branch is gone: comment `@dependabot recreate`)"
+    fix = (
+        f"gh pr reopen {pr} -R {repo}; if GitHub refuses, comment `@dependabot reopen` on it. Dependabot said on the"
+        " close it won't notify you again about this release: if it stays quiet, comment `@dependabot unignore`"
+        " with that dependency's name on the PR"
+    )
     return line(f"{repo}#{pr} may still be closed", fix)
 
 

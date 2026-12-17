@@ -27,6 +27,17 @@ def instance(database_url: str, run_id: str) -> str | None:
     return str(row[0]) if row else None
 
 
+def deliveries(database_url: str, repo: str, pr: int, actions: tuple[str, ...], after_ts: float) -> int:
+    """How many pull_request deliveries with one of `actions` for the PR reached the service after `after_ts`."""
+    with connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT count(*) FROM webhook_inbox WHERE event = 'pull_request' AND repo = %s AND pr_number = %s"
+            " AND action = ANY(%s) AND received_at > to_timestamp(%s)",
+            (repo, pr, list(actions), after_ts),
+        ).fetchone()
+    return int(_num(row[0])) if row else 0
+
+
 def spend(database_url: str) -> dict[str, Any]:
     """What this database's runs spent: paid usage rows, plus calls killed or in flight at their worst case
     (call_intents not settled, and their orphaned attempts). Each scenario has a fresh database, so all of it is

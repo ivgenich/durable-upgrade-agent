@@ -1,9 +1,10 @@
 """Lanes: a scratch repo plus the one Dependabot PR the matrix works on there.
 
-A scenario never makes its own PR: ddra works only on update-bot PRs (github/event_router.refusal). It resets the
-lane's PR with `@dependabot recreate`, which makes Dependabot force-push a fresh commit; the `synchronize` webhook
-then starts the scenario's run on a fresh database. The webhook filter passes only events of the lane's branch, so
-other PRs on the same repo never start a run.
+A scenario never makes its own PR: ddra works only on update-bot PRs (github/event_router.refusal). Before each
+scenario the owner forces the lane's branch back to the Dependabot-only head read when the matrix started
+(lane_base.py), then closes and reopens the PR; the `reopened` webhook starts the scenario's run on a fresh
+database (triggers.py). The webhook filter passes only events of the lane's repo and branch, so other PRs never
+start a run.
 """
 
 from dataclasses import dataclass

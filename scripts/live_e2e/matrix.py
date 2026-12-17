@@ -23,6 +23,7 @@ from scripts.live_e2e import (
     env,
     facts,
     hook_filter,
+    lane_book,
     leftovers,
     notes12,
     plays,
@@ -141,8 +142,6 @@ def _stop_and_clean(sc: Scenario, act: LiveActions, paths: Paths) -> None:
     act.finish(paths.requests, paths.model)  # drops the database; a failed drop adds its own note
     if not notes:
         act.record.pop("not_cleaned")
-    if "interrupted" not in act.record:
-        time.sleep(QUIET_S)
 
 
 def _spend_unknown(rec: dict[str, Any]) -> bool:
@@ -177,6 +176,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
     hooks: hook_filter.FilterServer | None = None
     forwarder: subprocess.Popen[bytes] | None = None
     svc = procs.Service(port, paths.requests, paths.model, paths.cache / "logs")
+    book = lane_book.LaneBook()
     with signals_exit():
         try:
             if any(s.lane != "local" for s in selected):
@@ -186,6 +186,9 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                 smee = app.smee_path.read_text().strip()
                 target = f"http://127.0.0.1:{port + 1}/webhooks/github"
                 forwarder = procs.start_forwarder(smee, target, env.forwarder_env(), paths.cache / "forwarder.log")
+                book.read(lane_book.app_settings(app), {s.lane for s in selected if s.lane != "local"})
+                meta["lane_bases"] = {n: vars(b) for n, b in book.bases.items()}
+            ran_github = False
             for sc in selected:
                 if why := ledger.can_start(sc):
                     done.append({**_entry(sc), "skipped": True, "verdict": verdicts.skipped(why), "record": {}})
@@ -196,8 +199,13 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                     entry = _local(sc, paths)
                 elif sc.needs_second_account and second is None:
                     entry = {**_entry(sc), "skipped": True, "verdict": verdicts.skipped(second_why), "record": {}}
+                elif why_not := book.why_not(sc.lane):
+                    entry = {**_entry(sc), "record": {}, "verdict": verdicts.not_run(why_not)}
                 else:
                     assert hooks is not None
+                    if ran_github:  # a late webhook of the last scenario must not reach this one's service
+                        time.sleep(QUIET_S)
+                    ran_github = True
                     act = LiveActions(
                         sc,
                         LANES[sc.lane],
@@ -210,6 +218,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                         api_key=api_key,
                         on_host=on_host,
                         second=second,
+                        base=book.bases.get(sc.lane),
                     )
                     try:
                         _github(sc, act, paths)
@@ -217,6 +226,8 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                         done.append(_interrupted(sc, act.record, ledger))
                         meta["interrupted"] = sc.id
                         raise
+                    if act.record.get("lane_closed") or not act.lane_open():
+                        act.record.setdefault("not_cleaned", []).append(book.closed(sc.lane, sc.id))
                     entry = {**_entry(sc), "record": act.record, "verdict": verdicts.verdict(sc, act.record, app.bot)}
                 entry.setdefault("skipped", False)
                 color = ledger.add(sc, _spent(entry["record"]))
@@ -232,7 +243,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                     status(f"red cap: {ledger.red_reason}; stopping the matrix")
                     break
         finally:
-            meta["not_cleaned"] = _shut_down(svc, forwarder, hooks)
+            meta["not_cleaned"] = _shut_down(svc, forwarder, hooks) + book.reset_all(Gh())
             meta.update(spent_usd=ledger.total, red=ledger.red_reason)
             out = record.write(record.document(meta, done, app.bot), paths.results, paths.cache, paths.stamp)
             status(f"evidence: {out}")

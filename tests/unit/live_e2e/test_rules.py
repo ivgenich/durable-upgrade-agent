@@ -163,7 +163,9 @@ def test_unittest_to_person_passes_and_names_a_push() -> None:
     s = snap(audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
     assert failed(rules_hold.unittest_to_person(record(s, **STARTED), BOT)) == []
     pushed = snap(app_commits=1, audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
-    assert failed(rules_hold.unittest_to_person(record(pushed, **STARTED), BOT)) == ["no App commit on the branch"]
+    assert failed(rules_hold.unittest_to_person(record(pushed, **STARTED), BOT)) == [
+        "no App commit on the branch from this scenario"
+    ]
 
 
 def test_unittest_to_person_needs_the_no_canary_route() -> None:

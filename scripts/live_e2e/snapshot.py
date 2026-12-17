@@ -13,6 +13,15 @@ from ddra.github.observe import list_all
 from scripts.live_bc import reads
 from scripts.live_e2e import dbreads, ours
 
+# The lane PRs collect comments over the scenarios; only the newest are kept in each capture (a proposal of this
+# scenario is always among them: it is posted after the scenario's trigger). Keeps a capture well under the results
+# guard's 16 KB per record (tests/unit/test_results_no_third_party.py).
+COMMENTS_KEPT = 40
+
+
+def kept(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return comments[-COMMENTS_KEPT:]
+
 
 def capture(cfg: Settings, repo: str, pr: int, label: str) -> dict[str, Any]:
     gh = reads.client(cfg, repo)
@@ -23,7 +32,7 @@ def capture(cfg: Settings, repo: str, pr: int, label: str) -> dict[str, Any]:
         "installation_permissions": reads.installation_permissions(cfg, repo),
         "pr": pull,
         "commits": reads.commits(gh, repo, pr),
-        "comments": [ours.view(c) for c in list_all(gh, f"/repos/{repo}/issues/{pr}/comments")],
+        "comments": kept([ours.view(c) for c in list_all(gh, f"/repos/{repo}/issues/{pr}/comments")]),
         "checks_on_head": reads.check_conclusions(gh, repo, pull["head_sha"]),
         "db": reads.database(cfg.database_url, repo, pr),
         "audit": dbreads.audit(cfg.database_url, repo, pr),

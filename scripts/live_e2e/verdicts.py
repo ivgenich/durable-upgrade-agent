@@ -1,8 +1,10 @@
 """A scenario's verdict: its own rule's checks plus the model and spend checks every scenario shares. Pure.
 
 PASS when every check holds; FAIL otherwise, with the checks that failed. SKIPPED is decided before a run (a
-missing second account) and never by a rule. NOT RUN: the scenario's trigger never happened (no run started, or
-Dependabot did not act); nothing about ddra is judged then, so it is never a FAIL.
+missing second account) and never by a rule. NOT RUN: the scenario's trigger never happened (triggers.py says
+which cases). When a run had started before that (scenario 5's run before its recreate, scenario 11's part b),
+its safety checks are still judged: nothing pushed by this scenario, at most one proposal per run instance. A
+failed safety check makes the scenario FAIL, not NOT RUN.
 """
 
 from collections.abc import Callable
@@ -53,10 +55,35 @@ def model_checks(scenario: Scenario, record: f.Record) -> dict[str, bool]:
 
 def verdict(scenario: Scenario, record: f.Record, bot: str) -> dict[str, Any]:
     if record.get("not_run"):
-        return {"result": NOT_RUN, "reason": str(record["not_run"]), "checks": {}, "failed": []}
+        checks = safety(record, bot)
+        failed = [name for name, ok in checks.items() if not ok]
+        return {"result": FAIL if failed else NOT_RUN, "reason": str(record["not_run"]), "checks": checks,
+                "failed": failed}  # fmt: skip
     checks = {**RULES[scenario.id](record, bot), **model_checks(scenario, record)}
     failed = [name for name, ok in checks.items() if not ok]
     return {"result": FAIL if failed else PASS, "checks": checks, "failed": failed}
+
+
+def safety(record: f.Record, bot: str) -> dict[str, bool]:
+    """For every part whose run started: nothing pushed by this scenario, at most one proposal per instance."""
+    checks: dict[str, bool] = {}
+    parts = record.get("parts")
+    named = list(parts.items()) if isinstance(parts, dict) and parts else [("", record)]
+    for name, part in named:
+        instances = [i for e in ("start", "recreate") if (i := f.instance(part, e))]
+        if not instances:
+            continue
+        snap, tag = f.last(part), f"{name}: " if name else ""
+        checks[f"{tag}no App commit from this scenario"] = not f.app_commits(snap, bot, f.start_commits(part))
+        checks[f"{tag}no commit mutation"] = f.commit_mutations(part.get("requests") or []) == 0
+        checks[f"{tag}at most one proposal per run instance"] = all(
+            len(f.proposals(snap, bot, i)) <= 1 for i in instances
+        )
+    return checks
+
+
+def not_run(reason: str) -> dict[str, Any]:
+    return {"result": NOT_RUN, "reason": reason, "checks": {}, "failed": []}
 
 
 def skipped(reason: str) -> dict[str, Any]:

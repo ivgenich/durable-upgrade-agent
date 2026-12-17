@@ -17,7 +17,8 @@ def case_line(entry: dict[str, Any], bot: str) -> dict[str, Any]:
     """One `cases` entry in the shape site/live.py reads: pr, test, action, run, commits_by_app, ledger."""
     record, verdict = entry["record"], entry.get("verdict") or {}
     parts = record.get("parts") or {}
-    final = f.last(list(parts.values())[-1]) if parts else f.last(record)
+    final_rec = list(parts.values())[-1] if parts else record
+    final = f.last(final_rec)
     state, reason = f.run_state(final)
     scenario_id, title, expected = entry["id"], entry["title"], entry["expected"]
     return {
@@ -25,7 +26,7 @@ def case_line(entry: dict[str, Any], bot: str) -> dict[str, Any]:
         "test": f"e2e s{scenario_id}: {title}",
         "action": f"expected {expected}",
         "run": f"{state} {reason or ''}".strip() + f"; {verdict.get('result', 'NOT JUDGED')}",
-        "commits_by_app": f.app_commits(final, bot),
+        "commits_by_app": len(f.app_commits(final, bot, f.start_commits(final_rec))),
         "ledger": f.commit_status(final) or "",
     }
 

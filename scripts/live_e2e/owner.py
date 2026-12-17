@@ -28,6 +28,13 @@ def state_argv(repo: str, pr: int, state: str) -> list[str]:
     return ["gh", "api", "-X", "PATCH", f"repos/{repo}/pulls/{pr}", "-f", f"state={state}"]
 
 
+def reset_ref_argv(repo: str, branch: str, sha: str) -> list[str]:
+    """Force the branch ref to `sha` (the lane's Dependabot-only head): drops what earlier scenarios pushed."""
+    if not branch.startswith("dependabot/"):
+        raise ValueError(f"only a Dependabot branch is ever reset, not {branch!r}")
+    return ["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}", "-F", "force=true"]
+
+
 def get_file_argv(repo: str, path: str, ref: str = "main") -> list[str]:
     return ["gh", "api", f"repos/{repo}/contents/{path}?ref={ref}"]
 
@@ -84,6 +91,9 @@ class Gh:
 
     def set_state(self, repo: str, pr: int, state: str) -> None:
         self.run(state_argv(repo, pr, state))
+
+    def reset_ref(self, repo: str, branch: str, sha: str) -> None:
+        self.run(reset_ref_argv(repo, branch, sha))
 
     def get_file(self, repo: str, path: str) -> tuple[str, str]:
         """(text, blob sha) of a file on main."""

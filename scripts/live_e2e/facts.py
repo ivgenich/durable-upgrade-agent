@@ -20,8 +20,19 @@ def last(record: Record) -> dict[str, Any]:
     return dict(snaps[-1]) if snaps else {}
 
 
-def app_commits(snap: dict[str, Any], bot: str) -> int:
-    return sum(1 for c in snap.get("commits", []) if c.get("author") == bot)
+def start_commits(record: Record) -> set[str]:
+    """The PR's commits when this scenario's trigger fired (all Dependabot's: triggers.retrigger checks it)."""
+    return {str(s) for s in event(record, "start").get("commits_at_start") or []}
+
+
+def app_commits(snap: dict[str, Any], bot: str, before: set[str] | None = None) -> list[str]:
+    """The App's commits on the branch that were not there at this scenario's trigger: this scenario's alone,
+    whatever an earlier scenario left (the branch is reset before each scenario, and this checks it again)."""
+    return [
+        str(c.get("sha"))
+        for c in snap.get("commits", [])
+        if c.get("author") == bot and c.get("sha") not in (before or set())
+    ]
 
 
 def run_id(record: Record, name: str = "start") -> str | None:
