@@ -33,8 +33,10 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 ## In progress
 
+- v0.2.0 is out (17 Dec 2026): the fixes from the 17 Dec review on main, e2e run 2 and scenario 13 passed.
 - Step 4 (packaged deployment, remote sandbox, draft PR #43) and step 5 (isolation between repositories and
-  installations, draft PR #42) are built and reviewed on branches. Neither is merged. See "Then" below.
+  installations, draft PR #42) are built and reviewed on branches. Neither is merged. Next: rebase each onto main,
+  check it again, and merge step 4, then step 5. See "Then" below.
 - e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
   account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 
