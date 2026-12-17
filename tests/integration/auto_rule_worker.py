@@ -72,6 +72,7 @@ def route_wf(run_id: str) -> dict[str, Any]:
         head={"outcomes": found["head"]},
         deciding=deciding_stub_step,
         policy_step=run_steps.policy_step,
+        edge_state="NOT RUN",  # Python: the release-notes gate runs for npm only
     )
     _mark("parked")
     DBOS.recv("go", timeout_seconds=600)

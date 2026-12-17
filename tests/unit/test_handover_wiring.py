@@ -44,10 +44,19 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Any, ..
     monkeypatch.setattr(s, "transition_step", lambda run_id, state, *a: log.append(("transition", state, *a)))
     monkeypatch.setattr(s, "verify_check_step", lambda key, *a: FAILED_CHECK if key.endswith(":head") else CHECK)
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": ["empty_catch_added"], "where": []})
+    monkeypatch.setattr(s, "edge_inputs_step", lambda *a: _record_edge(log, *a))
     monkeypatch.setattr(s, "cleanup_step", lambda *a: log.append(("cleanup",)))
     monkeypatch.setattr(s, "handover_comment_step", lambda *a: _record(log, "handover", *a))
     monkeypatch.setattr(s, "outcome_comment_step", lambda *a: _record(log, "outcome", *a))
     return log
+
+
+EDGE_NOT_RUN = {"state": "NOT RUN", "reason": "the package ships no release notes", "notes_findings": {}, "cases": []}
+
+
+def _record_edge(log: list[tuple[Any, ...]], *args: Any) -> dict[str, Any]:
+    log.append(("edge", *args))
+    return EDGE_NOT_RUN
 
 
 def _record(log: list[tuple[Any, ...]], name: str, *args: Any) -> str:

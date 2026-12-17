@@ -66,7 +66,8 @@ def test_crash_line_separates_kills_from_controls_and_names_the_version() -> Non
     assert "59 runs were killed with SIGKILL at one of 11 named points and restarted (1 more run" in text
     assert "In the 39 of them that can write to GitHub, the fake GitHub" in text
     assert "0 duplicate commits or comments (95% upper bound 0.09)" in text
-    assert "Workflow version ddra-9, code git:" in text
+    # Recorded on ddra-9 and labelled so; the current version is named next to it.
+    assert "Measured on workflow version ddra-9; not yet re-run on the current ddra-10." in text
     assert "entered by hand" not in text
 
 
@@ -109,7 +110,7 @@ def test_legacy_hook_is_used_only_when_the_summary_lacks_the_fields(
     assert set(k.by_hand) == {"application_version", "kill_write_runs"}
     text = {i.title: i.text for i in proof_items(collect(repo))}["Crash safety"]
     assert "39 of them that can write to GitHub (entered by hand)" in text
-    assert "not yet re-run on the current ddra-9" in text
+    assert "not yet re-run on the current ddra-10" in text
 
 
 def test_a_write_up_that_disagrees_with_the_records_stops_the_build(repo: Path) -> None:

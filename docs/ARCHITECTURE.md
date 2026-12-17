@@ -192,6 +192,7 @@ the work-folder rebuilds in replay rule 3:
 | `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
 | `intent_step` | The call intent: the reserved worst case held on the books from before the paid call until its usage row (`storage/call_intents.py`). |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
+| `edge_inputs_step` | The release-notes gate reads the round's installed package and runs the probe in Docker on the old and the new version. The proposal's card and the `auto` rule read its saved result, so a replay runs nothing again. |
 | `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
 | `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicate commits or comments observed in 60 kills (70 runs with 10 no-kill controls). |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
@@ -491,17 +492,20 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-9"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-10"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
 settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
 and the runner check's verdict in recorded check outputs, merged with everything in ddra-6; ddra-8: the hand-over
-comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: under `approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal and
-every other finding blocks, under `auto` all block (later within ddra-9: `auto` applies only to runs with a per-test
+comment step when a run ends before any proposal, and the work folder removed once, after it; ddra-9: under
+`approve_first`, `expected_value_changed` and `untouched_importer` are a warning in the proposal and every other
+finding blocks, under `auto` all block (later within ddra-9: `auto` applies only to runs with a per-test
 outcome check, then `auto` turned off for every ecosystem); a PR closed or moved during the repair gets no proposal; a
 `database_unavailable` ending; the fork and bot-author check again when a run loads the PR; an `intent_step` before
-each paid call; the approval read again right before the push; the publisher's activity-log check on a retry). DBOS uses this to decide which saved workflows a process
-may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
+each paid call; the approval read again right before the push; the publisher's activity-log check on a retry; ddra-10:
+`edge_inputs_step`, the release-notes edge-input gate, after `gates_step` and before the policy step, evidence for
+the proposal's card that never changes the route under `approve_first`). DBOS uses this to decide which saved
+workflows a process may resume. Bump it when a deploy changes the order or set of steps a workflow calls, so DBOS never replays an old
 run's saved steps against code that calls steps in a different order.
 
 The release-notes gate (later within ddra-9) changes what `read_file` and `search_code` return for a changelog

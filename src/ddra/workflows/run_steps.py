@@ -1,7 +1,7 @@
 """Run bookkeeping: clock, recorded policy, state changes, cleanup, and the successor run."""
 
-import shutil
 import time
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -10,11 +10,10 @@ from dbos import DBOS
 from ddra.core.states import State
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
-from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from ddra.verification import auto_rule
-from ddra.workflows import push_route, run_endings, runtime
+from ddra.workflows import leftovers, push_route, run_endings, runtime
 from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
@@ -98,9 +97,8 @@ def needs_work_folders(run_id: str) -> bool:
 @DBOS.step()
 @traced
 def cleanup_step(run_id: str, work: str) -> None:
-    """Every ending removes the run's Docker volumes and host work folder (idempotent)."""
-    checks.cleanup(run_id)
-    shutil.rmtree(work, ignore_errors=True)
+    """Every ending removes the run's Docker volumes and host work folder (idempotent; workflows/leftovers.py)."""
+    leftovers.remove(run_id, Path(work))
 
 
 @DBOS.step()

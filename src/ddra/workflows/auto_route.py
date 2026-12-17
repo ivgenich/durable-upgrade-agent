@@ -4,9 +4,11 @@ Default settings (DDRA_AUTO_RULE=off, or any policy but `auto`): `rule_result` r
 so a default run records the same steps as before, and the policy step gets the same arguments.
 
 With the rule on: auto_rule.precheck reads recorded values only (the route status, ecosystem, test command and the
-round's patch paths). When it passes, the deciding run is one recorded step (pristine_steps.deciding_check_step,
-passed in as `deciding`, so tests can stub it), waited out like the other checks when Docker is down. Its recorded
-output is judged by auto_rule.judge. A replay reads the same recorded values and takes the same route.
+round's patch paths), then auto_rule.edge_inputs reads the release-notes gate's recorded state (edge_steps.py): a
+FAILED or INCONCLUSIVE gate sends the run to a person with no deciding run. When both pass, the deciding run is one
+recorded step (pristine_steps.deciding_check_step, passed in as `deciding`, so tests can stub it), waited out like
+the other checks when Docker is down. Its recorded output is judged by auto_rule.judge. A replay reads the same
+recorded values and takes the same route.
 
 Changing DDRA_AUTO_RULE or DDRA_PUSH_POLICY while a run is in flight changes which steps a resumed run calls, and
 DBOS stops such a replay with an error before any push (tests/integration/test_auto_rule_replay.py). Change them
@@ -39,6 +41,7 @@ def route(
     head: dict[str, Any],
     deciding: Deciding,
     policy_step: PolicyStep,
+    edge_state: str,
 ) -> tuple[str, str | None]:
     """(the recorded policy, the rule's result or None). With the rule off the policy step gets the one argument it
     always got; with it on, the rule's result too (run_steps.policy_step counts it only while the setting is on)."""
@@ -54,6 +57,7 @@ def route(
         base=base,
         head=head,
         deciding=deciding,
+        edge_state=edge_state,
     )
     policy = policy_step(route_status) if rule is None else policy_step(route_status, rule)
     return policy, rule
@@ -72,13 +76,15 @@ def rule_result(
     base: dict[str, Any],
     head: dict[str, Any],
     deciding: Deciding,
+    edge_state: str,
 ) -> str | None:
     """None when the rule is off. Else auto_rule.PASSED or the reason code the run goes to a person with. `base`
-    and `head` are the recorded base and head checks."""
+    and `head` are the recorded base and head checks; `edge_state` is the release-notes gate's recorded state."""
     if not auto_rule.wanted(rt.push_policy, rt.auto_rule):
         return None
     dropped = pristine.dropped(patch, ecosystem)
     why = auto_rule.precheck(route_status, ecosystem, test_cmd, dropped, patch, base.get("outcomes"))
+    why = why if why is not None else auto_rule.edge_inputs(edge_state)
     if why is not None:
         return why
     result = durable_retry.sandbox(lambda: deciding(run_id, head_dir, patch, test_cmd, ecosystem, sdists))

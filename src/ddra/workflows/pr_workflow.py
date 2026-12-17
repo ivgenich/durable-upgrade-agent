@@ -1,10 +1,10 @@
 """The whole pull request, as one durable workflow. It never merges: the last state hands over to a human.
 
 load (fork and update-bot checks) -> PREFLIGHT (checkout, lockfile/scripts gates) -> REPAIRING (child round) ->
-VERIFYING (base / head / head+patch from scratch + integrity and risk gates) -> the PR read again (closed or moved
-during the repair: no proposal) -> AWAITING_APPROVAL (approve_first; some findings are a warning in the proposal,
-verification/warnings.py) -> PUBLISHING (one commit, reconciled) -> AWAITING_CI -> AWAITING_REVIEW ->
-APPROVED_AWAITING_HUMAN_MERGE
+VERIFYING (base / head / head+patch from scratch + integrity and risk gates + the release-notes edge inputs, evidence
+only) -> the PR read again (closed or moved during the repair: no proposal) -> AWAITING_APPROVAL (approve_first; some
+findings are a warning in the proposal, verification/warnings.py) -> PUBLISHING (one commit, reconciled) ->
+AWAITING_CI -> AWAITING_REVIEW -> APPROVED_AWAITING_HUMAN_MERGE
 """
 
 import logging
@@ -292,6 +292,14 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         round_result["patch_sha256"],
         round_result.get("refused_edits", []),
     )
+    # The release-notes edge-input gate (workflows/edge_steps.py): evidence for the card. It never ends the run and
+    # never changes the route under approve_first; under `auto` the auto rule reads its recorded state (ddra-10).
+    # Always called, so the steps keep their order; a run that already goes to a person installs nothing there.
+    # Only bump_rows[0], the bump the round repaired, is checked.
+    to_person = not _check(patched).passed or bool(warnings.block_under_every_policy(gates["findings"]))
+    edge = durable_retry.sandbox(
+        lambda: s.edge_inputs_step(run_id, base_dir, head_dir, str(work), patch, bump_rows[0], ecosystem, to_person)
+    )
     # A base run with no passing test checks nothing (outcomes.after_base): read from the recorded base check, no
     # new step, so no APPLICATION_VERSION bump (the policy step below is the first value that depends on it).
     route_status = outcomes.after_base(checked, base_res.get("outcomes"), ecosystem)
@@ -312,6 +320,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         head=head_res,
         deciding=s.deciding_check_step,
         policy_step=s.policy_step,
+        edge_state=edge["state"],
     )
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
@@ -357,6 +366,8 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             outcome_codes=codes,
             warned={str(w.get("code")) for w in warned},
             pr_head=now["head"],
+            edge=edge,
+            other_bumps=len(bumps) - 1,
         )
         comment_id = durable_retry.github(
             lambda: s.post_proposal_step(

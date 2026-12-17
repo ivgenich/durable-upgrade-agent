@@ -70,12 +70,16 @@ def test_verification_evidence_is_kept_and_audited(conn: Conn, fake_url: str, tm
         ("check_output", "patched"),
         ("patch", "patch"),
         ("gate_findings", "gates"),
+        ("edge_inputs", "release_notes"),
     }
     exits = [found["check_output", label].content["exit_code"] for label in ("base", "head", "patched")]
     assert exits == [0, 1, 0]
     assert "output_tail" not in found["check_output", "head"].content  # its sha256 only
     assert list(found["patch", "patch"].content["files"]) == ["src/greet.js"]
     assert found["gate_findings", "gates"].content["findings"] == []
+    edge = found["edge_inputs", "release_notes"].content  # the sandbox is faked: no node_modules snapshot to read
+    assert (edge["state"], edge["cases"]) == ("INCONCLUSIVE", [])  # a lost snapshot fails closed
+    assert edge["reason"] == "the round's dependency snapshot is gone, so the notes were not read"
     audit = conn.execute(
         "SELECT data->>'kind', data->>'sha256' FROM audit_events WHERE run_id = %s AND kind = %s",
         (run_id, evidence.AUDIT_KIND),

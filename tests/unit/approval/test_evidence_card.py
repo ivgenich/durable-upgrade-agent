@@ -29,6 +29,14 @@ def _outcomes(passed: int, failed: int = 0, runner: str | None = INTACT) -> dict
     return tests | ({"ddra:runner": runner} if runner else {})
 
 
+def _case(classification: str) -> dict[str, Any]:
+    return {"source": {"version": "3.0.0", "line": 2, "breaking": False, "call": "slugify('<b>x</b>|y')"},
+            "classification": classification, "reason": "r"}  # fmt: skip
+
+
+EDGE_PASSED = {"state": "PASSED", "reason": "2 edge inputs", "notes_findings": {}, "cases": [_case("PASS")] * 2}
+
+
 def _card(**over: Any) -> list[dict[str, str]]:
     args: dict[str, Any] = {
         "base": _run(0, outcomes=_outcomes(5)),
@@ -39,6 +47,7 @@ def _card(**over: Any) -> list[dict[str, str]]:
         "outcome_codes": [],
         "warned": set(),
         "pr_head": HEAD,
+        "edge": EDGE_PASSED,
     }
     return evidence_card.build(**(args | over))
 
@@ -173,3 +182,42 @@ def test_no_confidence_figure_on_the_card() -> None:
     text = "\n".join(lines(_card()))
     assert "%" not in text
     assert "not a probability" in text
+
+
+def _edge_row(edge: dict[str, Any] | None) -> dict[str, str]:
+    return _by_check(_card(edge=edge))[evidence_card.EDGE_CHECK]
+
+
+def test_the_edge_inputs_row_counts_the_recorded_cases_and_never_shows_a_call() -> None:
+    passed = _edge_row(EDGE_PASSED)
+    assert (passed["group"], passed["state"]) == (evidence_card.REPAIR, "PASSED")
+    assert passed["detail"] == f"2 inputs: 2 PASS; {evidence_card.EDGE_CAVEAT}"
+    mixed = [_case("FAIL"), _case("INCONCLUSIVE"), _case("PASS")]
+    failed = _edge_row({**EDGE_PASSED, "state": "FAILED", "cases": mixed})
+    assert failed["state"] == "FAILED"
+    assert failed["detail"] == f"3 inputs: 1 FAIL, 1 INCONCLUSIVE, 1 PASS; {evidence_card.EDGE_CAVEAT}"
+    assert "slugify" not in "\n".join(lines(_card(edge={**EDGE_PASSED, "state": "FAILED"})))
+
+
+@pytest.mark.parametrize(
+    ("edge", "state", "detail"),
+    [
+        (None, "NOT RUN", "not run for this run"),
+        ({"state": "NOT RUN", "reason": "the package ships no release notes", "cases": []}, "NOT RUN",
+         "the package ships no release notes"),
+        ({"state": "INCONCLUSIVE", "reason": "the gate stopped with an error (SandboxInfraError)", "cases": []},
+         "INCONCLUSIVE", "the gate stopped with an error (SandboxInfraError)"),
+        ({"state": "maybe", "reason": "", "cases": []}, "INCONCLUSIVE", "no reason recorded"),
+    ],
+)  # fmt: skip
+def test_the_edge_inputs_row_without_cases_gives_the_recorded_reason(
+    edge: dict[str, Any] | None, state: str, detail: str
+) -> None:
+    row = _edge_row(edge)
+    assert (row["state"], row["detail"]) == (state, detail)
+
+
+def test_the_edge_inputs_row_says_when_other_bumps_were_not_checked() -> None:
+    rows = _by_check(_card(other_bumps=2))
+    assert "2 other bumped packages in this PR not checked" in rows[evidence_card.EDGE_CHECK]["detail"]
+    assert "other bumped" not in _by_check(_card())[evidence_card.EDGE_CHECK]["detail"]

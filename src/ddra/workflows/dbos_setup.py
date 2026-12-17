@@ -100,7 +100,14 @@ from ddra.core import hard_exit
 #         deciding_check_step, after gates_step and before policy_step, and policy_step gets the rule's result as
 #         a second argument. Changing either setting while such a run is in flight makes its replay hit a DBOS
 #         step mismatch before any push (fails closed; tests/integration/test_auto_rule_replay.py, both ways).
-APPLICATION_VERSION = "ddra-9"
+# ddra-10: edge_inputs_step (workflows/edge_steps.py), after gates_step and before the policy step, on every run
+#         that reaches verification: the release-notes edge-input gate, evidence for the proposal's card. Its
+#         recorded state never changes the route under approve_first; with DDRA_PUSH_POLICY=auto and
+#         DDRA_AUTO_RULE=pristine_canary, a state other than PASSED or NOT RUN sends the run to a person before the
+#         deciding run (auto_rule.edge_inputs). Docker being down is waited out (durable_retry.sandbox, so a retry
+#         adds DBOS.sleep steps as for the other sandbox steps). In-flight ddra-9 runs are retired by the reaper, as
+#         for every bump.
+APPLICATION_VERSION = "ddra-10"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0
