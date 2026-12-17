@@ -106,7 +106,7 @@ def run_state(database_url: str, run_id: str, wanted: frozenset[str], timeout: f
 
 def _ours(gh: Any, repo: str, pr: int, bot: str, instance: str) -> list[dict[str, Any]]:
     """This run instance's proposal comments, whole (the App's own text)."""
-    raw = list_all(gh, f"/repos/{repo}/issues/{pr}/comments")
+    raw = list(list_all(gh, f"/repos/{repo}/issues/{pr}/comments"))  # a generator: read twice below
     ids = {c["id"] for c in ours.proposals([ours.view(c) for c in raw], bot, instance)}
     return [c for c in raw if c["id"] in ids]
 

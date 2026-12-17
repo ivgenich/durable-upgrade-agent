@@ -60,7 +60,7 @@ def test_same_run_id_other_instance_is_not_ours() -> None:
 
 def _fake_github(monkeypatch: pytest.MonkeyPatch, raw: list[dict[str, Any]]) -> None:
     monkeypatch.setattr("scripts.live_e2e.waits.reads.client", lambda cfg, repo: object())
-    monkeypatch.setattr(waits, "list_all", lambda gh, path: raw)
+    monkeypatch.setattr(waits, "list_all", lambda gh, path: iter(raw))  # one pass, like the real list_all
     monkeypatch.setattr(waits, "poll", lambda step, **_: step())
 
 
