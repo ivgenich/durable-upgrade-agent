@@ -1,17 +1,23 @@
-"""What the drainer's reaper asks about a run's DBOS workflow, and the two repairs it may make.
+"""What the drainer's reaper asks about a run's DBOS workflow, the two repairs it may make, and the notice it
+starts on the PR after ending a run (notice_workflow.py).
 
 DBOSWorkflows is the real one; EngineWorkflows only knows the engine's status (stub engines in tests), so a reaper
-using it never retires, stalls or recovers anything.
+using it never retires, stalls or recovers anything, and its notice only records the run id (no DBOS to run it).
 """
 
+import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
-from dbos import DBOS
+from dbos import DBOS, SetWorkflowID
 
 from ddra.workflows import dbos_setup
+from ddra.workflows.notice_ids import notice_id
+from ddra.workflows.notice_workflow import run_notice
+
+log = logging.getLogger(__name__)
 
 ACTIVE = frozenset({"PENDING", "ENQUEUED"})
 
@@ -31,6 +37,7 @@ class Workflows(Protocol):
     def executor_alive(self, executor_id: str | None) -> bool: ...
     def recover_dead_executors(self) -> list[str]: ...
     def watch_slot(self) -> threading.Event | None: ...
+    def notice(self, run_id: str) -> None: ...
 
 
 class _Status(Protocol):
@@ -40,6 +47,7 @@ class _Status(Protocol):
 @dataclass
 class EngineWorkflows:
     engine: _Status
+    notices: list[str] = field(default_factory=list)  # runs whose notice was asked for; nothing is posted
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
         status = self.engine.status(run_id)
@@ -56,6 +64,12 @@ class EngineWorkflows:
 
     def watch_slot(self) -> threading.Event | None:
         return None
+
+    def notice(self, run_id: str) -> None:
+        """No DBOS here to run the notice workflow: the run id is recorded (once) and its ledger row stays INTENT."""
+        if run_id not in self.notices:
+            self.notices.append(run_id)
+            log.info("run %s: notice not posted (no DBOS engine)", run_id)
 
 
 @dataclass
@@ -99,3 +113,8 @@ class DBOSWorkflows:
 
     def watch_slot(self) -> threading.Event | None:
         return dbos_setup.start_slot_watch(self.database_url, self.name)
+
+    def notice(self, run_id: str) -> None:
+        """Start the run's notice workflow under this version. Its id is fixed, so a second start attaches."""
+        with SetWorkflowID(notice_id(run_id)):
+            DBOS.start_workflow(run_notice, run_id)

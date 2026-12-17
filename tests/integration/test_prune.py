@@ -21,6 +21,7 @@ from ddra.storage import prune
 from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
+from ddra.workflows.notice_ids import notice_id
 from ddra.workflows.pr_workflow import pr_run
 from tests.helpers import PRICE_FILE, db_url
 
@@ -262,3 +263,29 @@ def test_the_dbos_tables_docs_name_are_the_ones_its_delete_reaches(staged: Conn)
         "dbos.workflow_events",
         "dbos.workflow_events_history",
     ]
+
+
+def test_a_runs_notice_workflow_goes_with_it_and_holds_it_back_while_active(
+    conn: Conn, url: str, tmp_path: Path
+) -> None:
+    """The drainer's notice (`<run id>:notice`) belongs to its run: deleted with it, and an active one keeps it."""
+    runtime.configure(runtime.Runtime(MockProvider([]), PriceTable.load(PRICE_FILE), url, work_dir=tmp_path / "runs"))
+    DBOS(config=dbos_config(url, name="ddra-prune-notice-test"))
+    DBOS.launch()
+    try:
+        for wf in ("n-done", notice_id("n-done"), "n-held", notice_id("n-held")):
+            with SetWorkflowID(wf):
+                DBOS.start_workflow(pr_run, wf).get_result()  # no such run: ends at once
+    finally:
+        DBOS.destroy()
+    conn.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid = %s", (notice_id("n-held"),))
+    conn.commit()
+    client = DBOSClient(system_database_url=url)
+    try:
+        p = dbos_prune.plan(client, ["n-done", "n-held"])
+        assert (p.runs, p.held) == (["n-done"], ["n-held"])
+        assert p.workflows == ["n-done", notice_id("n-done")]
+        dbos_prune.delete(client, dbos_prune.recheck(client, p.workflows))
+    finally:
+        client.destroy()
+    assert _workflows(conn) == {"n-held", notice_id("n-held")}

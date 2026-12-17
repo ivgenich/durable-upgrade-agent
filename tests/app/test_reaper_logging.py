@@ -34,6 +34,9 @@ class ErroredWorkflows:
     def watch_slot(self) -> threading.Event | None:
         return None
 
+    def notice(self, run_id: str) -> None:
+        return None
+
 
 def test_dead_workflow_ending_is_logged_with_its_error(conn: Conn, caplog: pytest.LogCaptureFixture) -> None:
     run = runs.create(conn, repo="acme/widget", pr_number=9, head_sha="h9", base_sha="b")

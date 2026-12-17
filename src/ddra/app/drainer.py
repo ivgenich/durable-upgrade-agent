@@ -14,11 +14,12 @@ from collections.abc import Callable
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.core.states import TERMINAL, IllegalTransitionError, State
+from ddra.publish import ledger
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from ddra.storage.inbox_processor import Processed, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
-from ddra.workflows import run_endings
+from ddra.workflows import notice_ids, notice_steps, run_endings
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S as SUCCESSOR_GRACE_S
 from ddra.workflows.run_steps import create_successor
@@ -33,6 +34,7 @@ SUCCESSOR_WINDOW_S = 24 * 3600.0  # after this, an unsettled superseded PR is le
 # A live workflow records a step at least every wait poll (15 min) and a repair round takes hours, so this long
 # without any step means nothing is running it. Longer than the 7-day approval wait, to be safe.
 STALL_S = 8 * 24 * 3600.0
+NOTICE_WINDOW_S = 7 * 24 * 3600.0  # a notice still INTENT is started again for this long, then left alone
 
 
 class Drainer:
@@ -78,8 +80,9 @@ class Drainer:
         """For every non-terminal run: start its workflow if it never started (a crash between commit and start), or
         end the run if its workflow is dead (cancelled, replay diverged, out of recovery attempts), was started by a
         retired application version (DBOS only recovers its own version, so it would block its PR forever), or has
-        recorded no step for STALL_S. Then give PRs left without a run after a supersede their successor. Each row
-        commits on its own and one bad row does not stop the pass. Returns how many runs it started or attached to.
+        recorded no step for STALL_S. Each run it ends gets a notice on its PR (notice_workflow.py). Then give PRs
+        left without a run after a supersede their successor. Each row commits on its own and one bad row does not
+        stop the pass. Returns how many runs it started or attached to (a notice is not a run: not counted).
 
         First, PENDING workflows of executors whose slot no live process holds are recovered into this process."""
         try:
@@ -88,6 +91,7 @@ class Drainer:
         except Exception:
             log.exception("recovering dead executors failed; the next pass retries")
         with connect(self._url) as conn:
+            self._resume_notices(conn)
             rows = conn.execute("SELECT run_id FROM repair_runs WHERE NOT terminal").fetchall()
             conn.commit()
             started = 0
@@ -129,6 +133,8 @@ class Drainer:
             else:
                 self._workflows.cancel(run_id)  # if anything ever runs it again, it stops at its next step
                 ended = self._end_unhealthy(conn, run_id, status, info)
+            if ended is not None:  # in the ending's transaction: a crash before the start below leaves the row
+                notice_steps.record_due(conn, run_id, self._repo(conn, run_id))
             conn.commit()
         except IllegalTransitionError:  # the run ended between the read and now: nothing to repair
             conn.rollback()
@@ -137,6 +143,32 @@ class Drainer:
             self._cleanup(run_id)
             error = info.error if info else None
             log.error("run %s: workflow %s; marked %s (%s); error: %s", run_id, status, ended[0], ended[1], error)
+            self._notice(run_id)
+
+    @staticmethod
+    def _repo(conn: Conn, run_id: str) -> str:
+        run = runs.get(conn, run_id)
+        assert run is not None  # just ended in this transaction
+        return run.repo
+
+    def _notice(self, run_id: str) -> None:
+        try:
+            self._workflows.notice(run_id)
+        except Exception:
+            log.exception("run %s: could not start its notice; the next pass retries", run_id)
+
+    def _resume_notices(self, conn: Conn) -> None:
+        """Start the notice of every run ended here whose notice row is still INTENT: a crash between the ending's
+        commit and the start, or a start that failed. A notice already running or done is only attached to."""
+        try:
+            pending = ledger.open_comment_intents(conn, notice_ids.SUFFIX, max_age_s=NOTICE_WINDOW_S)
+            conn.commit()
+        except Exception:
+            log.exception("reading the pending notices failed; the next pass retries")
+            conn.rollback()
+            return
+        for run_id in pending:
+            self._notice(run_id)
 
     @staticmethod
     def _end_unhealthy(conn: Conn, run_id: str, status: str, info: WorkflowInfo | None) -> tuple[State, str] | None:

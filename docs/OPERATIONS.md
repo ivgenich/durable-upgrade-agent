@@ -235,6 +235,14 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
    - New version: every run still in flight ends `FAILED workflow_version_retired`, including runs waiting for
      your approval. So drain first: approve or reject what is waiting, and wait until `runs in flight` is
      `none`. Or accept the loss and nudge those PRs afterwards.
+   - What maintainers see on each PR whose run was ended: if the run had posted a proposal, that comment is
+     edited. On top it says the run ended (`FAILED`, reason `workflow_version_retired`), that ddra was upgraded
+     and the new version cannot continue the run, that nothing was pushed, and that `/ddra approve` and
+     `/ddra reject` replies are no longer read. The next step it gives: push a new commit, or close and reopen
+     the PR, to get a new run. A run with no proposal yet gets one hand-over comment with the same lines, if it
+     had got past checkout and had not started a push. Nothing is posted twice. If GitHub is down, the edit or
+     post is tried again for about half an hour. A locked PR or a deleted comment is skipped, with a warning
+     in the log. The same notice follows every run the drainer ends: a dead, cancelled or stalled workflow.
 3. `git pull && uv sync`.
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
 5. `uv run ddra-mac status`. The heartbeat should be under a minute old and show the new version.
@@ -732,7 +740,8 @@ new head, a close and reopen, or `ddra-live` starts one.
 **Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-10`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](ARCHITECTURE.md#the-app-version-pin)).
-Deploy a version change when no run is waiting, or nudge those PRs afterwards.
+Each such PR is told so on GitHub, once (see "Upgrade"). Deploy a version change when no run is waiting, or nudge
+those PRs afterwards.
 
 **The database is trusted.** DBOS stores workflow state with Python pickle: whoever can write to the database can
 run code in the service. Keep Postgres reachable by the service only, and change the default password outside a

@@ -79,3 +79,15 @@ def sandbox[R](call: Callable[[], R], *, sleep: Callable[[float], None] | None =
     """A sandbox step (install or check) whose Docker daemon was not up, retried while Docker starts. Only
     DockerUnavailableError is waited out: any other SandboxInfraError (a work area too small) would fail again."""
     return durable_retry(call, transient=(DockerUnavailableError,), unavailable=SandboxUnavailableError, sleep=sleep)
+
+
+def until_clear(call: Callable[[], str], *, sleep: Callable[[float], None] | None = None) -> str:
+    """A comment step that returns its ledger status (outcome_steps, handover_steps) and says UNKNOWN while GitHub is
+    unclear: called again after each outage delay. Returns the last status, UNKNOWN if it never cleared."""
+    sleep = sleep or DBOS.sleep
+    for delay in OUTAGE_DELAYS_S:
+        status = call()
+        if status != "UNKNOWN":
+            return status
+        sleep(delay)
+    return call()

@@ -110,8 +110,8 @@ the action ledger (a `COMMENT` row, op key `<run_id>:outcome`): a CONFIRMED row 
 the comment first and writes only if the outcome is not there yet, so a kill between the edit and the ledger update
 does not edit twice (kill case `pr.after_outcome_edit`). An edit left UNKNOWN (GitHub unclear past the step's
 short retries) is tried again after durable sleeps on the outage schedule (`durable_retry.OUTAGE_DELAYS_S`). The
-outcome section holds only our own fixed text: no model text. A run ended by the reaper (its workflow dead) does
-not edit the comment.
+outcome section holds only our own fixed text: no model text. A run ended by the reaper (its workflow dead,
+retired or stalled) cannot edit it from its own workflow: the reaper starts a notice workflow for it (below).
 
 **The hand-over on GitHub.** A run that ends `NEEDS_HUMAN`, or `FAILED` from a bug, after both trees were checked
 out and before any proposal or push posts one comment of its own (`approval/handover.py`,
@@ -471,7 +471,14 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    `CANCELLED`, `MAX_RECOVERY_ATTEMPTS_EXCEEDED`), it marks the run `FAILED` with `workflow_<status>` (or
    `NEEDS_HUMAN` if the ledger shows a push) and removes its volumes; if it was started by a retired application
    version and no live process of that version holds its executor slot, it cancels it and ends the run with
-   `workflow_version_retired` (below); if it recorded no step for 8 days, `NEEDS_HUMAN workflow_stalled`. An error on
+   `workflow_version_retired` (below); if it recorded no step for 8 days, `NEEDS_HUMAN workflow_stalled`. Each run it
+   ends gets a notice on its PR: in the ending's transaction it writes a ledger row `<run>:notice` (INTENT), then
+   starts the DBOS workflow `run_notice` with the id `<run>:notice` under the current version
+   (`workflows/notice_workflow.py`). The notice reads what the run left on record (its audit trail, its COMMIT
+   ledger rows, and the proposal comment id DBOS recorded as the output of its `post_proposal_step`; if that is
+   missing, our marker on GitHub) and then edits the proposal or posts a hand-over, by pr_run's rules and with the
+   same steps and op keys. Every pass starts again each notice row still INTENT, for 7 days: a crash between the
+   ending and the start loses nothing, and a later start attaches to the running workflow. An error on
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error
@@ -519,7 +526,9 @@ process does not resume runs started under the old one. The reaper ends them: at
 `resume_active` finds each non-terminal run whose workflow is `PENDING` under another version and whose old executor
 slot no live process holds, cancels the workflow and ends the run `FAILED workflow_version_retired` (or
 `NEEDS_HUMAN` if the ledger shows a push or an attempted push). This includes runs parked for days waiting for an
-approval, CI or a review: **a version bump fails every in-flight run.** A run that ended `FAILED` frees its PR, but
+approval, CI or a review: **a version bump fails every in-flight run.** Each one's PR gets the reaper's notice: its
+proposal is edited to say ddra was upgraded and the run cannot continue, or a hand-over is posted. A run that ended
+`FAILED` frees its PR, but
 its head already has a run, so the same head is not picked up again by a webhook or the poller; a new head (a
 rebase, a push), a close and reopen, or `ddra-live <repo> <pr>` starts a fresh run. In poll mode a PR that has had a
 run, active or ended, is still followed: a new head on it (Dependabot rebased it) starts a run, as in webhook mode. To avoid losing work, deploy a bump when no run is

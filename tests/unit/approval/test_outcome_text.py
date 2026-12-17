@@ -3,6 +3,7 @@
 import ast
 from pathlib import Path
 
+from ddra.app.drainer import DEAD_WORKFLOW
 from ddra.approval import outcome, proposal
 from ddra.approval.next_steps import FALLBACK, NEXT_STEP, next_step
 from ddra.security.reasons import Reason
@@ -136,6 +137,16 @@ def _gate_and_verdict_reasons() -> set[str]:
     return {r.value for r in Reason} | verdicts | codes
 
 
+def _drainer_endings() -> set[str]:
+    """The reasons the drainer ends a run with from outside its workflow (app/drainer.py): workflow_<status> for
+    each dead DBOS status, and its literal workflow_* reasons (retired version, stalled)."""
+    tree = ast.parse((SRC / "app" / "drainer.py").read_text())
+    literals = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    return {s for s in literals if s.startswith("workflow_") and s != "workflow_"} | {  # not the f-string head
+        f"workflow_{status.lower()}" for status in DEAD_WORKFLOW
+    }
+
+
 def test_every_reason_code_has_its_own_next_step() -> None:
     codes = (
         _workflow_reasons()
@@ -143,7 +154,9 @@ def test_every_reason_code_has_its_own_next_step() -> None:
         | _error_endings()
         | _gate_and_verdict_reasons()
         | _load_refusals()
+        | _drainer_endings()
     )
+    assert {"workflow_version_retired", "workflow_stalled", "workflow_error", "workflow_cancelled"} <= codes
     # the collection itself works: these are known endings from each source
     assert {"merge_conflict", "no_ci", "auto_merge_enabled", "review_approved", "branch_moved"} <= codes
     assert {"changes_requested", "review_timeout"} <= codes  # the two branches of one conditional
@@ -156,7 +169,8 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert {"requirements_encoding", "foreign_attribute_write", "bump_outside_test_env"} <= codes
     assert {"test_report_missing", "test_runner_tampered", "test_count_reduced"} <= codes
     assert {"empty_catch_added", "still_failing", "base_already_red", "yarnrc_changed"} <= codes
-    assert len(codes) == 107  # 38 workflow and error endings + 58 gate reasons + 5 verdicts + 6 outcome-check codes
+    # 38 workflow and error endings + 58 gate reasons + 5 verdicts + 6 outcome-check codes + 5 drainer endings
+    assert len(codes) == 112
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 

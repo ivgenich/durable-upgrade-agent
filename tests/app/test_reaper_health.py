@@ -1,16 +1,20 @@
 """Item: the reaper ends runs whose workflow an older version started (never recovered) or that stalled, and asks
-for dead executors' workflows to be recovered. A fake Workflows stands in for DBOS."""
+for dead executors' workflows to be recovered. Each run it ends gets one notice workflow on its PR (started again
+after a crash, never a second one). A fake Workflows stands in for DBOS."""
 
 from dataclasses import dataclass, field
 
 import pytest
 
-from ddra.app.drainer import STALL_S, Drainer
+from ddra.app.drainer import NOTICE_WINDOW_S, STALL_S, Drainer
 from ddra.core.states import State
+from ddra.publish import ledger
+from ddra.publish.ledger import Status
 from ddra.storage import runs
 from ddra.storage.db import Conn
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
-from ddra.workflows.workflow_health import WorkflowInfo
+from ddra.workflows.notice_ids import notice_id, op_key
+from ddra.workflows.workflow_health import EngineWorkflows, WorkflowInfo
 from tests.app.test_service import StubEngine, _db_url
 
 pytestmark = pytest.mark.integration
@@ -23,6 +27,17 @@ class FakeWorkflows:
     alive: set[str] = field(default_factory=set)
     cancelled: list[str] = field(default_factory=list)
     recover_calls: int = 0
+    notices: list[str] = field(default_factory=list)  # notice workflow ids started; a second start attaches (DBOS)
+    notice_calls: int = 0
+    notice_failures: int = 0  # the next n starts raise, as DBOS unreachable or a crash before the start would
+
+    def notice(self, run_id: str) -> None:
+        self.notice_calls += 1
+        if self.notice_failures:
+            self.notice_failures -= 1
+            raise RuntimeError("DBOS unreachable")
+        if notice_id(run_id) not in self.notices:
+            self.notices.append(notice_id(run_id))
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
         return self.infos.get(run_id)
@@ -98,3 +113,105 @@ def test_every_pass_asks_for_dead_executors_to_be_recovered(conn: Conn) -> None:
     drainer.resume_active()
     drainer.resume_active()
     assert wf.recover_calls == 2
+
+
+# Every way the drainer ends a run from outside its workflow: (WorkflowInfo, the ending it records).
+ENDINGS = {
+    "error": (WorkflowInfo("ERROR"), (State.FAILED, "workflow_error")),
+    "cancelled": (WorkflowInfo("CANCELLED"), (State.FAILED, "workflow_cancelled")),
+    "max_recovery": (
+        WorkflowInfo("MAX_RECOVERY_ATTEMPTS_EXCEEDED"),
+        (State.FAILED, "workflow_max_recovery_attempts_exceeded"),
+    ),
+    "version_retired": (WorkflowInfo("PENDING", "ddra-2", "ddra-0", 60.0), (State.FAILED, "workflow_version_retired")),
+    "stalled": (
+        WorkflowInfo("PENDING", APPLICATION_VERSION, "ddra-0", STALL_S + 60),
+        (State.NEEDS_HUMAN, "workflow_stalled"),
+    ),
+}
+
+
+def _notice_row(conn: Conn, run_id: str) -> Status | None:
+    entry = ledger.get(conn, op_key(run_id))
+    conn.commit()
+    return None if entry is None else entry.status
+
+
+@pytest.mark.parametrize("kind", sorted(ENDINGS))
+def test_each_ending_starts_exactly_one_notice(conn: Conn, kind: str) -> None:
+    info, ending = ENDINGS[kind]
+    run = _run(conn, 30, f"n-{kind}")
+    wf = FakeWorkflows(infos={run.run_id: info})
+    Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf).resume_active()
+    assert _ending(conn, run.run_id) == ending
+    assert wf.notices == [notice_id(run.run_id)]
+    assert wf.notice_calls == 1
+    assert _notice_row(conn, run.run_id) is Status.INTENT  # written with the ending, in its transaction
+    assert ledger.for_run(conn, run.run_id) == []  # a COMMENT row: the run still reads as never having pushed
+
+
+def test_a_repeated_pass_attaches_to_the_same_notice_and_a_settled_one_is_left_alone(conn: Conn) -> None:
+    run = _run(conn, 31, "r1")
+    wf = FakeWorkflows(infos={run.run_id: WorkflowInfo("ERROR")})
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    drainer.resume_active()  # the row is still INTENT (the notice is running): started again by its fixed id
+    assert wf.notices == [notice_id(run.run_id)]
+    assert wf.notice_calls == 2
+    ledger.set_status(conn, op_key(run.run_id), Status.CONFIRMED)  # what the notice workflow does at its end
+    conn.commit()
+    drainer.resume_active()
+    assert wf.notice_calls == 2
+
+
+def test_a_notice_whose_start_failed_is_started_on_the_next_pass(conn: Conn) -> None:
+    """The same path as a crash between the ending's commit and the start: the INTENT row is what is left."""
+    run = _run(conn, 32, "c1")
+    wf = FakeWorkflows(infos={run.run_id: WorkflowInfo("CANCELLED")}, notice_failures=1)
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    assert wf.notices == []
+    assert _ending(conn, run.run_id) == (State.FAILED, "workflow_cancelled")
+    assert _notice_row(conn, run.run_id) is Status.INTENT
+    drainer.resume_active()
+    assert wf.notices == [notice_id(run.run_id)]
+
+
+def test_an_old_pending_notice_is_not_started_again(conn: Conn) -> None:
+    run = _run(conn, 33, "w1")
+    wf = FakeWorkflows(infos={run.run_id: WorkflowInfo("ERROR")}, notice_failures=1)
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    conn.execute(
+        "UPDATE action_ledger SET created_at = now() - make_interval(secs => %s) WHERE op_key = %s",
+        (NOTICE_WINDOW_S + 60, op_key(run.run_id)),
+    )
+    conn.commit()
+    drainer.resume_active()
+    assert wf.notices == []
+
+
+def test_a_healthy_or_unended_run_gets_no_notice(conn: Conn) -> None:
+    busy, live_old = _run(conn, 34, "h1"), _run(conn, 35, "h2")
+    wf = FakeWorkflows(
+        infos={
+            busy.run_id: WorkflowInfo("PENDING", APPLICATION_VERSION, "ddra-0", 60.0),
+            live_old.run_id: WorkflowInfo("PENDING", "ddra-2", "ddra-1", 60.0),
+        },
+        alive={"ddra-1"},
+    )
+    Drainer(_db_url(conn), StubEngine(), workflows=wf).resume_active()
+    assert wf.notice_calls == 0
+    assert _notice_row(conn, busy.run_id) is None
+
+
+def test_without_dbos_the_notice_is_recorded_not_posted(conn: Conn) -> None:
+    """EngineWorkflows (stub engines): no DBOS to run the notice workflow, so it keeps the run id, once."""
+    run = _run(conn, 36, "e1")
+    engine = StubEngine(statuses={run.run_id: "ERROR"})
+    wf = EngineWorkflows(engine)
+    drainer = Drainer(_db_url(conn), engine, cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    drainer.resume_active()
+    assert wf.notices == [run.run_id]
+    assert _notice_row(conn, run.run_id) is Status.INTENT

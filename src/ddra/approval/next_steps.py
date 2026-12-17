@@ -69,6 +69,17 @@ NEXT_STEP: dict[str, str] = {
         "ddra hit an error while pushing: check the PR's commits, and apply the proposed patch by hand if it is "
         "not there."
     ),
+    # runs the drainer ended from outside their workflow (app/drainer.py); the notice workflow posts these
+    "workflow_version_retired": "Push a new commit, or close and reopen the PR, to get a new run.",
+    "workflow_error": f"ddra's workflow for this run stopped on an error, and this run pushed nothing: {_NEW_RUN}.",
+    "workflow_cancelled": f"This run was cancelled, and it pushed nothing: {_NEW_RUN}.",
+    "workflow_max_recovery_attempts_exceeded": (
+        f"This run kept failing when ddra restarted, so it was stopped, and it pushed nothing: {_NEW_RUN}."
+    ),
+    "workflow_stalled": (
+        "This run stopped making progress: check the PR's commits for one from ddra, then fix the PR by hand, or "
+        "push a new commit to get a new run."
+    ),
     # literal endings before any proposal (shown in the hand-over comment)
     "no_bump_in_lockfile": "No version bump was found in the lockfile: this PR needs a human.",
     "tests_pass_in_sandbox": "The tests pass in ddra's sandbox: the red CI is likely infrastructure or secrets.",

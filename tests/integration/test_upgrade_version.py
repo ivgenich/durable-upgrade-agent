@@ -4,7 +4,8 @@
   approval goes through, and GitHub sees one proposal and one commit.
 - Back at a NEW version: DBOS only recovers its own version, so nothing resumes the old workflow. The drainer's
   reaper ends the run `workflow_version_retired` (FAILED: nothing was pushed) and cancels the workflow, which frees
-  the PR: a new run for it is created and runs under the new version.
+  the PR: a new run for it is created and runs under the new version. The reaper's notice workflow edits the old
+  run's proposal to say so, once.
 
 No Docker: the sandbox is faked (tests/integration/upgrade_worker.py), everything else is the real workflow.
 """
@@ -24,6 +25,7 @@ from ddra.sandbox import checks
 from ddra.storage import runs
 from ddra.storage.db import Conn
 from ddra.workflows import dbos_setup
+from ddra.workflows.notice_ids import notice_id
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.workflow_health import DBOSWorkflows
 from tests.app.test_service import StubEngine
@@ -123,6 +125,17 @@ def test_new_version_retires_the_run_and_frees_the_pr(
     cancelled = DBOS.get_workflow_status(run_id)
     assert cancelled is not None
     assert cancelled.status == "CANCELLED"  # if anything ever ran it again, it stops at its next step
+
+    # The PR is told: the notice workflow (this version) edits the old run's proposal, once.
+    notice: object = DBOS.retrieve_workflow(notice_id(run_id)).get_result()
+    assert notice == {"notice": "outcome", "status": "CONFIRMED"}
+    assert reaper.resume_active() == 0  # a second pass posts nothing more
+    comments = httpx.get(f"{fake_url}/repos/{REPO}/issues/{w.PR}/comments", timeout=5).json()
+    [edited] = [c["body"] for c in comments if c["body"].startswith("<!-- ddra:outcome")]
+    assert "Reason: `workflow_version_retired`" in edited
+    assert "ddra was upgraded while this run was in flight" in edited
+    assert "<!-- ddra:proposal run=" in edited  # the proposal stays below the ending
+    assert _writes(fake_url).count("comment_edit") == 1
 
     assert runs.active_for(conn, REPO, w.PR) is None  # the PR is free
     fresh = runs.create(conn, repo=REPO, pr_number=w.PR, head_sha=ended.initial_head_sha, base_sha=ended.base_sha)

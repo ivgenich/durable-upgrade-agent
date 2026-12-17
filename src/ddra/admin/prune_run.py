@@ -19,6 +19,7 @@ from dbos import DBOSClient
 from ddra.admin import dbos_prune
 from ddra.storage import prune
 from ddra.storage.db import Conn
+from ddra.workflows.notice_ids import notice_id
 
 ClientFactory = Callable[[str], AbstractContextManager[DBOSClient]]
 
@@ -103,7 +104,7 @@ def _batch(
     if apply and client is not None:
         workflows = dbos_prune.recheck(client, p.workflows)
         dropped = set(p.workflows) - set(workflows)
-        keep_runs = [r for r in p.runs if r not in dropped]
+        keep_runs = [r for r in p.runs if r not in dropped and notice_id(r) not in dropped]
         t.held += len(dropped)
         dbos_prune.delete(client, workflows)
     t.held += len(p.held)
