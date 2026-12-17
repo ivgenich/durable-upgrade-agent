@@ -4,8 +4,10 @@
   repaired        repair records whose case installed; with a patch; accepted (PATCH_PROPOSED: every gate passed)
   could not       repair records whose sandbox install failed (NOT_REPAIRABLE: install failed, and the older
     install       "ERROR: RuntimeError: <case>: install failed: ..." rows): counted apart from repaired cases
+  host blocked    repair records whose lockfile needs a host the sandbox proxy blocks (NOT_REPAIRABLE: lockfile
+                  host blocked, found at build before the install): counted apart too
   labels          correct, incorrect, not_gradeable (with reasons), pending (repaired, no grade yet),
-                  could_not_install (never graded, out of every rate), not repaired
+                  could_not_install and lockfile_host_blocked (never graded, out of every rate), not repaired
   gradeable n     correct + incorrect; correct k / n with a 95% Wilson interval (bench.stats)
   false accepts   accepted and incorrect, over accepted gradeable cases (docs/EVALUATION.md's metric), with its interval
   cost            what the repairs booked against the caps: model calls priced, or the case cap where a failure's
@@ -27,11 +29,27 @@ from ddra.shadow import ledger as shadow_ledger
 
 SUMMARY = Path("results/shadow/summary")
 ACCEPTED = "PATCH_PROPOSED"
-LABELS = ("correct", "incorrect", "not_gradeable", "pending", "could_not_install", "not_repaired")
+LABELS = (
+    "correct",
+    "incorrect",
+    "not_gradeable",
+    "pending",
+    "could_not_install",
+    "lockfile_host_blocked",
+    "not_repaired",
+)
 
 
 def install_failed(repair: dict[str, Any]) -> bool:
     return shadow_ledger.install_failed(str(repair.get("end_state") or ""))
+
+
+def host_blocked(repair: dict[str, Any]) -> bool:
+    return shadow_ledger.host_blocked(str(repair.get("end_state") or ""))
+
+
+def never_ran(repair: dict[str, Any]) -> bool:
+    return shadow_ledger.never_ran(str(repair.get("end_state") or ""))
 
 
 def _interval(k: int, n: int) -> dict[str, Any]:
@@ -54,6 +72,8 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     for cid in cases:
         if cid in repairs and install_failed(repairs[cid]):
             labels["could_not_install"] += 1  # never graded (grade.ungraded); a grade line, if any, is not counted
+        elif cid in repairs and host_blocked(repairs[cid]):
+            labels["lockfile_host_blocked"] += 1  # never graded either
         elif cid in grades:
             labels[str(grades[cid].get("outcome"))] += 1
             if grades[cid].get("outcome") == "not_gradeable":
@@ -63,7 +83,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         else:
             labels["not_repaired"] += 1
     gradeable = [cid for cid in cases if grades.get(cid, {}).get("outcome") in ("correct", "incorrect")
-                 and not (cid in repairs and install_failed(repairs[cid]))]  # fmt: skip
+                 and not (cid in repairs and never_ran(repairs[cid]))]  # fmt: skip
     correct = sum(grades[cid]["outcome"] == "correct" for cid in gradeable)
     accepted = [cid for cid in gradeable if repairs[cid].get("end_state") == ACCEPTED]
     false_accepts = sum(grades[cid]["outcome"] == "incorrect" for cid in accepted)
@@ -72,8 +92,9 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "suite": "shadow",
         "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
         "discovered": len(cases),
-        "repaired": sum(cid in repairs and not install_failed(repairs[cid]) for cid in cases),
+        "repaired": sum(cid in repairs and not never_ran(repairs[cid]) for cid in cases),
         "could_not_install": sum(cid in repairs and install_failed(repairs[cid]) for cid in cases),
+        "lockfile_host_blocked": sum(cid in repairs and host_blocked(repairs[cid]) for cid in cases),
         "repaired_with_patch": sum(bool(repairs[cid].get("patch_path")) for cid in cases if cid in repairs),
         "accepted": sum(repairs[cid].get("end_state") == ACCEPTED for cid in cases if cid in repairs),
         "labels": {k: labels.get(k, 0) for k in LABELS},
@@ -97,7 +118,8 @@ def markdown(s: dict[str, Any]) -> str:
         ("Repaired / with a patch / accepted by the gates",
          f"{s['repaired']} / {s['repaired_with_patch']} / {s['accepted']}"),
         ("Could not install in the sandbox (no model call)", str(s["could_not_install"])),
-        ("Correct / incorrect / not gradeable / pending / could not install / not repaired",
+        ("Lockfile needs a host the sandbox blocks (no model call)", str(s["lockfile_host_blocked"])),
+        ("Correct / incorrect / not gradeable / pending / could not install / host blocked / not repaired",
          " / ".join(str(lab[k]) for k in LABELS)),
         ("Correct among gradeable", _ci(s["correct"])),
         ("Wrong among accepted (false accepts)", _ci(s["false_accepts"])),

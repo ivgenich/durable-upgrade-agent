@@ -5,8 +5,9 @@ which paces requests and backs off on 403/429 rate limits. Its cache goes to a f
 open PR changes from one night to the next. Nothing here clones or runs repository code.
 
 Order of work, all fixed before any repair: search each language and time slice (filters.windows), first screen on
-the search data, at most one PR per repository (the first in hash order), head check state, then the per-PR REST
-screen (bump shape, package.json, node image, failed check runs) for at most `max_screen` PRs in hash order.
+the search data, skip a repository that already has a case in the ledger (any PR, any earlier pass), at most one PR
+per repository (the lowest in hash order), head check state, then the per-PR REST screen (a failed test job on head,
+bump shape, package.json, node image) for at most `max_screen` PRs in hash order.
 """
 
 import dataclasses
@@ -19,12 +20,13 @@ from ddra.bench.provenance import code_version
 from ddra.bench.real.mined import mine, node_image, repo_screen, versions, yield_screens
 from ddra.bench.real.mined.gh import Gh, GhError
 from ddra.bench.real.mined.queries import checks_query
-from ddra.shadow import filters
+from ddra.shadow import failed_tests, filters
 from ddra.shadow.filters import OpenPr
 from ddra.shadow.ledger import CaseRecord, case_id
 
 MAX_PAGES = 20  # 50 hits a page: GitHub search stops at 1,000
 CHECKS_PER_QUERY = 20
+REPO_IN_LEDGER = "repository already has a case in the ledger"
 
 SEARCH = """query($q: String!, $after: String) {
   search(type: ISSUE, query: $q, first: 50, after: $after) {
@@ -83,8 +85,12 @@ def head_states(gh: Gh, prs: list[OpenPr]) -> dict[str, str]:
 
 
 def rest_screen(gh: Gh, pr: OpenPr, now: str) -> CaseRecord | str:
-    """The per-PR screen (the same bump-shape, package.json and node rules as the miner). A record, or why not."""
+    """The per-PR screen: a failed test job on head (failed_tests), then the miner's bump-shape, package.json and
+    node rules. A record, or why not."""
     base, head = pr.commits[0].parents[0], pr.commits[-1].sha
+    runs = failed_tests.read_runs(gh, pr.repo, head)  # one request (up to 3), before the compare and file reads
+    if reason := failed_tests.no_failed_test_job(runs):
+        return reason
     bump_files = gh.rest(f"repos/{pr.repo}/compare/{base}...{head}").get("files") or []
     shape = repo_screen.bump_shape(bump_files)
     if isinstance(shape, str):
@@ -105,9 +111,6 @@ def rest_screen(gh: Gh, pr: OpenPr, now: str) -> CaseRecord | str:
     major, _why = node_image.choose(nvmrc, ci, repo_screen.engines_node(package_json))
     if node_image.image_for(major) is None:
         return f"node {major}: no pinned image"
-    runs = mine._check_runs(gh, pr.repo, head)
-    if reason := yield_screens.bump_failure_not_test(runs):
-        return reason
     return CaseRecord(
         case_id=case_id(pr.repo, pr.number, head),
         ecosystem=shape.lockfile,  # type: ignore[arg-type]  # bump_shape: "npm" | "yarn"
@@ -126,14 +129,16 @@ def rest_screen(gh: Gh, pr: OpenPr, now: str) -> CaseRecord | str:
 
 
 def discover(gh: Gh, *, now: datetime | None = None, hours: int = 24, slice_hours: int = 6, max_screen: int = 60,
-             known: set[str] | frozenset[str] = frozenset(), log: Callable[[str], None] = print,
-             ) -> tuple[list[CaseRecord], PassStats]:  # fmt: skip
-    """New cases from the last `hours`. `known` holds owner/repo#pr keys already in the ledger (skipped)."""
+             known: set[str] | frozenset[str] = frozenset(), known_repos: set[str] | frozenset[str] = frozenset(),
+             log: Callable[[str], None] = print) -> tuple[list[CaseRecord], PassStats]:  # fmt: skip
+    """New cases from the last `hours`. `known` holds owner/repo#pr keys already in the ledger, `known_repos` the
+    owner/repo names with any case in it: both are skipped (repository names compare without case)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     stats = PassStats()
     prs: dict[str, OpenPr] = {}
     seen: set[str] = set()  # PRs met in this pass (the slices and languages can overlap)
+    ledger_repos = {r.casefold() for r in known_repos}
     for start, end in filters.windows(now, hours, slice_hours):
         for language in filters.SEARCH_LANGUAGES:
             query = filters.search_query(language, start, end)
@@ -151,6 +156,8 @@ def discover(gh: Gh, *, now: datetime | None = None, hours: int = 24, slice_hour
                 stats.seen += 1
                 if pr.key in known:
                     stats.reasons["already in the ledger"] += 1
+                elif pr.repo.casefold() in ledger_repos:
+                    stats.reasons[REPO_IN_LEDGER] += 1
                 elif reason := filters.first_screen(pr):
                     stats.reasons[reason.split(":")[0][:60]] += 1
                 else:

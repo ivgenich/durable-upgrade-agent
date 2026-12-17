@@ -8,9 +8,11 @@ grade (ledger.check_order).
 
 A case whose sandbox install fails ends NOT_REPAIRABLE: install failed, booked at $0. The install runs in
 bench.run.run_case before any test run and before the agent, so no model call can have happened; the install
-rules (lockfile pin check, registry-only proxy) are not relaxed. Any other failure books what the model calls cost
-up to the error, as the SpendMeter recorded them (ddra.shadow.spend): $0 when no call started, the case cap only
-when a started call's usage is unknown. Without a meter the spend is not observable, so a failure books the case cap.
+rules (lockfile pin check, registry-only proxy) are not relaxed. A case whose lockfile resolves a package from a host
+that proxy blocks (ddra.shadow.lock_hosts) ends earlier, at build: NOT_REPAIRABLE: lockfile host blocked, also $0.
+Any other failure books what the model calls cost up to the error, as the SpendMeter recorded them
+(ddra.shadow.spend): $0 when no call started, the case cap only when a started call's usage is unknown.
+Without a meter the spend is not observable, so a failure books the case cap.
 Every Exception from an attempt ends in a row; after one that the next case would repeat (a refused key, an
 unpriced model, an error this code does not expect) the night stops (ddra.shadow.failure).
 
@@ -31,7 +33,7 @@ from ddra.bench.run import Agent, InstallFailedError, run_case
 from ddra.core.paths import work_dir
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.shadow import build, failure, ledger
+from ddra.shadow import build, failure, ledger, lock_hosts
 from ddra.shadow.caps import Caps
 from ddra.shadow.ledger import CaseRecord, RepairRecord
 from ddra.shadow.spend import SpendMeter
@@ -124,6 +126,11 @@ def _repair(record: CaseRecord, attempt: Attempt, *, patches: Path, model: str, 
         meter.reset()
     try:
         run, base, patch = attempt(record)
+    except lock_hosts.BlockedHostError as exc:
+        # Found at build, before the install and the agent: nothing was paid (a meter that saw a call says otherwise).
+        cost = 0.0 if meter is None else _booked(model, caps, meter)
+        state = f"{ledger.HOST_BLOCKED}: {', '.join(exc.hosts)}"
+        return _failed(record, ran_at, model, failure.clean(state), cost), False
     except InstallFailedError as exc:
         # The install runs before the agent: nothing was paid. A meter that saw a call says otherwise; trust it.
         cost = 0.0 if meter is None else _booked(model, caps, meter)
