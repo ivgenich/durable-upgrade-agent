@@ -57,12 +57,14 @@ On main:
   weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
   counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
-  Step 5 fixes it (a cap check on every attempt); until then set `max_recovery_attempts` on the two
-  `@DBOS.workflow()` decorators. Size: hours.
+  Step 5 fixes it (a cap check on every attempt). Done meanwhile (PR #41): both workflows now stop after 20 recoveries
+  (21 runs at most, `workflows/recovery_limit.py`), and the drainer cancels the repair round with its run.
 - **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
-  docs, or hold patches off the public branch until grading. Size: hours.
+  docs, or hold patches off the public branch until grading. Done (PR #40): SHADOW.md now says the patches are
+  public before grading, and the ledger fix above is in the same PR.
 - **`ANTHROPIC_BASE_URL` is honoured silently** by the SDK, so a stray or inherited variable can send code and the
-  API key elsewhere. Fix: pass the base URL explicitly and refuse an unknown one. Size: hours.
+  API key elsewhere. Done (PR #41): the client always uses `https://api.anthropic.com` and logs a warning when the
+  variable is set.
 - **Prune deletes model transcripts without an export.** With `--apply`, DBOS workflow rows go even without
   `--export-audit` (their step outputs hold the model turns); only audit and evidence rows wait for an export.
   Fix: export them too, or keep them. Size: hours.

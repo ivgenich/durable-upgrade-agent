@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import logging
 import math
+import os
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -10,6 +12,11 @@ import anthropic
 
 from ddra.agent.provider import TIMEOUT_TEXT, StopReason, ToolCall, Turn, Usage
 
+log = logging.getLogger(__name__)
+
+# Always passed to the SDK, so ANTHROPIC_BASE_URL in the environment (a stray or inherited variable) cannot send the
+# code and the API key to another host. The service supports only the Anthropic API itself.
+API_BASE_URL = "https://api.anthropic.com"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 REQUEST_TIMEOUT_S = 300.0
 # The input bound of a timed-out call: the same margin the reservation adds to the API's count
@@ -25,8 +32,15 @@ def make_client(*, api_key: str | None = None, sdk_retries: int = 0) -> anthropi
     charge nobody records. The benchmarks have no step-level retry and pass `sdk_retries=2`.
 
     `api_key` None: the SDK reads ANTHROPIC_API_KEY from the process environment. The service passes the key from
-    Settings, so a key that is only in `.env` still reaches the SDK."""
-    return anthropic.Anthropic(api_key=api_key, max_retries=sdk_retries, timeout=REQUEST_TIMEOUT_S)
+    Settings, so a key that is only in `.env` still reaches the SDK.
+
+    The base URL is always API_BASE_URL: the SDK would otherwise take ANTHROPIC_BASE_URL from the environment."""
+    other = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+    if other and other.rstrip("/").lower() != API_BASE_URL:
+        log.warning("ANTHROPIC_BASE_URL is set; ignored, the service calls %s only", API_BASE_URL)
+    return anthropic.Anthropic(
+        api_key=api_key, base_url=API_BASE_URL, max_retries=sdk_retries, timeout=REQUEST_TIMEOUT_S
+    )
 
 
 _KNOWN_STOPS = {"end_turn", "tool_use", "max_tokens", "refusal", "pause_turn"}

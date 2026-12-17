@@ -125,6 +125,9 @@ class Drainer:
     def _end_dead(self, conn: Conn, run_id: str, status: str, info: WorkflowInfo | None = None) -> None:
         try:
             if status in DEAD_WORKFLOW:
+                # Its repair round, a child workflow with its own recovery count, may still be alive and would keep
+                # making paid model calls for a run that has ended: cancel it with the parent.
+                self._workflows.cancel(run_id)
                 ended = run_endings.end_after_error(conn, run_id, f"workflow_{status.lower()}", f"workflow {status}")
             else:
                 self._workflows.cancel(run_id)  # if anything ever runs it again, it stops at its next step
