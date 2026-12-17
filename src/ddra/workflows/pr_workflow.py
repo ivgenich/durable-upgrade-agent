@@ -29,6 +29,7 @@ from ddra.verification.verify import Decision, decide
 from ddra.workflows import auto_route, durable_retry, push_route, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
+from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
 from ddra.workflows.step_trace import bind_run
@@ -97,7 +98,7 @@ def _check(d: dict[str, Any]) -> CheckResult:
     return CheckResult(d["exit_code"], d["output_tail"], d["duration_s"], d["timed_out"], outcomes=d.get("outcomes"))
 
 
-@DBOS.workflow()
+@DBOS.workflow(max_recovery_attempts=MAX_RECOVERY_ATTEMPTS)
 def pr_run(run_id: str) -> dict[str, Any]:
     """Any unexpected error ends the run, so one bug can never block its PR forever: FAILED before anything was
     written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write). Whatever the ending, a

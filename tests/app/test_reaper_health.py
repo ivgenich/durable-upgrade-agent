@@ -82,6 +82,17 @@ def test_a_run_pending_under_a_retired_version_is_ended_and_its_pr_freed(conn: C
     assert runs.create(conn, repo=REPO, pr_number=11, head_sha="o2", base_sha="b") is not None
 
 
+def test_a_workflow_past_its_recovery_limit_ends_the_run_and_cancels_its_round(conn: Conn) -> None:
+    dead = _run(conn, 12, "d1")
+    wf = FakeWorkflows(infos={dead.run_id: WorkflowInfo("MAX_RECOVERY_ATTEMPTS_EXCEEDED", APPLICATION_VERSION)})
+    engine, cleaned = StubEngine(), list[str]()
+    Drainer(_db_url(conn), engine, cleanup=cleaned.append, workflows=wf).resume_active()
+    assert _ending(conn, dead.run_id) == (State.FAILED, "workflow_max_recovery_attempts_exceeded")
+    assert wf.cancelled == [dead.run_id]
+    assert cleaned == [dead.run_id]
+    assert engine.started == []
+
+
 def test_an_old_version_workflow_a_live_process_still_runs_is_left_alone(conn: Conn) -> None:
     old = _run(conn, 12, "l1")
     wf = FakeWorkflows(infos={old.run_id: WorkflowInfo("PENDING", "ddra-2", "ddra-1", 60.0)}, alive={"ddra-1"})
