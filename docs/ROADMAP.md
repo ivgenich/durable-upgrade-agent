@@ -33,7 +33,65 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 ## In progress
 
-Nothing at the moment; the next items are under "Next".
+- Step 4 (packaged deployment, remote sandbox) and step 5 (isolation between repositories and installations) are
+  built on branches and are being fixed after review. Neither is merged. See "Then" below.
+
+## Now: fixes from the 17 Dec 2026 review
+
+An outside review of main (8c6a69a) and of the step 4 and 5 branches was checked claim by claim against the code
+and GitHub. They go ahead of step 4 or 5 merging and ahead of e2e run 2.
+
+On main:
+
+- **The shadow ledger can be broken for good.** `shadow/ledger.py` writes U+2028, U+2029 and U+0085 raw and reads
+  with `splitlines()`, which splits on them. A check-run name, a PR title or an error text can carry them. The
+  repair and grade jobs publish to the public append-only branch even when their ledger check fails. Fix: write
+  with `ensure_ascii=True`, read by `\n` only, and gate every publish on the ledger check. Size: hours.
+- **A version bump strands approvals without a word.** The reaper ends a run of an older workflow version
+  `FAILED workflow_version_retired`, posts nothing, and leaves the proposal comment looking open. A later
+  `/ddra approve` is ignored and no new run starts. Fix: post a short comment on the PR when a run is retired, before
+  the ddra-11 bump ships. Size: a day. Letting old runs finish across an upgrade is a larger item (about one to two
+  weeks) and is not planned yet.
+- **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
+  counted, but nothing checks a cap before the next one. Step 5 fixes it (a cap check on every attempt); until then
+  set `max_recovery_attempts`. Size: hours.
+- **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
+  docs, or hold patches off the public branch until grading. Size: hours.
+- **`ANTHROPIC_BASE_URL` is honoured silently** by the SDK, so whoever sets the service's environment can redirect
+  code and the API key. Fix: pass the base URL explicitly and refuse an unknown one. Size: hours.
+- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both.
+
+Live evidence:
+
+- **A push went out on an old approval on 16 Dec 2026.** On ivgenich/ddra-scratch#2 the bot pushed at 16:20 after
+  the head was reset; the last `/ddra approve` was from 13 Dec. PR #18 (merged 17:14 the same day) fixed the code.
+  No live run has repeated that case since. e2e run 2 must include it: reset the head after an approval, and check
+  that no push follows without a new approval.
+- **The 16 Dec EC2 run is not recorded.** Three bot commits with green CI are on GitHub, but nothing in `results/`
+  records that it ran on EC2 under gVisor. Commit what evidence exists, or stop citing the run.
+
+Step 5 branch, before it merges: an approver list that an edited comment can bypass; a GitHub outage at push time
+that ends a publish after about 28 minutes, where main reconciles for 24 hours; successor runs that skip the
+allowlist; an installation id cached for the life of the process, so a reinstall escapes its cap.
+
+Step 4 branch, before it merges: the service crash-loops when the sandbox engine is down at start; the runbook's
+recovery command starts only Postgres; the certificate-expiry alert is off by default with 90-day certificates;
+helper containers have never run on real gVisor; compose mounts no repo-settings file.
+
+## What still stands between this and other operators
+
+Checked on 17 Dec 2026. The core design (approval bound to the patch hash, checks outside the model, the
+write ledger) held up under review. These are the gaps, with what closes each.
+
+| Gap | What closes it | Planned |
+|---|---|---|
+| Never run for real in the setup others would use (compose, a separate sandbox host, real GitHub); e2e run 1 never reached a push | e2e run 2, then the two-VM EC2 run ([PLAN-step4-ec2.md](PLAN-step4-ec2.md)) | Yes |
+| No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then months of nightly runs (step 6) | Yes |
+| Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
+| Alerts and backups live on the host they watch | A dead-man ping to an outside URL and off-host backup copies (step 4), on by default and tried on a real host | Partly |
+| Load has never been measured; one check at a time by default | A burst test (for example 50 PRs across 10 repos) with memory, queue time and API use recorded, then admission limits | No |
+| Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No |
+| Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No |
 
 ## Next
 
