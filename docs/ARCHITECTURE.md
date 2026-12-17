@@ -473,12 +473,15 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    version and no live process of that version holds its executor slot, it cancels it and ends the run with
    `workflow_version_retired` (below); if it recorded no step for 8 days, `NEEDS_HUMAN workflow_stalled`. Each run it
    ends gets a notice on its PR: in the ending's transaction it writes a ledger row `<run>:notice` (INTENT), then
-   starts the DBOS workflow `run_notice` with the id `<run>:notice` under the current version
+   starts the DBOS workflow `run_notice` with the id `<run>:notice:0` under the current version
    (`workflows/notice_workflow.py`). The notice reads what the run left on record (its audit trail, its COMMIT
    ledger rows, and the proposal comment id DBOS recorded as the output of its `post_proposal_step`; if that is
    missing, our marker on GitHub) and then edits the proposal or posts a hand-over, by pr_run's rules and with the
-   same steps and op keys. Every pass starts again each notice row still INTENT, for 7 days: a crash between the
-   ending and the start loses nothing, and a later start attaches to the running workflow. An error on
+   same steps and op keys. Every pass looks at each notice row not yet settled (INTENT or UNKNOWN, under 7 days
+   old) and its current workflow `<run>:notice:<n>`: none yet (a crash between the ending and the start, or
+   pruned) or running, it starts it or attaches; dead, cancelled, left under a retired version, or ended UNKNOWN,
+   it cancels it if needed and starts number n + 1, at most 12 in all. A later number never writes twice: the
+   comment steps' ledger rows and marker checks see what an earlier one wrote. An error on
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error

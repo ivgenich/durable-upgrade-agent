@@ -20,7 +20,7 @@ from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage import runs
 from ddra.storage.db import Conn
-from ddra.workflows import pr_steps, runtime
+from ddra.workflows import notice_ids, notice_steps, pr_steps, run_endings, runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.notice_ids import notice_id, op_key
 from ddra.workflows.workflow_health import DBOSWorkflows, WorkflowInfo
@@ -43,6 +43,12 @@ def old_run_posts_its_proposal(run_id: str, head_dir: str) -> int:
     return int(pr_steps.post_proposal_step(REPO, 7, run_id, SHA, head_dir, PATCH, "summary"))
 
 
+@DBOS.workflow()
+def left_behind(run_id: str) -> None:
+    """Stands in for a notice an older version left behind (its status is then set by hand)."""
+    return
+
+
 @dataclass
 class Reaped(DBOSWorkflows):
     """DBOS for the notice, but the run's workflow health is given: the drainer ends the run as it would."""
@@ -50,10 +56,13 @@ class Reaped(DBOSWorkflows):
     infos: dict[str, WorkflowInfo] | None = None
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
+        if notice_ids.SUFFIX + ":" in run_id:  # a notice workflow: what DBOS says
+            return super().info(run_id, idle_after_s=idle_after_s)
         return (self.infos or {}).get(run_id)
 
     def cancel(self, run_id: str) -> None:
-        return None
+        if notice_ids.SUFFIX + ":" in run_id:
+            super().cancel(run_id)
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return False
@@ -146,7 +155,7 @@ def test_a_retired_runs_proposal_is_edited_once(conn: Conn, env: Env) -> None:
 
     # Another pass, and the notice started again by hand: still one edit, no new comment.
     Drainer(env.url, StubEngine(), workflows=Reaped(env.url, NAME, {})).resume_active()
-    DBOSWorkflows(env.url, NAME).notice(run_id)
+    DBOSWorkflows(env.url, NAME).notice(run_id, 0)
     DBOS.retrieve_workflow(notice_id(run_id)).get_result()
     assert len(env.fake.journal.writes_of("comment_edit")) == 1
     assert len(env.fake.journal.writes_of("comment")) == 1  # the proposal only
@@ -185,7 +194,7 @@ def test_with_no_proposal_one_hand_over_is_posted(
     assert f"Reason: `{reason}`" in body
     assert "ddra posted no proposal on this PR, and it will not push anything for this run." in body
     assert "/ddra approve" not in body
-    DBOSWorkflows(env.url, NAME).notice(run_id)  # started again: attaches, posts nothing
+    DBOSWorkflows(env.url, NAME).notice(run_id, 0)  # started again: attaches, posts nothing
     assert len(env.fake.journal.writes_of("comment")) == 1
 
 
@@ -213,3 +222,51 @@ def test_a_locked_pr_is_skipped_and_logged(conn: Conn, env: Env, caplog: pytest.
     assert env.fake.journal.writes_of("comment") == []
     assert _row(conn, run_id) is Status.REJECTED
     assert any("refused the handover notice" in r.getMessage() for r in caplog.records)
+
+
+def _ended_by_drainer(conn: Conn, head: str) -> str:
+    """A run the drainer ended (retired) with its notice row INTENT, as its transaction leaves them."""
+    run_id = _run(conn, head, State.PREFLIGHT, State.REPAIRING)
+    run_endings.end_after_error(conn, run_id, "workflow_version_retired", "started by ddra-old")
+    notice_steps.record_due(conn, run_id, REPO)
+    conn.commit()
+    return run_id
+
+
+def _pass(env: Env) -> None:
+    Drainer(env.url, StubEngine(), workflows=Reaped(env.url, NAME, {})).resume_active()
+
+
+def test_a_notice_row_with_no_workflow_is_started(conn: Conn, env: Env) -> None:
+    """A crash between the ending's commit and the start, or a notice workflow pruned away: the row is enough."""
+    run_id = _ended_by_drainer(conn, "n1")
+    _pass(env)
+    assert DBOS.retrieve_workflow(notice_id(run_id, 0)).get_result() == {"notice": "handover", "status": "CONFIRMED"}
+    [body] = _bodies(env, "<!-- ddra:handover")
+    assert "ddra was upgraded while this run was in flight" in body
+    _pass(env)
+    assert len(env.fake.journal.writes_of("comment")) == 1
+
+
+@pytest.mark.parametrize("left", ["PENDING", "ERROR"])
+def test_a_notice_lost_across_versions_or_to_an_error_is_followed_by_the_next(conn: Conn, env: Env, left: str) -> None:
+    """PENDING: a notice that slept in an outage retry under ddra-10 when ddra-11 deployed (DBOS recovers only its
+    own version). ERROR: a step outside its try raised. Either way number 1 posts it, once."""
+    run_id = _ended_by_drainer(conn, f"l-{left}")
+    lost = notice_id(run_id, 0)
+    with SetWorkflowID(lost):
+        DBOS.start_workflow(left_behind, run_id).get_result()
+    conn.execute(
+        "UPDATE dbos.workflow_status SET status = %s, application_version = 'ddra-old', executor_id = 'ddra-old-0'"
+        " WHERE workflow_uuid = %s",
+        (left, lost),
+    )
+    conn.commit()
+    _pass(env)
+    assert DBOS.retrieve_workflow(notice_id(run_id, 1)).get_result() == {"notice": "handover", "status": "CONFIRMED"}
+    status = DBOS.get_workflow_status(lost)
+    assert status is not None
+    assert status.status == ("CANCELLED" if left == "PENDING" else "ERROR")
+    _pass(env)
+    assert len(env.fake.journal.writes_of("comment")) == 1
+    assert _row(conn, run_id) is Status.CONFIRMED

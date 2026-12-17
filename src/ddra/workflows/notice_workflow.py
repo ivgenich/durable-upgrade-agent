@@ -2,10 +2,19 @@
 retired or stalled workflow, app/drainer.py). Without it the PR heard nothing, and a proposal kept asking for a
 `/ddra approve` that nothing would read.
 
-Its own DBOS workflow, started by the drainer under the current APPLICATION_VERSION with the id `<run id>:notice`
-(notice_ids.py). A workflow of an older version cannot run new code, so the run's own workflow could never post
-this. The fixed id makes a later start attach to the same workflow; DBOS recovers it after a crash like any other.
-It is not a run: no repair_runs row, no run slot, and wakes never reach it.
+Its own DBOS workflow, started by the drainer under the current APPLICATION_VERSION with the id
+`<run id>:notice:<n>` (notice_ids.py). A workflow of an older version cannot run new code, so the run's own workflow
+could never post this. A start of the same id attaches to that workflow, and DBOS recovers it after a crash like any
+other. The drainer starts number n + 1 when number n can no longer finish (dead, cancelled, left under a retired
+version) or settled UNKNOWN (app/drainer.py). It is not a run: no repair_runs row, no run slot, and wakes never
+reach it.
+
+At most one comment or edit per run does not depend on the workflow id: it rests on the ledger rows
+`<run>:outcome` and `<run>:handover` and the marker checks the two comment steps make before they write, so a
+later notice number never writes again what an earlier one wrote.
+
+A GitHub outage longer than the outage schedule (about 27 minutes) ends a notice UNKNOWN, also one that was still
+looking for a lost proposal (settled `none: UNKNOWN`). The drainer starts a new one for it, up to its cap.
 
 The same rules as an ending inside pr_run, through the same steps and ledger op keys, so a notice never repeats
 what the run itself wrote: a posted proposal is edited to state the ending (outcome_steps.py); with none, a
@@ -21,6 +30,7 @@ from dbos import DBOS
 from ddra.workflows import durable_retry, notice_steps
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
+from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.step_trace import bind_run
 
 log = logging.getLogger(__name__)
@@ -45,13 +55,13 @@ def choose(facts: dict[str, Any], comment_id: int | None) -> str:
     return NONE
 
 
-@DBOS.workflow()
+@DBOS.workflow(max_recovery_attempts=MAX_RECOVERY_ATTEMPTS)  # past it, the drainer starts the next notice number
 def run_notice(run_id: str) -> dict[str, Any]:
     bind_run(run_id)  # its step spans go to the run's trace file
     facts = notice_steps.notice_facts_step(run_id)
     if facts is None:
         log.warning("run %s: no notice, the run is missing or has not ended", run_id)
-        return {"notice": NONE, "status": "none"}
+        return {"notice": NONE, "status": notice_steps.settle_notice_step(run_id, NONE, "CONFIRMED")}
     repo, pr, state, reason = facts["repo"], facts["pr"], facts["state"], facts["reason"]
     kind, status = NONE, "CONFIRMED"
     try:
@@ -70,7 +80,7 @@ def run_notice(run_id: str) -> dict[str, Any]:
         elif kind == HANDOVER:  # the work folder is gone by now: no diff, only the ending and its next step
             status = durable_retry.until_clear(lambda: s.handover_comment_step(run_id, repo, pr, state, reason, ""))
     except Exception as exc:
-        if type(exc).__module__.startswith("dbos"):  # cancellation: leave the row INTENT for the next start
+        if type(exc).__module__.startswith("dbos"):  # cancelled: the drainer starts the next notice number
             raise
         status = "UNKNOWN"
         level = logging.WARNING if isinstance(exc, OutageError) else logging.ERROR

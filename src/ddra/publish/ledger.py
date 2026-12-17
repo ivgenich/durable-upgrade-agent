@@ -111,12 +111,12 @@ def for_run(conn: Conn, run_id: str) -> list[Entry]:
     return [Entry(str(r[0]), Status(str(r[1])), _opt(r[2]), _opt(r[3]), int(str(r[4])), _opt(r[5])) for r in rows]
 
 
-def open_comment_intents(conn: Conn, op_suffix: str, *, max_age_s: float) -> list[str]:
-    """Run ids whose COMMENT row `<run id><op_suffix>` is still INTENT and younger than max_age_s: the drainer's
-    notices whose workflow may never have started (a crash right after the run's ending committed)."""
+def unsettled_comments(conn: Conn, op_suffix: str, *, max_age_s: float) -> list[tuple[str, Status, int]]:
+    """(run id, status, attempts) of every COMMENT row `<run id><op_suffix>` still INTENT or UNKNOWN and younger
+    than max_age_s: the drainer's notices that have not settled (never started, still running, lost, or unclear)."""
     rows = conn.execute(
-        "SELECT run_id FROM action_ledger WHERE kind = 'COMMENT' AND status = 'INTENT' AND op_key = run_id || %s"
-        " AND created_at > now() - make_interval(secs => %s) ORDER BY created_at",
+        "SELECT run_id, status, attempts FROM action_ledger WHERE kind = 'COMMENT' AND status IN ('INTENT', 'UNKNOWN')"
+        " AND op_key = run_id || %s AND created_at > now() - make_interval(secs => %s) ORDER BY created_at",
         (op_suffix, max_age_s),
     ).fetchall()
-    return [str(r[0]) for r in rows]
+    return [(str(r[0]), Status(str(r[1])), int(str(r[2]))) for r in rows]

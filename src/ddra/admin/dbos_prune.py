@@ -1,8 +1,8 @@
 """DBOS's side of `ddra-admin prune`, through DBOS's own client API (DBOSClient.list_workflows, delete_workflows).
 
 A run's workflow id is its run id (app/engine.py); its repair rounds are child workflows. A run the drainer ended
-may also have a notice workflow, `<run id>:notice` (workflows/notice_ids.py): it belongs to the run, is held back
-and deleted with it. A run's workflows are deleted only when each of them and every descendant are in a terminal
+may also have notice workflows, `<run id>:notice:<n>` (workflows/notice_ids.py): they belong to the run, hold it back
+and are deleted with it. A run's workflows are deleted only when each of them and every descendant are in a terminal
 DBOS status. One that is still active (PENDING, ENQUEUED, DELAYED, SUSPENDED) holds the whole run back: its ddra
 rows are kept too. DBOS's delete removes
 the workflow's status, input, output and step-output rows; its notifications, events, event history and streams go
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from dbos import DBOSClient
 
-from ddra.workflows.notice_ids import notice_id
+from ddra.workflows import notice_ids
 
 TERMINAL = frozenset({"SUCCESS", "ERROR", "CANCELLED", "MAX_RECOVERY_ATTEMPTS_EXCEEDED"})
 
@@ -30,11 +30,14 @@ class Plan:
 def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
     if not run_ids:
         return Plan([], [], [], {})
-    owner = {w: r for r in run_ids for w in (r, notice_id(r))}
-    found = {
-        s.workflow_id: s.status
-        for s in client.list_workflows(workflow_ids=list(owner), load_input=False, load_output=False)
-    }
+    listed = [
+        *client.list_workflows(workflow_ids=run_ids, load_input=False, load_output=False),
+        *client.list_workflows(
+            workflow_id_prefix=[notice_ids.prefix(r) for r in run_ids], load_input=False, load_output=False
+        ),
+    ]
+    found = {s.workflow_id: s.status for s in listed}
+    owner = {w: notice_ids.run_of(w) for w in found}
     held = {owner[w] for w, status in found.items() if status not in TERMINAL}
     descendants: dict[str, int] = {}
     for root in sorted(w for w in found if owner[w] not in held):
@@ -44,7 +47,7 @@ def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
         else:
             descendants[root] = len(statuses)
     runs = [r for r in run_ids if r not in held]
-    workflows = [w for r in runs for w in (r, notice_id(r)) if w in found]
+    workflows = sorted((w for w in found if owner[w] in set(runs)), key=lambda w: (owner[w], w != owner[w], w))
     return Plan(runs, sorted(held), workflows, {w: descendants.get(w, 0) for w in workflows})
 
 

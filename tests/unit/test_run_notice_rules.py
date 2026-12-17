@@ -44,9 +44,18 @@ def test_the_hand_over_follows_pr_runs_rules(over: dict[str, Any], kind: str) ->
 
 
 def test_the_ids_are_the_run_id_plus_a_suffix_no_run_id_has() -> None:
-    assert notice_ids.notice_id(RUN) == f"{RUN}:notice"
+    assert notice_ids.notice_id(RUN) == f"{RUN}:notice:0"
+    assert notice_ids.notice_id(RUN, 3) == f"{RUN}:notice:3"
     assert notice_ids.op_key(RUN) == f"{RUN}:notice"
-    assert notice_ids.notice_id(RUN) != f"{RUN}:g1"
+    assert notice_ids.notice_id(RUN, 3).startswith(notice_ids.prefix(RUN))
+    assert not notice_ids.notice_id(f"{RUN}:g1").startswith(notice_ids.prefix(RUN))
+
+
+def test_a_workflow_id_names_its_run() -> None:
+    assert notice_ids.run_of(notice_ids.notice_id(RUN, 2)) == RUN
+    assert notice_ids.run_of(RUN) == RUN
+    assert notice_ids.run_of(f"{RUN}:g1") == f"{RUN}:g1"
+    assert notice_ids.run_of("x:notice:abc") == "x:notice:abc"
 
 
 def test_a_retired_runs_outcome_says_ddra_was_upgraded() -> None:
@@ -65,6 +74,12 @@ def test_a_retired_runs_hand_over_says_ddra_was_upgraded() -> None:
     assert "ddra was upgraded while this run was in flight" in body
     assert f"Next step: {NEXT_STEP['workflow_version_retired']}" in body
     assert "/ddra approve" not in body
+
+
+def test_a_cancelled_run_is_not_said_to_have_hit_an_error() -> None:
+    body = outcome.render(RUN, "FAILED", "workflow_cancelled")
+    assert "was cancelled, so the run stopped. Nothing was pushed by this run." in body
+    assert "hit an error" not in body
 
 
 def test_other_endings_keep_their_states_line() -> None:

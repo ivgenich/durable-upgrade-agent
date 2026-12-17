@@ -34,7 +34,7 @@ class ErroredWorkflows:
     def watch_slot(self) -> threading.Event | None:
         return None
 
-    def notice(self, run_id: str) -> None:
+    def notice(self, run_id: str, attempt: int) -> None:
         return None
 
 

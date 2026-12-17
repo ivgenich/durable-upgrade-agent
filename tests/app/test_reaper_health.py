@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from ddra.app.drainer import NOTICE_WINDOW_S, STALL_S, Drainer
+from ddra.app.drainer import MAX_NOTICES, NOTICE_WINDOW_S, STALL_S, Drainer
 from ddra.core.states import State
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
@@ -31,13 +31,13 @@ class FakeWorkflows:
     notice_calls: int = 0
     notice_failures: int = 0  # the next n starts raise, as DBOS unreachable or a crash before the start would
 
-    def notice(self, run_id: str) -> None:
+    def notice(self, run_id: str, attempt: int) -> None:
         self.notice_calls += 1
         if self.notice_failures:
             self.notice_failures -= 1
             raise RuntimeError("DBOS unreachable")
-        if notice_id(run_id) not in self.notices:
-            self.notices.append(notice_id(run_id))
+        if notice_id(run_id, attempt) not in self.notices:
+            self.notices.append(notice_id(run_id, attempt))
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
         return self.infos.get(run_id)
@@ -173,6 +173,10 @@ def test_a_repeated_pass_attaches_to_the_same_notice_and_a_settled_one_is_left_a
     conn.commit()
     drainer.resume_active()
     assert wf.notice_calls == 2
+    ledger.set_status(conn, op_key(run.run_id), Status.REJECTED)  # a locked PR: settled too
+    conn.commit()
+    drainer.resume_active()
+    assert wf.notice_calls == 2
 
 
 def test_a_notice_whose_start_failed_is_started_on_the_next_pass(conn: Conn) -> None:
@@ -226,3 +230,65 @@ def test_without_dbos_the_notice_is_recorded_not_posted(conn: Conn) -> None:
     drainer.resume_active()
     assert wf.notices == [run.run_id]
     assert _notice_row(conn, run.run_id) is Status.INTENT
+
+
+def _ended_with_notice(conn: Conn, pr: int, head: str) -> tuple[str, FakeWorkflows, Drainer]:
+    run = _run(conn, pr, head)
+    wf = FakeWorkflows(infos={run.run_id: WorkflowInfo("ERROR")})
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    assert wf.notices == [notice_id(run.run_id, 0)]
+    return run.run_id, wf, drainer
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        WorkflowInfo("PENDING", "ddra-2", "ddra-old-0", 60.0),  # left in an outage retry by a retired version
+        WorkflowInfo("ERROR"),  # a step raised
+        WorkflowInfo("CANCELLED"),
+        WorkflowInfo("MAX_RECOVERY_ATTEMPTS_EXCEEDED"),
+    ],
+)
+def test_a_notice_that_can_no_longer_finish_is_followed_by_the_next_number(conn: Conn, notice: WorkflowInfo) -> None:
+    run_id, wf, drainer = _ended_with_notice(conn, 40, "o1")
+    wf.infos[notice_id(run_id, 0)] = notice
+    drainer.resume_active()
+    assert wf.notices == [notice_id(run_id, 0), notice_id(run_id, 1)]
+    assert wf.cancelled.count(notice_id(run_id, 0)) == (1 if notice.status == "PENDING" else 0)
+    entry = ledger.get(conn, op_key(run_id))
+    conn.commit()
+    assert entry is not None
+    assert entry.attempts == 1
+    drainer.resume_active()  # number 1 is not known to be dead: attached, no third one
+    assert wf.notices == [notice_id(run_id, 0), notice_id(run_id, 1)]
+
+
+def test_a_notice_an_old_live_process_still_runs_is_left_to_it(conn: Conn) -> None:
+    run_id, wf, drainer = _ended_with_notice(conn, 41, "a1")
+    wf.infos[notice_id(run_id, 0)] = WorkflowInfo("PENDING", "ddra-2", "ddra-old-1", 60.0)
+    wf.alive.add("ddra-old-1")
+    drainer.resume_active()
+    assert wf.notices == [notice_id(run_id, 0)]
+    assert wf.cancelled == [run_id]
+
+
+def test_an_unclear_notice_is_followed_by_the_next_number_and_a_clear_one_is_not(conn: Conn) -> None:
+    run_id, wf, drainer = _ended_with_notice(conn, 42, "u1")
+    wf.infos[notice_id(run_id, 0)] = WorkflowInfo("SUCCESS")
+    ledger.set_status(conn, op_key(run_id), Status.UNKNOWN)  # GitHub stayed unclear past the outage schedule
+    conn.commit()
+    drainer.resume_active()
+    assert wf.notices[-1] == notice_id(run_id, 1)
+
+
+def test_the_notice_gives_up_after_its_cap(conn: Conn) -> None:
+    run_id, wf, drainer = _ended_with_notice(conn, 43, "g1")
+    conn.execute("UPDATE action_ledger SET attempts = %s WHERE op_key = %s", (MAX_NOTICES - 1, op_key(run_id)))
+    conn.commit()
+    wf.infos[notice_id(run_id, MAX_NOTICES - 1)] = WorkflowInfo("ERROR")
+    drainer.resume_active()
+    assert _notice_row(conn, run_id) is Status.NEEDS_HUMAN
+    calls = wf.notice_calls
+    drainer.resume_active()
+    assert wf.notice_calls == calls  # settled: never started again

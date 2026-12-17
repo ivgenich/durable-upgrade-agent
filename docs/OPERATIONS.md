@@ -240,8 +240,9 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
      and the new version cannot continue the run, that nothing was pushed, and that `/ddra approve` and
      `/ddra reject` replies are no longer read. The next step it gives: push a new commit, or close and reopen
      the PR, to get a new run. A run with no proposal yet gets one hand-over comment with the same lines, if it
-     had got past checkout and had not started a push. Nothing is posted twice. If GitHub is down, the edit or
-     post is tried again for about half an hour. A locked PR or a deleted comment is skipped, with a warning
+     had started the repair and had not started a push. Nothing is posted twice. If GitHub is down, the edit or
+     post is tried again for about half an hour, then by a new notice workflow, up to 12 of them within 7 days.
+     A locked PR or a deleted comment is skipped, with a warning
      in the log. The same notice follows every run the drainer ends: a dead, cancelled or stalled workflow.
 3. `git pull && uv sync`.
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.

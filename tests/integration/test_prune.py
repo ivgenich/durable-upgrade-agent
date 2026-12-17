@@ -268,12 +268,12 @@ def test_the_dbos_tables_docs_name_are_the_ones_its_delete_reaches(staged: Conn)
 def test_a_runs_notice_workflow_goes_with_it_and_holds_it_back_while_active(
     conn: Conn, url: str, tmp_path: Path
 ) -> None:
-    """The drainer's notice (`<run id>:notice`) belongs to its run: deleted with it, and an active one keeps it."""
+    """The drainer's notices (`<run id>:notice:<n>`) belong to their run: deleted with it; an active one keeps it."""
     runtime.configure(runtime.Runtime(MockProvider([]), PriceTable.load(PRICE_FILE), url, work_dir=tmp_path / "runs"))
     DBOS(config=dbos_config(url, name="ddra-prune-notice-test"))
     DBOS.launch()
     try:
-        for wf in ("n-done", notice_id("n-done"), "n-held", notice_id("n-held")):
+        for wf in ("n-done", notice_id("n-done"), notice_id("n-done", 1), "n-held", notice_id("n-held")):
             with SetWorkflowID(wf):
                 DBOS.start_workflow(pr_run, wf).get_result()  # no such run: ends at once
     finally:
@@ -284,7 +284,7 @@ def test_a_runs_notice_workflow_goes_with_it_and_holds_it_back_while_active(
     try:
         p = dbos_prune.plan(client, ["n-done", "n-held"])
         assert (p.runs, p.held) == (["n-done"], ["n-held"])
-        assert p.workflows == ["n-done", notice_id("n-done")]
+        assert p.workflows == ["n-done", notice_id("n-done"), notice_id("n-done", 1)]
         dbos_prune.delete(client, dbos_prune.recheck(client, p.workflows))
     finally:
         client.destroy()

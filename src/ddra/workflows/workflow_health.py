@@ -37,7 +37,7 @@ class Workflows(Protocol):
     def executor_alive(self, executor_id: str | None) -> bool: ...
     def recover_dead_executors(self) -> list[str]: ...
     def watch_slot(self) -> threading.Event | None: ...
-    def notice(self, run_id: str) -> None: ...
+    def notice(self, run_id: str, attempt: int) -> None: ...
 
 
 class _Status(Protocol):
@@ -65,7 +65,7 @@ class EngineWorkflows:
     def watch_slot(self) -> threading.Event | None:
         return None
 
-    def notice(self, run_id: str) -> None:
+    def notice(self, run_id: str, attempt: int) -> None:
         """No DBOS here to run the notice workflow: the run id is recorded (once) and its ledger row stays INTENT."""
         if run_id not in self.notices:
             self.notices.append(run_id)
@@ -114,7 +114,7 @@ class DBOSWorkflows:
     def watch_slot(self) -> threading.Event | None:
         return dbos_setup.start_slot_watch(self.database_url, self.name)
 
-    def notice(self, run_id: str) -> None:
-        """Start the run's notice workflow under this version. Its id is fixed, so a second start attaches."""
-        with SetWorkflowID(notice_id(run_id)):
+    def notice(self, run_id: str, attempt: int) -> None:
+        """Start the run's notice workflow number `attempt` under this version. A later start of it attaches."""
+        with SetWorkflowID(notice_id(run_id, attempt)):
             DBOS.start_workflow(run_notice, run_id)

@@ -28,6 +28,12 @@ WHAT_HAPPENED = {
         "ddra was upgraded while this run was in flight, and the new version cannot continue it. Nothing was "
         "pushed by this run."
     ),
+    "workflow_cancelled": (
+        "ddra's workflow for this run was cancelled, so the run stopped. Nothing was pushed by this run."
+    ),
+    "workflow_max_recovery_attempts_exceeded": (
+        "ddra restarted this run too many times, so it stopped it. Nothing was pushed by this run."
+    ),
 }
 
 
