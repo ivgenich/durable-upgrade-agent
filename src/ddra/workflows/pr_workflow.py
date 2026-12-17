@@ -512,9 +512,11 @@ def _publish(
 
     `recheck` reads the approval again (the approver's write access and list included) before each retry:
     - a reject, or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"};
-    - a closed PR or a missing proposal stops them too: {"status": "STALE"}, ended as before the push (_stale);
-    - a moved head does not: the earlier write may have moved it, and the publisher reconciles it and never writes on
-      a moved branch (expected_head);
+    - a closed PR or a missing proposal stops them too, after one last reconcile-only call: our commit found there
+      goes the CONFIRMED way; else {"status": "STALE"}, ended as before the push (_stale);
+    - a moved head does not stop them: the earlier write may have moved it. That retry only reconciles
+      (write=False), since the read stopped before the comments: the publisher confirms our commit, refuses a
+      branch someone else moved, or, if the branch is back on the expected head, the next retry reads again;
     - no answer from GitHub does not either, but that retry only reconciles (write=False): it recognises a commit
       that landed and never writes unread. The retries go on until a read succeeds, the write is certain, or the
       24-hour cap ends the run `publish_unknown`."""
@@ -534,8 +536,15 @@ def _publish(
             if again is not None and again["kind"] in ("rejected", "pending"):
                 return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
             if again is not None and again["kind"] == "stale" and not again["reason"].startswith("PR head moved"):
+                # One last reconcile: our unclear write may have landed before the PR was closed. If so, it goes the
+                # CONFIRMED way, and the CI wait then ends the run pr_closed with our commit recorded.
+                last = s.publish_step(run_id, repo, branch, head, patch, headline, False)
+                if last["status"] == "CONFIRMED":
+                    return last
                 return {"status": "STALE", "sha": None, "reason": again["reason"]}
-            write = again is not None  # unread: reconcile only
+            # Write only after a read that shows the approval. A moved head (the read stops before the comments) or
+            # no answer: reconcile only.
+            write = again is not None and again["kind"] == "approved"
         pub = s.publish_step(run_id, repo, branch, head, patch, headline, write)
     return pub
 

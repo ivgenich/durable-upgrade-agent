@@ -318,6 +318,10 @@ Upgrade gVisor and Docker with `apt-get upgrade`, then restart Docker and the se
 is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files as root and run the tool as
 `ddra`, as it does for the service:
 
+Any ddra tool run by hand as the `ddra` user needs `DDRA_ENV_FILES=none`, set in its environment or passed with
+`systemd-run` as below. Without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
+`ddra` user owns ([SETTINGS.md](SETTINGS.md)).
+
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \

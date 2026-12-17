@@ -459,10 +459,10 @@ def test_an_unread_reject_and_an_unlanded_write_never_write_again(monkeypatch: p
 def test_a_pr_closed_or_a_proposal_deleted_during_the_retries_stops_them(
     monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
-    calls: list[int] = []
+    modes: list[bool] = []
 
-    def publish(*_a: object) -> dict[str, object]:
-        calls.append(1)
+    def publish(*a: object) -> dict[str, object]:
+        modes.append(bool(a[6]) if len(a) > 6 else True)
         return {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
 
     monkeypatch.setattr(s, "publish_step", publish)
@@ -470,7 +470,7 @@ def test_a_pr_closed_or_a_proposal_deleted_during_the_retries_stops_them(
     monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
     pub = wf._publish("run", "o/r", "b", PRE, {}, "Fix", lambda: {"kind": "stale", "by": None, "reason": reason})
     assert pub == {"status": "STALE", "sha": None, "reason": reason}
-    assert len(calls) == 1  # nothing sent after the initial write
+    assert modes == [True, False]  # the initial write, then one last reconcile that cannot write
     ended: list[tuple[object, ...]] = []
 
     def end(*a: object, **_k: object) -> dict[str, object]:
@@ -494,3 +494,48 @@ def test_a_moved_head_during_the_retries_keeps_the_publishers_own_check(monkeypa
     monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
     stale = {"kind": "stale", "by": None, "reason": "PR head moved to x"}
     assert wf._publish("run", "o/r", "b", PRE, {}, "Fix", lambda: stale)["status"] == "REJECTED"
+
+
+def test_a_moved_head_read_never_covers_a_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The read sees a moved head (it stops before the comments), then the branch is force-pushed back before the
+    retry: that retry only reconciles. The next retry reads the approval again, and only then may write."""
+    unclear: dict[str, object] = {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
+    answers: list[dict[str, object]] = [unclear, unclear, {"status": "CONFIRMED", "sha": OURS}]
+    modes: list[bool] = []
+
+    def publish(*a: object) -> dict[str, object]:
+        modes.append(bool(a[6]) if len(a) > 6 else True)
+        return answers.pop(0)
+
+    read_list: list[dict[str, Any]] = [
+        {"kind": "stale", "by": None, "reason": "PR head moved to x"},
+        {"kind": "approved", "by": "wanda", "reason": "comment 9"},
+    ]
+    reads = iter(read_list)
+    monkeypatch.setattr(s, "publish_step", publish)
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+    assert wf._publish("run", "o/r", "b", PRE, {}, "Fix", lambda: next(reads))["status"] == "CONFIRMED"
+    assert modes == [True, False, True]
+
+
+def test_a_write_that_landed_before_the_pr_closed_is_still_recognised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Our unclear write landed; the PR was closed before GitHub moved its head. The last reconcile finds our
+    commit: it goes the CONFIRMED way (the CI wait then ends the run pr_closed with the commit recorded)."""
+    answers: list[dict[str, object]] = [
+        {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"},
+        {"status": "CONFIRMED", "sha": OURS, "reason": "reconciled"},
+    ]
+    modes: list[bool] = []
+
+    def publish(*a: object) -> dict[str, object]:
+        modes.append(bool(a[6]) if len(a) > 6 else True)
+        return answers.pop(0)
+
+    monkeypatch.setattr(s, "publish_step", publish)
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+    closed = {"kind": "stale", "by": None, "reason": "PR is closed"}
+    pub = wf._publish("run", "o/r", "b", PRE, {}, "Fix", lambda: closed)
+    assert (pub["status"], pub["sha"]) == ("CONFIRMED", OURS)
+    assert modes == [True, False]
