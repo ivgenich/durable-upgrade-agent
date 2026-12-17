@@ -88,7 +88,7 @@ def rest_screen(gh: Gh, pr: OpenPr, now: str) -> CaseRecord | str:
     """The per-PR screen: a failed test job on head (failed_tests), then the miner's bump-shape, package.json and
     node rules. A record, or why not."""
     base, head = pr.commits[0].parents[0], pr.commits[-1].sha
-    runs = mine._check_runs(gh, pr.repo, head)  # one request, before the compare and the file reads
+    runs = failed_tests.read_runs(gh, pr.repo, head)  # one request (up to 3), before the compare and file reads
     if reason := failed_tests.no_failed_test_job(runs):
         return reason
     bump_files = gh.rest(f"repos/{pr.repo}/compare/{base}...{head}").get("files") or []

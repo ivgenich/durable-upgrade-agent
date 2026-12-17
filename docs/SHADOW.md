@@ -43,16 +43,20 @@ repository: a repository that already has a case in the ledger is skipped on eve
 **When the new rules start.** The test-job rule and the repository rule below came in with commit 9041fd0, and the
 lockfile host check with commit c2d37db. A pass uses them when the `code_version` it records in
 `results/shadow/passes.jsonl` includes 9041fd0 (`git merge-base --is-ancestor 9041fd0 <its commit>`): from the
-nightly run after the merge on. Earlier passes used the old rules. All 20 cases registered on 2026-12-17 (three
+nightly run after the merge on. Earlier passes used the old rules. To get the commit from `code_version`, drop the
+`git:` prefix and any `-dirty` suffix; what is left is `git describe` output, so take the hash after the last `-g`
+(`v1.2-3-gabc1234` gives `abc1234`), or use it as is when it is a bare hash or a tag. A `-dirty` pass ran with
+local changes, so its code is that commit plus edits. A pass whose `code_version` starts with `sha256:` ran without
+git and cannot be placed. All 20 cases registered on 2026-12-17 (three
 passes) are among them.
 
 **Test-job rule.** Discovery reads the head's check runs before any other REST call. It keeps
 a PR only when a check run that failed (failure, timed out, startup failure) has a test-like name: a word such as
 test, spec, jest, vitest, unit or e2e (`src/ddra/shadow/failed_tests.py`). A PR with no failed check run is
 dropped, and so is one whose failed checks have names that do not say. The drop reason is
-`no failed check is a test job`. The rule misses a test job whose name is only "build" or "CI". Only one
-page of check runs (100) is read; when GitHub says there are more and none read is a failed test job, the PR is
-kept, since an unread one could be.
+`no failed check is a test job`. The rule misses a test job whose name is only "build" or "CI". At most 3
+pages of check runs (300) are read; when GitHub says there are still more and none read is a failed test job, the
+PR is dropped as `no failed check is a test job: check runs incomplete`.
 
 Before, the rule was the miner's: a PR was dropped only when every failed check was a lint, format or typecheck
 job, so unclear names and an empty list were kept. Cases registered under the old rule stay in the ledger as

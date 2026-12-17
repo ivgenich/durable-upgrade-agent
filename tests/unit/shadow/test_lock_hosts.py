@@ -38,7 +38,7 @@ YARN_REG = "https://registry.yarnpkg.com/ky/-/ky-2.0.0.tgz#abc"
     ],
 )
 def test_each_resolved_value(resolved: str, host: str | None) -> None:
-    assert lock_hosts.blocked(resolved) == host
+    assert lock_hosts.blocked(resolved, "npm") == host
 
 
 @pytest.mark.parametrize(
@@ -55,7 +55,7 @@ def test_yarn_is_kept_strict(resolved: str, host: str | None) -> None:
 
 
 def test_the_allow_list_is_the_proxy_one() -> None:
-    assert all(lock_hosts.blocked(f"https://{h}/x.tgz") is None for h in ALLOWED_HOSTS)
+    assert all(lock_hosts.blocked(f"https://{h}/x.tgz", "yarn") is None for h in ALLOWED_HOSTS)
 
 
 def _npm(tmp_path: Path, lock: dict[str, object], name: str = "package-lock.json") -> Path:

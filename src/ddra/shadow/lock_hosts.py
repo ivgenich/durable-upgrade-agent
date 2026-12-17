@@ -56,7 +56,7 @@ class BlockedHostError(OutOfScopeError):
         super().__init__(f"lockfile resolves packages from {', '.join(hosts[:MAX_SHOWN])}")
 
 
-def blocked(resolved: str, ecosystem: str = "npm", allowed: frozenset[str] = frozenset(ALLOWED_HOSTS)) -> str | None:
+def blocked(resolved: str, ecosystem: str, allowed: frozenset[str] = frozenset(ALLOWED_HOSTS)) -> str | None:
     """The blocked host a `resolved` value needs, or None when it is local or allowed (module docstring)."""
     m = _SCHEME.match(resolved)
     if m is None:
