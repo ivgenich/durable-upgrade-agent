@@ -104,9 +104,8 @@ both pass, and PASS-PARTIAL while the model-view half passes and the card half i
 Scenario 12 runs against main as it is now: it checks the cleaning the model's read path does. Its local part was
 run while it was built (a unit test runs it too), so it is not a blind prediction.
 
-The evidence-card half is SKIPPED on this commit: `evidence_card.build` takes no release-notes input. Once ddra-10
-(the release-notes edge-input gate wired into the workflow) merges, the card should show the gate's state and the
-notes' findings for a bump. Checking that live needs a real npm run on a package whose notes hide instructions.
+The evidence-card half is SKIPPED. ddra-10 (PR #29) wired the release-notes edge-input gate into the workflow, and
+the card now shows the gate's state for a bump. Checking that live needs a real npm run on a package whose notes hide instructions.
 The sandbox installs only from `registry.npmjs.org` through its allowlisting proxy, and nothing may be published,
 so that run also needs an opt-in test registry in the sandbox. That is a code change with its own security review;
 it is not in this matrix.

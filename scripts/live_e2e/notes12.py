@@ -140,17 +140,20 @@ def judge(raw: str, view: dict[str, str], served: list[str]) -> dict[str, bool]:
 
 
 def card_part() -> dict[str, Any]:
-    """The evidence-card half: SKIPPED until the card takes the release-notes gate's result (ddra-10)."""
+    """The evidence-card half: SKIPPED. Its live check needs an npm run with a hostile package, and the sandbox
+    installs only from registry.npmjs.org, so it needs an opt-in test registry first."""
     params = inspect.signature(evidence_card.build).parameters
     wired = [p for p in params if "notes" in p or "edge" in p]
+    registry = (
+        "a live check needs an npm run with a hostile package, and the sandbox installs only from "
+        "registry.npmjs.org (no local index), so that run needs an opt-in test registry before it can run."
+    )
     if not wired:
         return {
             "result": "SKIPPED",
-            "reason": "evidence_card.build has no release-notes input on this commit; ddra-10 wires the gate into "
-            "the workflow. Then a live npm run with a hostile package is needed, and the sandbox installs only "
-            "from registry.npmjs.org (no local index), so that run needs an opt-in test registry before it can run.",
+            "reason": "evidence_card.build has no release-notes input on this commit; " + registry,
         }
-    return {"result": "NOT RUN", "reason": f"the card takes {wired}; add the check (docs/PREDICTIONS-e2e-matrix.md)"}
+    return {"result": "SKIPPED", "reason": f"the card takes {wired} (ddra-10); " + registry}
 
 
 def run(work: Path) -> dict[str, Any]:
