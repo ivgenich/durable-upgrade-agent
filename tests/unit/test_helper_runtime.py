@@ -56,7 +56,7 @@ def test_under_runsc_every_helper_gets_the_runtime_flag(tmp_path: Path, calls: l
     helpers = _helper_runs(calls)
     assert len(helpers) == 5
     assert all("--runtime=runsc" in c for c in helpers), helpers
-    assert "--runtime=runsc" in install_record._helper_argv("ddra-v2", "r")
+    assert "--runtime=runsc" in install_record.helper_argv("ddra-v2", "r")
 
 
 def test_under_runc_no_runtime_flag_is_added(tmp_path: Path, calls: list[list[str]]) -> None:
@@ -65,4 +65,4 @@ def test_under_runc_no_runtime_flag_is_added(tmp_path: Path, calls: list[list[st
     helpers = _helper_runs(calls)
     assert len(helpers) == 5
     assert not any(a.startswith("--runtime") for c in helpers for a in c)
-    assert not any(a.startswith("--runtime") for a in install_record._helper_argv("ddra-v2", "r"))
+    assert not any(a.startswith("--runtime") for a in install_record.helper_argv("ddra-v2", "r"))

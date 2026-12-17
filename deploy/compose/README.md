@@ -120,7 +120,8 @@ $c down                               # keeps the database; `down -v` deletes it
 lock.
 
 **`down -v` deletes the database.** It removes the project's volumes, `ddra-pgdata` (the database) and
-`ddra-state` among them. It does not remove `ddra-backups`, which is external (created once, above), so the
+`ddra-state` among them, and `ddra-exports`: copy any export file off the host before `down -v`, since it
+holds the only copy of what prune deleted. It does not remove `ddra-backups`, which is external (created once, above), so the
 backups survive it (tried: a dump was still there after `down -v`). Never use `-v` unless you mean to start from an empty database.
 
 **`local`** mounts `/var/run/docker.sock` into the service container and adds the socket's group
@@ -145,13 +146,14 @@ $c start ddra-remote
 ```
 
 `ddra-admin` reads the database URL from its secret file, so the password is not on the command line. Prune is
-safe while the service runs; migrate is not. Prune keeps audit rows and evidence unless `--export-audit FILE` is
-given; in the `admin` container, write that file to the `ddra-exports` volume
+safe while the service runs; migrate is not. Prune keeps DBOS workflows (the model turns), audit rows and evidence unless
+`--export-audit FILE` is given; in the `admin` container, write that file to the `ddra-exports` volume
 (`--export-audit /exports/audit-<date>.jsonl`), then copy it off the host
 (`sudo docker run --rm -v ddra_ddra-exports:/e:ro ...`).
 
 A weekly `prune --apply` timer is shipped but off. Its unit starts a backup and waits for it, and does not prune
-if the backup fails. Enable it after one dry run:
+if the backup fails. It passes no export, so it deletes only processed webhook_inbox rows the service did not
+sweep; the database does not shrink. Enable it after one dry run:
 `sudo cp deploy/compose/systemd/ddra-compose-prune.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo
 systemctl enable --now ddra-compose-prune.timer` (it needs `ddra-compose-backup.service` installed, below).
 
@@ -224,4 +226,4 @@ webhook mode with the catch-up off, so the service made no GitHub or model call:
   backup" and "/healthz did not answer" through a stub command.
 
 Not tested: a Linux host, gVisor with the compose stack, webhook mode behind Caddy, the systemd timers on a real
-host (the units pass `systemd-analyze verify`), `--export-audit` (it comes with PR #38).
+host (the units pass `systemd-analyze verify`), `--export-audit` in the compose stack.

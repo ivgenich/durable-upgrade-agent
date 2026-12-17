@@ -289,7 +289,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
 ### 4. Packaged deployment and a smaller blast radius (about a week)
 - Done: a service image and a compose file that start the service and Postgres together, with migrations on
   start, a liveness healthcheck that does not depend on the sandbox engine, hardened containers (uid 10100,
-  read-only root, no capabilities), a nightly backup job and an off-by-default prune timer. The egress proxy is not
+  read-only root, no capabilities), a nightly backup job and an off-by-default prune timer (with no export it deletes only processed inbox rows,
+  since PR #53). The egress proxy is not
   a compose service: the service starts one per install on the sandbox engine, as before. Secrets reach the
   containers as files (`*_FILE`), not environment variables; backups survive `down -v`; the service starts with
   the sandbox engine down, reports it on `/healthz`, and starts no new run until it answers. Image size: 399 MB
@@ -300,7 +301,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   Docker contexts get the same TLS rules. The helper containers now run under the sandbox runtime too: in a
   Lima VM with gVisor, `tests/sandbox` 243 passed with every helper on `runsc`. On a Mac against a second engine
   reachable only over TLS: `tests/e2e/test_pr_flow.py` 5 passed and `tests/sandbox` 241 passed, the same counts as on the local
-  engine. Check: `src/ddra/sandbox/docker_endpoint.py`, `tests/unit/test_docker_endpoint.py`,
+  engine. These counts predate the sandbox tests PR #48 added; their fixture now sends files on stdin too, and they
+  have not been run against a remote engine. Check: `src/ddra/sandbox/docker_endpoint.py`, `tests/unit/test_docker_endpoint.py`,
   `tests/unit/test_helper_runtime.py`, `deploy/remote-sandbox/`, `scripts/remote_sandbox/test_engine.sh`,
   [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md) (threat model change and known gaps).
 - Open: checked on two short-lived EC2 VMs, deleted afterwards. The plan, with its cost, waits for the owner's

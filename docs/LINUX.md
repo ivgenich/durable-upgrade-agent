@@ -21,7 +21,7 @@ not is in [What was tested](#what-was-tested).
 - Docker runs every container that holds repo code under gVisor (`runsc`).
 - Postgres 19 runs in one container bound to 127.0.0.1, or on RDS.
 - Three timers: a nightly backup, a daily summary in the journal, and alerts every 5 minutes through a webhook or a
-  command ([Alerts](#alerts)).
+  command ([Alerts](#alerts)). A fourth, a weekly prune, is shipped off.
 - Poll mode by default. Nothing on the internet has to reach the VM.
 
 ## Why a dedicated VM
@@ -330,9 +330,9 @@ home under systemd-run). Copy the file off the host afterwards if it must surviv
 For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. A weekly
 `prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
 `sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
-not prune if the backup fails. DBOS workflows, audit rows and evidence stay unless `--export-audit FILE` is given,
-which the unit does not pass. Do not pass `--database-url` on the command line: the password would show in `ps`
-and in the shell history. This form is not
+not prune if the backup fails. It passes no `--export-audit`, so it deletes only processed webhook_inbox rows the
+service did not sweep: DBOS workflows, audit rows and evidence stay, and the database does not shrink. Do not pass
+`--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
 tested on a VM.
 
 ## Service image

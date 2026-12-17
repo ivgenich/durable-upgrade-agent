@@ -15,10 +15,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT
 WORKDIR /src
 # Dependencies before the code, so a code change does not reinstall them.
 COPY pyproject.toml uv.lock README.md LICENSE ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 # Not editable: the venv holds the package, so the source tree is not copied into the final image.
-RUN uv sync --frozen --no-dev --no-editable \
+RUN uv sync --locked --no-dev --no-editable \
  && rm /app/.venv/bin/ddra-mac  # the Mac's launchd tool; its modules stay, ddra-alert reuses its checks
 
 FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
