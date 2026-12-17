@@ -112,8 +112,8 @@ def load_patch(path: Path, sha256: str | None, repo_dir: Path) -> dict[str, str]
         files = parsed
     else:
         diff = "".join(line for line in text.splitlines(keepends=True) if not line.startswith(_GIT_HEADERS))
-        names = [ln[6:].strip() for ln in diff.splitlines() if ln.startswith("+++ b/")]
-        if any(ln.startswith("+++ /dev/null") for ln in diff.splitlines()):
+        names = [ln[6:].strip() for ln in diff.split("\n") if ln.startswith("+++ b/")]
+        if any(ln.startswith("+++ /dev/null") for ln in diff.split("\n")):
             raise NotGradeableError("stored patch deletes a file")
         if bad := [n for n in names if not safe_rel(n)]:
             raise NotGradeableError(f"stored patch names unsafe paths: {bad[:3]}")

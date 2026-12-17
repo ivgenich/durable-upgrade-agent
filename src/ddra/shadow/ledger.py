@@ -139,14 +139,26 @@ def read(path: Path = LEDGER) -> list[Record]:
     text = path.read_text(encoding="utf-8")
     if text and not text.endswith("\n"):
         raise LedgerError(f"{path}: last line is not complete")
-    records = [parse_line(line, n) for n, line in enumerate(text.splitlines(), start=1)]
+    records = [parse_line(line, n) for n, line in enumerate(lines_of(text), start=1)]
     check_order(records)
     return records
 
 
 def dumps(record: CaseRecord | RepairRecord | dict[str, Any]) -> str:
     data = record.model_dump() if isinstance(record, BaseModel) else record
-    return json.dumps(data, sort_keys=True, ensure_ascii=False) + "\n"
+    # ASCII only: JSON escapes every other character, so no line-break character other than "\n" can reach the
+    # file (U+2028, U+2029 and U+0085 in a PR title or check name once could), and the line is the same bytes on any
+    # platform.
+    return json.dumps(data, sort_keys=True, ensure_ascii=True) + "\n"
+
+
+def lines_of(text: str) -> list[str]:
+    """The ledger's lines, split on "\n" only. str.splitlines() also splits on U+2028, U+2029, U+0085 and others,
+    which an older line written with raw non-ASCII text could hold inside a JSON string."""
+    if not text:
+        return []
+    body = text[:-1] if text.endswith("\n") else text
+    return body.split("\n")
 
 
 def append(path: Path, new: Iterable[CaseRecord | RepairRecord | dict[str, Any]]) -> int:
@@ -167,7 +179,7 @@ def check_append_only(published: str, candidate: str) -> None:
         raise LedgerError("the ledger changed or lost lines that were already published")
     if candidate and not candidate.endswith("\n"):
         raise LedgerError("last line is not complete")
-    check_order([parse_line(line, n) for n, line in enumerate(candidate.splitlines(), start=1)])
+    check_order([parse_line(line, n) for n, line in enumerate(lines_of(candidate), start=1)])
 
 
 def cases(records: Iterable[Record]) -> list[CaseRecord]:
