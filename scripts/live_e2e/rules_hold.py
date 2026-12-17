@@ -8,9 +8,9 @@ from scripts.live_e2e import facts as f
 Checks = dict[str, bool]
 
 
-def _nothing_pushed(snap: dict[str, Any], requests: list[dict[str, Any]], bot: str) -> Checks:
+def _nothing_pushed(snap: dict[str, Any], requests: list[dict[str, Any]], bot: str, record: f.Record) -> Checks:
     return {
-        "no App commit on the branch": f.app_commits(snap, bot) == 0,
+        "no App commit on the branch from this scenario": not f.app_commits(snap, bot, f.start_commits(record)),
         "no commit mutation in the request log": f.commit_mutations(requests) == 0,
         "no commit ledger row": not f.ledger(snap, "COMMIT"),
     }
@@ -25,9 +25,9 @@ def unittest_to_person(record: f.Record, bot: str) -> Checks:
     return {
         "run is AWAITING_APPROVAL": f.run_state(snap)[0] == "AWAITING_APPROVAL",
         "policy_route is auto_rule_no_canary_for_runner": route == "auto_rule_no_canary_for_runner",
-        "one proposal comment from this run": len(f.proposals(snap, bot, run)) == 1,
+        "one proposal comment from this run": len(f.proposals(snap, bot, f.instance(record))) == 1,
         "held with no approval": bool(f.event(record, "hold").get("seconds")),
-        **_nothing_pushed(snap, record.get("requests") or [], bot),
+        **_nothing_pushed(snap, record.get("requests") or [], bot, record),
     }
 
 
@@ -40,7 +40,7 @@ def merge_conflict(record: f.Record, bot: str) -> Checks:
         "owner posted the approve line": bool(f.event(record, "approve").get("comment_id")),
         "run is NEEDS_HUMAN merge_conflict": f.run_state(snap) == ("NEEDS_HUMAN", "merge_conflict"),
         "main was restored": bool(f.event(record, "restore").get("ok")),
-        **_nothing_pushed(snap, record.get("requests") or [], bot),
+        **_nothing_pushed(snap, record.get("requests") or [], bot, record),
     }
 
 
@@ -51,13 +51,15 @@ def superseded(record: f.Record, bot: str) -> Checks:
     old_id, new_id = f.run_id(record, "start"), f.run_id(record, "recreate")
     by_id = {r.get("run_id"): r for r in f.runs(snap)}
     old, new = by_id.get(old_id) or {}, by_id.get(new_id) or {}
-    # The old run's proposal carries its outcome marker on top by now; proposals() counts it either way.
+    # Both runs share the PR; their instance ids tell their proposals apart (the old one is outcome-edited by now).
+    old_instance, new_instance = f.instance(record, "start"), f.instance(record, "recreate")
     return {
         "the head moved": bool(old_head) and bool(new_head) and old_head != new_head,
         "old run is SUPERSEDED": old.get("state") == "SUPERSEDED",
         "new run is AWAITING_APPROVAL": new.get("state") == "AWAITING_APPROVAL",
-        "one proposal per run": len(f.proposals(snap, bot, old_id)) == 1 and len(f.proposals(snap, bot, new_id)) == 1,
-        **_nothing_pushed(snap, record.get("requests") or [], bot),
+        "one proposal per run": len(f.proposals(snap, bot, old_instance)) == 1
+        and len(f.proposals(snap, bot, new_instance)) == 1,
+        **_nothing_pushed(snap, record.get("requests") or [], bot, record),
     }
 
 
@@ -73,7 +75,7 @@ def _ignored(record: f.Record, bot: str, name: str) -> tuple[dict[str, Any], Che
         "the run read the comments after it": bool(reads),
         "run is still AWAITING_APPROVAL": f.run_state(snap)[0] == "AWAITING_APPROVAL",
         "held after the comment": bool(f.event(record, "hold").get("seconds")),
-        **_nothing_pushed(snap, record.get("requests") or [], bot),
+        **_nothing_pushed(snap, record.get("requests") or [], bot, record),
     }
 
 
@@ -95,11 +97,11 @@ def closed(record: f.Record, bot: str) -> Checks:
     """8: the owner closes the PR while the run waits; the run ends and edits its own proposal to say so."""
     snap = f.last(record)
     ts = float(f.event(record, "close").get("ts", 0))
-    ours = {int(c["id"]) for c in f.proposals(snap, bot, f.run_id(record)) if c.get("id") is not None}
+    ours = {int(c["id"]) for c in f.proposals(snap, bot, f.instance(record)) if c.get("id") is not None}
     edits = [r for r in f.comment_edits(record.get("requests") or [], ours) if float(r.get("ts", 0)) > ts]
     return {
         "the PR was closed at capture": (snap.get("pr") or {}).get("state") == "closed",
         "run is CANCELLED pr_closed": f.run_state(snap) == ("CANCELLED", "pr_closed"),
         "this run's proposal was edited after the close": bool(ts) and len(ours) == 1 and bool(edits),
-        **_nothing_pushed(snap, record.get("requests") or [], bot),
+        **_nothing_pushed(snap, record.get("requests") or [], bot, record),
     }

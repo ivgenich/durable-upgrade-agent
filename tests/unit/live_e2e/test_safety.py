@@ -63,17 +63,17 @@ def test_the_real_evidence_names_the_old_scratch_prs_and_none_of_the_lanes() -> 
 
 
 def test_find_pr_refuses_a_cited_pr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.live_e2e import hook_filter, waits
+    from scripts.live_e2e import hook_filter, lane_base
     from scripts.live_e2e.actions import Stop
 
-    monkeypatch.setattr(waits, "find_pr", lambda *a, **k: 3)
     monkeypatch.setattr(cited, "prs", lambda repo, root=cited.ROOT: {3})
     sc = select("7")[0]
     hooks = hook_filter.FilterServer(0, "http://127.0.0.1:9/", tmp_path / "h.jsonl")
     try:
         app = env.App("1", "slug", tmp_path / "k", tmp_path / "s", tmp_path / "u")
         svc = procs.Service(0, tmp_path / "r", tmp_path / "m", tmp_path / "l")
-        act = LiveActions(sc, LANES[sc.lane], app, svc, hooks, 0.01, tmp_path, "s")
+        base = lane_base.Base(LANES[sc.lane].repo, 3, "dependabot/pip/config/click-8.5.1", "a" * 40)
+        act = LiveActions(sc, LANES[sc.lane], app, svc, hooks, 0.01, tmp_path, "s", base=base)
         act._url = "postgresql://x/y"
         with pytest.raises(Stop, match="cited as evidence"):
             act.find_pr()
@@ -261,10 +261,11 @@ def test_leftover_notes_name_the_manual_fix() -> None:
     restore = leftovers.cleanup("04", "o/r", 3, {"conflict_commit": {"commit": "abc123def4567890"}})
     assert restore.startswith("NOT CLEANED: main of o/r")
     assert "revert --no-edit abc123def4567890" in restore
-    assert (
-        leftovers.cleanup("08", "o/r", 3, {})
-        == "NOT CLEANED: o/r#3 may still be closed — manual fix: gh pr reopen 3 -R o/r"
-    )
+    reopen = leftovers.cleanup("08", "o/r", 3, {})
+    assert reopen.startswith("NOT CLEANED: o/r#3 may still be closed — manual fix: gh pr reopen 3 -R o/r")
+    assert "@dependabot reopen" in reopen
+    assert "@dependabot unignore" in reopen  # Dependabot said on the close it would ignore this release
+    assert "recreate" not in reopen
     assert "DROP DATABASE" in leftovers.database("ddra_e2e_x")
     assert SECRET_URL not in leftovers.database("ddra_e2e_x")
 

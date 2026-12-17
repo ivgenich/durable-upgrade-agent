@@ -10,6 +10,7 @@ service, runs its cleanup, drops its database and is written as INTERRUPTED. A c
 import os
 import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from scripts.live_e2e import (
     env,
     facts,
     hook_filter,
+    lane_book,
     leftovers,
     notes12,
     plays,
@@ -30,7 +32,8 @@ from scripts.live_e2e import (
     record,
     verdicts,
 )
-from scripts.live_e2e.actions import Stop
+from scripts.live_e2e.actions import NotRun, Stop
+from scripts.live_e2e.hook_filter import Allow
 from scripts.live_e2e.lanes import LANES
 from scripts.live_e2e.live_actions import LiveActions
 from scripts.live_e2e.owner import Gh, second_token_file
@@ -39,6 +42,9 @@ from scripts.live_e2e.scrub import scrub
 from scripts.live_e2e.toolenv import tool_env
 
 INTERRUPTED = "INTERRUPTED"
+# After a scenario: the filter is closed, and the matrix waits this long before the next one, so a late webhook of
+# this scenario's close, reopen or cleanup (smee can lag) cannot reach the next scenario's service.
+QUIET_S = 30.0
 
 
 @contextmanager
@@ -95,6 +101,9 @@ def _github(sc: Scenario, act: LiveActions, paths: Paths) -> None:
         try:
             act.begin()
             plays.PLAYS[sc.id](act, sc)
+        except NotRun as e:  # the trigger never happened: not a result
+            act.record["not_run"] = scrub(str(e))
+            status(f"s{sc.id}: NOT RUN: {act.record['not_run']}")
         except Stop as e:
             act.record["stopped"] = scrub(str(e))
             status(f"s{sc.id}: stopped: {act.record['stopped']}")
@@ -105,7 +114,7 @@ def _github(sc: Scenario, act: LiveActions, paths: Paths) -> None:
             act.record["interrupted"] = type(e).__name__
             status(f"s{sc.id}: interrupted ({type(e).__name__}); cleaning up")
             raise
-        if "stopped" in act.record or "error" in act.record:
+        if {"stopped", "error", "not_run"} & act.record.keys():
             try:
                 act.capture("after the stop")
             except Exception as e:
@@ -121,6 +130,7 @@ def _stop_and_clean(sc: Scenario, act: LiveActions, paths: Paths) -> None:
     except Exception:
         notes.append(leftovers.process("scripts.live_e2e.service", act.svc.proc.pid if act.svc.proc else None))
         leftovers.say(notes[-1])
+    act.hooks.allow = Allow()  # nothing reaches a service until the next scenario's begin()
     if cleanup := plays.CLEANUPS.get(sc.id):
         try:
             cleanup(act)
@@ -166,6 +176,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
     hooks: hook_filter.FilterServer | None = None
     forwarder: subprocess.Popen[bytes] | None = None
     svc = procs.Service(port, paths.requests, paths.model, paths.cache / "logs")
+    book = lane_book.LaneBook()
     with signals_exit():
         try:
             if any(s.lane != "local" for s in selected):
@@ -175,6 +186,9 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                 smee = app.smee_path.read_text().strip()
                 target = f"http://127.0.0.1:{port + 1}/webhooks/github"
                 forwarder = procs.start_forwarder(smee, target, env.forwarder_env(), paths.cache / "forwarder.log")
+                book.read(lane_book.app_settings(app), {s.lane for s in selected if s.lane != "local"})
+                meta["lane_bases"] = {n: vars(b) for n, b in book.bases.items()}
+            ran_github = False
             for sc in selected:
                 if why := ledger.can_start(sc):
                     done.append({**_entry(sc), "skipped": True, "verdict": verdicts.skipped(why), "record": {}})
@@ -185,8 +199,13 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                     entry = _local(sc, paths)
                 elif sc.needs_second_account and second is None:
                     entry = {**_entry(sc), "skipped": True, "verdict": verdicts.skipped(second_why), "record": {}}
+                elif why_not := book.why_not(sc.lane):
+                    entry = {**_entry(sc), "record": {}, "verdict": verdicts.not_run(why_not)}
                 else:
                     assert hooks is not None
+                    if ran_github:  # a late webhook of the last scenario must not reach this one's service
+                        time.sleep(QUIET_S)
+                    ran_github = True
                     act = LiveActions(
                         sc,
                         LANES[sc.lane],
@@ -199,6 +218,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                         api_key=api_key,
                         on_host=on_host,
                         second=second,
+                        base=book.bases.get(sc.lane),
                     )
                     try:
                         _github(sc, act, paths)
@@ -206,6 +226,8 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                         done.append(_interrupted(sc, act.record, ledger))
                         meta["interrupted"] = sc.id
                         raise
+                    if act.record.get("lane_closed") or not act.lane_open():
+                        act.record.setdefault("not_cleaned", []).append(book.closed(sc.lane, sc.id))
                     entry = {**_entry(sc), "record": act.record, "verdict": verdicts.verdict(sc, act.record, app.bot)}
                 entry.setdefault("skipped", False)
                 color = ledger.add(sc, _spent(entry["record"]))
@@ -221,11 +243,11 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
                     status(f"red cap: {ledger.red_reason}; stopping the matrix")
                     break
         finally:
-            meta["not_cleaned"] = _shut_down(svc, forwarder, hooks)
+            meta["not_cleaned"] = _shut_down(svc, forwarder, hooks) + book.reset_all(Gh())
             meta.update(spent_usd=ledger.total, red=ledger.red_reason)
             out = record.write(record.document(meta, done, app.bot), paths.results, paths.cache, paths.stamp)
             status(f"evidence: {out}")
-    failed = [e["id"] for e in done if e["verdict"]["result"] == verdicts.FAIL]
+    failed = [e["id"] for e in done if e["verdict"]["result"] in (verdicts.FAIL, verdicts.NOT_RUN)]
     return 1 if failed or ledger.red_reason else 0
 
 

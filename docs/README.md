@@ -39,6 +39,7 @@ Each file was written before its run and is not edited after it. The results are
 - [PREDICTIONS-holdout.md](PREDICTIONS-holdout.md): the hold-out run
 - [PREDICTIONS-holdout-2.md](PREDICTIONS-holdout-2.md): the second hold-out run (a skeleton, filled in before that run)
 - [PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md): the live end-to-end matrix on real GitHub (12 scenarios)
+- [PREDICTIONS-e2e-matrix-2.md](PREDICTIONS-e2e-matrix-2.md): run 1's results and what changed for run 2
 
 ## Reviews and history
 

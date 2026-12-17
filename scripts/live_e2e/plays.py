@@ -1,8 +1,12 @@
 """Each GitHub scenario's steps, in order, written against actions.Actions (live or dry run).
 
-A play starts its service, resets the lane's PR with `@dependabot recreate` (the `synchronize` webhook starts the
-run on the scenario's fresh database), does the scenario's trigger, waits, and captures. Cleanup that must happen
-even after a Stop (main restored, the PR reopened) is in CLEANUPS; the driver runs it after the service stops.
+A play forces the lane branch back to its Dependabot-only base head (filter closed), starts its service, closes and
+reopens the lane's PR as the owner (the `reopened` webhook starts the run on the scenario's fresh database;
+event_router starts a run on reopened), does the scenario's trigger, waits, and captures (triggers.py). Only
+scenario 5 also needs a new Dependabot head: it asks with `@dependabot recreate`, and when Dependabot does not act
+within 30 minutes the scenario is NOT RUN (run 1, 17 Dec: Dependabot ignored the command on two of three repos).
+Cleanup that must happen even after a Stop (main restored, the PR reopened) is in CLEANUPS; the driver runs it
+after the service stops.
 """
 
 from collections.abc import Callable
@@ -25,9 +29,10 @@ def wrong_hash(line: str) -> str:
 
 
 def _start(a: Actions, sc: Scenario, model: str | None = None, phase: str = "1", failpoint: str = "") -> None:
+    a.reset_lane()  # before the service starts: the branch holds Dependabot's commits alone
     a.service(model or sc.model, f"{sc.id}:{phase}", failpoint)
     a.find_pr()
-    a.recreate("start")
+    a.retrigger("start")
     a.wait_run("start")
 
 

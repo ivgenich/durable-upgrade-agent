@@ -14,8 +14,8 @@ from typing import Any
 
 from ddra.core.config import Settings
 from scripts.live_bc.evidence import poll, status
-from scripts.live_e2e import cited, dbreads, env, lanes, leftovers, procs, snapshot, waits
-from scripts.live_e2e.actions import Stop
+from scripts.live_e2e import cited, dbreads, env, lane_base, lanes, leftovers, procs, snapshot, triggers, waits
+from scripts.live_e2e.actions import NotRun, Stop
 from scripts.live_e2e.hook_filter import Allow, FilterServer
 from scripts.live_e2e.owner import Gh
 from scripts.live_e2e.scenarios import Scenario
@@ -48,7 +48,10 @@ class LiveActions:
     _url: str = ""
     _pr: int = 0
     _run: str = ""
+    _instance: str = ""  # the run row's instance id: it tells this scenario's proposal from earlier ones (ours.py)
     _saved_main: str | None = None
+    base: lane_base.Base | None = None  # the lane's Dependabot-only head, read when the matrix started
+    base_why: str = ""  # why the lane has no base
 
     def __post_init__(self) -> None:
         self.record.update(events={}, snapshots=[])
@@ -58,10 +61,10 @@ class LiveActions:
     # --- databases and parts ---
 
     def begin(self) -> None:
+        """The filter stays closed: reset_lane opens it once the branch is at its base."""
         refused = lanes.repo_refusal(self.lane.repo)
         if refused:
-            raise Stop(refused)
-        self.hooks.allow = Allow(repo=self.lane.repo, branch_has=self.lane.branch_has, prs=set())
+            raise NotRun(refused)
         self._new_db("main")
 
     def _new_db(self, part: str) -> None:
@@ -91,7 +94,7 @@ class LiveActions:
         self._close_db()
         self.record.setdefault("parts", {})[name] = {"events": {}, "snapshots": [], "pr_number": self._pr}
         self._rec = self.record["parts"][name]
-        self._run = ""
+        self._run = self._instance = ""
         self._new_db(name)
 
     def finish(self, request_log: Path, model_log: Path) -> None:
@@ -109,7 +112,7 @@ class LiveActions:
     def cfg(self) -> Settings:
         return Settings(  # type: ignore[call-arg]  # pydantic-settings' init option
             _env_file=None,
-            database_url=self._url,
+            database_url=self._url or "postgresql://unused/none",  # GitHub reads only, between databases
             github_app_id=int(self.app.app_id),
             github_private_key_path=self.app.key_path,
             github_app_slug=self.app.slug,
@@ -163,36 +166,39 @@ class LiveActions:
 
     # --- the lane's PR and its run ---
 
+    def reset_lane(self) -> None:
+        triggers.reset_lane(self)
+
     def find_pr(self) -> int:
-        found = waits.find_pr(self.cfg, self.lane.repo, self.lane.title_has, timeout=7200)
-        if found is None:
-            raise Stop(f"no open Dependabot PR with {self.lane.title_has!r} on {self.lane.repo}")
-        refused = cited.refusal(self.lane.repo, found)
-        if refused:
-            raise Stop(refused)
+        """The lane's PR, from its base (read once when the matrix started); it must still be open."""
+        if self.base is None:
+            raise NotRun(self.base_why or "the lane has no base")
+        found = self.base.pr
+        if refused := cited.refusal(self.lane.repo, found):
+            raise NotRun(refused)
         self._pr = found
-        self.hooks.allow.prs.add(found)
         self.record.update(pr_number=found, pr=f"https://github.com/{self.lane.repo}/pull/{found}")
         self._rec["pr_number"] = found
+        if not waits.is_open(self.cfg, self.lane.repo, found):
+            self.record["lane_closed"] = True
+            raise NotRun(f"{self.lane.repo}#{found} is not open")
         return found
 
+    def lane_open(self) -> bool:
+        """After the scenario: is the lane's PR still open (a closed one ends the lane)."""
+        try:
+            return self.base is None or waits.is_open(self.cfg, self.lane.repo, self.base.pr)
+        except Exception:
+            return False
+
+    def retrigger(self, event: str) -> str:
+        return triggers.retrigger(self, event)
+
     def recreate(self, event: str) -> str:
-        old = waits.head(self.cfg, self.lane.repo, self._pr)
-        posted = self.owner.comment(self.lane.repo, self._pr, "@dependabot recreate")
-        new = waits.fresh_head(self.cfg, self.lane.repo, self._pr, old, timeout=1800)
-        self._event(event, old_head=old, head=new, comment_id=posted["comment_id"])
-        if new is None:
-            raise Stop("Dependabot did not recreate the PR within 30 minutes")
-        return new
+        return triggers.recreate(self, event)
 
     def wait_run(self, event: str) -> str:
-        sha = str(self._rec["events"][event]["head"])
-        run = waits.run_for_head(self._url, self.lane.repo, self._pr, sha, timeout=900)
-        if run is None:
-            raise Stop(f"no run started for {sha[:12]} within 15 minutes")
-        self._run = str(run["run_id"])
-        self._rec["events"][event]["run_id"] = self._run
-        return self._run
+        return triggers.wait_run(self, event)
 
     def wait_state(self, *wanted: str, timeout: float = 3600) -> str:
         state = waits.run_state(self._url, self._run, frozenset(wanted), timeout)
@@ -207,7 +213,7 @@ class LiveActions:
     # --- comments and PR state ---
 
     def _approve_line(self) -> str:
-        line = waits.approve_line(self.cfg, self.lane.repo, self._pr, self.app.bot, self._run, timeout=1800)
+        line = waits.approve_line(self.cfg, self.lane.repo, self._pr, self.app.bot, self._instance, timeout=1800)
         if line is None:
             raise Stop("no proposal from the App for this run")
         return line
@@ -245,7 +251,7 @@ class LiveActions:
 
     def wait_outcome_edit(self, event: str) -> None:
         """Wait until the request log shows the PATCH of this run's own proposal comment, after `event`."""
-        cid = waits.proposal_id(self.cfg, self.lane.repo, self._pr, self.app.bot, self._run, timeout=300)
+        cid = waits.proposal_id(self.cfg, self.lane.repo, self._pr, self.app.bot, self._instance, timeout=300)
         if cid is None:
             raise Stop("no single proposal comment from this run")
         after = float(self._rec["events"][event]["ts"])

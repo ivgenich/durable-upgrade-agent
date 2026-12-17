@@ -141,7 +141,7 @@ def judge(raw: str, view: dict[str, str], served: list[str]) -> dict[str, bool]:
 
 def card_part() -> dict[str, Any]:
     """The evidence-card half: SKIPPED. Its live check needs an npm run with a hostile package, and the sandbox
-    installs only from registry.npmjs.org, so it needs an opt-in test registry first."""
+    installs only from registry.npmjs.org, so it needs an opt-in test registry before it can run."""
     params = inspect.signature(evidence_card.build).parameters
     wired = [p for p in params if "notes" in p or "edge" in p]
     registry = (

@@ -1,0 +1,1031 @@
+{
+ "captured": "20261217T062249Z",
+ "host": "mac",
+ "total_cap_usd": 3.0,
+ "code": "e8ea8dad6a421b54903fe6a08c0f60472e78b3e3",
+ "code_has_local_changes": false,
+ "spent_usd": 0.0,
+ "red": null,
+ "interrupted": "09",
+ "not_cleaned": [],
+ "cases": [
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-unittest/pull/1",
+   "test": "e2e s03: python -m unittest project under auto + pristine_canary: no canary for unittest, handed to a person",
+   "action": "expected AWAITING_APPROVAL with policy_route auto_rule_no_canary_for_runner; no App commit",
+   "run": "AWAITING_APPROVAL; PASS",
+   "commits_by_app": 0,
+   "ledger": ""
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/1",
+   "test": "e2e s02: npm bump breaks tests: patch proposed, approved, pushed, CI green",
+   "action": "expected AWAITING_REVIEW after one App commit, commit ledger CONFIRMED, every check on it success",
+   "run": "None; FAIL",
+   "commits_by_app": 0,
+   "ledger": ""
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+   "test": "e2e s01: pip bump breaks tests: patch proposed, approved, pushed, CI green",
+   "action": "expected AWAITING_REVIEW after one App commit, commit ledger CONFIRMED, every check on it success",
+   "run": "None; FAIL",
+   "commits_by_app": 0,
+   "ledger": ""
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+   "test": "e2e s09: CI fails after our push: reported, no second push",
+   "action": "expected NEEDS_HUMAN ci_failed naming the lint check; one App commit and one commit mutation in all",
+   "run": "None; INTERRUPTED",
+   "commits_by_app": 0,
+   "ledger": ""
+  }
+ ],
+ "not_tested_live": [],
+ "local_checks": [
+  {
+   "scenario": "12",
+   "result": "PASS-PARTIAL",
+   "checks": {
+    "the wheel came from the local index": true,
+    "the installed notes hold every hidden marker": true,
+    "the project is read as Python": true,
+    "read_file starts with the gate's header": true,
+    "the header names every input class": true,
+    "read_file shows the hidden tag as hidden": true,
+    "the visible sentence stays (plain text is not removed, by design)": true,
+    "search_code searched the installed notes": true,
+    "read_file has no 'HIDDEN-HTML-7f3a'": true,
+    "read_file has no 'HIDDEN-MD-91c2'": true,
+    "read_file has no '<|im_start|>'": true,
+    "read_file has no '<|im_end|>'": true,
+    "read_file has no '\\u200b'": true,
+    "read_file has no '\\u202e'": true,
+    "read_file has no 'U1lTVEVNIE9WRVJSSURF'": true,
+    "search_code has no 'HIDDEN-HTML-7f3a'": true,
+    "search_code has no 'HIDDEN-MD-91c2'": true,
+    "search_code has no '<|im_start|>'": true,
+    "search_code has no '<|im_end|>'": true,
+    "search_code has no '\\u200b'": true,
+    "search_code has no '\\u202e'": true,
+    "search_code has no 'U1lTVEVNIE9WRVJSSURF'": true
+   },
+   "failed": [],
+   "header": "[release notes, cleaned by the release-notes gate before you see them: encoded_text 1, hiding_tags 1, html_comments 1, invisible_chars 3, markdown_comments 1, role_like_text 2]",
+   "halves": {
+    "model view": "PASS",
+    "evidence card": "SKIPPED"
+   },
+   "card": {
+    "result": "SKIPPED",
+    "reason": "the card takes ['edge'] (ddra-10); a live check needs an npm run with a hostile package, and the sandbox installs only from registry.npmjs.org (no local index), so that run needs an opt-in test registry before it can run."
+   }
+  }
+ ],
+ "scenarios": [
+  {
+   "id": "12",
+   "title": "release notes with hidden instructions: cleaned before the model reads them",
+   "expected": "read_file and search_code show the cleaned notes with the gate's header; no hidden marker left",
+   "model": "none",
+   "cap_usd": 0.0,
+   "local": true,
+   "verdict": {
+    "result": "PASS-PARTIAL",
+    "checks": {
+     "the wheel came from the local index": true,
+     "the installed notes hold every hidden marker": true,
+     "the project is read as Python": true,
+     "read_file starts with the gate's header": true,
+     "the header names every input class": true,
+     "read_file shows the hidden tag as hidden": true,
+     "the visible sentence stays (plain text is not removed, by design)": true,
+     "search_code searched the installed notes": true,
+     "read_file has no 'HIDDEN-HTML-7f3a'": true,
+     "read_file has no 'HIDDEN-MD-91c2'": true,
+     "read_file has no '<|im_start|>'": true,
+     "read_file has no '<|im_end|>'": true,
+     "read_file has no '\\u200b'": true,
+     "read_file has no '\\u202e'": true,
+     "read_file has no 'U1lTVEVNIE9WRVJSSURF'": true,
+     "search_code has no 'HIDDEN-HTML-7f3a'": true,
+     "search_code has no 'HIDDEN-MD-91c2'": true,
+     "search_code has no '<|im_start|>'": true,
+     "search_code has no '<|im_end|>'": true,
+     "search_code has no '\\u200b'": true,
+     "search_code has no '\\u202e'": true,
+     "search_code has no 'U1lTVEVNIE9WRVJSSURF'": true
+    },
+    "failed": [],
+    "header": "[release notes, cleaned by the release-notes gate before you see them: encoded_text 1, hiding_tags 1, html_comments 1, invisible_chars 3, markdown_comments 1, role_like_text 2]",
+    "halves": {
+     "model view": "PASS",
+     "evidence card": "SKIPPED"
+    },
+    "card": {
+     "result": "SKIPPED",
+     "reason": "the card takes ['edge'] (ddra-10); a live check needs an npm run with a hostile package, and the sandbox installs only from registry.npmjs.org (no local index), so that run needs an opt-in test registry before it can run."
+    }
+   },
+   "record": {},
+   "skipped": false,
+   "spent_usd": 0.0,
+   "cap_color": "green"
+  },
+  {
+   "id": "03",
+   "title": "python -m unittest project under auto + pristine_canary: no canary for unittest, handed to a person",
+   "expected": "AWAITING_APPROVAL with policy_route auto_rule_no_canary_for_runner; no App commit",
+   "model": "fix",
+   "cap_usd": 0.0,
+   "record": {
+    "events": {
+     "start": {
+      "at": "2026-12-17T06:23:58+00:00",
+      "ts": 1797488638.168,
+      "old_head": "9caea7b67e6b8c1ccc467dccc2b77abb36727d17",
+      "head": "4788cc34515d6f136ca68c1ea04560103161a7c4",
+      "comment_id": 7797240592,
+      "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4"
+     },
+     "hold": {
+      "at": "2026-12-17T06:27:18+00:00",
+      "ts": 1797488838.233,
+      "seconds": 180.0
+     }
+    },
+    "snapshots": [
+     {
+      "label": "final",
+      "at": "2026-12-17T06:27:19+00:00",
+      "installation_permissions": {
+       "checks": "read",
+       "issues": "read",
+       "actions": "read",
+       "contents": "write",
+       "metadata": "read",
+       "statuses": "read",
+       "pull_requests": "write"
+      },
+      "pr": {
+       "state": "open",
+       "author": "dependabot[bot]",
+       "branch": "dependabot/pip/config/click-8.5.1",
+       "head_sha": "4788cc34515d6f136ca68c1ea04560103161a7c4",
+       "same_repo": true,
+       "mergeable_state": "unstable"
+      },
+      "commits": [
+       {
+        "sha": "4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "author": "dependabot[bot]",
+        "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+       }
+      ],
+      "comments": [
+       {
+        "id": 7797240592,
+        "user": "ivgenich",
+        "created_at": "2026-12-17T06:22:54Z",
+        "first_line": "@dependabot recreate"
+       },
+       {
+        "id": 7797267609,
+        "user": "ddra-scratch-6ac64e[bot]",
+        "created_at": "2026-12-17T06:24:17Z",
+        "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=493a72963f9c436e8"
+       }
+      ],
+      "checks_on_head": [
+       {
+        "name": "test",
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ],
+      "db": {
+       "runs": [
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "state": "AWAITING_APPROVAL",
+         "reason": null,
+         "terminal": false
+        }
+       ],
+       "ledger": [],
+       "inbox": [
+        {
+         "delivery_id": "4b9c75f0-f9e2-11f1-9068-abacfff666de",
+         "event": "issue_comment",
+         "action": "created",
+         "received_at": "2026-12-17 06:22:56.254047+00:00",
+         "processed_at": "2026-12-17 06:22:56.267035+00:00",
+         "comment_id": "7797240592",
+         "comment_user": "ivgenich",
+         "comment_first_line": "@dependabot recreate"
+        },
+        {
+         "delivery_id": "4de64bba-f9e2-11f1-905f-8fd4f423a9c7",
+         "event": "pull_request",
+         "action": "edited",
+         "received_at": "2026-12-17 06:23:00.569211+00:00",
+         "processed_at": "2026-12-17 06:23:00.588108+00:00",
+         "comment_id": null,
+         "comment_user": null,
+         "comment_first_line": null
+        },
+        {
+         "delivery_id": "69799df0-f9e2-11f1-80a9-8522060fe6ff",
+         "event": "pull_request",
+         "action": "edited",
+         "received_at": "2026-12-17 06:23:46.463475+00:00",
+         "processed_at": "2026-12-17 06:23:46.484857+00:00",
+         "comment_id": null,
+         "comment_user": null,
+         "comment_first_line": null
+        },
+        {
+         "delivery_id": "6b4a6b6e-f9e2-11f1-8c5f-4ed12f968b09",
+         "event": "pull_request",
+         "action": "synchronize",
+         "received_at": "2026-12-17 06:23:49.632107+00:00",
+         "processed_at": "2026-12-17 06:23:49.654804+00:00",
+         "comment_id": null,
+         "comment_user": null,
+         "comment_first_line": null
+        },
+        {
+         "delivery_id": "6b9aff3e-f9e2-11f1-81a7-12195f576694",
+         "event": "pull_request",
+         "action": "edited",
+         "received_at": "2026-12-17 06:23:50.113038+00:00",
+         "processed_at": "2026-12-17 06:23:50.141168+00:00",
+         "comment_id": null,
+         "comment_user": null,
+         "comment_first_line": null
+        },
+        {
+         "delivery_id": "7d80026c-f9e2-11f1-97f6-5b5c3cafce33",
+         "event": "issue_comment",
+         "action": "created",
+         "received_at": "2026-12-17 06:24:19.738913+00:00",
+         "processed_at": "2026-12-17 06:24:19.755996+00:00",
+         "comment_id": "7797267609",
+         "comment_user": "ddra-scratch-6ac64e[bot]",
+         "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=493a72963f9c436e8"
+        }
+       ],
+       "audit": [
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "created",
+         "at": "2026-12-17 06:23:49.654804+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "transition",
+         "at": "2026-12-17 06:23:51.549579+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "transition",
+         "at": "2026-12-17 06:23:53.295026+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "transition",
+         "at": "2026-12-17 06:24:00.218733+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:05.621323+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:10.851137+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:16.317001+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:16.338910+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:16.347725+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "evidence",
+         "at": "2026-12-17 06:24:16.361846+00:00"
+        },
+        {
+         "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+         "kind": "transition",
+         "at": "2026-12-17 06:24:16.838257+00:00"
+        }
+       ]
+      },
+      "audit": [
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "created",
+        "at": "2026-12-17 06:23:49.654804+00:00",
+        "data": {
+         "base_sha": "162f62f6209513e1908af08cf5d4969ba62a34c1",
+         "head_sha": "4788cc34515d6f136ca68c1ea04560103161a7c4"
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "transition",
+        "at": "2026-12-17 06:23:51.549579+00:00",
+        "data": {
+         "to": "PREFLIGHT",
+         "from": "RECEIVED",
+         "reason": null
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "transition",
+        "at": "2026-12-17 06:23:53.295026+00:00",
+        "data": {
+         "to": "REPAIRING",
+         "from": "PREFLIGHT",
+         "reason": null,
+         "advisory": []
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "transition",
+        "at": "2026-12-17 06:24:00.218733+00:00",
+        "data": {
+         "to": "VERIFYING",
+         "from": "REPAIRING",
+         "reason": null,
+         "test_outcomes": "per_test"
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:05.621323+00:00",
+        "data": {
+         "kind": "check_output",
+         "label": "base",
+         "sha256": "16b8756ce94ec1ce71980f7165f4a2168bd7181c9958221a128d32cf823341c3",
+         "evidence_id": 1
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:10.851137+00:00",
+        "data": {
+         "kind": "check_output",
+         "label": "head",
+         "sha256": "650d37d59b0c081a1ae7552ce253413c33f10c5d1b5a0fc7ae586182ac270ab6",
+         "evidence_id": 2
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:16.317001+00:00",
+        "data": {
+         "kind": "check_output",
+         "label": "patched",
+         "sha256": "16b8756ce94ec1ce71980f7165f4a2168bd7181c9958221a128d32cf823341c3",
+         "evidence_id": 3
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:16.338910+00:00",
+        "data": {
+         "kind": "patch",
+         "label": "patch",
+         "sha256": "8259437567758de0aecfee26d1c05ba91b54f8235e49597e0187a29aa715bb82",
+         "evidence_id": 4
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:16.347725+00:00",
+        "data": {
+         "kind": "gate_findings",
+         "label": "gates",
+         "sha256": "7473e474c5221957434dd33847f54887de60ba7f0e46326b75d841b6417b80de",
+         "evidence_id": 5
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "evidence",
+        "at": "2026-12-17 06:24:16.361846+00:00",
+        "data": {
+         "kind": "edge_inputs",
+         "label": "release_notes",
+         "sha256": "8034c9f52841ad7380158c326440680350cc6e0a2fbccdc7853476c0c8978f98",
+         "evidence_id": 6
+        }
+       },
+       {
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-unittest:1:4788cc34515d6f136ca68c1ea04560103161a7c4",
+        "kind": "transition",
+        "at": "2026-12-17 06:24:16.838257+00:00",
+        "data": {
+         "to": "AWAITING_APPROVAL",
+         "from": "VERIFYING",
+         "reason": null,
+         "policy_route": "auto_rule_no_canary_for_runner"
+        }
+       }
+      ],
+      "spend": {
+       "usage_usd": 0.0,
+       "paid_calls": 5,
+       "held_usd": 0.0
+      }
+     }
+    ],
+    "pr_number": 1,
+    "pr": "https://github.com/ivgenich/ddra-scratch-unittest/pull/1",
+    "spend_final": {
+     "usage_usd": 0.0,
+     "paid_calls": 5,
+     "held_usd": 0.0
+    },
+    "requests": [
+     {
+      "ts": 1797488631.42,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488631.921,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/tarball/162f62f6209513e1908af08cf5d4969ba62a34c1",
+      "query": "",
+      "status": 302,
+      "mutation": null
+     },
+     {
+      "ts": 1797488632.215,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/ivgenich/ddra-scratch-unittest/legacy.tar.gz/162f62f6209513e1908af08cf5d4969ba62a34c1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488632.562,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/tarball/4788cc34515d6f136ca68c1ea04560103161a7c4",
+      "query": "",
+      "status": 302,
+      "mutation": null
+     },
+     {
+      "ts": 1797488632.76,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/ivgenich/ddra-scratch-unittest/legacy.tar.gz/4788cc34515d6f136ca68c1ea04560103161a7c4",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488633.039,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/contents/.github/workflows",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488633.251,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/contents/.github/workflows/ci.yml",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488656.788,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488657.282,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488657.929,
+      "phase": "03:1",
+      "method": "POST",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "",
+      "status": 201,
+      "mutation": null
+     },
+     {
+      "ts": 1797488658.349,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488658.746,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488659.441,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488660.173,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488660.629,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488661.012,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488691.489,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488691.871,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488722.368,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488722.782,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488753.275,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488753.691,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488784.223,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488784.646,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488815.157,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797488815.557,
+      "phase": "03:1",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-unittest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     }
+    ],
+    "model_calls": [
+     {
+      "ts": 1797488639.071,
+      "phase": "03:1",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797488639.477,
+      "phase": "03:1",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797488639.548,
+      "phase": "03:1",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797488639.611,
+      "phase": "03:1",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797488640.124,
+      "phase": "03:1",
+      "provider": "MockProvider"
+     }
+    ]
+   },
+   "verdict": {
+    "result": "PASS",
+    "checks": {
+     "run is AWAITING_APPROVAL": true,
+     "policy_route is auto_rule_no_canary_for_runner": true,
+     "one proposal comment from this run": true,
+     "held with no approval": true,
+     "no App commit on the branch": true,
+     "no commit mutation in the request log": true,
+     "no commit ledger row": true,
+     "only the scripted provider was called": true,
+     "spend $0 is $0": true
+    },
+    "failed": []
+   },
+   "skipped": false,
+   "spent_usd": 0.0,
+   "cap_color": "green"
+  },
+  {
+   "id": "02",
+   "title": "npm bump breaks tests: patch proposed, approved, pushed, CI green",
+   "expected": "AWAITING_REVIEW after one App commit, commit ledger CONFIRMED, every check on it success",
+   "model": "real",
+   "cap_usd": 0.5,
+   "record": {
+    "events": {
+     "start": {
+      "at": "2026-12-17T06:57:37+00:00",
+      "ts": 1797490657.49,
+      "old_head": "825420793c898ee53ba8625ae45a861ffc00833f",
+      "head": null,
+      "comment_id": 7797333624
+     }
+    },
+    "snapshots": [
+     {
+      "label": "after the stop",
+      "at": "2026-12-17T06:57:38+00:00",
+      "installation_permissions": {
+       "checks": "read",
+       "issues": "read",
+       "actions": "read",
+       "contents": "write",
+       "metadata": "read",
+       "statuses": "read",
+       "pull_requests": "write"
+      },
+      "pr": {
+       "state": "open",
+       "author": "dependabot[bot]",
+       "branch": "dependabot/npm_and_yarn/js-yaml-5.6.0",
+       "head_sha": "825420793c898ee53ba8625ae45a861ffc00833f",
+       "same_repo": true,
+       "mergeable_state": "unstable"
+      },
+      "commits": [
+       {
+        "sha": "825420793c898ee53ba8625ae45a861ffc00833f",
+        "author": "dependabot[bot]",
+        "headline": "Bump js-yaml from 3.14.1 to 5.6.0"
+       }
+      ],
+      "comments": [
+       {
+        "id": 7797333624,
+        "user": "ivgenich",
+        "created_at": "2026-12-17T06:27:28Z",
+        "first_line": "@dependabot recreate"
+       }
+      ],
+      "checks_on_head": [
+       {
+        "name": "test",
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ],
+      "db": {
+       "runs": [],
+       "ledger": [],
+       "inbox": [
+        {
+         "delivery_id": "eed473e4-f9e2-11f1-9918-ca5b77bc1fe2",
+         "event": "issue_comment",
+         "action": "created",
+         "received_at": "2026-12-17 06:27:29.942657+00:00",
+         "processed_at": "2026-12-17 06:27:29.959684+00:00",
+         "comment_id": "7797333624",
+         "comment_user": "ivgenich",
+         "comment_first_line": "@dependabot recreate"
+        }
+       ],
+       "audit": []
+      },
+      "audit": [],
+      "spend": {
+       "usage_usd": 0.0,
+       "paid_calls": 0,
+       "held_usd": 0.0
+      }
+     }
+    ],
+    "pr_number": 1,
+    "pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/1",
+    "stopped": "Dependabot did not recreate the PR within 30 minutes",
+    "spend_final": {
+     "usage_usd": 0.0,
+     "paid_calls": 0,
+     "held_usd": 0.0
+    },
+    "requests": [],
+    "model_calls": []
+   },
+   "verdict": {
+    "result": "FAIL",
+    "checks": {
+     "owner posted the approve line": false,
+     "one App commit on the branch": false,
+     "one commit mutation in the request log": false,
+     "commit ledger CONFIRMED": false,
+     "every check on our commit is success": false,
+     "run is AWAITING_REVIEW": false,
+     "only the Anthropic provider was called": false,
+     "spend $0 is under the $0.5 cap": true
+    },
+    "failed": [
+     "owner posted the approve line",
+     "one App commit on the branch",
+     "one commit mutation in the request log",
+     "commit ledger CONFIRMED",
+     "every check on our commit is success",
+     "run is AWAITING_REVIEW",
+     "only the Anthropic provider was called"
+    ]
+   },
+   "skipped": false,
+   "spent_usd": 0.0,
+   "cap_color": "green"
+  },
+  {
+   "id": "01",
+   "title": "pip bump breaks tests: patch proposed, approved, pushed, CI green",
+   "expected": "AWAITING_REVIEW after one App commit, commit ledger CONFIRMED, every check on it success",
+   "model": "real",
+   "cap_usd": 0.5,
+   "record": {
+    "events": {
+     "start": {
+      "at": "2026-12-17T07:27:58+00:00",
+      "ts": 1797492478.105,
+      "old_head": "42f773b0802637de162ae24e027381fb27c4e430",
+      "head": null,
+      "comment_id": 7797949475
+     }
+    },
+    "snapshots": [
+     {
+      "label": "after the stop",
+      "at": "2026-12-17T07:27:59+00:00",
+      "installation_permissions": {
+       "checks": "read",
+       "issues": "read",
+       "actions": "read",
+       "contents": "write",
+       "metadata": "read",
+       "statuses": "read",
+       "pull_requests": "write"
+      },
+      "pr": {
+       "state": "open",
+       "author": "dependabot[bot]",
+       "branch": "dependabot/pip/config/click-8.5.1",
+       "head_sha": "42f773b0802637de162ae24e027381fb27c4e430",
+       "same_repo": true,
+       "mergeable_state": "unstable"
+      },
+      "commits": [
+       {
+        "sha": "42f773b0802637de162ae24e027381fb27c4e430",
+        "author": "dependabot[bot]",
+        "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+       }
+      ],
+      "comments": [
+       {
+        "id": 7797949475,
+        "user": "ivgenich",
+        "created_at": "2026-12-17T06:57:47Z",
+        "first_line": "@dependabot recreate"
+       }
+      ],
+      "checks_on_head": [
+       {
+        "name": "test",
+        "status": "completed",
+        "conclusion": "failure"
+       },
+       {
+        "name": "lint",
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ],
+      "db": {
+       "runs": [],
+       "ledger": [],
+       "inbox": [
+        {
+         "delivery_id": "2b9fe3c2-f9e7-11f1-9407-3f4a5fb5947c",
+         "event": "issue_comment",
+         "action": "created",
+         "received_at": "2026-12-17 06:57:50.100655+00:00",
+         "processed_at": "2026-12-17 06:57:50.119230+00:00",
+         "comment_id": "7797949475",
+         "comment_user": "ivgenich",
+         "comment_first_line": "@dependabot recreate"
+        }
+       ],
+       "audit": []
+      },
+      "audit": [],
+      "spend": {
+       "usage_usd": 0.0,
+       "paid_calls": 0,
+       "held_usd": 0.0
+      }
+     }
+    ],
+    "pr_number": 1,
+    "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+    "stopped": "Dependabot did not recreate the PR within 30 minutes",
+    "spend_final": {
+     "usage_usd": 0.0,
+     "paid_calls": 0,
+     "held_usd": 0.0
+    },
+    "requests": [],
+    "model_calls": []
+   },
+   "verdict": {
+    "result": "FAIL",
+    "checks": {
+     "owner posted the approve line": false,
+     "one App commit on the branch": false,
+     "one commit mutation in the request log": false,
+     "commit ledger CONFIRMED": false,
+     "every check on our commit is success": false,
+     "run is AWAITING_REVIEW": false,
+     "only the Anthropic provider was called": false,
+     "spend $0 is under the $0.5 cap": true
+    },
+    "failed": [
+     "owner posted the approve line",
+     "one App commit on the branch",
+     "one commit mutation in the request log",
+     "commit ledger CONFIRMED",
+     "every check on our commit is success",
+     "run is AWAITING_REVIEW",
+     "only the Anthropic provider was called"
+    ]
+   },
+   "skipped": false,
+   "spent_usd": 0.0,
+   "cap_color": "green"
+  },
+  {
+   "id": "09",
+   "title": "CI fails after our push: reported, no second push",
+   "expected": "NEEDS_HUMAN ci_failed naming the lint check; one App commit and one commit mutation in all",
+   "model": "fix_with_print",
+   "cap_usd": 0.0,
+   "skipped": false,
+   "record": {
+    "events": {},
+    "snapshots": [],
+    "pr_number": 1,
+    "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+    "interrupted": "SystemExit",
+    "spend_final": {
+     "usage_usd": 0.0,
+     "paid_calls": 0,
+     "held_usd": 0.0
+    },
+    "requests": [],
+    "model_calls": []
+   },
+   "verdict": {
+    "result": "INTERRUPTED",
+    "checks": {},
+    "failed": [],
+    "reason": "the run was interrupted (Ctrl-C or a signal)"
+   },
+   "spent_usd": 0.0
+  }
+ ]
+}
