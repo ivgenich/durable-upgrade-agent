@@ -42,11 +42,14 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
 
 
 def _discover(args: argparse.Namespace) -> int:
-    known = {f"{c.repo}#{c.pr}" for c in ledger.cases(ledger.read(args.ledger))}
+    registered = ledger.cases(ledger.read(args.ledger))
+    known = {f"{c.repo}#{c.pr}" for c in registered}
+    known_repos = {c.repo for c in registered}  # one case per repository, across passes
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     gh = Gh(work_dir("shadow", "http", stamp))  # a fresh cache per pass: open PRs change
     found, stats = discover.discover(gh, hours=args.hours, slice_hours=args.slice_hours,
-                                     max_screen=args.max_screen, known=known)  # fmt: skip
+                                     max_screen=args.max_screen, known=known,
+                                     known_repos=known_repos)  # fmt: skip
     summary = stats.as_dict(args.max_screen, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
     print(f"seen {stats.seen}, screened {stats.screened}, registered {stats.registered}; {gh.calls} GitHub requests")
     for reason, n in stats.reasons.most_common(12):

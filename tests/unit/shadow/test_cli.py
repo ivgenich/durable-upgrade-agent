@@ -66,3 +66,24 @@ def test_paid_repair_refuses_a_model_with_no_price(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(runtime, "configure", lambda _env: "runc")
     with pytest.raises(SystemExit, match="has no price"):
         cli.main(["shadow", "repair", "--ledger", str(tmp_path / "l.jsonl"), "--agent", "claude-unpriced-0"])
+
+
+def test_discover_skips_every_repository_already_in_the_ledger(monkeypatch: pytest.MonkeyPatch,
+                                                               tmp_path: Path) -> None:  # fmt: skip
+    """A later pass gets the ledger's repositories, so a second PR of the same repository is never registered."""
+    from ddra.shadow import discover
+    from tests.unit.shadow.test_repair import case
+
+    path = tmp_path / "l.jsonl"
+    ledger.append(path, [case(37)])
+    seen: dict[str, object] = {}
+
+    def fake(_gh: object, **kwargs: object) -> tuple[list[object], discover.PassStats]:
+        seen.update(kwargs)
+        return [], discover.PassStats()
+
+    monkeypatch.setattr(discover, "discover", fake)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["shadow", "discover", "--ledger", str(path), "--dry-run"]) == 0
+    assert seen["known"] == {"o/r#37"}
+    assert seen["known_repos"] == {"o/r"}
