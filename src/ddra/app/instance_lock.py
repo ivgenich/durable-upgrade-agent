@@ -58,7 +58,7 @@ _KEY = (
 )
 HELD_SQL = f"SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = %s AND {_KEY})"  # noqa: S608 - fixed SQL
 HOLDER_SQL = (
-    "SELECT l.pid, a.application_name, EXTRACT(EPOCH FROM now() - a.state_change)"  # noqa: S608 - fixed SQL
+    "SELECT l.pid, a.application_name, a.state, EXTRACT(EPOCH FROM now() - a.state_change)"  # noqa: S608 - fixed SQL
     f" FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid WHERE {_KEY} LIMIT 1"
 )
 
@@ -67,15 +67,33 @@ class InstanceLockHeldError(RuntimeError):
     """Another process holds the instance lock on this database."""
 
 
+_refused = threading.Event()
+
+
+def refused() -> bool:
+    """Did this process refuse to start because the lock was held? (serve.py: a fast failure, however long it
+    waited.)"""
+    return _refused.is_set()
+
+
+def clear_refused() -> None:
+    _refused.clear()
+
+
 @dataclass(frozen=True)
 class Holder:
     pid: int
     application_name: str | None
-    idle_s: float | None  # None: not visible to this role
+    idle_s: float | None  # seconds since its last state change; None: not visible to this role
+    state: str | None = None  # pg_stat_activity.state: idle, active, ...
 
     def describe(self) -> str:
-        idle = "" if self.idle_s is None else f", idle {self.idle_s:.0f} s"
-        return f"backend pid {self.pid}, application {self.application_name or 'unknown'}{idle}"
+        change = (
+            ""
+            if self.idle_s is None
+            else f", state {self.state or 'unknown'}, last state change {self.idle_s:.0f} s ago"
+        )
+        return f"backend pid {self.pid}, application {self.application_name or 'unknown'}{change}"
 
 
 def looks_stale(
@@ -146,15 +164,20 @@ def _holder(conn: psycopg.Connection[Any]) -> Holder | None:
     row = conn.execute(HOLDER_SQL, (LOCK_NAME,)).fetchone()
     if row is None or row[0] is None:
         return None
-    idle = None if row[2] is None else float(str(row[2]))
-    return Holder(int(str(row[0])), None if row[1] is None else str(row[1]), idle)
+    since = None if row[3] is None else float(str(row[3]))
+    return Holder(
+        int(str(row[0])),
+        None if row[1] is None else str(row[1]),
+        since,
+        None if row[2] is None else str(row[2]),
+    )
 
 
 def _beat_age(conn: psycopg.Connection[Any]) -> float | None:
     try:
         beat = heartbeat.last(conn)
-    except psycopg.errors.UndefinedTable:  # a fresh database: the schema is applied after the lock
-        return None
+    except psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege:
+        return None  # a fresh database (the schema comes after the lock), or a role that cannot read it
     return None if beat is None else beat.age_s
 
 
@@ -194,6 +217,7 @@ def acquire(
             stale = looks_stale(holder, _beat_age(conn), stale_activity_s=stale_activity_s, stale_beat_s=stale_beat_s)
             waited = now() - start
             if not stale or waited >= wait_s:
+                _refused.set()
                 raise InstanceLockHeldError(_refusal(holder, waited))
             log.warning(
                 "instance lock held by a holder that looks stale (%s); waiting for Postgres to drop it, %.0f of %.0f s",

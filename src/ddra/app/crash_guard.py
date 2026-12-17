@@ -45,13 +45,16 @@ def _recent(record: Path, now: float) -> list[float]:
     return [float(t) for t in stamps if isinstance(t, (int, float)) and now - float(t) < WINDOW_S]
 
 
-def after_exit(record: Path, started: float, failed: bool, *, now: Callable[[], float] = time.time) -> int:
-    """The exit code for launchd after the service stopped."""
+def after_exit(
+    record: Path, started: float, failed: bool, *, refused: bool = False, now: Callable[[], float] = time.time
+) -> int:
+    """The exit code for launchd after the service stopped. `refused`: start-up was refused because another
+    instance holds the lock (app/instance_lock.py); that counts as a fast failure however long it waited."""
     t = now()
     if not failed:
         record.unlink(missing_ok=True)
         return 0
-    if t - started > FAST_S:  # it ran for a while: a crash, not a loop
+    if t - started > FAST_S and not refused:  # it ran for a while: a crash, not a loop
         record.unlink(missing_ok=True)
         return FAILED
     fast = [*_recent(record, t), t]

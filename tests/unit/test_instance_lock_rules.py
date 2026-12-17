@@ -30,8 +30,8 @@ def test_a_holder_looks_stale_by_its_idle_time_else_by_the_heartbeat(
 
 
 def test_the_refusal_names_the_holder_and_the_wait() -> None:
-    text = instance_lock._refusal(Holder(4242, "ddra-serve-lock", 3.0), 0.01)
-    assert "backend pid 4242, application ddra-serve-lock, idle 3 s" in text
+    text = instance_lock._refusal(Holder(4242, "ddra-serve-lock", 3.0, "active"), 0.01)
+    assert "backend pid 4242, application ddra-serve-lock, state active, last state change 3 s ago" in text
     assert "waited" not in text
     assert "waited 300 s" in instance_lock._refusal(None, 300.0)
     assert "holder unknown" in instance_lock._refusal(None, 0.0)
@@ -78,3 +78,12 @@ def test_a_configuration_error_is_not_waited_out(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(instance_lock, "wait_for_postgres", lambda url: pytest.fail("waited"))
     with pytest.raises(psycopg.OperationalError):
         instance_lock.acquire_when_reachable("postgresql://x")
+
+
+@pytest.mark.parametrize("error", [psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege])
+def test_an_unreadable_heartbeat_gives_no_age_not_an_error(error: type[Exception]) -> None:
+    class _Conn:
+        def execute(self, *_a: Any) -> Any:
+            raise error("no")
+
+    assert instance_lock._beat_age(_Conn()) is None  # type: ignore[arg-type]

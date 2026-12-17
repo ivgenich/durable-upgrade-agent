@@ -20,6 +20,7 @@ from ddra.core.config import Settings
 from ddra.storage import inbox, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
+from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
@@ -198,3 +199,11 @@ def test_metrics_while_the_only_refresh_is_running_is_503_not_a_wait(
     finish.set()
     t.join(10.0)
     assert out == [200]
+
+
+def test_the_webhook_route_is_not_held_to_the_loopback_host_check(served: Served) -> None:
+    gh = FakeGitHub(webhook_secret=SECRET)
+    pr = gh.seed_pr("acme/widget", number=7)
+    d = gh.webhooks.pull_request(gh.repo("acme/widget"), pr, "opened")
+    r = served.client.post("/webhooks/github", content=d.body, headers=d.headers | {"host": "evil.example"})
+    assert r.status_code == 202  # GitHub (or Caddy) sends its own Host; the signature is the check there

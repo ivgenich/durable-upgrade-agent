@@ -293,19 +293,28 @@ A second start logs one line naming the holder, from `pg_locks` and `pg_stat_act
 
 ```
 another process holds the ddra-serve instance lock on this database (backend pid <pid>, application
-ddra-serve-lock, idle <n> s); refusing to start a second ddra-serve. ...
+ddra-serve-lock, state idle, last state change <n> s ago); refusing to start a second ddra-serve. ...
 ```
 
 uvicorn then prints the same error with a traceback and stops with its start-up failure code, 3. Code 3 means any
 failed start, not only this one. How the supervisor sees it:
 
 - Started by hand, or by systemd (docs/LINUX.md): exit code 3, a failed start.
-- Under launchd (`--crash-record`): the crash guard turns it into exit 1, a fast failure. After 5 fast failures in
-  30 minutes it exits 0 and launchd leaves the service stopped.
+- Under launchd (`--crash-record`): the crash guard turns it into exit 1, a fast failure. A refusal counts as fast
+  however long it waited for a stale holder (below). After 5 fast failures in 30 minutes it exits 0 and launchd
+  leaves the service stopped.
+- Under systemd, a refusal at once trips the unit's limit (5 failed starts in 10 minutes) after 5 tries. A refusal
+  after the 5-minute wait for a stale holder does not: with `RestartSec=60`, starts come about every 6 minutes, so
+  systemd keeps trying for as long as the stale holder lives. That is meant: each try takes the lock as soon as
+  Postgres drops the old backend.
 
 **A stale holder.** After a network break, the old process may be gone while Postgres still keeps its backend, and
 the lock, until it notices. The lock connection asks the server to send keepalives on that session (30 s idle,
-then 3 probes 10 s apart), so the server normally drops it in about a minute. Meanwhile a new start does not refuse
+then 3 probes 10 s apart), so with a direct connection the server normally drops it in about a minute. Through a
+pooler or proxy those keepalives apply to the pooler's own connection to Postgres, not to the path from the
+service, so this does not hold there. PgBouncer also refuses the `options` startup parameter that carries them
+(unless it is in `ignore_startup_parameters`); the service then connects once more without it and logs that the
+server-side keepalives are off. Meanwhile a new start does not refuse
 at once: if the holder looks stale, it waits up to 5 minutes, trying every 5 s and logging each try. A holder looks
 stale when its backend has run no query for 45 s (a live holder's watch asks every 15 s), or, when that is not
 visible to our database role, when there is no heartbeat newer than 150 s. A holder that looks alive is refused at
@@ -330,8 +339,10 @@ as lost. Until then `/healthz` reports `instance_lock: not held`.
 
 How fast a broken connection is noticed: on an idle connection, TCP keepalives notice a dead path in about a minute
 on both ends. A query sent but never acknowledged is ended after 60 s by `tcp_user_timeout` on a Linux client
-(libpq ignores it on macOS); the 30 s check timeout covers it on every platform. The executor-slot connection uses
-the same settings (`src/ddra/storage/lock_conn.py`).
+(libpq ignores it on macOS); the instance lock's 30 s check timeout covers it on every platform. The executor-slot
+connection uses the same connection settings (`src/ddra/storage/lock_conn.py`), but its watch has no time bound
+on a check. That is acceptable: both lock connections go to the same server over the same path, and the instance
+lock's watch ends the whole process within about 45 s (a 15 s interval plus the 30 s timeout).
 
 **Connect directly.** Both the instance lock and the executor slots are session locks. A transaction-mode pooler
 (pgbouncer with `pool_mode=transaction`) gives the session to other clients between statements, so the locks mean
@@ -365,8 +376,9 @@ not reachable from the internet there. Keep `--host 127.0.0.1`.
 Both answer only when the request's Host header is `127.0.0.1`, `localhost` or `[::1]` (any port); any other gets
 403. A web page that points its own name at 127.0.0.1 (DNS rebinding) cannot read them. Each answer is kept for a
 short time (1 s for `/healthz`, 5 s for `/metrics`) and refreshed by one caller at a time, with a 5 s statement
-timeout. A caller that asks while the initial refresh is still running gets 503 with `"status": "busy"` instead of
-waiting. So callers in a loop hold at most one worker thread and one connection per endpoint, and cannot starve
+timeout. A caller that asks while a refresh is running gets the previous answer without waiting. If there is none
+yet, or it is older than 10 times its keep time (a refresh that hangs), the caller gets 503 with `"status": "busy"`,
+so a hung refresh cannot keep showing an old "ok". So callers in a loop hold at most one worker thread and one connection per endpoint, and cannot starve
 webhook intake, which uses the same thread pool.
 
 ```sh

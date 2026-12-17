@@ -69,3 +69,28 @@ def test_a_failed_refresh_lets_the_next_caller_try() -> None:
     with pytest.raises(RuntimeError):
         cache.get()
     assert cache.get() == "ok"
+
+
+def test_a_hung_refresh_stops_the_old_value_after_the_max_age() -> None:
+    started, finish = threading.Event(), threading.Event()
+    answers = iter(["old", "new"])
+
+    def compute() -> str:
+        value = next(answers)
+        if value == "new":
+            started.set()
+            assert finish.wait(5.0)
+        return value
+
+    clock = [0.0]
+    cache = SingleFlight(compute, 1.0, now=lambda: clock[0])
+    assert cache.get() == "old"
+    clock[0] = 2.0
+    t = threading.Thread(target=cache.get)
+    t.start()
+    assert started.wait(5.0)
+    assert cache.get() == "old"  # 2 s old: within 10 TTLs
+    clock[0] = 10.1
+    assert cache.get() is None  # over 10 TTLs while the refresh hangs: no stale "ok"
+    finish.set()
+    t.join(5.0)

@@ -74,7 +74,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 @router.get("/healthz", dependencies=[Depends(local_host_only)])
 async def healthz(ops: Annotated[Ops, Depends(get_ops)]) -> JSONResponse:
     found = await run_in_threadpool(ops.health_cache.get)
-    if found is None:  # the first check is still running for another caller
+    if found is None:  # no fresh answer: the initial check, or a slow one, is still running
         return JSONResponse(BUSY, status_code=503, headers=NO_STORE)
     ok, body = found
     return JSONResponse(body, status_code=200 if ok else 503, headers=NO_STORE)
@@ -83,6 +83,6 @@ async def healthz(ops: Annotated[Ops, Depends(get_ops)]) -> JSONResponse:
 @router.get("/metrics", dependencies=[Depends(local_host_only)])
 async def metrics_endpoint(ops: Annotated[Ops, Depends(get_ops)]) -> Response:
     text = await run_in_threadpool(ops.metrics_cache.get)
-    if text is None:  # the first read is still running for another caller
+    if text is None:  # no fresh answer: the initial read, or a slow one, is still running
         return Response("busy\n", status_code=503, media_type="text/plain", headers=NO_STORE)
     return Response(text, media_type=CONTENT_TYPE, headers=NO_STORE)
