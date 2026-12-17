@@ -99,22 +99,27 @@ class Drainer:
             self._cancel_leftovers(conn)
             rows = conn.execute("SELECT run_id FROM repair_runs WHERE NOT terminal").fetchall()
             conn.commit()
+            held = self._hold()  # the sandbox engine is down: start nothing new, resume what already runs
             started = 0
             for (raw,) in rows:
                 run_id = str(raw)
                 try:
-                    started += self._resume_one(conn, run_id)
+                    started += self._resume_one(conn, run_id, held)
                 except Exception:  # one bad row (a DBOS or DB error for this run) must not stop the pass
                     log.exception("run %s: resume check failed; the next pass retries", run_id)
                     conn.rollback()
-            started += self._settle_successors(conn)
+            if not held:  # a successor is a new run: it waits for the engine like any other
+                started += self._settle_successors(conn)
         return started
 
-    def _resume_one(self, conn: Conn, run_id: str) -> int:
-        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one."""
+    def _resume_one(self, conn: Conn, run_id: str, held: bool = False) -> int:
+        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or, while `held`, left a
+        never-started one for a later pass."""
         info = self._workflows.info(run_id, idle_after_s=STALL_S)
         if info is not None and (why := self._unhealthy(info)) is not None:
             self._end_dead(conn, run_id, why, info)
+            return 0
+        if info is None and held:
             return 0
         self._engine.start(run_id)
         return 1
@@ -283,7 +288,12 @@ class Drainer:
         return started
 
     def _hold(self) -> bool:
-        held = self._held()
+        """The `held` callback's answer; if it raises, the last answer, so the loop never dies on it."""
+        try:
+            held = self._held()
+        except Exception:
+            log.exception("sandbox engine check failed; keeping the last answer (held=%s)", self._was_held)
+            return self._was_held
         if held != self._was_held:
             if held:
                 log.warning("sandbox engine down: no new run starts; deliveries wait in the inbox")

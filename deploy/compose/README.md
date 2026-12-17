@@ -38,17 +38,19 @@ not `sandbox_runtime` (`src/ddra/app/liveness.py`). So a sandbox engine that is 
 mark a working service unhealthy. The `docker info` behind `sandbox_runtime` runs in the background, at most once
 a minute, so a slow engine never holds a `/healthz` request either.
 
-**The sandbox engine down.** With `DDRA_REQUIRE_SANDBOX_RUNTIME` set (the example `ddra.env` sets it), the
-service checks the engine at start and once a minute after. An engine that does not answer, or refuses the TLS
-handshake (an expired certificate), is an outage, not a wrong setting: the service starts anyway and logs a
-warning, `/healthz` is 503 naming it in `sandbox_runtime`, and `ddra-alert` reports it. While it lasts, no new
-run starts: new deliveries wait in the inbox and are picked up within about a minute of the engine answering
-again. A run that had already started and needs the sandbox keeps its own retries (durable sleeps, about half an
-hour); if the outage lasts longer, it ends `FAILED docker_unavailable` and its PR needs a new head, a reopen or
-`ddra-live` (docs/RUNBOOK.md). Without `DDRA_REQUIRE_SANDBOX_RUNTIME` nothing checks the engine, and new runs
-start and wait the same way. A missing docker CLI, a socket the service may not use, or a wrong runtime setting
-still stops the start. Docker does not restart an unhealthy container in any case; the
-service exits by itself when it loses its instance lock, and `restart: unless-stopped` starts it again.
+**The sandbox engine down.** With `DDRA_REQUIRE_SANDBOX_RUNTIME` set (the example `ddra.env` sets it), the service
+checks the engine at start and once a minute after. An engine that does not answer, or refuses the TLS handshake
+(an expired certificate), is an outage, not a wrong setting: the service starts anyway and logs a warning,
+`/healthz` is 503 naming it in `sandbox_runtime`, and `ddra-alert` reports it. While it lasts, no new run starts
+(no successor run and no start of a run whose workflow never began either). Every delivery waits in the inbox, the
+events for runs already going too (a `/ddra reject` comment, a closed PR, a CI result); none is lost, and they are
+handled within about a minute of the engine answering again. A run that had already started and needs the sandbox
+keeps its own retries (durable sleeps, about half an hour); if the outage lasts longer, it ends `FAILED
+docker_unavailable` and its PR needs a new head, a reopen or `ddra-live` (docs/RUNBOOK.md). Without
+`DDRA_REQUIRE_SANDBOX_RUNTIME` nothing checks the engine, and new runs start and wait the same way. A missing
+docker CLI, a socket the service may not use, or a wrong runtime setting still stops the start, and so do TLS files
+that are missing or not readable. Docker does not restart an unhealthy container in any case; the service exits by
+itself when it loses its instance lock, and `restart: unless-stopped` starts it again.
 
 ## Files
 

@@ -43,7 +43,12 @@ F='{{json .Name}}
 {{end}}'
 
 for id in $ids; do
-  out=$(docker inspect --format "$F" "$id") || continue
+  if ! out=$(docker inspect --format "$F" "$id" 2>&1); then
+    case "$out" in
+      *"No such object"*) continue ;;  # removed since the list was read
+      *) fail "$id" "cannot be inspected: $out"; continue ;;  # an older engine API, for example: not a pass
+    esac
+  fi
   n=0; mounts=""
   while IFS= read -r line; do
     n=$((n + 1))
@@ -93,7 +98,10 @@ EOF
       /ddra-*-egress-proxy-*)
         [ "$image" = "\"$PROXY_IMAGE\"" ] && [ "$ddra" = '"1"' ] && [ "$user" = '"10001:10001"' ] &&
           [ "$readonly" = "true" ] && [ "$capdrop" = '["ALL"]' ] &&
-          case "$secopt" in *'"no-new-privileges'*) true ;; *) false ;; esac && proxy=yes ;;
+          case "$secopt" in
+            *'"no-new-privileges"'* | *'"no-new-privileges:true"'* | *'"no-new-privileges=true"'*) true ;;
+            *) false ;;
+          esac && proxy=yes ;;
     esac
     [ "$proxy" = "yes" ] || fail "$name" "runtime $runtime, want $RUNTIME"
   fi

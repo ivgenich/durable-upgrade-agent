@@ -35,3 +35,19 @@ def test_no_answer_is_an_outage() -> None:
     assert not isinstance(info.value, SandboxEngineTLSError)
     with pytest.raises(SandboxEngineUnreachableError):
         _check(-1, "no answer")
+
+
+@pytest.mark.parametrize(
+    "err",
+    [
+        "Failed to initialize: unable to resolve docker endpoint: open /run/docker-tls/key.pem: permission denied",
+        "Failed to initialize: unable to resolve docker endpoint: open /run/t/ca.pem: no such file or directory",
+        'could not read CA certificate "/run/t/ca.pem": open /run/t/ca.pem: no such file or directory',
+    ],
+)
+def test_unreadable_or_missing_tls_files_are_a_setting_error(err: str) -> None:
+    with pytest.raises(SandboxRuntimeError, match="DOCKER_CERT_PATH") as info:
+        _check(1, err)
+    assert not isinstance(info.value, SandboxEngineUnreachableError)
+    assert "DOCKER_SOCKET_GID" not in str(info.value)
+    assert info.value.health == "TLS files not readable"
