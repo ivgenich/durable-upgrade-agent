@@ -142,6 +142,26 @@ def find_proposal(
     return None
 
 
+def find_run_proposal(
+    gh: GitHubClient, repo: str, pr: int, run_id: str, *, author: str | None, instance: str
+) -> dict[str, Any] | None:
+    """Our proposal comment for this run instance, whatever its patch hash: for the drainer's notice, when the
+    run's own record of the post was lost (workflows/notice_steps.py). Same rules as find_proposal: our bot login,
+    and the marker of this run instance as the comment's top line."""
+    if not author:
+        raise ValueError("the service's bot login is required to recognise its own proposal (set the App slug)")
+    if not _INSTANCE.fullmatch(instance):
+        raise ValueError("a run instance id is 8 to 64 lowercase letters or digits")
+    head, tail = f"<!-- ddra:proposal run={run_id} sha=", f" instance={instance} -->"
+    for comment in list_all(gh, f"/repos/{repo}/issues/{pr}/comments"):
+        login = str((comment.get("user") or {}).get("login", ""))
+        top = str(comment.get("body", "")).split("\n", 1)[0]
+        sha = top[len(head) : -len(tail)] if top.startswith(head) and top.endswith(tail) else ""
+        if login == author and re.fullmatch(r"[0-9a-f]{64}", sha):
+            return comment
+    return None
+
+
 def _find_or_post(
     gh: GitHubClient, repo: str, pr: int, run_id: str, patch_sha256: str, body: str, author: str, instance: str
 ) -> int:

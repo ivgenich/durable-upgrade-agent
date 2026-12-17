@@ -138,6 +138,22 @@ def transition(
     return run
 
 
+def states_entered(conn: Conn, run_id: str) -> frozenset[str]:
+    """Every state the run's audit trail says it moved to, for readers outside its workflow (the drainer's notice)."""
+    rows = conn.execute(
+        "SELECT DISTINCT data->>'to' FROM audit_events WHERE run_id = %s AND kind = 'transition'", (run_id,)
+    ).fetchall()
+    return frozenset(str(r[0]) for r in rows if r[0] is not None)
+
+
+def last_transition(conn: Conn, run_id: str) -> dict[str, Any]:
+    """The data of the run's latest transition (its ending, once it ended): {} if it has none."""
+    row = conn.execute(
+        "SELECT data FROM audit_events WHERE run_id = %s AND kind = 'transition' ORDER BY id DESC LIMIT 1", (run_id,)
+    ).fetchone()
+    return dict(row[0]) if row and isinstance(row[0], dict) else {}
+
+
 def _audit(conn: Conn, run_id: str, kind: str, data: dict[str, Any]) -> None:
     conn.execute("INSERT INTO audit_events (run_id, kind, data) VALUES (%s, %s, %s)", (run_id, kind, json.dumps(data)))
 

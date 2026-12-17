@@ -111,6 +111,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         deciding run (auto_rule.edge_inputs). Docker being down is waited out (durable_retry.sandbox, so a retry
 #         adds DBOS.sleep steps as for the other sandbox steps). In-flight ddra-9 runs are retired by the reaper, as
 #         for every bump.
+#         Later within ddra-10 (no bump): the reaper's notice, a new workflow (workflows/notice_workflow.py). pr_run
+#         and repair_round keep their steps and their order, so every recorded run replays as before. A retired
+#         run's notice runs under the version that retired it, never inside the old run's workflow.
 APPLICATION_VERSION = "ddra-10"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

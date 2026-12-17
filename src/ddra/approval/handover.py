@@ -40,7 +40,7 @@ def render(
         "",
         f"Next step: {next_step(reason)}",
         "",
-        outcome.WHAT_NEXT.get(state, "ddra stopped."),
+        outcome.what_next(state, reason),
         "",
         "ddra posted no proposal on this PR, and it will not push anything for this run.",
     ]

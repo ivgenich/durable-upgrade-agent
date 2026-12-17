@@ -14,11 +14,12 @@ from collections.abc import Callable
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.core.states import TERMINAL, IllegalTransitionError, State
+from ddra.publish import ledger
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from ddra.storage.inbox_processor import Processed, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
-from ddra.workflows import run_endings
+from ddra.workflows import notice_ids, notice_steps, run_endings
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.run_steps import SUCCESSOR_GRACE_S as SUCCESSOR_GRACE_S
 from ddra.workflows.run_steps import create_successor
@@ -33,6 +34,8 @@ SUCCESSOR_WINDOW_S = 24 * 3600.0  # after this, an unsettled superseded PR is le
 # A live workflow records a step at least every wait poll (15 min) and a repair round takes hours, so this long
 # without any step means nothing is running it. Longer than the 7-day approval wait, to be safe.
 STALL_S = 8 * 24 * 3600.0
+NOTICE_WINDOW_S = 7 * 24 * 3600.0  # a notice not settled is started again for this long, then left alone
+MAX_NOTICES = 12  # notice workflows per run: a dead or unclear one is followed by the next, up to this many
 
 
 class Drainer:
@@ -78,8 +81,9 @@ class Drainer:
         """For every non-terminal run: start its workflow if it never started (a crash between commit and start), or
         end the run if its workflow is dead (cancelled, replay diverged, out of recovery attempts), was started by a
         retired application version (DBOS only recovers its own version, so it would block its PR forever), or has
-        recorded no step for STALL_S. Then give PRs left without a run after a supersede their successor. Each row
-        commits on its own and one bad row does not stop the pass. Returns how many runs it started or attached to.
+        recorded no step for STALL_S. Each run it ends gets a notice on its PR (notice_workflow.py). Then give PRs
+        left without a run after a supersede their successor. Each row commits on its own and one bad row does not
+        stop the pass. Returns how many runs it started or attached to (a notice is not a run: not counted).
 
         First, PENDING workflows of executors whose slot no live process holds are recovered into this process."""
         try:
@@ -88,6 +92,8 @@ class Drainer:
         except Exception:
             log.exception("recovering dead executors failed; the next pass retries")
         with connect(self._url) as conn:
+            self._resume_notices(conn)
+            self._cancel_leftovers(conn)
             rows = conn.execute("SELECT run_id FROM repair_runs WHERE NOT terminal").fetchall()
             conn.commit()
             started = 0
@@ -130,16 +136,120 @@ class Drainer:
                 self._workflows.cancel(run_id)
                 ended = run_endings.end_after_error(conn, run_id, f"workflow_{status.lower()}", f"workflow {status}")
             else:
-                self._workflows.cancel(run_id)  # if anything ever runs it again, it stops at its next step
                 ended = self._end_unhealthy(conn, run_id, status, info)
+            if ended is not None:  # in the ending's transaction: a crash before the start below leaves the row
+                notice_steps.record_due(conn, run_id, self._repo(conn, run_id))
             conn.commit()
         except IllegalTransitionError:  # the run ended between the read and now: nothing to repair
             conn.rollback()
             return
+        if status not in DEAD_WORKFLOW:
+            # Retired or stalled: cancelled after the ending commits, so a crash in between leaves a run ended with
+            # its true reason, never one that reads as cancelled. Nothing runs such a workflow meanwhile (a dead
+            # executor of a retired version, or one that recorded no step for 8 days); if anything ever runs it
+            # again, it stops at its next step. A failed cancel is tried again by _cancel_leftovers.
+            try:
+                self._workflows.cancel(run_id)
+            except Exception:
+                log.exception("run %s: could not cancel its %s workflow", run_id, status.lower())
         if ended is not None:
             self._cleanup(run_id)
             error = info.error if info else None
             log.error("run %s: workflow %s; marked %s (%s); error: %s", run_id, status, ended[0], ended[1], error)
+            self._notice(run_id, 0)
+
+    @staticmethod
+    def _repo(conn: Conn, run_id: str) -> str:
+        run = runs.get(conn, run_id)
+        assert run is not None  # just ended in this transaction
+        return run.repo
+
+    def _notice(self, run_id: str, attempt: int) -> None:
+        try:
+            self._workflows.notice(run_id, attempt)
+        except Exception:
+            log.exception("run %s: could not start its notice; the next pass retries", run_id)
+
+    def _resume_notices(self, conn: Conn) -> None:
+        """Every notice row of a run ended here that has not settled (INTENT or UNKNOWN, under NOTICE_WINDOW_S old):
+        see _resume_notice. Each row commits on its own and one bad row does not stop the others."""
+        try:
+            expired = ledger.expire_comments(
+                conn, notice_ids.SUFFIX, max_age_s=NOTICE_WINDOW_S, error="notice not settled within 7 days"
+            )
+            pending = ledger.unsettled_comments(conn, notice_ids.SUFFIX, max_age_s=NOTICE_WINDOW_S)
+            conn.commit()
+        except Exception:
+            log.exception("reading the pending notices failed; the next pass retries")
+            conn.rollback()
+            return
+        for run_id in expired:
+            log.error("run %s: its notice did not settle within 7 days; marked NEEDS_HUMAN, no more tries", run_id)
+        for run_id, attempt in pending:
+            try:
+                self._resume_notice(conn, run_id, attempt)
+            except Exception:
+                log.exception("run %s: notice check failed; the next pass retries", run_id)
+                conn.rollback()
+
+    def _resume_notice(self, conn: Conn, run_id: str, attempt: int) -> None:
+        """Notice workflow number `attempt` never started (a crash after the ending, a failed start, or pruned) or is
+        running: start it, or attach. It can no longer finish (dead, cancelled, left PENDING under a retired version
+        with no live executor) or ended without settling its row (UNKNOWN after an outage): cancel it if needed and
+        start number attempt + 1, up to MAX_NOTICES. A later number never writes twice: the comment steps' ledger
+        rows and marker checks see what an earlier one wrote.
+
+        The row is moved by compare and set (ledger.advance_unsettled): only while it is still unsettled with this
+        attempt number, read after the workflow's status. A notice that settled between the row read and the status
+        read (SUCCESS, row CONFIRMED) is left alone, and a second process cannot advance the same number twice."""
+        wid = notice_ids.notice_id(run_id, attempt)
+        info = self._workflows.info(wid, idle_after_s=STALL_S)
+        if info is None or (info.status in ACTIVE and self._unhealthy(info) is None):
+            self._notice(run_id, attempt)
+            return
+        key = notice_ids.op_key(run_id)
+        if info.status in ACTIVE:
+            self._workflows.cancel(wid)  # left under a retired version: if anything ever runs it, it stops
+        if attempt + 1 >= MAX_NOTICES:
+            gave_up = ledger.advance_unsettled(conn, key, attempt, give_up=f"gave up after {MAX_NOTICES} notices")
+            conn.commit()
+            if gave_up is not None:
+                log.error("run %s: no notice posted after %d notice workflows; giving up", run_id, MAX_NOTICES)
+            return
+        advanced = ledger.advance_unsettled(conn, key, attempt)
+        conn.commit()
+        if advanced is None:  # settled meanwhile, or another process moved it on
+            return
+        log.warning("run %s: notice %s ended %s; starting the next one (%d)", run_id, wid, info.status, advanced)
+        self._notice(run_id, advanced)
+
+    def _cancel_leftovers(self, conn: Conn) -> None:
+        """Cancel the workflow (and its repair round) of every run ended here, under NOTICE_WINDOW_S ago, that is
+        still active, or whose child is: a retired or stalled run whose cancel after the ending failed or never ran
+        (a crash), or a cancel that stopped between two levels (DBOS cascades level by level, in separate
+        transactions). Left PENDING, it would hold the run back from prune for good. Only runs the drainer ended have
+        a notice row, and their workflows must not run again."""
+        try:
+            ended = ledger.comment_runs(conn, notice_ids.SUFFIX, max_age_s=NOTICE_WINDOW_S)
+            conn.commit()
+        except Exception:
+            log.exception("reading the ended runs failed; the next pass retries")
+            conn.rollback()
+            return
+        for run_id in ended:
+            try:
+                info = self._workflows.info(run_id, idle_after_s=float("inf"))
+                if info is None:
+                    continue
+                if info.status in ACTIVE or self._workflows.active_descendant(run_id):
+                    self._workflows.cancel(run_id)
+                    log.warning(
+                        "run %s: cancelled its workflow (%s) or a child still active after the run ended",
+                        run_id,
+                        info.status,
+                    )
+            except Exception:
+                log.exception("run %s: could not cancel its workflow; the next pass retries", run_id)
 
     @staticmethod
     def _end_unhealthy(conn: Conn, run_id: str, status: str, info: WorkflowInfo | None) -> tuple[State, str] | None:

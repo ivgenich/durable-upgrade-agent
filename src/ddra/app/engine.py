@@ -14,6 +14,7 @@ from dbos._error import DBOSNonExistentWorkflowError
 from ddra.core.config import Settings
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
+from ddra.workflows.notice_workflow import run_notice as run_notice  # registered before launch: DBOS recovers it
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.waits import WAKE_TOPIC
 

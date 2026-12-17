@@ -1,17 +1,23 @@
-"""What the drainer's reaper asks about a run's DBOS workflow, and the two repairs it may make.
+"""What the drainer's reaper asks about a run's DBOS workflow, the two repairs it may make, and the notice it
+starts on the PR after ending a run (notice_workflow.py).
 
 DBOSWorkflows is the real one; EngineWorkflows only knows the engine's status (stub engines in tests), so a reaper
-using it never retires, stalls or recovers anything.
+using it never retires, stalls or recovers anything, and its notice only records the run id (no DBOS to run it).
 """
 
+import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
-from dbos import DBOS
+from dbos import DBOS, SetWorkflowID
 
 from ddra.workflows import dbos_setup
+from ddra.workflows.notice_ids import notice_id
+from ddra.workflows.notice_workflow import run_notice
+
+log = logging.getLogger(__name__)
 
 ACTIVE = frozenset({"PENDING", "ENQUEUED"})
 
@@ -28,9 +34,11 @@ class WorkflowInfo:
 class Workflows(Protocol):
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None: ...
     def cancel(self, run_id: str) -> None: ...
+    def active_descendant(self, workflow_id: str) -> bool: ...
     def executor_alive(self, executor_id: str | None) -> bool: ...
     def recover_dead_executors(self) -> list[str]: ...
     def watch_slot(self) -> threading.Event | None: ...
+    def notice(self, run_id: str, attempt: int) -> None: ...
 
 
 class _Status(Protocol):
@@ -40,6 +48,7 @@ class _Status(Protocol):
 @dataclass
 class EngineWorkflows:
     engine: _Status
+    notices: list[str] = field(default_factory=list)  # runs whose notice was asked for; nothing is posted
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
         status = self.engine.status(run_id)
@@ -47,6 +56,9 @@ class EngineWorkflows:
 
     def cancel(self, run_id: str) -> None:
         return None
+
+    def active_descendant(self, workflow_id: str) -> bool:
+        return False
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return True
@@ -56,6 +68,12 @@ class EngineWorkflows:
 
     def watch_slot(self) -> threading.Event | None:
         return None
+
+    def notice(self, run_id: str, attempt: int) -> None:
+        """No DBOS here to run the notice workflow: the run id is recorded (once) and its ledger row stays INTENT."""
+        if run_id not in self.notices:
+            self.notices.append(run_id)
+            log.info("run %s: notice not posted (no DBOS engine)", run_id)
 
 
 @dataclass
@@ -80,7 +98,21 @@ class DBOSWorkflows:
         return WorkflowInfo(str(found.status), found.app_version, found.executor_id, idle_s, error)
 
     def cancel(self, run_id: str) -> None:
+        """Also cancels every descendant. Called again on a cancelled parent, it still reaches the children: DBOS
+        cascades level by level in separate transactions, so a lost connection can stop it between two levels."""
         DBOS.cancel_workflow(run_id, cancel_children=True)
+
+    def active_descendant(self, workflow_id: str) -> bool:
+        """Whether any child workflow, at any depth, is still PENDING or ENQUEUED (a repair round)."""
+        seen, level = {workflow_id}, [workflow_id]
+        while level:
+            listed = DBOS.list_workflows(parent_workflow_id=level, load_input=False, load_output=False)
+            children = [w for w in listed if w.workflow_id not in seen]
+            if any(str(w.status) in ACTIVE for w in children):
+                return True
+            seen.update(w.workflow_id for w in children)
+            level = [w.workflow_id for w in children]
+        return False
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return dbos_setup.executor_alive(self.database_url, self.name, executor_id)
@@ -99,3 +131,8 @@ class DBOSWorkflows:
 
     def watch_slot(self) -> threading.Event | None:
         return dbos_setup.start_slot_watch(self.database_url, self.name)
+
+    def notice(self, run_id: str, attempt: int) -> None:
+        """Start the run's notice workflow number `attempt` under this version. A later start of it attaches."""
+        with SetWorkflowID(notice_id(run_id, attempt)):
+            DBOS.start_workflow(run_notice, run_id)

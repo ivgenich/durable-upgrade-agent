@@ -109,3 +109,69 @@ def for_run(conn: Conn, run_id: str) -> list[Entry]:
         (run_id,),
     ).fetchall()
     return [Entry(str(r[0]), Status(str(r[1])), _opt(r[2]), _opt(r[3]), int(str(r[4])), _opt(r[5])) for r in rows]
+
+
+def unsettled_comments(conn: Conn, op_suffix: str, *, max_age_s: float) -> list[tuple[str, int]]:
+    """(run id, attempts) of every COMMENT row `<run id><op_suffix>` still INTENT or UNKNOWN and younger than
+    max_age_s: the drainer's notices that have not settled (never started, still running, lost, or unclear)."""
+    rows = conn.execute(
+        "SELECT run_id, attempts FROM action_ledger WHERE kind = 'COMMENT' AND status IN ('INTENT', 'UNKNOWN')"
+        " AND op_key = run_id || %s AND created_at > now() - make_interval(secs => %s) ORDER BY created_at",
+        (op_suffix, max_age_s),
+    ).fetchall()
+    return [(str(r[0]), int(str(r[1]))) for r in rows]
+
+
+def comment_runs(conn: Conn, op_suffix: str, *, max_age_s: float) -> list[str]:
+    """Run ids of every COMMENT row `<run id><op_suffix>` younger than max_age_s, whatever its status."""
+    rows = conn.execute(
+        "SELECT run_id FROM action_ledger WHERE kind = 'COMMENT' AND op_key = run_id || %s"
+        " AND created_at > now() - make_interval(secs => %s) ORDER BY created_at",
+        (op_suffix, max_age_s),
+    ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
+def expire_comments(conn: Conn, op_suffix: str, *, max_age_s: float, error: str) -> list[str]:
+    """Mark NEEDS_HUMAN every COMMENT row `<run id><op_suffix>` still INTENT or UNKNOWN and max_age_s old or older.
+    Returns their run ids."""
+    with conn.transaction():
+        rows = conn.execute(
+            "UPDATE action_ledger SET status = 'NEEDS_HUMAN', last_error = %s, updated_at = now()"
+            " WHERE kind = 'COMMENT' AND status IN ('INTENT', 'UNKNOWN') AND op_key = run_id || %s"
+            " AND created_at <= now() - make_interval(secs => %s) RETURNING run_id",
+            (error, op_suffix, max_age_s),
+        ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
+def advance_unsettled(conn: Conn, op_key: str, attempts: int, *, give_up: str | None = None) -> int | None:
+    """Compare and set on an unsettled COMMENT row: only if it is still INTENT or UNKNOWN with `attempts`. Without
+    `give_up`, add one to attempts and return the new count; with it, mark the row NEEDS_HUMAN (that error) and
+    return `attempts`. None when the row moved meanwhile (settled, or another process advanced it): do nothing."""
+    with conn.transaction():
+        if give_up is None:
+            row = conn.execute(
+                "UPDATE action_ledger SET attempts = attempts + 1, updated_at = now() WHERE op_key = %s"
+                " AND attempts = %s AND status IN ('INTENT', 'UNKNOWN') RETURNING attempts",
+                (op_key, attempts),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "UPDATE action_ledger SET status = 'NEEDS_HUMAN', last_error = %s, updated_at = now()"
+                " WHERE op_key = %s AND attempts = %s AND status IN ('INTENT', 'UNKNOWN') RETURNING attempts",
+                (give_up, op_key, attempts),
+            ).fetchone()
+    return None if row is None else int(str(row[0]))
+
+
+def settle_comment(conn: Conn, op_key: str, status: Status, *, error: str) -> None:
+    """The notice's own end. CONFIRMED or REJECTED is written whatever the row says (it is what happened on GitHub).
+    UNKNOWN is written only over an unsettled row: a notice that ends unclear after the drainer gave up on it
+    (NEEDS_HUMAN, expired or capped) leaves that, so the row is not reopened and its end is not logged again."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE action_ledger SET status = %s, last_error = %s, updated_at = now() WHERE op_key = %s"
+            " AND (%s <> 'UNKNOWN' OR status IN ('INTENT', 'UNKNOWN'))",
+            (status.value, error, op_key, status.value),
+        )

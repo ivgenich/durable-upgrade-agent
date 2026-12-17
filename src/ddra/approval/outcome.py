@@ -22,6 +22,25 @@ WHAT_NEXT = {
 }
 
 
+# What happened, for a reason the state's line above would get wrong. Only the drainer ends a run with these.
+WHAT_HAPPENED = {
+    "workflow_version_retired": (
+        "ddra was upgraded while this run was in flight, and the new version cannot continue it. Nothing was "
+        "pushed by this run."
+    ),
+    "workflow_cancelled": (
+        "ddra's workflow for this run was cancelled, so the run stopped. Nothing was pushed by this run."
+    ),
+    "workflow_max_recovery_attempts_exceeded": (
+        "ddra restarted this run too many times, so it stopped it. Nothing was pushed by this run."
+    ),
+}
+
+
+def what_next(state: str, reason: str) -> str:
+    return WHAT_HAPPENED.get(reason) or WHAT_NEXT.get(state, "ddra stopped.")
+
+
 def marker(run_id: str) -> str:
     """The exact run id, as the proposal marker writes it. No `>` can pass the filter, so the id cannot end the
     HTML comment early."""
@@ -45,7 +64,7 @@ def render(run_id: str, state: str, reason: str, commit: str | None = None) -> s
         "",
         f"Next step: {next_step(reason)}",
         "",
-        WHAT_NEXT.get(state, "ddra stopped."),
+        what_next(state, reason),
     ]
     if commit and _SHA.fullmatch(commit):
         lines += ["", f"Commit pushed by this run: {commit}"]

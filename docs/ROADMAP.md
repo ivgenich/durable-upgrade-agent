@@ -49,12 +49,12 @@ On main:
   publish step refuses to change published lines, so a bad line stays until the branch is rewritten by hand. Fix:
   write with `ensure_ascii=True`, read by `\n` only (in `read()` and `check_append_only()`), and check every added
   line before publishing. Size: hours.
-- **A version bump strands approvals without a word.** The reaper ends a run of an older workflow version with
-  `workflow_version_retired` (FAILED, or NEEDS_HUMAN if it had written to GitHub), posts nothing, and leaves the
-  proposal comment looking open. A later `/ddra approve` is ignored, and no new run starts unless the PR is
-  reopened or its head moves. Fix: post a short comment on the PR when a run is retired, before
-  the ddra-11 bump ships. Size: a day. Letting old runs finish across an upgrade is a larger item (about one to two
-  weeks) and is not planned yet.
+- **A version bump strands approvals without a word.** Done (PR #44). The reaper ended a run of an older workflow
+  version with `workflow_version_retired`, posted nothing, and left the proposal comment looking open. Now every run
+  the reaper ends gets a notice workflow under the current version: it edits the proposal to state the ending and
+  the next step (push a new commit, or close and reopen the PR), or posts a hand-over when there was no proposal.
+  Once per run, and it survives a crash (`workflows/notice_workflow.py`). Letting old runs finish across an
+  upgrade is a larger item (about one to two weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
   counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
   Step 5 fixes it (a cap check on every attempt). Done meanwhile (PR #41): both workflows now stop after 20 recoveries

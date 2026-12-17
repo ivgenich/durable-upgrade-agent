@@ -25,6 +25,9 @@ class ErroredWorkflows:
     def cancel(self, run_id: str) -> None:
         return None
 
+    def active_descendant(self, workflow_id: str) -> bool:
+        return False
+
     def executor_alive(self, executor_id: str | None) -> bool:
         return True
 
@@ -32,6 +35,9 @@ class ErroredWorkflows:
         return []
 
     def watch_slot(self) -> threading.Event | None:
+        return None
+
+    def notice(self, run_id: str, attempt: int) -> None:
         return None
 
 
