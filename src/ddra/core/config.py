@@ -170,6 +170,6 @@ def require_service(settings: Settings) -> None:
         raise RuntimeError(
             "missing settings: " + ", ".join(missing) + ". Set them in the environment, or in .env or "
             "~/.config/ddra/ddra.env (not read with DDRA_ENV_FILES=none). ddra-setup-app writes the App's settings to "
-            "~/.config/ddra/ddra.env; the repo list and DDRA_BUDGET_USD_PER_DAY are yours to add. See README "
-            "'Running it'."
+            "~/.config/ddra/ddra.env; ANTHROPIC_API_KEY, the repo list and DDRA_BUDGET_USD_PER_DAY are yours to "
+            "add. See README 'Running it'."
         )

@@ -526,6 +526,15 @@ def test_a_gone_pr_whose_commit_shows_up_later_is_confirmed(monkeypatch: pytest.
     assert modes == [True, False, False, False]
 
 
+@pytest.mark.parametrize("reason", GONE)
+def test_a_gone_pr_on_a_branch_someone_else_moved_is_stale(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    """The branch was read and moved on without our commit: nothing of ours landed, so it ends as before the push."""
+    moved: dict[str, object] = {"status": "REJECTED", "sha": None, "reason": "branch_moved"}
+    pub, modes, _ = _gone_run(monkeypatch, reason, [UNCLEAR, UNCLEAR, moved])
+    assert pub == {"status": "STALE", "sha": None, "reason": reason}
+    assert modes == [True, False, False]
+
+
 def test_a_gone_pr_does_not_hide_a_removed_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     removed: dict[str, object] = {"status": "NEEDS_HUMAN", "sha": None, "reason": "commit_removed"}
     pub, _, _ = _gone_run(monkeypatch, "PR is closed", [UNCLEAR, removed])

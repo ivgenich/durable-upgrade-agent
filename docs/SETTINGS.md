@@ -28,7 +28,8 @@ repos.
 A run that already exists keeps going when its repo leaves the list, but it can no longer be approved: nobody is
 an approver for a repo that is not listed. It still gets wake-ups, a new head on its PR included, so it can read
 a reject, see that it is superseded, time out or end some other way. A run that was recorded but whose workflow
-never started (a crash between the two) is not started while its repo is off the list. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
+never started (a crash between the two) is not started while its repo is off the list: only the drainer's resume
+pass starts such a run, never a wake. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
 successor run for a new head on the same PR (`create_successor` in `src/ddra/workflows/run_steps.py`). A successor
 refused this way is settled for good: it does not come back when the repo is listed again. A later push to the PR
 starts a run as usual.
