@@ -39,44 +39,58 @@ down before it ships. Estimates are planning numbers, not commitments.
 ## Now: fixes from the 17 Dec 2026 review
 
 An outside review of main (8c6a69a) and of the step 4 and 5 branches was checked claim by claim against the code
-and GitHub. They go ahead of step 4 or 5 merging and ahead of e2e run 2.
+and GitHub. They go ahead of step 4 or 5 merging and ahead of e2e run 2. Sizes are planning numbers.
 
 On main:
 
 - **The shadow ledger can be broken for good.** `shadow/ledger.py` writes U+2028, U+2029 and U+0085 raw and reads
   with `splitlines()`, which splits on them. A check-run name, a PR title or an error text can carry them. The
-  repair and grade jobs publish to the public append-only branch even when their ledger check fails. Fix: write
-  with `ensure_ascii=True`, read by `\n` only, and gate every publish on the ledger check. Size: hours.
-- **A version bump strands approvals without a word.** The reaper ends a run of an older workflow version
-  `FAILED workflow_version_retired`, posts nothing, and leaves the proposal comment looking open. A later
-  `/ddra approve` is ignored and no new run starts. Fix: post a short comment on the PR when a run is retired, before
+  repair and grade jobs publish to the public append-only branch even when their ledger check fails, and the
+  publish step refuses to change published lines, so a bad line stays until the branch is rewritten by hand. Fix:
+  write with `ensure_ascii=True`, read by `\n` only (in `read()` and `check_append_only()`), and check every added
+  line before publishing. Size: hours.
+- **A version bump strands approvals without a word.** The reaper ends a run of an older workflow version with
+  `workflow_version_retired` (FAILED, or NEEDS_HUMAN if it had written to GitHub), posts nothing, and leaves the
+  proposal comment looking open. A later `/ddra approve` is ignored, and no new run starts unless the PR is
+  reopened or its head moves. Fix: post a short comment on the PR when a run is retired, before
   the ddra-11 bump ships. Size: a day. Letting old runs finish across an upgrade is a larger item (about one to two
   weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
-  counted, but nothing checks a cap before the next one. Step 5 fixes it (a cap check on every attempt); until then
-  set `max_recovery_attempts`. Size: hours.
+  counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
+  Step 5 fixes it (a cap check on every attempt); until then set `max_recovery_attempts` on the two
+  `@DBOS.workflow()` decorators. Size: hours.
 - **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
   docs, or hold patches off the public branch until grading. Size: hours.
-- **`ANTHROPIC_BASE_URL` is honoured silently** by the SDK, so whoever sets the service's environment can redirect
-  code and the API key. Fix: pass the base URL explicitly and refuse an unknown one. Size: hours.
+- **`ANTHROPIC_BASE_URL` is honoured silently** by the SDK, so a stray or inherited variable can send code and the
+  API key elsewhere. Fix: pass the base URL explicitly and refuse an unknown one. Size: hours.
+- **Prune deletes model transcripts without an export.** With `--apply`, DBOS workflow rows go even without
+  `--export-audit` (their step outputs hold the model turns); only audit and evidence rows wait for an export.
+  Fix: export them too, or keep them. Size: hours.
+- **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
+  under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
+  flag; it has not run on real gVisor.
 - **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both.
 
 Live evidence:
 
-- **A push went out on an old approval on 16 Dec 2026.** On ivgenich/ddra-scratch#2 the bot pushed at 16:20 after
-  the head was reset; the last `/ddra approve` was from 13 Dec. PR #18 (merged 17:14 the same day) fixed the code.
+- **A push went out on an old approval on 16 Dec 2026.** On ivgenich/ddra-scratch#2 the bot pushed (0162937) at
+  16:20 UTC, after the owner reset the head at 16:13 UTC; the last `/ddra approve` and the last PR review were from
+  13 Dec. PR #18 (merged at 17:14 UTC the same day) fixed the code.
   No live run has repeated that case since. e2e run 2 must include it: reset the head after an approval, and check
   that no push follows without a new approval.
-- **The 16 Dec EC2 run is not recorded.** Three bot commits with green CI are on GitHub, but nothing in `results/`
-  records that it ran on EC2 under gVisor. Commit what evidence exists, or stop citing the run.
+- **The 16 Dec EC2 run is not recorded.** Three bot commits with green CI are on GitHub (ddra-scratch#2 0162937,
+  ddra-scratch#5 aa5bafd, ddra-scratch-python#1 7c4d7cf, 16:20 to 16:24 UTC), but nothing in `results/` records that
+  it ran on EC2 under gVisor. Commit what evidence exists, or stop citing the run.
 
 Step 5 branch, before it merges: an approver list that an edited comment can bypass; a GitHub outage at push time
 that ends a publish after about 28 minutes, where main reconciles for 24 hours; successor runs that skip the
-allowlist; an installation id cached for the life of the process, so a reinstall escapes its cap.
+allowlist; caps keyed by installation id, so a reinstall (a new id) starts with a fresh cap, and the id is cached
+for the life of the process.
 
 Step 4 branch, before it merges: the service crash-loops when the sandbox engine is down at start; the runbook's
 recovery command starts only Postgres; the certificate-expiry alert is off by default with 90-day certificates;
-helper containers have never run on real gVisor; compose mounts no repo-settings file.
+helper containers have never run on real gVisor; compose mounts no repo-settings file (needed once step 5
+merges).
 
 ## What still stands between this and other operators
 
@@ -85,10 +99,10 @@ write ledger) held up under review. These are the gaps, with what closes each.
 
 | Gap | What closes it | Planned |
 |---|---|---|
-| Never run for real in the setup others would use (compose, a separate sandbox host, real GitHub); e2e run 1 never reached a push | e2e run 2, then the two-VM EC2 run ([PLAN-step4-ec2.md](PLAN-step4-ec2.md)) | Yes |
-| No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then months of nightly runs (step 6) | Yes |
+| Never run for real in the setup others would use (compose, a separate sandbox host, real GitHub); e2e run 1 never reached a push | e2e run 2, then the two-VM EC2 run (planned on the step 4 branch) | Yes |
+| No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
-| Alerts and backups live on the host they watch | A dead-man ping to an outside URL and off-host backup copies (step 4), on by default and tried on a real host | Partly |
+| Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |
 | Load has never been measured; one check at a time by default | A burst test (for example 50 PRs across 10 repos) with memory, queue time and API use recorded, then admission limits | No |
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No |
@@ -156,7 +170,8 @@ live.
   covers the findings that depend on real API behaviour.
 - Done on 16 Dec 2026: the service ran on AWS EC2, with the sandbox under gVisor, against the real App. It made 3
   real pushes with green CI and one correct hand-over for merge conflicts, for about $0.07 in model cost. This run
-  found the approval-reuse bug (a new run counted an approval given to an earlier run); it is fixed (In progress).
+  found the approval-reuse bug (a new run counted an approval given to an earlier run); it is fixed (PR #18). No
+  record of this run is committed under `results/`, so it does not count as shown (see "Now").
 - Done on 16 Dec 2026, $0 in model cost
   ([webhook-catchup-2026-12-16.json](../results/live/webhook-catchup-2026-12-16.json)): `ddra-serve` in webhook
   mode with the catch-up every 60 s, the real App, deliveries through a smee relay. A comment posted while the relay
@@ -232,8 +247,9 @@ Still to do:
 
 ## Then: ready for other operators (decided 17 Dec 2026)
 
-The owner decided to take on what other operators would need. It starts after the e2e matrix passes on real GitHub
-and v0.2.0 is out, in this order. Each step is its own pull request with two independent reviews, and its own
+The owner decided to take on what other operators would need. Step 3 is merged. Steps 4 and 5 were built early,
+on branches; neither merges before the fixes under "Now" are done, the e2e matrix passes on real GitHub, and
+v0.2.0 is out. In this order. Each step is its own pull request with two independent reviews, and its own
 problem statement, acceptance criteria and failed state, as above. Sizes are planning numbers, not commitments.
 
 ### 3. Operations basics (a few days)
