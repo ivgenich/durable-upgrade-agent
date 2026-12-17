@@ -22,7 +22,7 @@ def test_a_second_holder_is_refused_until_the_holder_releases(conn: Conn) -> Non
     holder = acquire(url)
     try:
         assert holder.held()
-        with pytest.raises(InstanceLockHeldError, match="already holds the instance lock"):
+        with pytest.raises(InstanceLockHeldError, match="holds the ddra-serve instance lock"):
             acquire(url)
     finally:
         holder.release()
@@ -30,23 +30,57 @@ def test_a_second_holder_is_refused_until_the_holder_releases(conn: Conn) -> Non
     second.release()
 
 
-def test_the_refusal_names_the_running_service_from_its_heartbeat(conn: Conn) -> None:
+def test_a_fresh_holder_is_refused_at_once_and_named_from_pg_locks(conn: Conn) -> None:
     heartbeat.beat(conn, version="ddra-10", ingest="webhook", started=True)
     url = db_url(conn)
     holder = acquire(url)
     try:
-        with pytest.raises(InstanceLockHeldError, match=f"pid {os.getpid()}, last beat"):
-            acquire(url)
+        t0 = time.monotonic()
+        with pytest.raises(
+            InstanceLockHeldError, match=f"backend pid {holder.backend_pid}, application ddra-serve-lock"
+        ):
+            acquire(url, wait_s=30.0)
+        assert time.monotonic() - t0 < 5.0  # alive (idle for under 45 s): no wait
     finally:
         holder.release()
 
 
-def test_the_lock_connection_uses_tcp_keepalives(conn: Conn) -> None:
+def _stale_holder(url: str) -> psycopg.Connection[tuple[object, ...]]:
+    c = psycopg.connect(url, autocommit=True)
+    c.execute("SELECT pg_advisory_lock(hashtext(%s))", (instance_lock.LOCK_NAME,))
+    time.sleep(0.3)  # idle longer than the tests' stale_activity_s
+    return c
+
+
+def test_a_stale_holder_is_waited_for_until_postgres_drops_it(conn: Conn) -> None:
+    url = db_url(conn)
+    stale = _stale_holder(url)  # no heartbeat and no queries: what a vanished client's backend looks like
+    threading.Timer(0.3, stale.close).start()
+    lock = acquire(url, wait_s=10.0, poll_s=0.1, stale_activity_s=0.05)
+    lock.release()
+
+
+def test_a_stale_holder_that_stays_is_refused_after_the_wait(conn: Conn) -> None:
+    url = db_url(conn)
+    stale = _stale_holder(url)
+    try:
+        with pytest.raises(InstanceLockHeldError, match="waited 1 s for a stale holder"):
+            acquire(url, wait_s=1.0, poll_s=0.1, stale_activity_s=0.05)
+    finally:
+        stale.close()
+
+
+def test_the_lock_connection_sets_keepalives_on_both_ends(conn: Conn) -> None:
     lock = acquire(db_url(conn))
     try:
         params = lock.conn.info.get_parameters()
         assert (params["keepalives"], params["keepalives_idle"]) == ("1", "30")
         assert (params["keepalives_interval"], params["keepalives_count"]) == ("10", "3")
+        assert (params["tcp_user_timeout"], params["application_name"]) == ("60000", "ddra-serve-lock")
+        row = lock.conn.execute(
+            "SELECT current_setting('tcp_keepalives_idle'), current_setting('idle_session_timeout')"
+        ).fetchone()
+        assert row == ("30", "0")  # the server end notices a vanished client too; an idle lock is never closed
     finally:
         lock.release()
 

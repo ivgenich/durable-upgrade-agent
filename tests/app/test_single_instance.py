@@ -70,7 +70,7 @@ def test_the_second_process_refuses_and_a_restart_after_the_holder_dies_starts(c
         second = _start(url, second_port)
         _, err = second.communicate(timeout=60)
         assert second.returncode != 0
-        assert b"already holds the instance lock" in err
+        assert b"holds the ddra-serve instance lock" in err
         assert not _listening(second_port)  # it never bound its port
         assert httpx.get(f"http://127.0.0.1:{holder_port}/healthz", timeout=5.0).status_code == 200
 

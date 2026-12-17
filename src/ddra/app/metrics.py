@@ -6,8 +6,9 @@ grow with use (high cardinality), and the endpoint is served to anyone on localh
 counts, ages and money totals.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
-The counters count runs from the database since this process's heartbeat start; runs started by `ddra-live` on the
-same database count too.
+The counters count runs from the database since this process took its instance lock (by the database's clock,
+before any start-up work); runs started by `ddra-live` on the same database count too. ddra_spend_usd_24h is the
+paid usage only: the daily cap also counts the worst case of calls in flight (storage/spend.py).
 """
 
 import time
@@ -43,7 +44,11 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
             _filled(s.ended, END_STATES),
         ),
         gauge("ddra_runs_stuck", "Runs not finished with no step for 2 h (as ddra-mac report).", len(s.stuck)),
-        gauge("ddra_spend_usd_24h", "Model spend in the last 24 h, USD (the daily cap's window).", s.spend_usd),
+        gauge(
+            "ddra_spend_usd_24h",
+            "Paid model usage in the last 24 h, USD; the daily cap also counts calls in flight.",
+            s.spend_usd,
+        ),
         gauge("ddra_daily_cap_usd", "The daily spend cap, USD (absent when none is set).", s.daily_cap_usd),
         gauge(
             "ddra_heartbeat_age_seconds",
@@ -61,11 +66,16 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
             ops_reads.last_delivery_age_s(conn),
         ),
     ]
-    if s.beat is not None:
-        started, ended = ops_reads.runs_since(conn, s.beat.started_at)
+    since = state.lock.started_at if state.lock is not None else (s.beat.started_at if s.beat else None)
+    if since is not None:
+        started, ended = ops_reads.runs_since(conn, since)
         out += [
-            counter("ddra_runs_started_total", "Runs created since this process started.", started),
-            counter("ddra_runs_ended_total", "Runs that reached an end state since this process started.", ended),
+            counter("ddra_runs_started_total", "Runs created since this process took its instance lock.", started),
+            counter(
+                "ddra_runs_ended_total",
+                "Runs that reached an end state since this process took its instance lock.",
+                ended,
+            ),
         ]
     conn.commit()
     return out

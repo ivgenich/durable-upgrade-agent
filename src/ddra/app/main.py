@@ -121,7 +121,7 @@ def create_app(
         """Take the instance lock before any work (app/instance_lock.py); a second instance fails here."""
         await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
         try:
-            ops.lock = await asyncio.to_thread(instance_lock.acquire, cfg.database_url)
+            ops.lock = await asyncio.to_thread(instance_lock.acquire_when_reachable, cfg.database_url)
         except instance_lock.InstanceLockHeldError as exc:
             log.error("%s", exc)
             raise

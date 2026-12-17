@@ -184,7 +184,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   `tests/app/test_single_instance.py`, `tests/integration/test_instance_lock.py`, [OPERATIONS.md](OPERATIONS.md)
   "One instance per database".
 - Done: a health endpoint and metrics: runs by state, spend in the last 24 h, inbox depth, the age of the last poll
-  or delivery, and the sandbox's state. Where to check: `src/ddra/app/ops_routes.py`,
+  or delivery, and the sandbox runtime check where one is required (Linux with gVisor; on the Mac nothing checks
+  that Docker runs, since the service starts it on demand). Where to check: `src/ddra/app/ops_routes.py`,
   `tests/app/test_ops_endpoints.py`, [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Still open: an alert that
   reads `/healthz` from outside launchd or systemd (Linux has no notification channel yet, step 4).
 - Schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An

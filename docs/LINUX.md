@@ -242,6 +242,8 @@ wrong for the common cases: a database outage is already waited out by the servi
 person to read the log. The service already exits by itself when it loses the instance lock or its executor slot,
 and `Restart=on-failure` starts it again. A second `ddra-serve` on the same database (a copy of the unit under
 another name, or a manual start) exits with code 3, so systemd counts it as a failed start.
+After a network break to a remote database (RDS), a restart may wait up to 5 minutes for Postgres to drop the old
+process's lock; [OPERATIONS.md](OPERATIONS.md) "One instance per database" has the details and the manual recovery.
 
 ## Upgrades
 
