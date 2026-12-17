@@ -52,3 +52,25 @@ def test_unreadable_or_missing_tls_files_are_a_setting_error(err: str) -> None:
     assert not isinstance(info.value, SandboxEngineUnreachableError)
     assert "DOCKER_SOCKET_GID" not in str(info.value)
     assert info.value.health == "TLS files not readable"
+
+
+class _Done:
+    def __init__(self, stdout: bytes, stderr: bytes) -> None:
+        self.returncode, self.stdout, self.stderr = 0, stdout, stderr
+
+
+@pytest.mark.parametrize("stdout", [b"null\n", b""])
+def test_exit_0_with_no_server_section_is_an_outage(monkeypatch: pytest.MonkeyPatch, stdout: bytes) -> None:
+    """Newer docker CLIs exit 0 and print `null` when the engine does not answer (seen on the CI runner)."""
+    err = b"Cannot connect to the Docker daemon at unix:///nonexistent/docker.sock. Is the docker daemon running?"
+    monkeypatch.setattr("ddra.sandbox.runtime_check.subprocess.run", lambda *_a, **_k: _Done(stdout, err))
+    assert runtime_check.run_output(runtime_check.INFO) == (runtime_check.NO_SERVER, err.decode())
+    with pytest.raises(SandboxEngineUnreachableError, match="no server answer"):
+        runtime_check.check("runsc", "runsc")
+
+
+def test_exit_0_with_no_server_section_and_a_tls_error_is_named_tls(monkeypatch: pytest.MonkeyPatch) -> None:
+    err = b"tls: failed to verify certificate: x509: certificate has expired or is not yet valid"
+    monkeypatch.setattr("ddra.sandbox.runtime_check.subprocess.run", lambda *_a, **_k: _Done(b"null\n", err))
+    with pytest.raises(SandboxEngineTLSError):
+        runtime_check.check("runsc", "runsc")

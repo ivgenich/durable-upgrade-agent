@@ -16,6 +16,7 @@ TIMEOUT_S = 20.0
 # argv -> (exit code, stdout on success, stderr on failure); never through a shell. 127: no docker CLI.
 Output = Callable[[list[str]], tuple[int, str]]
 NO_CLI = 127
+NO_SERVER = -2  # docker info exited 0 but printed no server section: the engine did not answer
 TLS_WORDS = ("x509", "tls", "certificate")
 
 
@@ -51,7 +52,10 @@ def run_output(argv: list[str]) -> tuple[int, str]:
         return -1, "no answer"
     if done.returncode != 0:
         return done.returncode, done.stderr.decode(errors="replace")
-    return 0, done.stdout.decode(errors="replace")
+    out = done.stdout.decode(errors="replace")
+    if out.strip() in ("", "null"):  # newer CLIs exit 0 with no server section when the engine does not answer
+        return NO_SERVER, done.stderr.decode(errors="replace")
+    return 0, out
 
 
 def check(configured: str, required: str | None, run: Output = run_output) -> None:
@@ -105,6 +109,5 @@ def failure(code: int, err: str) -> SandboxRuntimeError:
             f"the sandbox engine refused the TLS handshake (docker info exit {code}): check that the client "
             "certificate has not expired and was signed by the engine's CA (docs/RUNBOOK.md)"
         )
-    return SandboxEngineUnreachableError(
-        f"cannot ask Docker for its runtimes (docker info exit {code}); is the Docker daemon running?"
-    )
+    how = "no server answer" if code == NO_SERVER else f"docker info exit {code}"
+    return SandboxEngineUnreachableError(f"cannot ask Docker for its runtimes ({how}); is the Docker daemon running?")
