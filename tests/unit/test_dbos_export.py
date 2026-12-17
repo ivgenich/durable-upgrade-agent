@@ -47,7 +47,7 @@ def _client(tree: dict[str, list[str]], steps: dict[str, list[dict[str, Any]]] |
     return _FakeClient(tree, steps or {})
 
 
-def test_a_tree_is_written_parents_first_with_its_steps_and_run() -> None:
+def test_a_tree_is_written_parents_before_children_with_its_steps_and_run() -> None:
     client = _client(
         {"run-1": ["round-1"], "round-1": ["round-1b"], "round-1b": []},
         {"run-1": [{"function_id": 1, "function_name": "call_model", "output": {"text": "turn"}, "error": None}]},

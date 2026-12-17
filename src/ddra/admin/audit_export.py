@@ -1,6 +1,6 @@
 """The file `ddra-admin prune --export-audit` appends audit and evidence rows and DBOS workflows to, before they go.
 
-One JSON object per line, lines split on "\\n" only: {"table": "<table>", "row": {...}}. For audit_events and
+One JSON object per line, lines split on "\\n" only: {"table":"<table>","row":{...}}. For audit_events and
 evidence the row text is Postgres's to_jsonb output, which can hold characters such as U+2028 unescaped, so a reader
 must not split on other line breaks. For dbos_workflows the row is built by admin/dbos_export.py.
 

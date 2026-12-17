@@ -1,7 +1,7 @@
 """The DBOS workflows `ddra-admin prune --export-audit` writes to the export file before DBOS deletes them.
 
 Their step outputs hold the model turns, so they are part of the audit trail. One record per workflow, the
-top-level one and every descendant: {"table": "dbos_workflows", "row": {...}}. The row holds the status fields
+top-level one and every descendant: {"table":"dbos_workflows","row":{...}}. The row holds the status fields
 DBOSClient.list_workflows gives (input, output and error included), "run_id" (the run the workflow belongs to) and
 "steps": the step rows DBOSClient.list_workflow_steps gives, each with its output and error. (table,
 row.workflow_id) identifies a record.

@@ -250,7 +250,7 @@ def test_a_connection_error_is_one_line_without_the_url(blank_db: str) -> None:
     assert main(["--database-url", bad, "prune"], out=out) == 1
     text = out.getvalue()
     assert text.startswith("ddra-admin: database error: OperationalError")
-    assert text.count("\n") == 1
+    assert text.splitlines()[1:] == ["ddra-admin: dry run: nothing was deleted."]
     assert "not-the-real-secret" not in text
 
 
@@ -437,3 +437,59 @@ def test_a_dbos_error_is_reported_plainly(
     assert "secret-parameter" not in text
     assert "Traceback" not in text
     assert (_per_run(staged, "audit_events"), _workflows(staged)) == before
+
+
+def test_a_failed_notice_write_leaves_the_runs_own_tree_in_dbos_and_says_so(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run's trees are written one at a time: its own, then its notice. The notice's write fails."""
+    _clone(staged, "old-done", notice_id("old-done"), None)
+    real_write = os.write
+    dbos_writes = {"n": 0}
+
+    def full_disk_on_second_dbos_write(fd: int, data: bytes | memoryview) -> int:
+        if b'"table":"dbos_workflows"' in bytes(data):
+            dbos_writes["n"] += 1
+            if dbos_writes["n"] == 2:
+                raise OSError(28, "No space left on device")
+        return real_write(fd, data)
+
+    monkeypatch.setattr(os, "write", full_disk_on_second_dbos_write)
+    export = tmp_path / "audit.jsonl"
+    out = io.StringIO()
+    assert main(["--database-url", url, "prune", "--apply", "--export-audit", str(export)], out=out) == 1
+    assert _exported_workflows(export) == {"old-done", "child-done"}
+    assert {"old-done", "child-done", notice_id("old-done")} <= _workflows(staged)
+    assert "the DBOS workflows of the run it was on or of a run held back: those are still in the database" in (
+        out.getvalue()
+    )
+
+
+def test_a_dbos_error_in_a_dry_run_says_nothing_was_deleted(
+    staged: Conn, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(client: DBOSClient, run_ids: list[str]) -> dbos_prune.Plan:
+        raise sqlalchemy.exc.OperationalError("SELECT", {}, Exception("server gone"))
+
+    monkeypatch.setattr(dbos_prune, "plan", fail)
+    out = io.StringIO()
+    assert main(["--database-url", url, "prune", "--export-audit", "/nonexistent/x.jsonl"], out=out) == 1
+    assert out.getvalue().splitlines()[1:] == ["ddra-admin: dry run: nothing was deleted."]
+
+
+def test_a_database_error_after_the_dbos_delete_says_what_went(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> prune.Counts:
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(prune, "delete_runs", fail)
+    export = tmp_path / "audit.jsonl"
+    out = io.StringIO()
+    assert main(["--database-url", url, "prune", "--apply", "--export-audit", str(export)], out=out) == 1
+    text = out.getvalue()
+    assert text.startswith("ddra-admin: database error: QueryCanceled")
+    assert "The DBOS workflows of its batch may already be deleted; they are in the export file." in text
+    assert not {"old-done", "child-done"} & _workflows(staged)  # what the message says can be true
+    assert _exported_workflows(export) == {"old-done", "child-done"}
+    assert "old-done" in _per_run(staged, "audit_events")  # our rows of the batch stay

@@ -25,7 +25,7 @@ import psycopg
 import sqlalchemy.exc
 from dbos._error import DBOSException  # not exported by dbos itself (as in app/engine.py)
 
-from ddra.admin import prune_run
+from ddra.admin import prune_errors, prune_run
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.core.config import Settings
 from ddra.storage.db import connect
@@ -71,6 +71,8 @@ def main(
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2
     url = args.database_url or settings().database_url
+    apply = args.command == "prune" and args.apply
+    deletes = apply and args.export_audit is not None
     try:
         with connect(url) as conn:
             if args.command == "migrate":
@@ -104,26 +106,19 @@ def main(
         return 1
     except ExportWriteError as exc:
         write(f"ddra-admin: audit export failed: {exc}\n")
-        write(
-            "ddra-admin: nothing written by the failed write was deleted. Rows written before it are in the export"
-            " file and deleted, except the audit and evidence rows of the same batch (their delete rolled back) and"
-            " the DBOS workflows of a run held back: those are still in the database. Run prune again to finish;"
-            " it writes those again.\n"
-        )
+        write(f"ddra-admin: {prune_errors.after_write_failure()}\n")
         return 1
     except (DBOSException, sqlalchemy.exc.SQLAlchemyError) as exc:
         write(f"ddra-admin: DBOS error: {type(exc).__name__}: {_top_line(exc)}\n")
-        write(
-            "ddra-admin: nothing of the run it was on was deleted, nor our rows of its batch. With --export-audit,"
-            " runs before it are in the export file and their DBOS workflows may be deleted. Run prune again to"
-            " finish.\n"
-        )
+        write(f"ddra-admin: {prune_errors.after_dbos_error(apply=apply, deletes=deletes)}\n")
         return 1
     except ExportFileError as exc:
         write(f"ddra-admin: audit export refused, nothing deleted: {exc}\n")
         return 1
     except psycopg.Error as exc:
         write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
+        if args.command == "prune":
+            write(f"ddra-admin: {prune_errors.after_database_error(apply=apply, deletes=deletes)}\n")
         return 1
     return 0
 

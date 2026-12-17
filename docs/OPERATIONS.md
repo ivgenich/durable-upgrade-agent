@@ -397,15 +397,15 @@ What goes, with `--apply`:
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0.
 
-The export file. One JSON object per line, `{"table": ..., "row": {...}}`; split lines on `\n` only, because row
-text can hold other line-break characters. DBOS workflows are lines with `"table": "dbos_workflows"`: one per
-workflow, the run's own, its notices and each descendant. The row holds the status fields
-`DBOSClient.list_workflows` returns (`input`, `output` and `error` among them), `run_id`, and `steps`: what
-`DBOSClient.list_workflow_steps` returns for it, each step's `output` and `error` included. A value DBOS cannot
-deserialise is stored as the string DBOS returns; a value JSON cannot hold is stored as text (an exception as
-`{"exception", "message"}`, bytes as `{"base64"}`, other objects as their Python repr). One line holds a whole
-workflow with its steps and can be several MB, so read it with tools that have no line-length limit. The file
-then holds repository code and model replies: treat it like the database.
+The export file. One JSON object per line, written as `{"table":"<table>","row":{...}}`; split lines on `\n` only,
+because row text can hold other line-break characters. DBOS workflows are lines that start with
+`{"table":"dbos_workflows","row":`: one per workflow, the run's own, its notices and each descendant. The row holds
+the status fields `DBOSClient.list_workflows` returns (`input`, `output` and `error` among them), `run_id`, and
+`steps`: what `DBOSClient.list_workflow_steps` returns for it, each step's `output` and `error` included. A value
+DBOS cannot deserialise is stored as the string DBOS returns; a value JSON cannot hold is stored as text (an
+exception as `{"exception", "message"}`, bytes as `{"base64"}`, other objects as their Python repr). One line holds
+a whole workflow with its steps and can be several MB, so read it with tools that have no line-length limit. The
+file then holds repository code and model replies: treat it like the database.
 
 FILE must be a regular file of the user running prune with mode 0600 or tighter (a new one is created that way);
 a symlink, a directory, or a file others can read (by its mode bits; a macOS ACL does not show there) is refused
@@ -414,7 +414,8 @@ FILE.
 
 A write that fails, for example on a full disk, is cut back, nothing it held is deleted, and prune stops. Rows
 written before it are in the file and deleted, except the audit and evidence rows of the same batch (their
-delete rolls back) and the DBOS workflows of a run held back. The next prune writes those again. A crash between
+delete rolls back) and the DBOS workflows of the run it was on (a run with a notice has several trees, written
+one at a time) or of a run held back: those are still in the database. The next prune writes them again. A crash between
 a write and its delete can also leave rows in the file that are still in the database, and the next prune writes
 them again. `(table, row.id)` identifies an `audit_events` or `evidence` row, `(table, row.workflow_id)` a
 `dbos_workflows` row; a line that is not valid JSON can only be such a copy, so a reader may skip it. DBOS's
