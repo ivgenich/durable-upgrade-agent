@@ -4,6 +4,9 @@ The order: our old terminal runs (storage/prune.py), then DBOS's view of their w
 run whose workflow or a child is still active is held back whole. Runs go in batches of
 storage/prune.RUN_BATCH. With --apply, per batch: DBOS's view is read again, the DBOS workflows are deleted, then
 our rows in one transaction. A prune interrupted half-way is finished by the next one.
+
+Audit and evidence rows are the audit trail: they are deleted only when an export is given
+(`--export-audit FILE`, admin/audit_export.py), and then each batch is in the file before its delete commits.
 """
 
 import contextlib
@@ -30,7 +33,13 @@ def dbos_client(database_url: str) -> Iterator[DBOSClient]:
 
 
 def run(
-    conn: Conn, database_url: str, *, days: float, apply: bool, dbos_client: ClientFactory = dbos_client
+    conn: Conn,
+    database_url: str,
+    *,
+    days: float,
+    apply: bool,
+    export: prune.Export | None = None,
+    dbos_client: ClientFactory = dbos_client,
 ) -> list[str]:
     prune.check_days(days)
     with conn.transaction():
@@ -40,17 +49,30 @@ def run(
         client = stack.enter_context(dbos_client(database_url)) if has_dbos and old else None
         t = _Totals()
         for i in range(0, len(old), prune.RUN_BATCH):
-            _batch(conn, client, old[i : i + prune.RUN_BATCH], days, apply, t)
-    t.counts += prune.delete_loose(conn, days) if apply else prune.count_loose(conn, days)
+            _batch(conn, client, old[i : i + prune.RUN_BATCH], days, apply, export, t)
+    loose = prune.delete_loose(conn, days, export=export) if apply else prune.count_loose(conn, days)
+    t.counts += loose
+    if apply and export is None:
+        t.counts += prune.Counts(audit_events_no_run=prune.count_loose(conn, days).audit_events_no_run)
     verb = "deleted" if apply else "would delete"
+    audit = (
+        f" audit_events {t.counts.audit_events}, evidence {t.counts.evidence},"
+        f" audit_events with no run {t.counts.audit_events_no_run} (exported first),"
+    )
     lines = [
         f"retention: {days:g} days",
         f"runs ended before the retention: {len(old)}; held back, a DBOS workflow still active: {t.held}",
         f"{verb}: DBOS workflows {t.workflows} (and {t.descendants} child workflows),"
-        f" audit_events {t.counts.audit_events}, evidence {t.counts.evidence},"
-        f" audit_events with no run {t.counts.audit_events_no_run}, processed webhook_inbox {t.counts.webhook_inbox}",
+        + (audit if export is not None else "")
+        + f" processed webhook_inbox {t.counts.webhook_inbox}",
         "kept: every repair_runs, action_ledger, usage_records, call_intents and spend_reservations row",
     ]
+    if export is None:
+        lines.append(
+            f"kept, the audit trail: audit_events {t.counts.audit_events}, evidence {t.counts.evidence} and"
+            f" audit_events with no run {t.counts.audit_events_no_run} older than the retention."
+            " Pass --export-audit FILE to export them to the file and then delete them."
+        )
     if not has_dbos:
         lines.append("no DBOS tables in this database (dbos.workflow_status): DBOS rows not checked")
     if not apply:
@@ -66,7 +88,15 @@ class _Totals:
     counts: prune.Counts = field(default_factory=prune.Counts)
 
 
-def _batch(conn: Conn, client: DBOSClient | None, runs: list[str], days: float, apply: bool, t: _Totals) -> None:
+def _batch(
+    conn: Conn,
+    client: DBOSClient | None,
+    runs: list[str],
+    days: float,
+    apply: bool,
+    export: prune.Export | None,
+    t: _Totals,
+) -> None:
     """One batch of runs: DBOS's view, then (with apply) the DBOS delete and our rows, each its own transaction."""
     p = dbos_prune.plan(client, runs) if client is not None else dbos_prune.Plan(runs, [], [], {})
     keep_runs, workflows = p.runs, p.workflows
@@ -79,4 +109,7 @@ def _batch(conn: Conn, client: DBOSClient | None, runs: list[str], days: float, 
     t.held += len(p.held)
     t.workflows += len(workflows)
     t.descendants += sum(p.descendants[w] for w in workflows)
-    t.counts += prune.delete_runs(conn, keep_runs, days) if apply else prune.count_runs(conn, keep_runs, days)
+    if apply and export is not None:
+        t.counts += prune.delete_runs(conn, keep_runs, days, export)
+    else:
+        t.counts += prune.count_runs(conn, keep_runs, days)

@@ -276,7 +276,7 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
-  /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete
+  /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; --export-audit FILE to export and delete audit rows
 ```
 
 For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. Do not pass
