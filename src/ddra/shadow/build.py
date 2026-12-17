@@ -22,6 +22,7 @@ from ddra.bench.real.mined.repo_screen import LOCKS
 from ddra.bench.real.scope import inside
 from ddra.core.paths import work_dir
 from ddra.security.lockfile_kind import detect_dir
+from ddra.shadow import lock_hosts
 from ddra.shadow.ledger import CaseRecord
 
 MAX_WORKFLOWS = 6
@@ -73,7 +74,8 @@ def folder_name(record: CaseRecord) -> str:
 
 
 def build(record: CaseRecord, *, root: Path | None = None) -> RealCase:
-    """The case for `record` at its frozen head. Raises OutOfScopeError or git_fetch.GitError."""
+    """The case for `record` at its frozen head. Raises OutOfScopeError (lock_hosts.BlockedHostError when the
+    lockfile needs a host the sandbox proxy blocks) or git_fetch.GitError."""
     base = (root or work_dir("shadow", "cases")) / folder_name(record)
     src, case_dir = base / "src", base / "case"
     url = f"https://github.com/{record.repo}"
@@ -89,6 +91,7 @@ def build(record: CaseRecord, *, root: Path | None = None) -> RealCase:
     (case_dir / "hidden").mkdir()
     if (detected := detect_dir(case_dir / "repo")).kind not in SUPPORTED_MANAGERS or detected.kind != record.ecosystem:
         raise OutOfScopeError(f"lockfile at head is {detected.detail or detected.kind}, not {record.ecosystem}")
+    lock_hosts.check(case_dir / "repo", record.ecosystem)  # before any install: a host the proxy blocks ends it here
     return RealCase(
         case_id=folder_name(record),
         kind="repair",

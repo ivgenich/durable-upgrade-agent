@@ -52,6 +52,7 @@ def test_summary_counts_every_case_once() -> None:
         "not_gradeable": 2,
         "pending": 1,
         "could_not_install": 0,
+        "lockfile_host_blocked": 0,
         "not_repaired": 1,
     }
     assert sum(s["labels"].values()) == s["discovered"]
@@ -116,3 +117,21 @@ def test_an_install_failure_stays_out_of_every_rate_even_with_a_grade_line() -> 
     assert s["labels"]["could_not_install"] == 1
     assert s["labels"]["incorrect"] == 0
     assert s["correct"]["n"] == 0
+
+
+def test_a_blocked_lockfile_host_counts_apart_and_out_of_every_rate() -> None:
+    cases = [case_record(pr=n) for n in range(1, 3)]
+    ids = [c["case_id"] for c in cases]
+    rows = [
+        *cases,
+        repair_record(ids[0], None, None, end_state="NOT_REPAIRABLE: lockfile host blocked: cdn.sheetjs.com", cost=0),
+        repair_record(ids[1], "p", "s"),
+        _grade(ids[0], "incorrect"),  # never written by the grader; not counted if it were
+    ]
+    s = report.summarize(rows)
+    assert (s["repaired"], s["could_not_install"], s["lockfile_host_blocked"]) == (1, 0, 1)
+    assert s["labels"]["lockfile_host_blocked"] == 1
+    assert s["labels"]["incorrect"] == 0
+    assert s["correct"]["n"] == 0
+    assert sum(s["labels"].values()) == s["discovered"]
+    assert "| Lockfile needs a host the sandbox blocks (no model call) | 1 |" in report.markdown(s)

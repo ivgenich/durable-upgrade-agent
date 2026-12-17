@@ -255,6 +255,7 @@ def test_lookup_then_offline_grade_uses_no_token(tmp_path: Path) -> None:
     [
         "NOT_REPAIRABLE: install failed: npm error ERESOLVE",
         "ERROR: RuntimeError: octo__widget__7__bbbbbbbbbbbb: install failed: npm error E403",  # an older row
+        "NOT_REPAIRABLE: lockfile host blocked: cdn.sheetjs.com",  # found at build: no install either
     ],
 )
 def test_an_install_failure_is_never_graded(tmp_path: Path, end_state: str) -> None:

@@ -130,3 +130,28 @@ def test_the_night_cap_counts_what_the_same_day_already_spent(tmp_path: Path) ->
                              now=lambda: NOW, log=lambda _l: None)  # fmt: skip
     assert done == []
     assert calls == []
+
+
+def test_build_stops_on_a_blocked_lockfile_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from ddra.bench.real import git_fetch
+    from ddra.shadow import lock_hosts
+
+    def fetch(_url: str, _shas: list[str], src: Path) -> None:
+        src.mkdir(parents=True)
+        (src / "package.json").write_text(json.dumps({"name": "x"}))
+        lock = {"lockfileVersion": 3, "packages": {"node_modules/xlsx": {"resolved": "https://cdn.sheetjs.com/x.tgz"}}}
+        (src / "package-lock.json").write_text(json.dumps(lock))
+
+    monkeypatch.setattr(build, "fetch_commits", fetch)
+    monkeypatch.setattr(
+        build,
+        "diff_status",
+        lambda *_a: [Changed("package-lock.json", "modified"), Changed("package.json", "modified")],
+    )
+    monkeypatch.setattr(git_fetch, "reset", lambda *_a: None)
+    monkeypatch.setattr(build, "image_of", lambda *_a: ("node:20", "test"))
+    with pytest.raises(lock_hosts.BlockedHostError) as caught:
+        build.build(case(1), root=tmp_path)
+    assert caught.value.hosts == ["cdn.sheetjs.com"]

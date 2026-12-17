@@ -172,3 +172,21 @@ def test_the_night_cap_holds_across_a_mix(sandbox: Sandbox, tmp_path: Path, monk
     assert (s["repaired"], s["could_not_install"]) == (3, 1)
     assert s["labels"]["could_not_install"] == 1
     assert s["labels"]["not_repaired"] == 2
+
+
+@pytest.mark.parametrize("metered", [True, False])
+def test_a_lockfile_host_the_proxy_blocks_ends_at_zero_not_as_an_install_failure(tmp_path: Path,
+                                                                                 metered: bool) -> None:  # fmt: skip
+    from ddra.bench.records import RunRecord
+    from ddra.shadow import lock_hosts
+
+    def blocked(_record: CaseRecord) -> tuple[RunRecord, dict[str, bytes], dict[str, bytes]]:
+        raise lock_hosts.BlockedHostError(["cdn.sheetjs.com", "git+ssh://github.com"])
+
+    meter = SpendMeter() if metered else None
+    result = repair.repair_one(case(1), blocked, patches=tmp_path / "p", model=PAID, caps=Caps(3.0, 0.5), now=NOW,
+                               meter=meter)  # fmt: skip
+    assert result.end_state == "NOT_REPAIRABLE: lockfile host blocked: cdn.sheetjs.com, git+ssh://github.com"
+    assert result.cost_usd == 0.0
+    assert ledger.host_blocked(result.end_state)
+    assert not ledger.install_failed(result.end_state)
