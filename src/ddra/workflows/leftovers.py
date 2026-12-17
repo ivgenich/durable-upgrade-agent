@@ -6,6 +6,7 @@
   verify checks' snapshot folders `<root>/verify/<run folder>_<label>` that a killed process left behind.
 """
 
+import re
 import shutil
 from pathlib import Path
 
@@ -18,6 +19,11 @@ def folder_name(run_id: str) -> str:
     return run_id.replace(":", "_").replace("/", "_")
 
 
+# A later run for the same head has the id `<run id>:g<n>` (storage/runs.run_id_for), so its folders start with this
+# run's prefix too: `<folder>_g2_base`. Those belong to that run, never to this one.
+_LATER_GENERATION = re.compile(r"g[0-9]+_")
+
+
 def remove(run_id: str, run_dir: Path) -> None:
     """Idempotent. `run_dir` is the run's work folder, `<root>/<folder_name(run_id)>`."""
     for sandbox in (run_id, *sandbox_run.edge_ids(run_id)):
@@ -27,5 +33,5 @@ def remove(run_id: str, run_dir: Path) -> None:
     prefix = folder_name(run_id) + "_"
     if verify.is_dir():
         for left in verify.iterdir():
-            if left.name.startswith(prefix):
+            if left.name.startswith(prefix) and not _LATER_GENERATION.match(left.name[len(prefix) :]):
                 shutil.rmtree(left, ignore_errors=True)

@@ -40,3 +40,16 @@ def test_the_workflows_ending_removes_the_same(tmp_path: Path, monkeypatch: pyte
 def test_the_drainer_reaps_with_the_full_cleanup() -> None:
     default = inspect.signature(drainer.Drainer.__init__).parameters["cleanup"].default
     assert default is run_cleanup.remove_run_leftovers
+
+
+def test_a_later_generation_of_the_same_head_keeps_its_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`<id>:g2` (storage/runs.run_id_for) has folders that start with `<id>`'s prefix: reaping `<id>` spares them."""
+    monkeypatch.setattr(checks, "cleanup", lambda _: None)
+    base = "ddra_v1_acme_widget_7_" + "a" * 40
+    verify = tmp_path / "verify"
+    for name in (f"{base}_base", f"{base}_g2_base", f"{base}_g12_patched"):
+        (verify / name).mkdir(parents=True)
+    (tmp_path / f"{base}_g2").mkdir()
+    run_cleanup.remove_run_leftovers("ddra:v1:acme/widget:7:" + "a" * 40, tmp_path)
+    assert sorted(p.name for p in verify.iterdir()) == [f"{base}_g12_patched", f"{base}_g2_base"]
+    assert (tmp_path / f"{base}_g2").exists()
