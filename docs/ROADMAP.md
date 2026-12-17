@@ -33,8 +33,10 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 ## In progress
 
-- Step 4 (packaged deployment, remote sandbox) and step 5 (isolation between repositories and installations) are
-  built on branches and are being fixed after review. Neither is merged. See "Then" below.
+- Step 4 (packaged deployment, remote sandbox, draft PR #43) and step 5 (isolation between repositories and
+  installations, draft PR #42) are built and reviewed on branches. Neither is merged. See "Then" below.
+- e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
+  account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 
 ## Now: fixes from the 17 Dec 2026 review
 
@@ -78,8 +80,9 @@ Live evidence:
 - **A push went out on an old approval on 16 Dec 2026.** On ivgenich/ddra-scratch#2 the bot pushed (0162937) at
   16:20 UTC, after the owner reset the head at 16:13 UTC; the last `/ddra approve` and the last PR review were from
   13 Dec. PR #18 (merged at 17:14 UTC the same day) fixed the code.
-  No live run has repeated that case since. e2e run 2 must include it: reset the head after an approval, and check
-  that no push follows without a new approval.
+  No live run has repeated that case since. e2e run 2 (17 Dec 2026) did not include it: no matrix scenario resets
+  the head after an approval. Still to do: a scenario that does, and checks that no push follows without a new
+  approval.
 - **The 16 Dec EC2 run is not recorded.** Three bot commits with green CI are on GitHub (ddra-scratch#2 0162937,
   ddra-scratch#5 aa5bafd, ddra-scratch-python#1 7c4d7cf, 16:20 to 16:24 UTC), but nothing in `results/` records that
   it ran on EC2 under gVisor. Commit what evidence exists, or stop citing the run.
@@ -101,7 +104,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 
 | Gap | What closes it | Planned |
 |---|---|---|
-| Never run for real in the setup others would use (compose, a separate sandbox host, real GitHub); e2e run 1 never reached a push | e2e run 2, then the two-VM EC2 run (planned on the step 4 branch) | Yes |
+| Never run for real in the setup others would use (compose, a separate sandbox host, gVisor); e2e run 2 passed on real GitHub, but on a Mac with runc | The two-VM EC2 run (planned on the step 4 branch) | Yes |
 | No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
 | Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |

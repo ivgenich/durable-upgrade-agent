@@ -1,5 +1,8 @@
 # The live end-to-end matrix: run 1 results and run 2 changes
 
+> Note added 2026-12-17, after run 2: its results are in [RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md).
+> Nothing else in this file was changed.
+
 > Note added 2026-12-17, after a stopped attempt at run 2. The attempt ran at the frozen commit below (the
 > evidence records `33eb3a8`, the merge that only filled in that line) and was stopped by hand at 15:59 UTC.
 > Its driver had a bug: `waits._ours` read the comment list twice from a generator (`list_all`), so the second
