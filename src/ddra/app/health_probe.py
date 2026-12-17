@@ -5,6 +5,7 @@ The lock check runs on that short connection, not on the lock's own: it asks pg_
 still holds the key, so a hung lock connection cannot hang /healthz.
 """
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -18,6 +19,7 @@ from ddra.storage.db import connect
 
 CONNECT_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_MS = 5000
+log = logging.getLogger(__name__)
 SANDBOX_TTL_S = 60.0
 NOT_CHECKED = "not checked yet"
 UNREACHABLE = "sandbox engine not reachable"
@@ -46,6 +48,7 @@ class SandboxCache:
         self._spawn = spawn
         self._at: float | None = None
         self._running = False
+        self._spawn_failed = False  # logged once per run of failures, not every call
         self._result = NOT_CHECKED
         self._lock = threading.Lock()
 
@@ -59,10 +62,15 @@ class SandboxCache:
         if start:
             try:
                 self._spawn(lambda: self._refresh(configured, required))
-            except Exception:  # no thread: let the next call try again
+            except Exception:  # no thread: keep the last answer and let the next call try again
                 with self._lock:
                     self._running, self._at = False, None
-                raise
+                    if not self._spawn_failed:
+                        log.exception("sandbox probe thread did not start; keeping the last answer")
+                    self._spawn_failed = True
+                    return self._result
+            with self._lock:
+                self._spawn_failed = False
         with self._lock:
             return self._result
 
@@ -72,9 +80,10 @@ class SandboxCache:
             self._result, self._at = result, now
 
     def engine_down(self, configured: str, required: str | None, now: float) -> bool:
-        """True while the last answer says the sandbox engine is unreachable or refuses TLS. The drain loop starts
-        no new run then. Unknown (not checked yet) and "off" count as up."""
-        return self.result(configured, required, now) in (UNREACHABLE, TLS_FAILED)
+        """True while the last answer is any failure: the engine unreachable or refusing TLS, and also a state that
+        refuses a start (TLS files not readable, no socket access, no runtime) if it appears while the service runs.
+        A new run would only fail then, so the drain loop starts none. "not checked yet" and "off" count as up."""
+        return self.result(configured, required, now) not in (health.OK, NOT_CHECKED, "off")
 
     def _refresh(self, configured: str, required: str) -> None:
         try:

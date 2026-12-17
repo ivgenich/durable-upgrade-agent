@@ -49,7 +49,8 @@ keeps its own retries (durable sleeps, about half an hour); if the outage lasts 
 docker_unavailable` and its PR needs a new head, a reopen or `ddra-live` (docs/RUNBOOK.md). Without
 `DDRA_REQUIRE_SANDBOX_RUNTIME` nothing checks the engine, and new runs start and wait the same way. A missing
 docker CLI, a socket the service may not use, or a wrong runtime setting still stops the start, and so do TLS files
-that are missing or not readable. Docker does not restart an unhealthy container in any case; the service exits by
+that are missing or not readable. If one of those appears while the service runs, the same hold applies until it
+is fixed. Docker does not restart an unhealthy container in any case; the service exits by
 itself when it loses its instance lock, and `restart: unless-stopped` starts it again.
 
 ## Files

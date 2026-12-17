@@ -145,8 +145,9 @@ approving is already a pause. To stop everything at once:
 
 ### The sandbox engine is down
 
-`/healthz` names it in `sandbox_runtime` ("sandbox engine not reachable", or "TLS handshake failed" for an expired
-or untrusted certificate), and `ddra-alert` sends it. No new run starts meanwhile: no run for a new delivery, no
+`/healthz` names it in `sandbox_runtime` ("sandbox engine not reachable", "TLS handshake failed" for an expired
+or untrusted certificate, or "TLS files not readable" if the client files went missing or unreadable while the
+service ran), and `ddra-alert` sends it. No new run starts meanwhile: no run for a new delivery, no
 successor for a superseded run, and no start of a run whose workflow never began. Every delivery waits in the
 inbox, the events for runs already going too (a `/ddra reject` comment, a closed PR, a CI result), and none is
 lost: they are handled within about a minute of the engine answering. A run that had already started waits about

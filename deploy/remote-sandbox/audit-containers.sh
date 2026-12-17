@@ -20,6 +20,8 @@ PROXY_IMAGE="python:3.14.10-alpine3.23@sha256:f6a7dec95e6205059dccfcb07faca3ca38
 ids=$(docker ps -a -q --no-trunc) || exit 2
 bad=0
 fail() { echo "FAIL $1: $2"; bad=1; }
+# The last no-new-privileges entry of a SecurityOpt JSON list: Docker applies the last one.
+nnp_last() { printf '%s' "$1" | tr -d '[]"' | tr ',' '\n' | grep '^no-new-privileges' | tail -n 1; }
 
 # One JSON value per line, in this order; then one line per mount: "<type> <json name> <json source>".
 F='{{json .Name}}
@@ -42,11 +44,14 @@ F='{{json .Name}}
 {{range .Mounts}}{{json .Type}} {{json .Name}} {{json .Source}}
 {{end}}'
 
+errf=$(mktemp); trap 'rm -f "$errf"' EXIT
 for id in $ids; do
-  if ! out=$(docker inspect --format "$F" "$id" 2>&1); then
-    case "$out" in
-      *"No such object"*) continue ;;  # removed since the list was read
-      *) fail "$id" "cannot be inspected: $out"; continue ;;  # an older engine API, for example: not a pass
+  # stderr apart from stdout: a CLI warning on stderr must not shift the fields.
+  if ! out=$(docker container inspect --format "$F" "$id" 2>"$errf"); then
+    err=$(cat "$errf")
+    case "$(printf '%s' "$err" | tr '[:upper:]' '[:lower:]')" in
+      *"no such object"* | *"no such container"*) continue ;;  # removed since the list was read
+      *) fail "$id" "cannot be inspected: $err"; continue ;;  # an older engine API, for example: not a pass
     esac
   fi
   n=0; mounts=""
@@ -98,8 +103,8 @@ EOF
       /ddra-*-egress-proxy-*)
         [ "$image" = "\"$PROXY_IMAGE\"" ] && [ "$ddra" = '"1"' ] && [ "$user" = '"10001:10001"' ] &&
           [ "$readonly" = "true" ] && [ "$capdrop" = '["ALL"]' ] &&
-          case "$secopt" in
-            *'"no-new-privileges"'* | *'"no-new-privileges:true"'* | *'"no-new-privileges=true"'*) true ;;
+          case "$(nnp_last "$secopt")" in
+            no-new-privileges | no-new-privileges:true | no-new-privileges=true) true ;;
             *) false ;;
           esac && proxy=yes ;;
     esac

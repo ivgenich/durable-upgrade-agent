@@ -106,7 +106,7 @@ def test_a_stale_sandbox_answer_is_refreshed_off_the_request_path() -> None:
     assert cache.result("runsc", "runsc", now=2.0) == "ok"
 
 
-def test_a_spawn_that_fails_lets_the_next_call_try_again() -> None:
+def test_a_spawn_that_fails_keeps_the_last_answer_and_tries_again() -> None:
     calls: list[int] = []
 
     def spawn(_work: object) -> None:
@@ -114,9 +114,9 @@ def test_a_spawn_that_fails_lets_the_next_call_try_again() -> None:
         raise RuntimeError("can't start new thread")
 
     cache = SandboxCache(check=lambda configured, required: None, spawn=spawn)
-    for _ in range(2):
-        with pytest.raises(RuntimeError):
-            cache.result("runsc", "runsc", now=0.0)
+    cache.seed("ok", now=-100.0)  # stale: the next call starts a probe
+    assert cache.result("runsc", "runsc", now=0.0) == "ok"
+    assert cache.result("runsc", "runsc", now=0.0) == "ok"
     assert len(calls) == 2
 
 
@@ -129,3 +129,20 @@ def test_the_start_answer_is_seeded_and_engine_down_follows_it() -> None:
     cache.seed("ok", now=2.0)
     assert not cache.engine_down("runsc", "runsc", now=3.0)
     assert not cache.engine_down("runc", None, now=3.0)  # nothing required: never held
+
+
+@pytest.mark.parametrize(
+    ("answer", "down"),
+    [
+        ("sandbox engine not reachable", True),
+        ("sandbox engine TLS handshake failed", True),
+        ("TLS files not readable", True),  # e.g. key.pem made unreadable while the service runs
+        ("no access to the Docker socket", True),
+        ("ok", False),
+        ("not checked yet", False),
+    ],
+)
+def test_engine_down_holds_on_every_failure(answer: str, down: bool) -> None:
+    cache = SandboxCache(check=lambda configured, required: None, spawn=lambda work: None)
+    cache.seed(answer, now=0.0)
+    assert cache.engine_down("runsc", "runsc", now=1.0) is down

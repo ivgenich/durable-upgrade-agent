@@ -52,6 +52,7 @@ class Drainer:
     ) -> None:
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
         self._was_held = False
+        self._hold_failed = False
         self._retention_days = inbox_retention_days
         self._url = database_url
         if workflows is None:
@@ -292,8 +293,11 @@ class Drainer:
         try:
             held = self._held()
         except Exception:
-            log.exception("sandbox engine check failed; keeping the last answer (held=%s)", self._was_held)
+            if not self._hold_failed:  # once per run of failures, not every pass
+                log.exception("sandbox engine check failed; keeping the last answer (held=%s)", self._was_held)
+            self._hold_failed = True
             return self._was_held
+        self._hold_failed = False
         if held != self._was_held:
             if held:
                 log.warning("sandbox engine down: no new run starts; deliveries wait in the inbox")

@@ -42,6 +42,7 @@ def test_no_answer_is_an_outage() -> None:
     [
         "Failed to initialize: unable to resolve docker endpoint: open /run/docker-tls/key.pem: permission denied",
         "Failed to initialize: unable to resolve docker endpoint: open /run/t/ca.pem: no such file or directory",
+        "failed to load TLS config: ca.pem seems invalid",
         'could not read CA certificate "/run/t/ca.pem": open /run/t/ca.pem: no such file or directory',
     ],
 )

@@ -17,7 +17,6 @@ TIMEOUT_S = 20.0
 Output = Callable[[list[str]], tuple[int, str]]
 NO_CLI = 127
 TLS_WORDS = ("x509", "tls", "certificate")
-FILE_WORDS = ("permission denied", "no such file")
 
 
 class SandboxRuntimeError(RuntimeError):
@@ -86,9 +85,11 @@ def failure(code: int, err: str) -> SandboxRuntimeError:
     low = err.lower()
     if code == NO_CLI:
         return SandboxRuntimeError("the docker CLI is not installed or not on PATH", "docker CLI missing")
-    if "unable to resolve docker endpoint" in low or (".pem" in low and any(w in low for w in FILE_WORDS)):
+    # Any message naming one of the .pem files (missing, unreadable, "ca.pem seems invalid") is about the files
+    # on this side; a handshake the engine refuses (an expired certificate) names no file.
+    if "unable to resolve docker endpoint" in low or ".pem" in low:
         return SandboxRuntimeError(
-            "the docker CLI cannot read its TLS files (missing, or not readable by this user): check "
+            "the docker CLI cannot use its TLS files (missing, not readable by this user, or not valid PEM): check "
             "DOCKER_CERT_PATH and that ca.pem, cert.pem and key.pem are there and readable (group 10100 in the "
             "compose stack, deploy/compose/README.md)",
             "TLS files not readable",
