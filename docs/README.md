@@ -44,6 +44,7 @@ Each file was written before its run and is not edited after it. The results are
 - [RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md): run 2's results
 - [PREDICTIONS-e2e-stale-approval.md](PREDICTIONS-e2e-stale-approval.md): matrix scenario 13, an old approval after
   the owner resets the head
+- [RESULTS-e2e-stale-approval.md](RESULTS-e2e-stale-approval.md): scenario 13's results
 
 ## Reviews and history
 
