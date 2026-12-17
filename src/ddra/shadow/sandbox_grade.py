@@ -23,6 +23,7 @@ from ddra.bench.real.mined import node_image, repo_screen
 from ddra.bench.real.mined.build import build_mined
 from ddra.bench.real.mined.entry import TEST_CMD
 from ddra.bench.real.validate import Validation
+from ddra.core import text_lines
 
 PATCHES = Path("results/shadow/patches")
 PROVISIONAL_IMAGE = node_image.PINNED[20]  # replaced by the repo's own node version once the case is built
@@ -111,9 +112,9 @@ def load_patch(path: Path, sha256: str | None, repo_dir: Path) -> dict[str, str]
     if isinstance(parsed, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
         files = parsed
     else:
-        diff = "".join(line for line in text.splitlines(keepends=True) if not line.startswith(_GIT_HEADERS))
-        names = [ln[6:].strip() for ln in diff.splitlines() if ln.startswith("+++ b/")]
-        if any(ln.startswith("+++ /dev/null") for ln in diff.splitlines()):
+        diff = "".join(line for line in text_lines.keepends(text) if not line.startswith(_GIT_HEADERS))
+        names = [ln[6:].strip() for ln in diff.split("\n") if ln.startswith("+++ b/")]
+        if any(ln.startswith("+++ /dev/null") for ln in diff.split("\n")):
             raise NotGradeableError("stored patch deletes a file")
         if bad := [n for n in names if not safe_rel(n)]:
             raise NotGradeableError(f"stored patch names unsafe paths: {bad[:3]}")
