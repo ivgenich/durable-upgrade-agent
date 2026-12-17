@@ -1,0 +1,36 @@
+{
+ "accepted": 0,
+ "correct": {
+  "k": 0,
+  "n": 0,
+  "rate": null,
+  "wilson95": [
+   0.0,
+   1.0
+  ]
+ },
+ "cost_per_correct_usd": null,
+ "cost_usd": 0,
+ "discovered": 14,
+ "false_accepts": {
+  "k": 0,
+  "n": 0,
+  "rate": null,
+  "wilson95": [
+   0.0,
+   1.0
+  ]
+ },
+ "labels": {
+  "correct": 0,
+  "incorrect": 0,
+  "not_gradeable": 0,
+  "not_repaired": 14,
+  "pending": 0
+ },
+ "not_gradeable_reasons": {},
+ "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
+ "repaired": 0,
+ "repaired_with_patch": 0,
+ "suite": "shadow"
+}
