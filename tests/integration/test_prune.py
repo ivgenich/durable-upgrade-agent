@@ -138,7 +138,9 @@ def test_an_export_that_cannot_be_written_deletes_nothing(staged: Conn, url: str
     out = io.StringIO()
     code = main(["--database-url", url, "prune", "--apply", "--export-audit", str(tmp_path)], out=out)
     assert code == 1
+    assert "audit export refused, nothing deleted" in out.getvalue()
     assert "is a directory" in out.getvalue()
+    assert "Batches before it" not in out.getvalue()
     assert (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged)) == before
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.admin.audit_export import AuditExport, ExportFileError
+from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 
 LS = chr(0x2028)  # a line break that jsonb leaves unescaped
 
@@ -38,7 +38,7 @@ def test_a_write_that_fails_part_way_leaves_no_half_line(tmp_path: Path, monkeyp
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "write", short_then_full)
-    with pytest.raises(ExportFileError, match="No space left"):
+    with pytest.raises(ExportWriteError, match="No space left"):
         export("evidence", ['{"id": 2}', '{"id": 3}'])
     monkeypatch.setattr(os, "write", real_write)
     export("audit_events", ['{"id": 4}'])
@@ -89,3 +89,12 @@ def test_only_audit_tables_are_written(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not an audit table"):
         export("repair_runs", ['{"id": 1}'])
     export.close()
+
+
+def test_a_second_prune_on_the_same_file_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    held = AuditExport(path)
+    with pytest.raises(ExportFileError, match="in use by another prune"):
+        AuditExport(path)
+    held.close()
+    AuditExport(path).close()  # free again once the holder closes

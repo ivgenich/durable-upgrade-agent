@@ -24,7 +24,7 @@ from typing import TextIO
 import psycopg
 
 from ddra.admin import prune_run
-from ddra.admin.audit_export import AuditExport, ExportFileError
+from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.core.config import Settings
 from ddra.storage.db import connect
 from ddra.storage.migrate import MigrationError, applied, check, migrate
@@ -100,12 +100,15 @@ def main(
     except (MigrationError, AdoptionError) as exc:
         write(f"ddra-admin: {exc}\n")
         return 1
-    except ExportFileError as exc:
-        write(f"ddra-admin: audit export refused or failed: {exc}\n")
+    except ExportWriteError as exc:
+        write(f"ddra-admin: audit export failed: {exc}\n")
         write(
             "ddra-admin: the batch that failed was rolled back. Batches before it are deleted and are in the"
             " export file; run prune again to finish.\n"
         )
+        return 1
+    except ExportFileError as exc:
+        write(f"ddra-admin: audit export refused, nothing deleted: {exc}\n")
         return 1
     except psycopg.Error as exc:
         write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")

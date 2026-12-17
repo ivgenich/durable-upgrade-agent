@@ -381,10 +381,11 @@ What goes, with `--apply`:
   before its delete commits. One JSON object per line, `{"table": ..., "row": {...}}`; split lines on `\n` only,
   because row text can hold other line-break characters. FILE must be a regular file of the user running prune
   with mode 0600 or tighter (a new one is created that way); a symlink, a directory, or a file others can read is
-  refused before anything is deleted. A write that fails, for example on a full disk, is cut back and its batch
+  refused before anything is deleted, and so is a file another prune has open (an exclusive lock). A write that fails, for example on a full disk, is cut back and its batch
   rolls back; batches before it stay deleted and in the file. A crash between the write and the commit can leave
   a row in the file that is still in the database, and the next prune writes it again: `(table, row.id)`
-  identifies a row. A dry run does not open FILE;
+  identifies a row; a line that is not valid JSON can only be such a copy, so a reader may skip it. A dry run
+  does not open FILE;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0.
 

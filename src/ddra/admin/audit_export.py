@@ -5,13 +5,16 @@ Postgres's to_jsonb output, which can hold characters such as U+2028 unescaped, 
 other line breaks.
 
 The file must be a regular file that only its owner can read or write (mode 0600 or tighter); anything else is
-refused, and a new file is created with mode 0600. The last path component is never followed if it is a
-symlink. Each batch is written and fsynced before its delete commits; a new file's directory is fsynced too. A
-write that fails part-way is cut back to where it started, so the next batch never lands on a broken line. A
-crash between the fsync and the commit can leave rows in the file that are still in the database; the next prune
-writes them again. (table, row.id) identifies a row.
+refused, and a new file is created with mode 0600. The last path component is never followed if it is a symlink.
+(The check reads the mode bits: on macOS an ACL could still grant others access without showing there.) An exclusive
+flock keeps a second prune off the same file while this one has it open. Each batch is written and fsynced before
+its delete commits; the file's directory is fsynced too, for a new file. A write that fails part-way is cut back to
+where it started, so the next batch never lands on a broken line. A crash between the fsync and the commit can leave
+rows in the file that are still in the database; the next prune writes them again. (table, row.id) identifies a row.
 """
 
+import contextlib
+import fcntl
 import os
 import stat
 from pathlib import Path
@@ -23,20 +26,26 @@ class ExportFileError(Exception):
     """The export file is refused before anything is deleted."""
 
 
+class ExportWriteError(ExportFileError):
+    """A batch could not be written; its delete rolls back. Batches before it are deleted and in the file."""
+
+
 class AuditExport:
     def __init__(self, path: Path) -> None:
         self.path = path
-        existed = path.exists() or path.is_symlink()
         try:
-            flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+            flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
             self._fd = os.open(path, flags, 0o600)
         except OSError as exc:
             raise ExportFileError(_why(path, exc)) from exc
         try:
             self._check()
-            if not existed:
-                _fsync_dir(path.parent)
+            self._lock()
+            _fsync_dir(path.parent)  # the file may be new: make its name durable too
             self._end_line()
+        except OSError as exc:
+            os.close(self._fd)
+            raise ExportFileError(f"cannot prepare {path}: {exc.strerror or exc}") from exc
         except BaseException:
             os.close(self._fd)
             raise
@@ -52,14 +61,27 @@ class AuditExport:
                 view = view[os.write(self._fd, view) :]
             os.fsync(self._fd)
         except OSError as exc:
-            os.ftruncate(self._fd, start)  # the delete rolls back; leave no half line behind
-            raise ExportFileError(f"cannot write {self.path}: {exc.strerror or exc}") from exc
+            self._cut_back(start)  # the delete rolls back; leave no half line behind
+            raise ExportWriteError(f"cannot write {self.path}: {exc.strerror or exc}") from exc
         except BaseException:
-            os.ftruncate(self._fd, start)
+            self._cut_back(start)
             raise
 
     def close(self) -> None:
         os.close(self._fd)
+
+    def _cut_back(self, start: int) -> None:
+        """Best effort: the real error is what the caller sees. The flock keeps other prunes out, so `start` is
+        still the end of what was committed."""
+        with contextlib.suppress(OSError):
+            os.ftruncate(self._fd, start)
+            os.fsync(self._fd)
+
+    def _lock(self) -> None:
+        try:
+            fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ExportFileError(f"{self.path} is in use by another prune") from exc
 
     def _check(self) -> None:
         st = os.fstat(self._fd)
