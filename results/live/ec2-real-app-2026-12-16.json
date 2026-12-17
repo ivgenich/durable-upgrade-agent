@@ -1,0 +1,202 @@
+{
+ "check": "real repair runs on an AWS EC2 VM, with the real GitHub App and the real model (docs/LINUX.md)",
+ "date": "2026-12-16",
+ "recorded": "2026-12-17, after the VM was deleted. The GitHub facts below were read from GitHub on 17 Dec. The VM facts come from the operator's session log of 16 Dec (commands and their output); the VM, its databases and its logs no longer exist.",
+ "code": "git 25984a6 (branch linux-host, PR #16). Later commits on that branch change docs/LINUX.md only.",
+ "setup": {
+  "host": "AWS EC2 t4g.medium (2 vCPUs, 4 GB, arm64), eu-central-1, Ubuntu 24.04, set up by docs/LINUX.md steps 2 to 7",
+  "settings": "/etc/ddra/ddra.env: DDRA_SANDBOX_RUNTIME=runsc, DDRA_REQUIRE_SANDBOX_RUNTIME=runsc, DDRA_INGEST=poll, DDRA_POLL_S=180, DDRA_BUDGET_USD_PER_DAY=2, the real App id; the App key and the Anthropic key in root-only files (mode 0600)",
+  "how_runs_started": "ddra-serve ran under its unit in poll mode but started no run: the four PRs were older than DDRA_POLL_START_MAX_AGE_H (72 h), so the poller skips them by design. Each PR was started by hand with `ddra-live <repo> <pr>` under `systemd-run` as the ddra user, with the unit's settings files and key, each against its own new database on the VM's Postgres.",
+  "branch_resets": "Before the runs, each PR branch was reset by the owner to Dependabot's commit (16:13 UTC), because `@dependabot recreate` had no effect. These are the same heads the 13 to 15 Dec runs used."
+ },
+ "cases": [
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/5",
+   "test": "real repair, approved on 16 Dec",
+   "action": "proposal at 16:20:49Z, `/ddra approve 36b52a749235` at 16:24:06Z",
+   "run": "pushed aa5bafd at 16:24:22Z; CI test success; 3 model calls, $0.016175; the run was still waiting for a review when it was stopped at 16:25 UTC to delete the VM, so it has no end state",
+   "commits_by_app": 1
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-python/pull/1",
+   "test": "real repair, approved on 16 Dec",
+   "action": "proposal at 16:21:07Z, `/ddra approve d32190405fa3` at 16:24:07Z",
+   "run": "pushed 7c4d7cf at 16:24:19Z; CI test success; ended APPROVED_AWAITING_HUMAN_MERGE on the owner's review of 15 Dec (12:42:50Z): a review older than the run's proposal counted, the same bug as PR 2, fixed by PR #18; 4 model calls, $0.018764",
+   "commits_by_app": 1
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/2",
+   "test": "real repair, NO approval on 16 Dec",
+   "action": "no proposal was posted on 16 Dec; the run found its 13 Dec proposal comment (same run id, same head) and counted the 13 Dec `/ddra approve dc314c000ad2`",
+   "run": "pushed 0162937 at 16:20:49Z on the 13 Dec approval: a bug, fixed by PR #18 (an approval counts only for the run's own proposal; docs/THREAT_MODEL.md T30). CI test success; 3 model calls, $0.018884; ended APPROVED_AWAITING_HUMAN_MERGE on the owner's review of 13 Dec (18:54:49Z)",
+   "commits_by_app": 1
+  },
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch/pull/1",
+   "test": "real run on a PR with merge conflicts",
+   "action": "the run edited its 13 Dec comment at 16:20:49Z",
+   "run": "ended NEEDS_HUMAN merge_conflict (GitHub runs no CI on a conflicted PR); no push; 3 model calls, $0.012628",
+   "commits_by_app": 0
+  }
+ ],
+ "usage": {
+  "calls": 13,
+  "usd": 0.066451,
+  "source": "usage_records of each run's database, read on the VM before it was deleted"
+ },
+ "github_records": [
+  {
+   "repo": "ivgenich/ddra-scratch",
+   "pr": 2,
+   "bot_commit": {
+    "sha": "0162937f6502cb353f6906c25b46dd2bb7dc1d9d",
+    "author": "ddra-scratch-6ac64e[bot]",
+    "committed": "2026-12-16T16:20:49Z",
+    "parents": [
+     "607a883a59a125f6608c708f078e87bf9d74e38d"
+    ]
+   },
+   "check_runs": [
+    {
+     "name": "test",
+     "conclusion": "success",
+     "completed_at": "2026-12-16T16:21:08Z"
+    }
+   ],
+   "comments_16dec": [
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created": "2026-12-13T18:51:38Z",
+     "updated": "2026-12-16T16:23:15Z",
+     "opening_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch:2:607a883a59a125f6608c708f078e87bf9d74e38d -->"
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T15:51:40Z",
+     "updated": "2026-12-16T15:51:40Z",
+     "opening_line": "@dependabot recreate"
+    }
+   ]
+  },
+  {
+   "repo": "ivgenich/ddra-scratch",
+   "pr": 5,
+   "bot_commit": {
+    "sha": "aa5bafdea1a2d46687ecb2061e3eb97841113c82",
+    "author": "ddra-scratch-6ac64e[bot]",
+    "committed": "2026-12-16T16:24:22Z",
+    "parents": [
+     "4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf"
+    ]
+   },
+   "check_runs": [
+    {
+     "name": "test",
+     "conclusion": "success",
+     "completed_at": "2026-12-16T16:24:52Z"
+    }
+   ],
+   "comments_16dec": [
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T15:50:20Z",
+     "updated": "2026-12-16T15:50:20Z",
+     "opening_line": "@dependabot recreate"
+    },
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created": "2026-12-16T16:20:49Z",
+     "updated": "2026-12-16T16:20:49Z",
+     "opening_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch:5:4393a98c3784dc7ec1942c43d382b7ecbc9c1ccf sha=36b52a749235171f7ee3480996a797d04a08f5f9b11b8d2331e6c605862cee45 -->"
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T16:24:06Z",
+     "updated": "2026-12-16T16:24:06Z",
+     "opening_line": "/ddra approve 36b52a749235"
+    }
+   ]
+  },
+  {
+   "repo": "ivgenich/ddra-scratch-python",
+   "pr": 1,
+   "bot_commit": {
+    "sha": "7c4d7cf540757226fb43e41c18e000c53bd21d18",
+    "author": "ddra-scratch-6ac64e[bot]",
+    "committed": "2026-12-16T16:24:19Z",
+    "parents": [
+     "9766faa4595778e044a133f33d647c3049e909d6"
+    ]
+   },
+   "check_runs": [
+    {
+     "name": "test",
+     "conclusion": "success",
+     "completed_at": "2026-12-16T16:24:48Z"
+    }
+   ],
+   "comments_16dec": [
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T15:51:41Z",
+     "updated": "2026-12-16T15:51:41Z",
+     "opening_line": "@dependabot recreate"
+    },
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created": "2026-12-16T16:21:07Z",
+     "updated": "2026-12-16T16:21:07Z",
+     "opening_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-python:1:9766faa4595778e044a133f33d647c3049e909d6 sha=d32190405fa3fb2f3ac4497de303ee68c5e7f690ed10e73f32699520efefb18d -->"
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T16:24:07Z",
+     "updated": "2026-12-16T16:24:07Z",
+     "opening_line": "/ddra approve d32190405fa3"
+    }
+   ]
+  },
+  {
+   "repo": "ivgenich/ddra-scratch",
+   "pr": 1,
+   "comments_16dec": [
+    {
+     "user": "ddra-scratch-6ac64e[bot]",
+     "created": "2026-12-13T16:49:35Z",
+     "updated": "2026-12-16T16:20:49Z",
+     "opening_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db -->"
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T15:51:38Z",
+     "updated": "2026-12-16T15:51:38Z",
+     "opening_line": "@dependabot recreate"
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T18:21:01Z",
+     "updated": "2026-12-16T18:21:01Z",
+     "opening_line": "Live check of the webhook catch-up (ddra, docs/ROADMAP.md 0b): this comment is posted while the webhook forwarder is stopped, so its delivery is lost on purpose. Safe to ignore."
+    },
+    {
+     "user": "ivgenich",
+     "created": "2026-12-16T18:22:02Z",
+     "updated": "2026-12-16T18:22:02Z",
+     "opening_line": "Live check of the webhook catch-up (ddra, docs/ROADMAP.md 0b): second comment, posted with the forwarder running, for comparison. Safe to ignore."
+    }
+   ]
+  }
+ ],
+ "cleanup": "16:25 UTC: the runs and ddra-serve stopped, the key files shredded, the VM terminated, its security group and key pair deleted.",
+ "not_tested_live": [
+  "16 Dec EC2: no container was inspected during these four runs, so that they ran under runsc rests on DDRA_SANDBOX_RUNTIME=runsc in the settings, not on a check during the run",
+  "16 Dec EC2: the runs were started by hand with ddra-live, not by ddra-serve's poller or a webhook",
+  "16 Dec EC2: the VM's databases and logs were deleted with it; only GitHub's records and the session log remain"
+ ],
+ "reviews_from_github": {
+  "note": "submitted_at as GitHub lists it on 17 Dec; no review was submitted on 16 Dec. commit_id is left out: for these PRs GitHub now lists the current head, not the 13 Dec commit (93477f9 on PR 2, per ddra-scratch-pr2.json)",
+  "ivgenich/ddra-scratch#2": "APPROVED 2026-12-13T18:54:49Z",
+  "ivgenich/ddra-scratch#5": "APPROVED 2026-12-13T19:26:21Z",
+  "ivgenich/ddra-scratch-python#1": "APPROVED 2026-12-15T12:42:50Z"
+ }
+}

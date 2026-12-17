@@ -4,9 +4,10 @@ This guide runs the service on one Ubuntu 24.04 VM, for example an AWS EC2 insta
 launchd agents with systemd units, the Keychain with root-only files, and Docker Desktop's VM with gVisor. The
 files are in [deploy/linux/](../deploy/linux/).
 
-**It has run on one cloud host, with stand-in App values only.** Steps 2 to 7 were followed on an AWS EC2
-`t4g.medium` (arm64) and in a local Ubuntu 24.04 VM. No real repair run (GitHub plus the model) has been done on
-Linux yet. What ran there and what did not is in [What was tested](#what-was-tested).
+**It has run on one cloud host.** Steps 2 to 7 were followed, with stand-in App values, on an AWS EC2 `t4g.medium`
+(arm64) and in a local Ubuntu 24.04 VM. On the EC2 VM, four real runs (GitHub plus the model) were then started by
+hand with `ddra-live`; the service has not yet started a real run on Linux by itself. What ran there and what did
+not is in [What was tested](#what-was-tested).
 
 ## The shape
 
@@ -333,6 +334,20 @@ readable by all, the RDS path had no commands, and the 401 check had no GitHub h
 - After `systemctl reboot`, Postgres and `ddra-serve` came back by themselves, and both timers were scheduled.
 - `systemd-analyze security` rated the unit 2.9 ("OK").
 
-Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a real repair run end to end on Linux
-(GitHub plus the model), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
+Later the same day, on the same VM, with the real App and the real model (code 25984a6). Record:
+[ec2-real-app-2026-12-16.json](../results/live/ec2-real-app-2026-12-16.json).
+
+- The four scratch PRs were older than 72 hours, so the poller started no run, by design. Each was started by hand
+  with `ddra-live`, as the `ddra` user with the unit's settings and key, each against its own new database.
+- ddra-scratch#5 and ddra-scratch-python#1: a proposal, the owner's `/ddra approve <hash>`, one bot commit each
+  (aa5bafd, 7c4d7cf), CI green.
+- ddra-scratch#2: a bot commit (0162937) and green CI, but on an approval from 13 Dec. ddra-scratch-python#1 ended
+  on a review from 15 Dec. Both are the same bug, fixed by PR #18.
+- ddra-scratch#1: ended NEEDS_HUMAN for merge conflicts, with no push.
+- Model cost: 13 calls, $0.066.
+- `DDRA_SANDBOX_RUNTIME=runsc` was set, but no container was inspected during these runs. The VM, its databases and
+  its logs were deleted afterwards. What remains is GitHub's record and the operator's session log.
+
+Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a run started by the service itself on
+Linux (only by hand with `ddra-live`), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
 4 GB, one check at a time.
