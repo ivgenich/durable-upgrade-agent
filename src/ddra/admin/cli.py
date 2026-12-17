@@ -3,11 +3,11 @@
   ddra-admin [--database-url URL] migrate
       Apply pending schema migrations and print the applied versions. Stop the service before, start it after.
   ddra-admin [--database-url URL] prune [--days N] [--apply] [--export-audit FILE]
-      Delete DBOS workflows of runs that ended more than N days ago (default 90, at least 7), plus old processed
-      inbox rows. Audit rows and evidence are the audit trail: they are kept unless --export-audit FILE is given,
-      and then each batch is appended to FILE (JSON lines, mode 0600) and fsynced before it is deleted. Prints
-      the counts; deletes only with --apply. Never migrates: it refuses a database with migrations pending or
-      newer than this code.
+      Delete old processed inbox rows, and the rows of runs that ended more than N days ago (default 90, at least
+      7). DBOS workflows (with the model turns), audit rows and evidence are the audit trail: they are kept unless
+      --export-audit FILE is given, and then they are appended to FILE (JSON lines, mode 0600) and fsynced before
+      they are deleted. Prints the counts; deletes only with --apply. Never migrates: it refuses a database with
+      migrations pending or newer than this code.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.
@@ -22,8 +22,10 @@ from pathlib import Path
 from typing import TextIO
 
 import psycopg
+import sqlalchemy.exc
+from dbos._error import DBOSException  # not exported by dbos itself (as in app/engine.py)
 
-from ddra.admin import prune_run
+from ddra.admin import prune_errors, prune_run
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.core.config import Settings
 from ddra.storage.db import connect
@@ -51,7 +53,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         metavar="FILE",
-        help="append old audit and evidence rows to FILE, then delete them (kept without this)",
+        help="append old DBOS workflows, audit and evidence rows to FILE, then delete them (kept without this)",
     )
     return p
 
@@ -69,6 +71,8 @@ def main(
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2
     url = args.database_url or settings().database_url
+    apply = args.command == "prune" and args.apply
+    deletes = apply and args.export_audit is not None
     try:
         with connect(url) as conn:
             if args.command == "migrate":
@@ -102,22 +106,31 @@ def main(
         return 1
     except ExportWriteError as exc:
         write(f"ddra-admin: audit export failed: {exc}\n")
-        write(
-            "ddra-admin: the batch that failed was rolled back. Batches before it are deleted and are in the"
-            " export file; run prune again to finish.\n"
-        )
+        write(f"ddra-admin: {prune_errors.after_write_failure()}\n")
+        return 1
+    except (DBOSException, sqlalchemy.exc.SQLAlchemyError) as exc:
+        write(f"ddra-admin: DBOS error: {type(exc).__name__}: {_top_line(exc)}\n")
+        write(f"ddra-admin: {prune_errors.after_dbos_error(apply=apply, deletes=deletes)}\n")
         return 1
     except ExportFileError as exc:
         write(f"ddra-admin: audit export refused, nothing deleted: {exc}\n")
         return 1
     except psycopg.Error as exc:
         write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
+        if args.command == "prune":
+            write(f"ddra-admin: {prune_errors.after_database_error(apply=apply, deletes=deletes)}\n")
         return 1
     return 0
 
 
 def _planned(table: str, rows: list[str]) -> None:
     raise AssertionError("a dry run never deletes")
+
+
+def _top_line(exc: Exception) -> str:
+    """The top line only: SQLAlchemy adds the statement and its parameters on the lines after it."""
+    lines = str(exc).splitlines()
+    return (lines[0] if lines else "")[:300]
 
 
 def _one_line(exc: psycopg.Error) -> str:

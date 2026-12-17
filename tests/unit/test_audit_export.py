@@ -98,3 +98,13 @@ def test_a_second_prune_on_the_same_file_is_refused(tmp_path: Path) -> None:
         AuditExport(path)
     held.close()
     AuditExport(path).close()  # free again once the holder closes
+
+
+def test_dbos_workflows_are_written_with_the_same_checks(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    export = AuditExport(path)
+    export("dbos_workflows", ['{"workflow_id": "run-1", "steps": []}'])
+    export.close()
+    assert [(r["table"], r["row"]) for r in _records(path)] == [
+        ("dbos_workflows", {"workflow_id": "run-1", "steps": []})
+    ]
