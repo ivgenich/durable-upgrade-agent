@@ -172,20 +172,47 @@ Still to do:
   the patch relies on, not the patch's code.
 - Python packages, and notes from GitHub releases (the reader for API text is built, nothing fetches it yet).
 
-## Later (one at a time, each assessed separately)
+## Then: ready for other operators (decided 17 Dec 2026)
 
-- **Safe for more than one operator** (only if others will run it). Per-repository settings: push policy, budget,
-  and an allowlist that also applies in webhook mode. Per-installation isolation: separate budgets and credentials,
-  so one repo cannot spend another's cap. A cap that is read on replay, so a crash loop cannot keep paying for the
-  same call. A second approver account in testing, including a non-writer and a reviewer who is not the owner.
-- **Runs somewhere other than one Mac** (only if others will run it). A service image and a compose file that start
-  the service, Postgres and the egress proxy together. A health endpoint and metrics, so the alert does not depend
-  on launchd or on the database being up. Schema migrations as versioned steps, not SQL applied at start-up.
-  Pruning of the DBOS and audit tables. Two-instance behaviour tested, or a hard refusal to start a second
-  instance. A smaller blast radius: the service holds the Docker socket on the same host as the App key; a sandbox
-  on a separate host or a rootless runtime removes that.
-  Now: [LINUX.md](LINUX.md) says how to run it on a Linux host. Still left: alerts on Linux, a health endpoint,
-  versioned migrations, a refusal to start a second instance, and the sandbox away from the App key.
+The owner decided to take on what other operators would need. It starts after the e2e matrix passes on real GitHub
+and v0.2.0 is out, in this order. Each step is its own pull request with two independent reviews, and its own
+problem statement, acceptance criteria and failed state, as above. Sizes are planning numbers, not commitments.
+
+### 3. Operations basics (a few days)
+- A hard refusal to start a second instance against the same database (a Postgres lock held for the service's
+  life), with a test that starts two.
+- A health endpoint and metrics: runs by state, spend today, inbox depth, the age of the last poll or delivery, and
+  the sandbox's state. The alert then does not depend on launchd or on the database being up.
+- Schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An
+  upgrade test from today's schema.
+- Pruning of the DBOS and audit tables, with a stated retention.
+
+### 4. Packaged deployment and a smaller blast radius (about a week)
+- A service image and a compose file that start the service, Postgres and the egress proxy together.
+- The sandbox on a separate Docker host: the service holds a remote Docker connection, never the socket on the host
+  with the App key. Checked on two short-lived EC2 VMs, deleted afterwards.
+- Alerts on Linux. [LINUX.md](LINUX.md) already covers one host.
+
+### 5. Isolation between repositories and installations (about a week)
+- Per-repository settings: push policy, budget, and an allowlist that also applies in webhook mode.
+- Per-installation budgets and credentials, so one installation cannot spend another's cap.
+- A cap that is read on replay, so a crash loop cannot keep paying for the same call.
+- A second approver account in testing: a non-writer and a reviewer who is not the owner (e2e scenario 06).
+
+### 6. A measured repair rate (one to two weeks of nightly runs)
+- Shadow mode collects new cases every night, within the owner's caps, and grades them as upstream fixes merge.
+- More cases with hidden tests, so a rate can carry a denominator and an interval.
+- The case cap may need to rise: since the per-call reservation, a request over about 33,300 tokens cannot start
+  under the $0.50 default ([SHADOW.md](SHADOW.md)).
+- No rate is stated before there are enough graded cases to state it with its interval.
+
+### 7. `auto` back on, behind the evidence (about a week, after step 6)
+- A canary for unittest and for the npm runners.
+- A check of test results made outside the process that runs the patched code (the pinned known limit in
+  `tests/unit/auto_rule/test_known_limits.py`).
+- One more adversarial review round, then the owner's decision, on the scratch repositories only at the start.
+
+## Later (one at a time, each assessed separately)
 
 - **Dependency risk gate.** Deterministic policy before repair (ALLOW, REQUIRE_HUMAN_REVIEW, BLOCK): advisories
   and malware reports, new or changed lifecycle scripts, very recent releases, publisher changes where verifiable,
