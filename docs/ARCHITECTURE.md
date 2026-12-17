@@ -475,9 +475,10 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error
-   fails at once and counts toward the crash guard; `app/db_wait.py`), apply pending schema migrations under an
-   advisory lock (`storage/migrate.py`, [OPERATIONS.md](OPERATIONS.md#schema-migrations)), sweep Docker leftovers (terminal runs at once, unknown owners after 12 h,
-   never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
+   fails at once and counts toward the crash guard; `app/db_wait.py`), take the instance lock (`app/instance_lock.py`;
+   a second `ddra-serve` on the same database stops here), apply pending schema migrations under their own advisory
+   lock (`storage/migrate.py`, [OPERATIONS.md](OPERATIONS.md#schema-migrations)), sweep Docker leftovers (terminal
+   runs at once, unknown owners after 12 h, never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
    the drainer.
 
 ## What runs where
@@ -529,6 +530,7 @@ path; a rolling restart where the old process is still alive leaves its runs to 
 `ddra-executor:<name>:<n>`, the lowest free `n`, held for the life of the process. Its DBOS executor id is
 `<name>-<n>`. A second live process gets another id, so it does not recover the first one's workflows. When a
 process dies, Postgres drops its lock; the restarted process waits up to 5 s for slot 0, gets the same id back, and
-DBOS recovers that executor's workflows. Nothing else stops a second instance; the service is meant to run as one.
-A dead second instance's `PENDING` workflows are recovered by the live process on its next `resume_active` pass
+DBOS recovers that executor's workflows. A second `ddra-serve` on the same database is refused at start by the
+instance lock (`src/ddra/app/instance_lock.py`, [OPERATIONS.md](OPERATIONS.md) "One instance per database"); the
+slots still separate `ddra-live` runs from the service. A dead second process's `PENDING` workflows are recovered by the live process on its next `resume_active` pass
 (`workflow_health.recover_dead_executors`), so they do not wait for a process to take that slot again.

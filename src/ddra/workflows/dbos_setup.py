@@ -13,16 +13,19 @@ gets the freed slot, the same executor id, and DBOS recovers that dead executor'
 process waits up to TAKEOVER_GRACE_S for slot 0 before taking a higher one, since Postgres may take a moment
 to drop a killed process's lock.)
 
-The service is meant to run as ONE instance (slot 0). A dead executor whose slot is never reclaimed (e.g. a
-crashed second instance, slot 1) keeps its workflows PENDING until a process takes slot 1 again or someone
-calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that for every executor whose slot it finds
-free (dead_executors below). An explicit DBOS__VMID in the environment overrides all of this.
+The service runs as one instance per database (slot 0): app/instance_lock.py refuses a second ddra-serve. A dead
+executor whose slot is never reclaimed (e.g. a crashed ddra-live run, slot 1) keeps its workflows PENDING until a
+process takes slot 1 again or someone calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that
+for every executor whose slot it finds free (dead_executors below). An explicit DBOS__VMID in the environment
+overrides all of this.
 
-Holding the slot. The lock connection uses TCP keepalives, so a dead network path is noticed in about a minute
-instead of hours. The service also runs a watch (start_slot_watch, from the drainer): every SLOT_WATCH_S it checks
-the connection still answers and pg_locks still shows our lock. If not, Postgres has released the slot and another
-process may take the same executor id and recover our running workflows, so this process exits at once (a second
-copy of a workflow could write to GitHub twice). The supervisor restarts it and it claims a slot again.
+Holding the slot. The lock connection (storage/lock_conn.py) sets TCP keepalives on both ends, so a dead path on an
+idle connection is noticed in about a minute instead of hours, and tcp_user_timeout (Linux clients only) ends a
+send that is never acknowledged. The service also runs a watch (start_slot_watch, from the drainer): every
+SLOT_WATCH_S it checks the connection still answers and pg_locks still shows our lock. If not, Postgres has
+released the slot and another process may take the same executor id and recover our running workflows, so this
+process exits at once (a second copy of a workflow could write to GitHub twice). The supervisor restarts it and it
+claims a slot again.
 """
 
 import logging
@@ -37,6 +40,7 @@ import psycopg
 from dbos import DBOSConfig
 
 from ddra.core import hard_exit
+from ddra.storage.lock_conn import connect_for_lock
 
 # ddra-4: durable outage retries, per-call reservation step, outcome comment, CI settle read
 # ddra-5: reservation under the daily cap, settle read for "no checks", auto-merge read in the waits, outcome retry
@@ -124,10 +128,8 @@ def executor_id(database_url: str, name: str) -> str:
     key = (database_url, name)
     if key in _held and not _held[key][0].closed:
         return _held[key][1]  # the same process configuring DBOS again keeps its slot
-    # TCP keepalives: a dead path to Postgres is noticed in about a minute (30 s idle + 3 probes 10 s apart).
-    conn: psycopg.Connection[Any] = psycopg.connect(
-        database_url, autocommit=True, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3
-    )
+    # Keepalives on both ends and tcp_user_timeout (storage/lock_conn.py): a dead path is noticed in about a minute.
+    conn = connect_for_lock(database_url, f"ddra-executor-{name}")
     deadline = time.monotonic() + TAKEOVER_GRACE_S
     while True:
         slot = _lowest_free_slot(conn, name)

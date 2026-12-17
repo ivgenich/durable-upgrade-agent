@@ -17,7 +17,7 @@ from typing import Any
 
 import uvicorn
 
-from ddra.app import crash_guard
+from ddra.app import crash_guard, instance_lock
 from ddra.app.logs import rotating_config
 from ddra.core import hard_exit
 
@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     record = args.crash_record.expanduser()
     hard_exit.configure(lambda: _hard_exit_code(record))
     started = time.time()
+    instance_lock.clear_refused()
     failed = False
     try:
         run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
@@ -51,7 +52,7 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     except Exception:
         log.exception("ddra-serve stopped with an error")
         failed = True
-    code = crash_guard.after_exit(record, started, failed)
+    code = crash_guard.after_exit(record, started, failed, refused=instance_lock.refused())
     if failed and code == crash_guard.GAVE_UP:
         message = crash_guard.gave_up_message(record)
         log.error(message)

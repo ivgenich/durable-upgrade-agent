@@ -179,10 +179,15 @@ and v0.2.0 is out, in this order. Each step is its own pull request with two ind
 problem statement, acceptance criteria and failed state, as above. Sizes are planning numbers, not commitments.
 
 ### 3. Operations basics (a few days)
-- A hard refusal to start a second instance against the same database (a Postgres lock held for the service's
-  life), with a test that starts two.
-- A health endpoint and metrics: runs by state, spend today, inbox depth, the age of the last poll or delivery, and
-  the sandbox's state. The alert then does not depend on launchd or on the database being up.
+- Done: a hard refusal to start a second instance against the same database (a Postgres lock held for the
+  service's life), with a test that starts two. Where to check: `src/ddra/app/instance_lock.py`,
+  `tests/app/test_single_instance.py`, `tests/integration/test_instance_lock.py`, [OPERATIONS.md](OPERATIONS.md)
+  "One instance per database".
+- Done: a health endpoint and metrics: runs by state, spend in the last 24 h, inbox depth, the age of the last poll
+  or delivery, and the sandbox runtime check where one is required (Linux with gVisor; on the Mac nothing checks
+  that Docker runs, since the service starts it on demand). Where to check: `src/ddra/app/ops_routes.py`,
+  `tests/app/test_ops_endpoints.py`, [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Still open: an alert that
+  reads `/healthz` from outside launchd or systemd (Linux has no notification channel yet, step 4).
 - Done: schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An
   upgrade test from today's schema. A database from before is adopted without running the baseline again. Check:
   `src/ddra/storage/migrate.py`, `src/ddra/storage/migrations/`, `tests/integration/test_migrate_upgrade.py`,

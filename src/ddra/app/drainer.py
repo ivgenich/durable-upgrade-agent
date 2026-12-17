@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 from ddra.app.engine import DBOSEngine, Engine
@@ -59,6 +60,7 @@ class Drainer:
         self._event = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task[None] | None = None
+        self.last_pass_at: float | None = None  # time.monotonic() after the loop's last pass, for /healthz
 
     def run_once(self) -> list[Processed]:
         with connect(self._url) as conn:
@@ -172,6 +174,7 @@ class Drainer:
     def start(self) -> None:
         self._slot_watch = self._workflows.watch_slot()  # exits the process if its executor slot is ever lost
         self._loop = asyncio.get_running_loop()
+        self.last_pass_at = time.monotonic()  # the start-up resume pass has just run
         self._task = asyncio.create_task(self._run(), name="ddra-drain")
 
     async def stop(self) -> None:
@@ -208,3 +211,4 @@ class Drainer:
                     await asyncio.to_thread(self.sweep_inbox)
                 except Exception:
                     log.exception("inbox sweep failed")
+            self.last_pass_at = time.monotonic()

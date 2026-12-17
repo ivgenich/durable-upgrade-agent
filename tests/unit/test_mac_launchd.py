@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from ddra.app import crash_guard, serve
+from ddra.app import crash_guard, instance_lock, serve
 from ddra.app.logs import BACKUPS, MAX_BYTES
 from ddra.mac import cli, launchd, paths
 
@@ -184,3 +184,36 @@ def test_the_launchd_log_is_rotated_at_start(tmp_path: Path) -> None:
     log.write_bytes(b"small")
     serve.main(["--launchd-log", str(log)], run=lambda *a, **k: None)
     assert log.read_bytes() == b"small"
+
+
+def test_a_refused_start_counts_as_fast_however_long_it_waited(tmp_path: Path) -> None:
+    record = tmp_path / "fast.json"
+    late = 1000.0 + crash_guard.FAST_S + 300
+    codes = [
+        crash_guard.after_exit(record, started=1000.0, failed=True, refused=True, now=lambda: late)
+        for _ in range(crash_guard.MAX_FAST)
+    ]
+    assert codes == [crash_guard.FAILED] * (crash_guard.MAX_FAST - 1) + [crash_guard.GAVE_UP]
+
+
+def test_serve_passes_a_lock_refusal_to_the_crash_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = tmp_path / "fast.json"
+    monkeypatch.setattr("ddra.app.serve.time.time", lambda: 0.0)  # started at 0: by the real clock it ran for decades
+
+    def refused_run(*_a: object, **_k: object) -> None:
+        instance_lock._refused.set()
+        raise SystemExit(3)
+
+    seen: dict[str, object] = {}
+    real = crash_guard.after_exit
+
+    def spy(rec: Path, started: float, failed: bool, **kw: object) -> int:
+        seen.update(kw)
+        return real(rec, started, failed, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(crash_guard, "after_exit", spy)
+    serve.main(["--crash-record", str(record)], run=refused_run)
+    assert seen == {"refused": True}
+    assert record.exists()  # stamped as a fast failure
+    serve.main(["--crash-record", str(record)], run=lambda *a, **k: None)
+    assert instance_lock.refused() is False  # each run starts clear
