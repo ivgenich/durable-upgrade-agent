@@ -33,7 +33,7 @@ from typing import Any
 from ddra.sandbox.bounded_capture import capture
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, labels, remove_quietly, resource_name
-from ddra.sandbox.yarn_bundled import Bundled, TarballLoader
+from ddra.sandbox.yarn_bundled import Bundled, BundleReader
 from ddra.security.yarn_lock import YarnLockError, parse
 
 EXIT_LINK = 97
@@ -122,11 +122,11 @@ def read_installed(volume: str, *, run_id: str | None = None) -> dict[str, bytes
 
 
 def verify_installed(
-    kind: str, tree: CanonicalTree, manifests: dict[str, bytes], tarballs: TarballLoader | None = None
+    kind: str, tree: CanonicalTree, manifests: dict[str, bytes], reader: BundleReader | None = None
 ) -> str | None:
     """None when every installed package's (name, version) is one the base lockfile pins; else what is wrong.
-    yarn: `tarballs` (name -> yarn's cached tarballs) lets a package shipped in a pinned parent's tarball pass;
-    without it none does."""
+    yarn: `reader` (the run's yarn cache and installed files) lets a package shipped in a pinned parent's tarball
+    pass; without it none does."""
     lock = tree.base_bytes("yarn.lock" if kind == "yarn" else "package-lock.json") or b""
     committed = set(tree.list_files())
     if kind == "yarn":
@@ -135,7 +135,7 @@ def verify_installed(
         except YarnLockError as exc:
             return f"yarn.lock: {exc}"
         pinned = {(name, e.version) for e in entries.values() for name in e.names()}
-        bundled = Bundled(entries, manifests, tarballs) if tarballs is not None else None
+        bundled = Bundled(entries, manifests, reader) if reader is not None else None
 
         def yarn_locked(key: str, name: str, version: str) -> bool:
             return (name, version) in pinned or (bundled is not None and bundled.accepts(key))

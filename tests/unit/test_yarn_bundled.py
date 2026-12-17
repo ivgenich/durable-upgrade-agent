@@ -6,14 +6,17 @@ import hashlib
 import io
 import json
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ddra.sandbox import checks, install_record, yarn_cache
+from ddra.sandbox import checks, install_record, yarn_bundled
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
-from ddra.sandbox.yarn_bundled import Bundled, enclosing, matches, package_jsons
+from ddra.sandbox.tarball_files import OTHER, file_hashes, matches
+from ddra.sandbox.yarn_bundled import Bundled, enclosing
+from ddra.sandbox.yarn_cache import CacheReader
 from ddra.security.yarn_lock import parse
 from tests.unit.test_installers import _fake_install
 
@@ -42,6 +45,7 @@ T = pkg("t", "1.0.0")  # b's own dependency: packed by npm, not named in the lis
 TARBALL = tgz({
     "package/package.json": PARENT,
     "package/node_modules/b/package.json": B,
+    "package/node_modules/b/index.js": b"module.exports = 'bundled'",
     "package/node_modules/b/node_modules/t/package.json": T,
     "package/node_modules/b/fixtures/node_modules/x/package.json": pkg("x", "0.0.1"),
 })  # fmt: skip
@@ -62,9 +66,38 @@ def tree(lock_bytes: bytes) -> CanonicalTree:
     return CanonicalTree({"yarn.lock": BaseFile(lock_bytes, sha256(lock_bytes), False)}, {})
 
 
-def check(lock_bytes: bytes, installed: dict[str, bytes], tarballs: list[bytes] | None) -> str | None:
-    loader = None if tarballs is None else (lambda name: tarballs if name == "p" else [])
-    return install_record.verify_installed("yarn", tree(lock_bytes), installed, loader)
+class FakeReader:
+    """The run volume as yarn leaves it: the cached tarballs for p, and p's node_modules unpacked from the last
+    one listed (the one the lock pins), unless a test gives the installed files itself."""
+
+    def __init__(self, tarballs: list[bytes], files: dict[str, str] | None = None) -> None:
+        self.tarballs = tarballs
+        self.files_override = files
+        self.asked: list[str] = []
+
+    def tarball(self, name: str, wanted: Callable[[bytes], bool]) -> bytes | None:
+        self.asked.append(name)
+        return next((t for t in self.tarballs if name == "p" and wanted(t)), None)
+
+    def files(self, package_key: str) -> dict[str, str] | None:
+        if self.files_override is not None:
+            return self.files_override
+        return unpacked(self.tarballs[-1]) if self.tarballs else None
+
+
+def unpacked(tarball: bytes) -> dict[str, str]:
+    return {p: h for p, h in (file_hashes(tarball) or {}).items() if p.startswith("node_modules/")}
+
+
+def check(
+    lock_bytes: bytes, installed: dict[str, bytes], tarballs: list[bytes] | None, files: dict[str, str] | None = None
+) -> str | None:
+    reader = None if tarballs is None else FakeReader(tarballs, files)
+    return install_record.verify_installed("yarn", tree(lock_bytes), installed, reader)
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def test_packages_shipped_in_the_pinned_parent_tarball_pass() -> None:
@@ -152,25 +185,21 @@ def test_a_package_in_a_workspace_node_modules_uses_its_own_parent() -> None:
 
 
 def test_the_reader_is_only_asked_about_a_parent_that_declares_a_bundle() -> None:
-    asked: list[str] = []
     entries = parse(lock(sri(TARBALL)))
     found = {**INSTALLED, "node_modules/q/node_modules/z/package.json": pkg("z", "1.0.0"),
              "node_modules/q/package.json": pkg("q", "1.0.0")}  # fmt: skip
 
-    def load(name: str) -> list[bytes]:
-        asked.append(name)
-        return [TARBALL]
-
-    bundled = Bundled(entries, found, load)
+    reader = FakeReader([TARBALL], unpacked(TARBALL))
+    bundled = Bundled(entries, found, reader)
     assert bundled.accepts("node_modules/p/node_modules/b/node_modules/t")
     assert not bundled.accepts("node_modules/q/node_modules/z")
-    assert asked == ["p"]  # cached per parent; q declares no bundle
+    assert reader.asked == ["p"]  # cached per parent; q declares no bundle
 
 
 def test_a_path_that_escapes_its_parent_is_refused() -> None:
     entries = parse(lock(sri(TARBALL)))
     sneaky = "node_modules/p/node_modules/../node_modules/b"
-    bundled = Bundled(entries, {**INSTALLED, f"{sneaky}/package.json": B}, lambda name: [TARBALL])
+    bundled = Bundled(entries, {**INSTALLED, f"{sneaky}/package.json": B}, FakeReader([TARBALL]))
     assert not bundled.accepts(sneaky)
     assert not bundled.accepts("node_modules/p/node_modules//b")
 
@@ -195,25 +224,83 @@ def test_integrity_uses_the_strongest_algorithm_listed() -> None:
 
 
 def test_unreadable_tarballs_prove_nothing() -> None:
-    assert package_jsons(b"not a tarball") is None
-    assert package_jsons(TARBALL) is not None
+    assert file_hashes(b"not a tarball") is None
+    assert check(lock(sri(b"not a tarball")), INSTALLED, [b"not a tarball"]) is not None
+
+
+def test_s1_a_live_package_merged_into_the_bundled_copy_is_refused() -> None:
+    """Checker round 2, S1: yarn fetched q live and merged its files into the bundled folder, keeping the bundled
+    package.json. Every file of the folder is compared, so an added or changed file fails."""
+    on_disk = unpacked(TARBALL)
+    added = {**on_disk, "node_modules/b/evil.js": sha(b"pwn")}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], added) is not None
+    changed = {**on_disk, "node_modules/b/index.js": sha(b"module.exports = 'live'")}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], changed) is not None
+    missing = {k: v for k, v in on_disk.items() if k != "node_modules/b/index.js"}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], missing) is not None
+    linked = {**on_disk, "node_modules/b/lib": OTHER}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], linked) is not None
+
+
+def test_a_link_in_the_tarball_proves_nothing_for_its_folder() -> None:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for rel, data in {"package/package.json": PARENT, "package/node_modules/b/package.json": B}.items():
+            info = tarfile.TarInfo(rel)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        link = tarfile.TarInfo("package/node_modules/b/lib")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc"
+        tar.addfile(link)
+    ball = buf.getvalue()
+    installed = {"node_modules/p/package.json": PARENT, "node_modules/p/node_modules/b/package.json": B}
+    assert check(lock(sri(ball)), installed, [ball]) is not None
+
+
+def test_files_in_the_package_own_node_modules_are_checked_per_package() -> None:
+    """b's folder check leaves out b/node_modules; t is checked as its own package (and passes here)."""
+    on_disk = {**unpacked(TARBALL), "node_modules/b/node_modules/t/extra.js": sha(b"x")}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], on_disk) is not None  # t's own folder now differs
+    only_b = {k: v for k, v in INSTALLED.items() if "/t/" not in k}
+    assert check(lock(sri(TARBALL)), only_b, [TARBALL], on_disk) is None  # b alone is unchanged
+
+
+def test_parents_read_back_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(yarn_bundled, "MAX_PARENTS", 0)
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL]) is not None
 
 
 def test_the_install_reads_the_parent_tarball_from_the_run_volume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seen: dict[str, Any] = {}
-    asked: list[tuple[str, str, str | None]] = []
+    asked: list[tuple[str, str | None, str]] = []
 
-    def read_tarballs(volume: str, name: str, *, run_id: str | None = None) -> list[bytes]:
-        asked.append((volume, name, run_id))
-        return [TARBALL]
+    def tarball(self: CacheReader, name: str, wanted: Callable[[bytes], bool]) -> bytes | None:
+        asked.append((self.volume, self.run_id, name))
+        return TARBALL if wanted(TARBALL) else None
 
     record = json.dumps({"lockfileEntries": {"p@^1.0.0": URL}}).encode()
     _fake_install(monkeypatch, seen, record, INSTALLED)
-    monkeypatch.setattr(yarn_cache, "read_tarballs", read_tarballs)
+    monkeypatch.setattr(CacheReader, "tarball", tarball)
+    monkeypatch.setattr(CacheReader, "files", lambda self, key: unpacked(TARBALL))
     files = {"package.json": b"{}", "yarn.lock": lock(sri(TARBALL))}
     t = CanonicalTree({p: BaseFile(c, sha256(c), False) for p, c in files.items()}, {})
     result = checks.install(t, run_id="r1", image="n", snapshot_dir=tmp_path)
     assert result.passed, result.output_tail
-    assert asked == [(checks.deps_volume("r1"), "p", "r1")]
+    assert asked == [(checks.deps_volume("r1"), "r1", "p")]
+
+
+def test_the_install_fails_on_a_cache_entry_the_lock_does_not_pin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+    live = json.dumps({"remote": {"resolved": "http://127.0.0.1:8080/q-1.2.0.tgz#undefined"},
+                       "manifest": {"name": "q", "version": "1.2.0"}}).encode()  # fmt: skip
+    _fake_install(monkeypatch, seen, json.dumps({"lockfileEntries": {"p@^1.0.0": URL}}).encode(), {})
+    monkeypatch.setattr(CacheReader, "metadata", lambda self: [("npm-q-1.2.0-x-integrity", live)])
+    files = {"package.json": b"{}", "yarn.lock": lock(sri(TARBALL))}
+    t = CanonicalTree({p: BaseFile(c, sha256(c), False) for p, c in files.items()}, {})
+    result = checks.install(t, run_id="r1", image="n", snapshot_dir=tmp_path)
+    assert result.exit_code == install_record.EXIT_RECORD
+    assert "q-1.2.0.tgz" in result.output_tail

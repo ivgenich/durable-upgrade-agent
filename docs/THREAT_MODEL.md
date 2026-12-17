@@ -78,9 +78,12 @@ exceptions.
 ### legacy-peer-deps (npm)
 
 Some repos only install with npm's `--legacy-peer-deps`. Their CI passes the flag, or their root `.npmrc` sets it.
-`src/ddra/sandbox/peer_deps.py` reads this one setting from the base tree: a top-level `legacy-peer-deps=true` in
-the root `.npmrc`, or a CI workflow line under `.github/workflows/` that runs `npm ci`, `npm install` or `npm i`
-with the flag. Every other `.npmrc` key is ignored, and the `.npmrc` itself still stays out of the install. If
+`src/ddra/sandbox/peer_deps.py` reads this one setting from the base tree (the PR head as checked out, before
+any agent edit): a top-level `legacy-peer-deps=true` in the root `.npmrc`, or a command in a CI workflow under
+`.github/workflows/` whose own words are `npm ci`, `npm install` or `npm i` with the flag. The workflow match is a
+heuristic that errs towards missing the flag: `echo npm ci ...`, `npx npm ...`, `sudo npm ...`, `CI=1 npm ...` and
+commands continued on the next line do not count. Files over 256 KB and lines over 4 KB are not read, so the scan
+stays linear in the file. Every other `.npmrc` key is ignored, and the `.npmrc` itself still stays out of the install. If
 either source asks for it, the sandbox runs `npm ci ... --legacy-peer-deps`. Yarn v1 does not install peers, so
 yarn is unchanged.
 
@@ -99,7 +102,8 @@ yarn is unchanged.
   (T12). A PR that changes a `.npmrc` goes to a human (`npmrc_changed`). A PR that only adds the flag to a
   workflow line is not flagged; the bounds above still hold for it.
 - **Where it applies.** Shadow mode and the live service share one install path (`sandbox.checks.install`), and
-  both use the flag. Scoping it to shadow would make shadow grade an install the service would not run.
+  both use the flag. Scoping it to shadow would make shadow grade an install the service would not run. The
+  real-case validator (`src/ddra/bench/real/validate.py`) picks the same installer, so it uses the flag too.
 
 ### yarn bundled dependencies
 
@@ -113,9 +117,15 @@ parent with its integrity but does not list what is inside its tarball, so the p
 - yarn's cached copy of P's tarball (read back from the run's deps volume, `src/ddra/sandbox/yarn_cache.py`)
   hashes to that integrity, with the strongest algorithm the entry lists.
 - That tarball's `package.json` is byte for byte P's installed one, and it declares `bundleDependencies`.
-- That tarball holds the package's `package.json` at the same place under P, once, byte for byte the installed one.
+- Every file of the package's folder is in that tarball at the same place under P, with the same sha256, and the
+  folder holds no other file and no link. Files in the package's own `node_modules` are left to the check of
+  each package there.
 
-Anything else that `yarn.lock` does not pin is still refused.
+Anything else that `yarn.lock` does not pin is still refused. Separately, every entry in yarn's cache must be a
+`yarn.lock` package, by `resolved` URL and version (`src/ddra/sandbox/yarn_fetched.py`), so a package yarn
+fetched outside the lockfile fails the install. At most 16 bundling parents are read back per install; past that
+nothing more passes. A read from the deps volume that fails raises, so the install ends with an error and
+nothing is exported.
 
 - **Why trusting them equals trusting the pinned parent.** The bundled packages are bytes inside the parent's
   tarball, and the parent's integrity hash covers every byte of it. The check reads the tarball itself, so it
@@ -125,10 +135,15 @@ Anything else that `yarn.lock` does not pin is still refused.
 - **Why the package need not be named in the list.** npm packs the bundled names and everything they depend on.
   `npm` 10.9.11 lists 68 names and ships 174 top-level packages. The hash covers all of them.
 - **Who could write there during the install.** Install scripts are off (`--ignore-scripts`), and the preflight
-  refuses git dependencies, whose `prepare` would run. So nothing runs code during the install, and only yarn's
-  unpacking writes under P.
-- **Limit.** Only `package.json` files are compared, not every file of a bundled package. Install-time code could
-  change a package's other files and keep its `package.json`; that limit is the same for every package (T7).
+  refuses git dependencies, whose `prepare` would run, so no package code runs during the install. yarn itself
+  writes under P twice over, though: it unpacks P's tarball, and its linker can merge another package into a
+  bundled folder. The security checker showed this (round 2, S1): P bundles q 1.0.0 and depends on q ^1.0.0, the
+  root pins q 2.0.0, and yarn `--frozen-lockfile` fetched q 1.2.0 live and merged its files into
+  `node_modules/P/node_modules/q`, keeping the bundled `package.json`. Three checks now refuse that install: the
+  cache check (q 1.2.0 is not in `yarn.lock`), the per-file check (the folder holds files the tarball does not),
+  and the `.yarn-integrity` check. `tests/sandbox/test_yarn_bundled_deps.py` runs that case with the real yarn.
+- **Where it applies.** Like legacy-peer-deps, this is the shared install path: the live service, shadow mode and
+  the bench all use it.
 
 ## Python projects (uv, pip)
 
