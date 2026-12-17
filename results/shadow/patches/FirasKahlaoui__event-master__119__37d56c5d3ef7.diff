@@ -1,0 +1,40 @@
+--- a/config-overrides.js
++++ b/config-overrides.js
+@@ -1,6 +1,21 @@
+ const webpack = require("webpack");
+ 
+-module.exports = function override(config) {
++module.exports = {
++  webpack: override,
++  jest: function (config) {
++    // Jest 27 does not support package "exports"; map react-router subpaths.
++    config.moduleNameMapper = {
++      ...config.moduleNameMapper,
++      "^react-router/dom$":
++        "<rootDir>/node_modules/react-router/dist/development/dom-export.js",
++      "^react-router$":
++        "<rootDir>/node_modules/react-router/dist/development/index.js",
++    };
++    return config;
++  },
++};
++
++function override(config) {
+   config.resolve.fallback = {
+     http: require.resolve("stream-http"),
+     https: require.resolve("https-browserify"),
+--- a/src/App.test.js
++++ b/src/App.test.js
+@@ -1,5 +1,11 @@
+ import { render, screen } from '@testing-library/react';
+-import App from './App';
++import { TextEncoder, TextDecoder } from 'util';
++
++// react-router v7 needs these globals, which jsdom does not provide.
++global.TextEncoder = global.TextEncoder || TextEncoder;
++global.TextDecoder = global.TextDecoder || TextDecoder;
++
++const App = require('./App').default;
+ 
+ test('renders learn react link', () => {
+   render(<App />);

@@ -1,0 +1,20 @@
+--- a/tests/metadata-and-seo.test.js
++++ b/tests/metadata-and-seo.test.js
+@@ -557,7 +557,7 @@
+     // keyboard users.
+     const css = await readFile(new URL("../src/styles/components/controls.css", import.meta.url), "utf8");
+     const base = await readFile(new URL("../src/styles/base.css", import.meta.url), "utf8");
+-    assert.match(base, /select:focus-visible \{outline: 3px solid var\(--accent\)/);
++    assert.match(base, /select:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
+     for (const selector of [".sort-control select", ".format-control select"]) {
+         const rule = css.match(new RegExp(selector.replace(".", "\\.") + " \\{[^}]*\\}"));
+         assert.ok(rule, `${selector} rule missing`);
+@@ -569,7 +569,7 @@
+     // --paper on --accent was 2.9:1 (light) and 2.49:1 (dark); --ink is 5.05:1
+     // and 5.90:1. The consent buttons must be readable to be consented to.
+     const css = await readFile(new URL("../src/styles/components/cookie.css", import.meta.url), "utf8");
+-    assert.match(css, /\.cookie-accept \{border-color: var\(--accent\); background: var\(--accent\); color: var\(--ink\);\}/);
++    assert.match(css, /\.cookie-accept \{\s*border-color: var\(--accent\);\s*background: var\(--accent\);\s*color: var\(--ink\);/);
+     assert.doesNotMatch(css, /\.cookie-accept \{[^}]*color: var\(--paper\)/);
+ });
+ 
