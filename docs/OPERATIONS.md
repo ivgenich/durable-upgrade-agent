@@ -272,7 +272,10 @@ Our tables are built by numbered SQL files in `src/ddra/storage/migrations/` (`0
 How they apply. `ddra-serve`, `ddra-live` and `ddra-admin migrate` call `storage/migrate.py` at start-up:
 
 1. Take a Postgres advisory lock. A second starter waits for it, then finds nothing left to do. While it waits it
-   logs "waiting for the schema-migration lock". After 5 minutes it stops with an error naming the lock.
+   logs "waiting for the schema-migration lock". After 5 minutes it stops with an error naming the lock. That is
+   longer than the crash guard's 2-minute fast-failure window, so a stuck lock holder does not make the service
+   give up: launchd (on the Mac) and systemd (on Linux) start it again after 60 s, and it waits again. It
+   retries about every 6 minutes until the holder is gone.
 2. A database built before migrations (our tables, no `schema_migrations` rows) is adopted, see below.
 3. Check every recorded migration against its file, and look for versions this code does not know.
 4. Run each pending file in its own transaction, together with its `schema_migrations` row. Each transaction
@@ -294,7 +297,9 @@ that is rolled back, and compares it with our tables. What is compared, per tabl
 - every trigger that is not internal;
 - the parameters of each sequence the table owns (start, step, minimum, maximum, cache, cycle).
 
-Column order is not compared. Policies, grants, storage settings and comments are not compared.
+Column order is not compared. Policies, grants, storage settings and comments are not compared. Anything extra
+blocks adoption too: an index added by hand, or an invalid `*_ccnew` index that an interrupted
+`REINDEX CONCURRENTLY` left behind. Drop it, then start again.
 
 - The same: the baseline is recorded as applied and none of its statements run.
 - Different, because an older release lacked a later column or index: the baseline runs, as that release's own
@@ -306,10 +311,14 @@ Database users and privileges:
 
 - A fresh install or an adoption creates tables and the scratch schema. Use the database's owner, or a user with
   `CREATE` on the database and on schema `public`.
-- Once migrated, a user with only `SELECT`, `INSERT`, `UPDATE` and `DELETE` on our tables (and `USAGE` on their
-  sequences) can start the service. A release that adds a migration needs the owner again for that start, or a
-  `ddra-admin migrate` run as the owner.
-- A missing privilege stops start-up with a message that names the grant.
+- Once migrated, the schema migrations pass with a user that has only `SELECT`, `INSERT`, `UPDATE` and `DELETE`
+  on our tables (and `USAGE` on their sequences). A release that adds a migration needs the owner again for that
+  start, or a `ddra-admin migrate` run as the owner.
+- DBOS's own schema needs more: `USAGE` on schema `dbos` and rights on its tables, and `CREATE` when DBOS adds a
+  migration of its own. A DML-only user is not tested with DBOS, so the service as a whole is not tested with one
+  ([LINUX.md](LINUX.md#4-postgres)).
+- A missing privilege stops start-up with a message that names the grant. A "must be owner" error needs the owner
+  of the table it names.
 
 How to add a migration:
 
@@ -327,7 +336,7 @@ What the errors mean:
 | `the database has schema version NNNN, newer than this code knows` | A newer release migrated this database. | Run that release or a newer one, or restore a backup taken before the upgrade. |
 | `the database's tables differ from the baseline schema, so it cannot be adopted` | A table of ours was changed by hand. | Undo the change the list shows, or restore a backup. |
 | `gave up after 300 s waiting for the schema-migration lock` | Another process holds the lock. | Find it in `pg_stat_activity` and `pg_locks` (locktype `advisory`). |
-| `canceling statement due to lock timeout` | A migration waited 10 s for a table lock. | Stop the service, then run `ddra-admin migrate`. |
+| `migration NNNN_name waited 10 s for a lock on table ...` | Another session holds a lock on that table. | Find it in `pg_stat_activity`: often an open `ddra-live` run, or a `psql` session left inside a transaction. End it and start again. If it is the service itself, stop the service and run `ddra-admin migrate`. |
 | `the database user ... lacks a privilege` | See "Database users and privileges". | Use the owner, or grant what the message names. |
 | `a schema named ddra_adopt_probe already exists` | Someone else made that schema. | Drop or rename it. |
 | `the table schema_migrations has columns ...` | Another migration tool owns that table. | Give ddra its own database, or its own schema through the user's `search_path`. |

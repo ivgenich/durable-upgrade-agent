@@ -15,6 +15,8 @@ DBOS's own tables (schema `dbos`) are not ours: DBOS creates and migrates them i
 """
 
 import contextlib
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import psycopg
@@ -45,6 +47,10 @@ class PrivilegeError(MigrationError):
 
 
 class ForeignTableError(MigrationError):
+    pass
+
+
+class LockBusyError(MigrationError):
     pass
 
 
@@ -106,7 +112,10 @@ def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> 
             )
     done = _read(conn)
     if not done and todo:
-        with conn.transaction():  # one transaction: the check, any baseline run and its row
+        with (
+            _name_lock_waits(conn, f"{todo[0].version:04d}_{todo[0].name} (adoption)", lock_timeout_ms),
+            conn.transaction(),
+        ):
             _set_lock_timeout(conn, lock_timeout_ms)
             if schema_adopt.has_our_tables(conn, todo[0]):
                 out.adopted_ran_baseline = schema_adopt.adopt(conn, todo[0])
@@ -117,12 +126,45 @@ def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> 
     for mig in todo:
         if mig.version in done:
             continue
-        with conn.transaction():
+        with _name_lock_waits(conn, f"{mig.version:04d}_{mig.name}", lock_timeout_ms), conn.transaction():
             _set_lock_timeout(conn, lock_timeout_ms)
             conn.execute(mig.sql)
             _record(conn, mig)
         out.ran.append(mig.version)
     return out
+
+
+@contextlib.contextmanager
+def _name_lock_waits(conn: Conn, label: str, lock_timeout_ms: int) -> Iterator[None]:
+    """Turn a lock_timeout into an error that names the migration, the table and where to look."""
+    try:
+        yield
+    except psycopg.errors.LockNotAvailable as exc:
+        table = _locked_table(conn, exc)
+        on = f" on table {table}" if table else ""
+        raise LockBusyError(
+            f"migration {label} waited {lock_timeout_ms / 1000:g} s for a lock{on} and stopped; nothing of it was"
+            " applied. Another session holds a lock on that table. Find it in pg_stat_activity (often an open"
+            " ddra-live run, or a psql session left inside a transaction), end it, and start again."
+        ) from exc
+
+
+def _locked_table(conn: Conn, exc: psycopg.Error) -> str | None:
+    """The table named in the error, by name or by OID (resolved through a regclass cast), or None."""
+    text = f"{exc} {exc.diag.context or ''}"
+    m = re.search(r'relation "?([^" ]+)"?', text)
+    if m is None:
+        return None
+    if not m.group(1).isdigit():
+        return m.group(1)
+    if conn.closed or conn.broken:
+        return f"with OID {m.group(1)}"
+    try:
+        with conn.transaction():
+            row = conn.execute("SELECT %s::oid::regclass::text", (int(m.group(1)),)).fetchone()
+    except psycopg.Error:
+        return f"with OID {m.group(1)}"
+    return str(row[0]) if row else f"with OID {m.group(1)}"
 
 
 def _table_exists(conn: Conn) -> bool:
@@ -175,8 +217,9 @@ def _privilege_message(conn: Conn, exc: psycopg.errors.InsufficientPrivilege) ->
         f"the database user {who!r} lacks a privilege the schema migrations need ({exc.diag.message_primary})."
         f" A fresh install or an adoption builds tables and a scratch schema: use the database's owner, or"
         f' GRANT CREATE ON DATABASE "{db}" TO "{who}" and GRANT CREATE ON SCHEMA public TO "{who}".'
-        " Once migrated, a user with only SELECT, INSERT, UPDATE and DELETE can start the service, until a"
-        " later release brings a new migration."
+        ' A "must be owner" error needs the owner: run it as the owner of the table it names.'
+        " Once migrated, the schema migrations pass with a user that has only SELECT, INSERT, UPDATE and DELETE,"
+        " until a later release brings a new migration. DBOS's own schema needs more, and that is not tested."
     )
 
 

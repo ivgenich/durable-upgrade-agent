@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
-from ddra.storage.migrate import LOCK, ForeignTableError, MigrationError, PrivilegeError, migrate
+from ddra.storage.migrate import LOCK, ForeignTableError, LockBusyError, MigrationError, PrivilegeError, migrate
 from ddra.storage.migration_files import from_bytes, load
 from ddra.storage.schema_adopt import PROBE_SCHEMA, AdoptionError
 
@@ -76,8 +76,10 @@ def test_a_migration_does_not_queue_behind_a_busy_table(conn: Conn, blank_db: st
     todo = [*load(), from_bytes(2, "add_col", b"ALTER TABLE repair_runs ADD COLUMN extra int")]
     with psycopg.connect(blank_db) as busy:
         busy.execute("SELECT count(*) FROM repair_runs")  # holds ACCESS SHARE until its transaction ends
-        with pytest.raises(psycopg.errors.LockNotAvailable):
+        with pytest.raises(LockBusyError, match=r"0002_add_col waited 0\.3 s for a lock on table repair_runs") as err:
             migrate(conn, todo, lock_timeout_ms=300)
+        assert "pg_stat_activity" in str(err.value)
+        assert "ddra-live" in str(err.value)
         busy.rollback()
     assert migrate(conn, todo).ran == [2]
 
@@ -89,3 +91,16 @@ def test_a_dropped_connection_shows_the_real_error(blank_db: str) -> None:
     with psycopg.connect(blank_db) as again:  # the lock went with the session
         row = again.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (LOCK,)).fetchone()
         assert row == (True,)
+
+
+def test_a_schema_whose_name_needs_quotes_is_adopted(blank_db: str) -> None:
+    with psycopg.connect(blank_db, autocommit=True) as admin:
+        admin.execute('CREATE SCHEMA "Odd Name"')
+    with psycopg.connect(blank_db) as conn:
+        conn.execute('SET search_path TO "Odd Name"')  # for the session, not one transaction
+        conn.commit()
+        assert migrate(conn).ran == [1]
+        conn.execute("DROP TABLE schema_migrations")
+        conn.commit()
+        out = migrate(conn)
+    assert (out.adopted, out.adopted_ran_baseline) == (1, False)

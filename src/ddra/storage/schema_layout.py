@@ -4,7 +4,8 @@ Per table: its kind and persistence, and whether row-level security is on or for
 its length or precision (format_type), the collation, NOT NULL, the default, identity and generated. Every index
 (its full definition), every constraint, every trigger that is not internal, and the parameters of each sequence
 the table owns (a bigserial's). Column order is not compared: an older layout dropped a column, which leaves a gap.
-The schema name is taken out of every definition, so a scratch schema and the live one compare equal.
+The schema name is taken out of every definition, plain and quoted, so a scratch schema and the live one compare
+equal.
 """
 
 from ddra.storage.db import Conn
@@ -22,7 +23,8 @@ WHERE n.nspname = %(schema)s AND c.relname = ANY(%(tables)s)
 _COLUMNS = """
 SELECT 'column', c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
        'collate=' || coalesce(co.collname, ''), 'not_null=' || a.attnotnull::text,
-       'default=' || coalesce(replace(pg_get_expr(d.adbin, d.adrelid), %(prefix)s, ''), ''),
+       'default=' || coalesce(
+           replace(replace(pg_get_expr(d.adbin, d.adrelid), quote_ident(%(schema)s) || '.', ''), %(prefix)s, ''), ''),
        'identity=' || a.attidentity::text, 'generated=' || a.attgenerated::text
 FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -32,18 +34,22 @@ WHERE n.nspname = %(schema)s AND c.relname = ANY(%(tables)s) AND a.attnum > 0 AN
 """
 
 _INDEXES = """
-SELECT 'index', tablename, indexname, replace(indexdef, %(prefix)s, '') FROM pg_indexes
+SELECT 'index', tablename, indexname,
+       replace(replace(indexdef, quote_ident(%(schema)s) || '.', ''), %(prefix)s, '')
+FROM pg_indexes
 WHERE schemaname = %(schema)s AND tablename = ANY(%(tables)s)
 """
 
 _CONSTRAINTS = """
-SELECT 'constraint', t.relname, c.conname, replace(pg_get_constraintdef(c.oid), %(prefix)s, '')
+SELECT 'constraint', t.relname, c.conname,
+       replace(replace(pg_get_constraintdef(c.oid), quote_ident(%(schema)s) || '.', ''), %(prefix)s, '')
 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
 WHERE n.nspname = %(schema)s AND t.relname = ANY(%(tables)s)
 """
 
 _TRIGGERS = """
-SELECT 'trigger', t.relname, g.tgname, replace(pg_get_triggerdef(g.oid), %(prefix)s, ''), g.tgenabled::text
+SELECT 'trigger', t.relname, g.tgname,
+       replace(replace(pg_get_triggerdef(g.oid), quote_ident(%(schema)s) || '.', ''), %(prefix)s, ''), g.tgenabled::text
 FROM pg_trigger g JOIN pg_class t ON t.oid = g.tgrelid JOIN pg_namespace n ON n.oid = t.relnamespace
 WHERE n.nspname = %(schema)s AND t.relname = ANY(%(tables)s) AND NOT g.tgisinternal
 """
