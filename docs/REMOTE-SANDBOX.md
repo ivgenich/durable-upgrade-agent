@@ -111,7 +111,8 @@ It does not get:
   with the egress proxy. Set `DDRA_SANDBOX_RUNTIME=runsc` and `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`; the check asks
   the remote engine.
 - **Certificates expire, and cannot be revoked one by one.** `make-certs.sh` makes them valid for 90 days by
-  default; `ddra-alert` warns 21 days ahead. After expiry the service cannot reach the engine and runs wait, then
+  default; `ddra-alert` warns 21 days ahead (on by default with the compose `remote` profile: the
+  `alert-remote` job reads the mounted client files). After expiry the service cannot reach the engine and runs wait, then
   fail as `docker_unavailable`. Docker reads no revocation list for these certificates, so a leaked client key is
   made useless only by a new CA ([RUNBOOK.md](RUNBOOK.md#rotate-the-sandbox-tls-certificates)).
 
@@ -119,19 +120,19 @@ It does not get:
 
 - **Nothing on the sandbox host refuses a dangerous container.** The client certificate is full Docker API
   access: whoever holds it can start a privileged container, mount `/`, or skip gVisor. No Docker authorization
-  plugin is built. `deploy/remote-sandbox/audit-containers.sh` is a check, not a guard: it lists running containers
-  and fails on a privileged one, a bind mount, or a runtime other than `runsc` (the egress proxy excepted). Run it
-  by hand or from a timer on the sandbox host; it was tested against the test engine (it flagged a privileged and
-  a bind-mounted container, and passed a plain one).
+  plugin is built. `deploy/remote-sandbox/audit-containers.sh` is a check, not a guard. It lists every container,
+  running or stopped, and fails on: privileged; host network, PID, IPC or user namespace; added capabilities;
+  devices; an `unconfined` security option; a bind mount, or a volume whose options bind a host path; a runtime
+  other than `runsc`. The egress proxy may run on runc only when its image, label, name, user, read-only root,
+  dropped capabilities and `no-new-privileges` all match. Run it by hand or from a timer on the sandbox host. It
+  was tried against the test engine: each of those settings was flagged, a stand-in proxy with the right settings
+  passed, and one running as root was flagged.
+- **The audit cannot catch a lying engine.** It asks the sandbox host's own Docker engine. Someone who controls
+  that host can make the engine hide containers or report false settings, so a clean audit does not prove a clean
+  host. It catches mistakes and a client that misuses the API; it does not catch a compromised host.
 - **The egress proxy runs under runc.** It is attached to the install's internal network after it starts, and
   that step is not tested under gVisor. It runs only our program (standard library Python, hardened like the
   sandbox), but install code connects to it.
-- **Helpers under gVisor are not tried on real gVisor yet.** With `DDRA_SANDBOX_RUNTIME=runsc`, the containers
-  that prepare and read the volumes (some as root with CHOWN, DAC_OVERRIDE and FOWNER), read the install record and
-  export `node_modules` or `site-packages` now get `--runtime=runsc` too (`docker_host.runtime_flags`). The argv is
-  unit-tested (`tests/unit/test_helper_runtime.py`); there is no gVisor on the test Mac, so a real run is in the
-  EC2 plan.
-
 ## Set it up
 
 1. **Certificates**, on a machine you trust (not the sandbox host):
@@ -153,7 +154,8 @@ It does not get:
    ```
 
    `docker-tls.conf` removes the `-H fd://` flag from Docker's unit, because `daemon.json` now lists the
-   listeners. The API listens on the private address only, never `0.0.0.0`. Then a host firewall that lets only
+   listeners. `daemon.json` also sets `no-new-privileges` for every container and `icc: false`, so containers on
+   Docker's default bridge cannot reach each other (the install network is a separate internal network). The API listens on the private address only, never `0.0.0.0`. Then a host firewall that lets only
    the service host reach it (and SSH from your address):
 
    ```sh
@@ -168,12 +170,15 @@ It does not get:
    group, and nothing from the sandbox host into the service host ([PLAN-step4-ec2.md](PLAN-step4-ec2.md)).
    Neither firewall step was tested here. On the service host, allow nothing in from the sandbox host.
 3. **The service host**: the compose stack's `remote` profile ([deploy/compose/README.md](../deploy/compose/README.md)).
-   Put the client files in `/etc/ddra/docker-tls/` (`key.pem` owned by uid 10100, mode 0400) and set
+   Put the client files in `/etc/ddra/docker-tls/` (owned by root, group 10100, mode 0640) and set
    `DDRA_SANDBOX_DOCKER_HOST=tcp://<sandbox host>:2376` in `/etc/ddra/compose.env`. Check with
    `curl -s http://127.0.0.1:8000/healthz`: `sandbox_runtime` is `ok` only when the remote engine answers and has
    `runsc`.
 
-Use `DOCKER_HOST`, not a Docker context: the service checks `DOCKER_HOST` only.
+Use `DOCKER_HOST`. With it empty, the docker CLI uses a Docker context (`DOCKER_CONTEXT`, or the current one in
+`~/.docker/config.json`); the service reads that context's endpoint (`docker context inspect`) and applies the same
+rules: a `tcp://` context needs all three TLS files and no `skip-tls-verify`. A context on a local socket, such as
+Docker Desktop's `desktop-linux`, counts as the local engine.
 
 ## SSH instead of TLS
 
@@ -202,9 +207,9 @@ The same suites ran against the Mac's own engine for comparison:
   `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` pointing at it: 5 passed. During that run, the Mac's own engine
   recorded no event for a `ddra=1` resource, and the remote engine recorded 170 `ddra=1` containers.
 - `tests/sandbox` (the hostile-network suite, the escape tests, npm, yarn and Python installs and checks, the
-  sweep, the egress proxy on its internal macvlan network) against the same engine: 241 passed. Seven yarn tests
-  first failed there, because the test helper itself bind-mounted a host folder; it now sends its fixtures as a
-  tar on stdin too (`tests/sandbox/test_yarn_bypasses.py`).
+  sweep, the egress proxy on its internal macvlan network) against the same engine: 241 passed. In an earlier
+  try, seven yarn tests failed there, because the test helper itself bind-mounted a host folder; it now sends its
+  fixtures as a tar on stdin too (`tests/sandbox/test_yarn_bypasses.py`).
 - The compose `remote` profile with the service in its container, no Docker socket mounted, and the engine on the
   stack's network: `/healthz` 200 with `sandbox_runtime` `ok` (`DDRA_REQUIRE_SANDBOX_RUNTIME=runc`, so the
   runtime check asked the remote engine over TLS). The container ran read-only, as uid 10100, with no
@@ -212,5 +217,14 @@ The same suites ran against the Mac's own engine for comparison:
   container stayed healthy (liveness), and `ddra-alert` sent the `/healthz` alert. With `DOCKER_TLS_VERIFY=0` the
   service refused to start, naming the setting.
 
-Not tested: two real hosts, gVisor on the remote engine (so the helpers under `runsc`), latency over a real
-network, SSH, certificate rotation, the firewall steps.
+**The helpers under gVisor.** In a Lima VM (Ubuntu 24.04, arm64, Docker Engine from Docker's apt repository, gVisor `release-20261214.0`,
+with this folder's `daemon.json` settings `no-new-privileges` and `icc: false`), 17 December 2026:
+`tests/sandbox` and `tests/unit/test_helper_runtime.py` with `DDRA_SANDBOX_RUNTIME=runsc` and a test Postgres,
+243 passed, none skipped. A watcher read `docker inspect` of every running container every 0.3 s: the volume
+helpers (`alpine`, among them the root ones with CHOWN, DAC_OVERRIDE and FOWNER) and every install and check
+container (node and Python images) ran on `runsc`. On `runc`: the egress proxy, and containers the test files
+start themselves to set up or inspect fixtures (`test_yarn_bypasses.py`, `test_egress_hostile.py`,
+`test_installed_manifests.py`, `test_requirements_parser_vs_pip.py`), not product code.
+
+Not tested: two real hosts, gVisor on a remote engine over TLS (the gVisor run above used the VM's local socket),
+latency over a real network, SSH, certificate rotation, the firewall steps.

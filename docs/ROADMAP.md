@@ -290,13 +290,16 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
 - Done: a service image and a compose file that start the service and Postgres together, with migrations on
   start, a liveness healthcheck that does not depend on the sandbox engine, hardened containers (uid 10100,
   read-only root, no capabilities), a nightly backup job and an off-by-default prune timer. The egress proxy is not
-  a compose service: the service starts one per install on the sandbox engine, as before. Image size: 404 MB
-  (Python 3.15.3, docker CLI and buildx). Check: `deploy/image/Dockerfile`, `deploy/compose/`,
+  a compose service: the service starts one per install on the sandbox engine, as before. Secrets reach the
+  containers as files (`*_FILE`), not environment variables; backups survive `down -v`; the service starts with
+  the sandbox engine down and reports it on `/healthz`. Image size: 399 MB (Python 3.14.11, docker CLI and
+  buildx). Check: `deploy/image/Dockerfile`, `deploy/compose/`,
   `src/ddra/app/liveness.py`, [deploy/compose/README.md](../deploy/compose/README.md).
 - Done: the sandbox on a separate Docker host over mutual TLS (`DOCKER_HOST`); the service refuses plain TCP. No
   sandbox code used a bind mount: files move as tar streams on stdin and stdout, so the same calls work on both.
-  The helper containers now run under the sandbox runtime too. On a Mac against a second engine reachable only
-  over TLS: `tests/e2e/test_pr_flow.py` 5 passed and `tests/sandbox` 241 passed, the same counts as on the local
+  Docker contexts get the same TLS rules. The helper containers now run under the sandbox runtime too: in a
+  Lima VM with gVisor, `tests/sandbox` 243 passed with every helper on `runsc`. On a Mac against a second engine
+  reachable only over TLS: `tests/e2e/test_pr_flow.py` 5 passed and `tests/sandbox` 241 passed, the same counts as on the local
   engine. Check: `src/ddra/sandbox/docker_endpoint.py`, `tests/unit/test_docker_endpoint.py`,
   `tests/unit/test_helper_runtime.py`, `deploy/remote-sandbox/`, `scripts/remote_sandbox/test_engine.sh`,
   [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md) (threat model change and known gaps).

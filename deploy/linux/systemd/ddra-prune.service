@@ -1,8 +1,13 @@
-# Prune old rows of ended runs (ddra-admin prune --apply, 90-day retention; docs/OPERATIONS.md, Pruning). Off by
-# default: enable ddra-prune.timer yourself, after one dry run and a backup (docs/LINUX.md, Database upkeep).
+# Prune old rows of ended runs (ddra-admin prune --apply, 90-day retention; docs/OPERATIONS.md, Pruning). Audit
+# rows and evidence stay: prune deletes them only with --export-audit FILE, which this unit does not pass. Off by
+# default: enable ddra-prune.timer yourself, after one dry run (docs/LINUX.md, Database upkeep).
+# A fresh backup comes before every prune: starting this unit starts ddra-backup.service and waits for it; if the
+# backup fails, the prune does not run.
 [Unit]
 Description=durable-upgrade-agent prune
 Documentation=file:///opt/ddra/docs/LINUX.md
+Requires=ddra-backup.service
+After=ddra-backup.service
 
 [Service]
 Type=oneshot

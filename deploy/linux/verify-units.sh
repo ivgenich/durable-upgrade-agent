@@ -12,7 +12,7 @@ docker run --rm -v "$here/systemd:/units:ro" -v "$here/../compose/systemd:/compo
     printf "#!/bin/sh\n" > /opt/ddra/.venv/bin/$b; chmod +x /opt/ddra/.venv/bin/$b
   done
   printf "#!/bin/sh\n" > /usr/bin/docker; chmod +x /usr/bin/docker
-  touch /etc/ddra/ddra.env /etc/ddra/db.env /etc/ddra/secrets.env /etc/ddra/alert.env /etc/ddra/credentials/github-app.pem
+  touch /etc/ddra/compose.env /etc/ddra/ddra.env /etc/ddra/db.env /etc/ddra/secrets.env /etc/ddra/alert.env /etc/ddra/credentials/github-app.pem
   printf "[Unit]\nDescription=stand-in\n[Service]\nExecStart=/bin/true\n" > /etc/systemd/system/docker.service
   cp /units/* /compose-units/* /etc/systemd/system/
   cd /etc/systemd/system

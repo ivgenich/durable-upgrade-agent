@@ -1,9 +1,14 @@
 # Weekly update PRs for the pinned GitHub Actions, the uv lockfile, the service image's base images
-# (deploy/image/Dockerfile: python, uv, docker CLI, each tag@digest) and the compose file's images
-# (deploy/compose/compose.yaml). Actions are pinned by commit SHA with the version in a comment; Dependabot updates
-# both. Still bumped by hand: the sandbox images pinned in code (core/images.py, ecosystems/python/images.py,
-# sandbox/docker_runner.py HELPER_IMAGE, sandbox/egress_proxy.py PROXY_IMAGE), the test engine in
-# scripts/remote_sandbox/test_engine.sh, the audit script's proxy image, and gVisor on the hosts (apt).
+# (deploy/image/Dockerfile: python, uv, docker CLI, each tag@digest) and the compose files' images (compose.yaml,
+# deploy/compose/compose.yaml, deploy/linux/postgres/compose.yaml). Actions are pinned by commit SHA with the
+# version in a comment; Dependabot updates both.
+# Never a major version of Postgres (a new major starts an empty cluster beside the old data; it needs a dump and
+# restore, docs/RUNBOOK.md), and no new Python minor in the base image (3.14 to 3.15: CI and requires-python decide
+# that); its patch releases still come.
+# Still bumped by hand: the sandbox images pinned in code (core/images.py, ecosystems/python/images.py,
+# sandbox/docker_runner.py HELPER_IMAGE, sandbox/egress_proxy.py PROXY_IMAGE and the same in
+# deploy/remote-sandbox/audit-containers.sh), the test engine in scripts/remote_sandbox/test_engine.sh, and gVisor
+# on the hosts (apt).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,7 +23,26 @@ updates:
     directory: /deploy/image
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker-compose
-    directory: /deploy/compose
+    directories: ["/", "/deploy/compose", "/deploy/linux/postgres"]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*postgres"
+        update-types: ["version-update:semver-major"]
+  # No npm project of our own: every package.json is a test or benchmark fixture, kept at its old versions on
+  # purpose (PR #32 was such a bump). Limit 0 turns version updates off; exclude-paths keeps the scan out of the
+  # fixture folders. GitHub's reference marks exclude-paths "version updates only", so a security update PR for a
+  # fixture may still open: close it, or turn off Dependabot security updates for npm in the repo settings.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    exclude-paths:
+      - "tests/fixtures/**"
+      - "scripts/live_e2e/fixtures/**"
+      - "benchmarks/**"

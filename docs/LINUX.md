@@ -155,9 +155,13 @@ sudo -e /etc/ddra/ddra.env    # set DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG and
 
 The App key goes in with `LoadCredential`. systemd copies it into a private directory that only this service
 sees, and the unit sets `DDRA_GITHUB_PRIVATE_KEY_PATH` to it. The code reads a key file
-(`src/ddra/app/runtime_factory.py`), so nothing else changes. The API key and webhook secret are read from the
-environment only, so they come from `secrets.env`. They are in the service's environment while it runs, as on
-the Mac.
+(`src/ddra/app/runtime_factory.py`), so nothing else changes. The API key, the webhook secret and the database
+URL come from `secrets.env` and `db.env` here. They are in the service's environment while it runs, as on the
+Mac: root and the `ddra` user can read them from `/proc/<pid>/environ`, and a crash tool that dumps the
+environment would show them. The service also takes each of them as a file (`ANTHROPIC_API_KEY_FILE`,
+`DDRA_WEBHOOK_SECRET_FILE`, `DDRA_DATABASE_URL_FILE`; `src/ddra/core/secret_files.py`), which the compose stack
+uses. It reads the file at start and puts the value in its own environment, so on this host install it changes
+where the value rests on disk, not what `/proc` shows while it runs.
 
 Do not set `DDRA_GITHUB_PRIVATE_KEY_PATH` in an env file: in systemd an `EnvironmentFile` value wins over the
 unit's `Environment=` line. `DDRA_SECRETS` stays `env`; the Keychain is macOS only.
@@ -266,8 +270,10 @@ Where they go is set in `/etc/ddra/alert.env` (root 0600), read by systemd as ro
 - `DDRA_ALERT_WEBHOOK_URL`: a POST of `{"text": "ddra alert: ..."}`, the shape Slack and Mattermost incoming
   webhooks take. The URL is never printed.
 - `DDRA_ALERT_COMMAND`: a command, split like a shell line but run without a shell, with the text on stdin and
-  `DDRA_ALERT_TITLE` in its environment. A `mail` through a local Postfix does not work under the unit's
-  `NoNewPrivileges=yes` (Postfix hands mail over through a setgid helper); use the webhook, or a script of your own.
+  `DDRA_ALERT_TITLE` in its environment. A `mail` through a local Postfix does not work under the unit: Postfix
+  hands mail over through a setgid helper (`NoNewPrivileges=yes` stops it) into `/var/spool/postfix`, which
+  `ProtectSystem=strict` makes read-only. Use the webhook, or a command that sends over the network (an SMTP client
+  such as `msmtp`), not a local mail queue.
 
 The same alert goes out at most every 6 hours (the sent log is `/var/lib/ddra/alerts-sent.json`). One that could
 not be sent is tried again at the next pass. The unit exits 1, and shows in `systemctl --failed`, when a send
@@ -322,9 +328,11 @@ To export the DBOS workflows and audit rows and then delete them too, add
 home under systemd-run). Copy the file off the host afterwards if it must survive the host.
 
 For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. A weekly
-`prune --apply` is shipped as `ddra-prune.timer`, off by default; it keeps DBOS workflows and audit rows, since it
-passes no export. Enable it after one dry run and a backup, with `sudo systemctl enable --now ddra-prune.timer`.
-Do not pass `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
+`prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
+`sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
+not prune if the backup fails. DBOS workflows, audit rows and evidence stay unless `--export-audit FILE` is given,
+which the unit does not pass. Do not pass `--database-url` on the command line: the password would show in `ps`
+and in the shell history. This form is not
 tested on a VM.
 
 ## Service image
@@ -349,7 +357,8 @@ the catch-up off, so the service made no GitHub or model call.
   (`sandbox/install_record.py`). None of them runs repo code, but some read files that repo install code
   wrote.
   Since step 4 (17 December 2026) those helpers get `--runtime=runsc` too; only the egress proxy stays on
-  `runc` ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#known-gaps)). That change has not run under gVisor yet.
+  `runc`. That ran in a second Lima VM (gVisor `release-20261214.0`): `tests/sandbox` 243 passed, and every
+  helper, install and check container was on `runsc` ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)).
 - `systemd-analyze verify` on all five units: no warnings (also in an `ubuntu:24.04` container:
   `deploy/linux/verify-units.sh`).
 - `ddra-serve` under its unit, with the local Postgres from compose: started, applied its schema, wrote its

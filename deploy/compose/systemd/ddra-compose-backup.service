@@ -9,5 +9,6 @@ After=docker.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=/etc/ddra/compose.env
 ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps backup
 TimeoutStartSec=3600

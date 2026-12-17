@@ -17,7 +17,8 @@ up)
   docker run -d --privileged --name "$NAME" -e DOCKER_TLS_CERTDIR= \
     -v "$DATA:/var/lib/docker" -v "$certs/server:/certs:ro" -p "127.0.0.1:$port:2376" "$IMAGE" \
     dockerd --host=tcp://0.0.0.0:2376 --tlsverify --tlscacert=/certs/ca.pem \
-    --tlscert=/certs/server-cert.pem --tlskey=/certs/server-key.pem >/dev/null
+    --tlscert=/certs/server-cert.pem --tlskey=/certs/server-key.pem \
+    --no-new-privileges --icc=false >/dev/null  # as deploy/remote-sandbox/daemon.json
   i=0
   until DOCKER_HOST="tcp://localhost:$port" DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH="$certs/client" \
     docker info >/dev/null 2>&1; do

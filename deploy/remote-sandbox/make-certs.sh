@@ -6,37 +6,72 @@
 # Writes <out>/ca (CA key: keep it offline), <out>/server (copy to the sandbox host) and <out>/client (copy to
 # the service host). Keys are 0600. Valid for DAYS (default 90) days: make new ones before then
 # (docs/RUNBOOK.md, "Rotate the sandbox TLS certificates"; ddra-alert warns 21 days ahead).
+# The CA can sign only leaf certificates (CA:TRUE, pathlen:0, keyCertSign and cRLSign); the two leaves are
+# CA:FALSE. Every extension is written out, so LibreSSL and OpenSSL 3 give the same certificates.
+# Everything is made in a temporary folder and moved into <out> at the end: a failed run leaves <out> as it was,
+# and the same command can run again.
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <out dir> DNS:<name>|IP:<address> ..." >&2; exit 2; }
 out=$1; shift
 days=${DAYS:-90}
+case "$days" in '' | *[!0-9]*) echo "DAYS must be a whole number of days" >&2; exit 2 ;; esac
+
+# Check every SAN before any key is made.
+for s in "$@"; do
+  case "$s" in
+    DNS:*) v=${s#DNS:}; case "$v" in '' | *[!A-Za-z0-9.-]* | .* | -*) bad=1 ;; *) bad=0 ;; esac ;;
+    IP:*) v=${s#IP:}; case "$v" in '' | *[!0-9A-Fa-f.:]*) bad=1 ;; *) bad=0 ;; esac ;;
+    *) bad=1 ;;
+  esac
+  [ "$bad" -eq 0 ] || { echo "not a SAN: $s (use DNS:<name> or IP:<address>)" >&2; exit 2; }
+done
 san=$(printf '%s,' "$@"); san=${san%,}
-case ",$san," in *,DNS:*|*,IP:*) ;; *) echo "each SAN must start with DNS: or IP:" >&2; exit 2 ;; esac
-[ ! -e "$out/ca/ca-key.pem" ] || { echo "$out/ca/ca-key.pem exists: not overwritten" >&2; exit 1; }
+for d in ca server client; do
+  [ ! -e "$out/$d" ] || { echo "$out/$d exists: not overwritten (move it away, or pick another folder)" >&2; exit 1; }
+done
+
 umask 077
-mkdir -p "$out/ca" "$out/server" "$out/client"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir "$work/ca" "$work/server" "$work/client"
 key() { openssl ecparam -name prime256v1 -genkey -noout -out "$1"; }
 
-key "$out/ca/ca-key.pem"
-openssl req -new -x509 -sha256 -days "$days" -key "$out/ca/ca-key.pem" -subj "/CN=ddra sandbox CA" \
-  -out "$out/ca/ca.pem"
+cat > "$work/ca.cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = ddra sandbox CA
+[v3_ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+EOF
+key "$work/ca/ca-key.pem"
+openssl req -new -x509 -sha256 -days "$days" -config "$work/ca.cnf" -extensions v3_ca \
+  -key "$work/ca/ca-key.pem" -out "$work/ca/ca.pem"
 
-key "$out/server/server-key.pem"
-openssl req -new -sha256 -key "$out/server/server-key.pem" -subj "/CN=ddra sandbox engine" -out "$work/server.csr"
-printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nkeyUsage=digitalSignature,keyAgreement\n' "$san" \
-  > "$work/server.ext"
-openssl x509 -req -sha256 -days "$days" -in "$work/server.csr" -CA "$out/ca/ca.pem" -CAkey "$out/ca/ca-key.pem" \
-  -CAcreateserial -CAserial "$work/ca.srl" -extfile "$work/server.ext" -out "$out/server/server-cert.pem"
+leaf() {  # <folder> <key file> <cert file> <CN> <extended key usage> [SAN]
+  key "$work/$1/$2"
+  openssl req -new -sha256 -key "$work/$1/$2" -subj "/CN=$4" -out "$work/$1.csr"
+  {
+    echo "basicConstraints = critical,CA:FALSE"
+    echo "keyUsage = critical,digitalSignature"
+    echo "extendedKeyUsage = $5"
+    echo "subjectKeyIdentifier = hash"
+    echo "authorityKeyIdentifier = keyid:always"
+    [ -z "${6:-}" ] || echo "subjectAltName = $6"
+  } > "$work/$1.ext"
+  openssl x509 -req -sha256 -days "$days" -in "$work/$1.csr" -CA "$work/ca/ca.pem" -CAkey "$work/ca/ca-key.pem" \
+    -CAserial "$work/ca.srl" -CAcreateserial -extfile "$work/$1.ext" -out "$work/$1/$3"
+}
+leaf server server-key.pem server-cert.pem "ddra sandbox engine" serverAuth "$san"
+leaf client key.pem cert.pem "ddra-serve" clientAuth
 
-key "$out/client/key.pem"
-openssl req -new -sha256 -key "$out/client/key.pem" -subj "/CN=ddra-serve" -out "$work/client.csr"
-printf 'extendedKeyUsage=clientAuth\nkeyUsage=digitalSignature,keyAgreement\n' > "$work/client.ext"
-openssl x509 -req -sha256 -days "$days" -in "$work/client.csr" -CA "$out/ca/ca.pem" -CAkey "$out/ca/ca-key.pem" \
-  -CAserial "$work/ca.srl" -extfile "$work/client.ext" -out "$out/client/cert.pem"
-
-cp "$out/ca/ca.pem" "$out/server/ca.pem"
-cp "$out/ca/ca.pem" "$out/client/ca.pem"
-chmod 0644 "$out/ca/ca.pem" "$out/server/ca.pem" "$out/client/ca.pem" "$out/server/server-cert.pem" "$out/client/cert.pem"
+openssl verify -CAfile "$work/ca/ca.pem" "$work/server/server-cert.pem" "$work/client/cert.pem" >/dev/null
+cp "$work/ca/ca.pem" "$work/server/ca.pem"
+cp "$work/ca/ca.pem" "$work/client/ca.pem"
+chmod 0644 "$work"/*/ca.pem "$work/server/server-cert.pem" "$work/client/cert.pem"
+mkdir -p "$out"
+mv "$work/ca" "$work/server" "$work/client" "$out/"
 echo "server files: $out/server (ca.pem, server-cert.pem, server-key.pem)"
 echo "client files: $out/client (ca.pem, cert.pem, key.pem)"

@@ -4,8 +4,11 @@
 #           which makes the service root-equivalent on this host, next to the App key.
 #   remote  the sandbox runs on another host's Docker over mutual TLS: no socket here (docs/REMOTE-SANDBOX.md).
 #   docker compose --env-file /etc/ddra/compose.env -f deploy/compose/compose.yaml --profile remote up -d --wait
-# One-shot jobs, run by the systemd timers in deploy/compose/systemd: alert, backup, admin (prune).
-# No secret is in this file or the image. They come from root-only files under DDRA_ETC (default /etc/ddra).
+#   Every `docker compose` command for the service names its profile; without one, only postgres starts.
+# One-shot jobs, run by the systemd timers in deploy/compose/systemd: alert-local or alert-remote, backup, admin.
+# No secret is in this file or the image. They come from root-only files under DDRA_ETC (default /etc/ddra):
+# the App key as a compose secret, the others as `*_FILE` paths to mounted files (src/ddra/core/secret_files.py),
+# so `docker inspect` shows paths, not values.
 # The egress proxy is not a long-running service here: ddra-serve starts one per install, with its own internal
 # network, on the same engine as the sandbox containers (src/ddra/sandbox/egress_proxy.py), and removes it after.
 name: ddra
@@ -31,10 +34,11 @@ x-ddra: &ddra
       condition: service_healthy
   env_file:
     - ${DDRA_ETC:-/etc/ddra}/ddra.env     # settings, no secrets
-    - ${DDRA_ETC:-/etc/ddra}/db.env       # DDRA_DATABASE_URL (host "postgres"), 0600
-    - ${DDRA_ETC:-/etc/ddra}/secrets.env  # ANTHROPIC_API_KEY; DDRA_WEBHOOK_SECRET in webhook mode, 0600
   secrets:
     - github-app.pem
+    - database-url
+    - anthropic-api-key
+    - webhook-secret  # an empty file in poll mode
   ports:
     - "127.0.0.1:${DDRA_PORT:-8000}:8000"  # this host's loopback only; put Caddy in front for webhooks
   networks:
@@ -50,16 +54,30 @@ x-ddra: &ddra
 
 x-env: &env
   DDRA_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+  DDRA_DATABASE_URL_FILE: /run/secrets/database-url
+  ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic-api-key
+  DDRA_WEBHOOK_SECRET_FILE: /run/secrets/webhook-secret
   DDRA_WORK_DIR: /var/lib/ddra/work
+
+# The per-repository settings file (step 5: allowlist, push policy, budgets). Optional: unset, an empty /dev/null
+# is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
+# group 10100, mode 0640, and DDRA_REPO_SETTINGS=/etc/ddra/repos.toml in ddra.env (README, Repo settings).
+x-repo-settings: &repo-settings ${DDRA_REPO_SETTINGS_FILE:-/dev/null}:/etc/ddra/repos.toml:ro
 
 services:
   postgres:
     image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
-    env_file: ${DDRA_ETC:-/etc/ddra}/postgres.env  # POSTGRES_PASSWORD, 0600
+    secrets:
+      - postgres-password
     environment:
       POSTGRES_USER: ddra
       POSTGRES_DB: ddra
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password  # read when the cluster is created
+    # The entrypoint starts as root, fixes the data folder's owner, then drops to the postgres user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ddra-pgdata:/var/lib/postgresql  # postgres:18 and later keep data under /var/lib/postgresql/<major>/docker
     healthcheck:
@@ -75,10 +93,12 @@ services:
     environment:
       <<: *env
     # The socket is root on this host: the service, its App key and the sandbox share one machine.
-    group_add: ["${DOCKER_SOCKET_GID:-0}"]  # the socket's group: 0 on Docker Desktop, `getent group docker` on Linux
+    # The socket's group: 0 on Docker Desktop, `getent group docker | cut -d: -f3` on Linux. No default.
+    group_add: ["${DOCKER_SOCKET_GID:?set DOCKER_SOCKET_GID in compose.env for the local profile}"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ddra-state:/var/lib/ddra
+      - *repo-settings
 
   ddra-remote:
     <<: *ddra
@@ -89,31 +109,45 @@ services:
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /run/docker-tls
     volumes:
-      - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro  # ca.pem, cert.pem, key.pem (key readable by uid 10100)
+      # ca.pem, cert.pem, key.pem (key readable by uid 10100). Mount the folder; to rotate, replace the files in it.
+      - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro
       - ddra-state:/var/lib/ddra
+      - *repo-settings
 
-  # One alert pass: `docker compose ... run --rm alert` (systemd/ddra-compose-alert.timer, every 5 minutes).
-  alert:
+  # One alert pass: `docker compose ... run --rm --no-deps alert-<profile>` (systemd/ddra-compose-alert.timer,
+  # every 5 minutes). alert-remote also warns 21 days before the sandbox TLS certificates expire.
+  alert-local: &alert
     <<: *hardened
     profiles: [alert]
     env_file:
       - ${DDRA_ETC:-/etc/ddra}/ddra.env
-      - ${DDRA_ETC:-/etc/ddra}/db.env
       - ${DDRA_ETC:-/etc/ddra}/alert.env  # channel, dead-man URL, 0600
-    environment:
+    secrets:
+      - database-url
+    environment: &alert-env
+      DDRA_DATABASE_URL_FILE: /run/secrets/database-url
       DDRA_HEALTHZ_URL: http://ddra:8000/healthz
       DDRA_ALERT_STATE: /var/lib/ddra/alerts-sent.json
       DDRA_BACKUP_DIR: /backups
       DDRA_ALERT_DISK_PATHS: /var/lib/ddra:/backups  # the Docker disk the volumes live on
-      DOCKER_CERT_PATH: ${DDRA_ALERT_CERT_PATH:-}     # /run/docker-tls with the remote profile: expiry alerts
+    volumes:
+      - ddra-state:/var/lib/ddra
+      - ddra-backups:/backups:ro
+    command: ["ddra-alert", "check"]
+
+  alert-remote:
+    <<: *alert
+    environment:
+      <<: *alert-env
+      DOCKER_CERT_PATH: /run/docker-tls  # cert.pem and ca.pem: alert 21 days before they expire
     volumes:
       - ddra-state:/var/lib/ddra
       - ddra-backups:/backups:ro
       - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro
-    command: ["ddra-alert", "check"]
 
   # One backup: pg_dump -Fc from the same image as the server, so client and server versions are equal.
-  # `docker compose ... run --rm backup` (systemd/ddra-compose-backup.timer, nightly). Keeps the newest 14.
+  # `docker compose ... run --rm --no-deps backup` (systemd/ddra-compose-backup.timer, nightly). Keeps the newest
+  # 14. The volume is external: `docker compose down -v` does not delete it (README, Backups).
   backup:
     image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [backup]
@@ -121,33 +155,56 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    env_file: ${DDRA_ETC:-/etc/ddra}/postgres.env
+    secrets:
+      - postgres-password
     volumes:
       - ddra-backups:/backups
     entrypoint: ["sh", "-euc"]
     command:
       - |
-        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        umask 077
+        PGPASSWORD=$$(cat /run/secrets/postgres-password); export PGPASSWORD
+        rm -f /backups/*.part
         f=/backups/ddra-$$(date -u +%Y%m%dT%H%M%SZ).dump
+        trap 'rm -f "$$f.part"' EXIT
         pg_dump -h postgres -U ddra -Fc ddra > "$$f.part"
-        chmod 0600 "$$f.part" && mv "$$f.part" "$$f"
+        mv "$$f.part" "$$f"
         ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
         echo "backup: $$f ($$(wc -c < "$$f") bytes)"
 
-  # ddra-admin (migrate, prune). `docker compose ... run --rm admin ddra-admin prune` (dry run; --apply deletes).
+  # ddra-admin (migrate, prune). `docker compose ... run --rm --no-deps admin ddra-admin prune` (dry run;
+  # --apply deletes). `--export-audit /exports/audit.jsonl` writes to the ddra-exports volume (README, Pruning).
   admin:
     <<: *hardened
     profiles: [admin]
     env_file:
       - ${DDRA_ETC:-/etc/ddra}/ddra.env
-      - ${DDRA_ETC:-/etc/ddra}/db.env
+    secrets:
+      - database-url
+    environment:
+      DDRA_DATABASE_URL_FILE: /run/secrets/database-url
+    volumes:
+      - ddra-exports:/exports
     command: ["ddra-admin", "--help"]
 
+# Files under DDRA_ETC, owned by root, group 10100, mode 0640 (README, Files): compose mounts them under
+# /run/secrets without copying them into the container's configuration.
 secrets:
   github-app.pem:
-    file: ${DDRA_ETC:-/etc/ddra}/credentials/github-app.pem  # readable by uid 10100 (README)
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/github-app.pem
+  database-url:
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/database-url       # postgresql://ddra:<password>@postgres:5432/ddra
+  anthropic-api-key:
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/anthropic-api-key
+  webhook-secret:
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/webhook-secret     # empty in poll mode
+  postgres-password:
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/postgres-password  # the same password as in database-url
 
 volumes:
   ddra-pgdata:
   ddra-state:
+  ddra-exports:
   ddra-backups:
+    external: true  # created once with `docker volume create ddra-backups`; survives `down -v`
+    name: ddra-backups
