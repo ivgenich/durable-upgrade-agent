@@ -68,3 +68,10 @@ def split(
     missing = sorted(warned - {str(w.get("code")) for w in shown})
     notes = [w for w in where if w.get("code") == DECLARED_UNKNOWN]  # ignored declarations: shown, never a finding
     return blocking, shown + [{"code": c, "path": "", "lines": []} for c in missing] + notes
+
+
+def block_under_every_policy(findings: Sequence[str]) -> list[str]:
+    """The gates' codes that block whatever the policy and the per-test check: no rule above turns them into a
+    warning. Read before the policy step (workflows/edge_steps.py skips work for a run that goes to a person)."""
+    warn = set(WARN_UNDER_APPROVE_FIRST) | set(WARN_WHEN_OUTCOMES_CLEAN) | {DECLARED_REMOVAL, NPM_REPORT_MISSING}
+    return [f for f in findings if f not in warn]

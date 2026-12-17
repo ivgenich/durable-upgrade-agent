@@ -104,7 +104,9 @@ from ddra.core import hard_exit
 #         that reaches verification: the release-notes edge-input gate, evidence for the proposal's card. Its
 #         recorded state never changes the route under approve_first; with DDRA_PUSH_POLICY=auto and
 #         DDRA_AUTO_RULE=pristine_canary, a state other than PASSED or NOT RUN sends the run to a person before the
-#         deciding run (auto_rule.edge_inputs). In-flight ddra-9 runs are retired by the reaper, as for every bump.
+#         deciding run (auto_rule.edge_inputs). Docker being down is waited out (durable_retry.sandbox, so a retry
+#         adds DBOS.sleep steps as for the other sandbox steps). In-flight ddra-9 runs are retired by the reaper, as
+#         for every bump.
 APPLICATION_VERSION = "ddra-10"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

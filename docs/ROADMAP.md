@@ -158,8 +158,8 @@ Built (`src/ddra/release_notes/`, tests in `tests/unit/release_notes/`):
 
 - Called by the workflow since ddra-10: one recorded step after verification (`src/ddra/workflows/edge_steps.py`).
   Its state and reason are a row in the evidence card. It never changes the route under `approve_first`; under
-  `auto` with the rule on, FAILED or INCONCLUSIVE sends the run to a person. An error in it gives INCONCLUSIVE and
-  never ends the run. The new version writes the notes and prints the results, so a PASS never replaces the
+  `auto` with the rule on, FAILED or INCONCLUSIVE sends the run to a person. An error in it, or a lost snapshot,
+  gives INCONCLUSIVE and never ends the run. In a grouped PR only the bump the run repairs is checked. The new version writes the notes and prints the results, so a PASS never replaces the
   approval ([THREAT_MODEL.md](THREAT_MODEL.md), known limitation 13).
 
 Still to do:

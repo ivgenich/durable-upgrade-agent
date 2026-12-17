@@ -215,3 +215,9 @@ def test_the_edge_inputs_row_without_cases_gives_the_recorded_reason(
 ) -> None:
     row = _edge_row(edge)
     assert (row["state"], row["detail"]) == (state, detail)
+
+
+def test_the_edge_inputs_row_says_when_other_bumps_were_not_checked() -> None:
+    rows = _by_check(_card(other_bumps=2))
+    assert "2 other bumped packages in this PR not checked" in rows[evidence_card.EDGE_CHECK]["detail"]
+    assert "other bumped" not in _by_check(_card())[evidence_card.EDGE_CHECK]["detail"]

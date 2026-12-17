@@ -3,6 +3,7 @@ no DBOS, no database): where the notes come from, which names count as used, and
 
 import base64
 import inspect
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from ddra.agent.mock_provider import MockProvider
 from ddra.pricing import load_prices
 from ddra.release_notes import package_notes, sandbox_run, used
 from ddra.release_notes.classify import Observation
+from ddra.sandbox.docker_host import DockerUnavailableError
 from ddra.sandbox.docker_runner import SandboxInfraError
 from ddra.workflows import edge_steps, runtime
 
@@ -40,12 +42,13 @@ def dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def observe(tree: Any, spec: dict[str, Any], *, run_id: str, which: str, image: str, work: Path) -> Any:
         seen.append((which, tree))
+        out["work"] = work
         if isinstance(out[which], Exception):
             raise out[which]
         return out[which]
 
     monkeypatch.setattr(sandbox_run, "observe", observe)
-    out.update(head=str(head), deps=str(tmp_path / "deps"), base=str(tmp_path / "base"))
+    out.update(head=str(head), run=str(tmp_path), base=str(tmp_path / "base"))
     return out
 
 
@@ -53,9 +56,16 @@ def _v(json: str) -> Observation:
     return {"kind": "value", "json": json}
 
 
-def _gate(d: dict[str, Any], *, ecosystem: str = "npm", patch: bytes = PATCHED, deps: str | None = None) -> Any:
+def _gate(
+    d: dict[str, Any],
+    *,
+    ecosystem: str = "npm",
+    patch: bytes = PATCHED,
+    run: str | None = None,
+    to_person: bool = False,
+) -> Any:
     return edge_steps.edge_inputs(
-        "run-1", d["base"], d["head"], deps or d["deps"], {"index.js": _b64(patch)}, BUMP, ecosystem
+        "run-1", d["base"], d["head"], run or d["run"], {"index.js": _b64(patch)}, BUMP, ecosystem, to_person
     )
 
 
@@ -64,6 +74,7 @@ def test_a_matching_call_passes_and_the_new_version_runs_with_the_patch(dirs: di
     assert (got["state"], got["reason"]) == ("PASSED", "1 edge inputs")
     assert [c["source"]["call"] for c in got["cases"]] == ["slugify('A B')"]  # 2.4.0 is not in the bumped range
     assert dirs["seen"] == [("old", (dirs["base"], [])), ("new", (dirs["head"], ["index.js"]))]
+    assert dirs["work"] == Path(dirs["run"]) / "edge"  # inside the run's folder, removed with it
 
 
 def test_a_different_result_fails(dirs: dict[str, Any]) -> None:
@@ -92,16 +103,38 @@ def test_a_name_the_patch_does_not_add_is_not_probed(dirs: dict[str, Any]) -> No
 
 
 @pytest.mark.parametrize(
-    ("ecosystem", "deps", "reason"),
+    ("ecosystem", "to_person", "reason"),
     [
-        ("uv", None, "edge inputs are run for npm and yarn only, not uv"),
-        ("npm", "/nonexistent/deps", "the round's dependency snapshot is gone, so the notes were not read"),
+        ("uv", False, "edge inputs are run for npm and yarn only, not uv"),
+        ("npm", True, edge_steps.TO_PERSON),
     ],
 )
-def test_not_run_without_running_anything(dirs: dict[str, Any], ecosystem: str, deps: str | None, reason: str) -> None:
-    got = _gate(dirs, ecosystem=ecosystem, deps=deps)
+def test_not_run_without_running_anything(dirs: dict[str, Any], ecosystem: str, to_person: bool, reason: str) -> None:
+    got = _gate(dirs, ecosystem=ecosystem, to_person=to_person)
     assert (got["state"], got["reason"]) == ("NOT RUN", reason)
     assert dirs["seen"] == []
+
+
+def test_a_package_with_no_notes_is_not_run(dirs: dict[str, Any]) -> None:
+    (Path(dirs["run"]) / "deps" / "node_modules" / "slugkit" / "CHANGELOG.md").unlink()
+    got = _gate(dirs)
+    assert (got["state"], got["reason"]) == ("NOT RUN", "the package ships no release notes")
+
+
+def test_a_lost_snapshot_is_inconclusive_and_runs_nothing(dirs: dict[str, Any], tmp_path: Path) -> None:
+    got = _gate(dirs, run=str(tmp_path / "gone"))
+    assert (got["state"], got["reason"]) == (
+        "INCONCLUSIVE", "the round's dependency snapshot is gone, so the notes were not read")  # fmt: skip
+    shutil.rmtree(Path(dirs["run"]) / "deps" / "node_modules" / "slugkit")
+    got = _gate(dirs)
+    assert (got["state"], got["reason"]) == ("INCONCLUSIVE", "the package is not in the round's dependency snapshot")
+    assert dirs["seen"] == []
+
+
+def test_docker_down_is_raised_for_the_durable_wait(dirs: dict[str, Any]) -> None:
+    dirs["old"] = DockerUnavailableError("docker is not up")
+    with pytest.raises(DockerUnavailableError):
+        _gate(dirs)
 
 
 def test_the_step_records_the_whole_result_and_an_evidence_row_without_notes_text(
@@ -110,7 +143,7 @@ def test_the_step_records_the_whole_result_and_an_evidence_row_without_notes_tex
     rows: list[tuple[str, str, str, dict[str, Any]]] = []
     monkeypatch.setattr(edge_steps, "record_evidence", lambda *a: rows.append(a))
     step = inspect.unwrap(edge_steps.edge_inputs_step)
-    got = step("run-1", dirs["base"], dirs["head"], dirs["deps"], {"index.js": _b64(PATCHED)}, BUMP, "npm")
+    got = step("run-1", dirs["base"], dirs["head"], dirs["run"], {"index.js": _b64(PATCHED)}, BUMP, "npm")
     assert got["cases"][0]["source"]["call"] == "slugify('A B')"  # the step output keeps the case whole
     [(run_id, kind, label, content)] = rows
     assert (run_id, kind, label, content["state"]) == ("run-1", "edge_inputs", "release_notes", "PASSED")
@@ -134,6 +167,17 @@ def test_notes_are_read_only_from_the_package_folder(tmp_path: Path) -> None:
     (modules / "plain" / "CHANGELOG.md").symlink_to(tmp_path / "outside.md")
     (tmp_path / "outside.md").write_bytes(b"secret")
     assert package_notes.read(tmp_path, "plain").notes is None
+
+
+def test_a_symlinked_node_modules_is_refused(tmp_path: Path) -> None:
+    real = tmp_path / "elsewhere" / "node_modules" / "pkg"
+    real.mkdir(parents=True)
+    (real / "CHANGELOG.md").write_bytes(b"x")
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "node_modules").symlink_to(tmp_path / "elsewhere" / "node_modules")
+    found = package_notes.read(snap, "pkg")
+    assert (found.notes, found.lost) == (None, True)
 
 
 def test_used_names_are_the_identifiers_on_added_lines_only() -> None:

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from ddra.approval import evidence_card
+from ddra.sandbox.docker_host import DockerUnavailableError
 from ddra.verification import auto_rule
 from ddra.workflows import pr_steps as s
 from ddra.workflows import push_route, run_steps
@@ -62,8 +63,8 @@ def test_the_step_runs_once_after_verification_with_the_runs_recorded_values(
     assert _run()["reason"] == "approval_timeout"
     [edge] = [c for c in calls if c[0] == "edge"]
     work = tmp_path / "w"
-    assert edge[1:] == (RUN, str(work / "base"), str(work / "head"), str(work / "deps"), PATCH,
-                        ["packaging", "21.3", "26.4"], "pip")  # fmt: skip
+    assert edge[1:] == (RUN, str(work / "base"), str(work / "head"), str(work), PATCH,
+                        ["packaging", "21.3", "26.4"], "pip", False)  # fmt: skip
     names = [c[1] if c[0] == "transition" else c[0] for c in calls]
     assert names.index("VERIFYING") < names.index("edge") < names.index("AWAITING_APPROVAL")
 
@@ -135,3 +136,48 @@ def test_auto_with_a_passed_or_not_run_gate_follows_the_rule(
     monkeypatch.setattr(s, "edge_inputs_step", lambda *a: edge)
     assert _run()["reason"] == "publish_unknown"  # it pushed (the fake push answer is unclear)
     assert [c for c in deciding if c[0] == "deciding"]
+
+
+@pytest.mark.parametrize(
+    ("findings", "patched_exit", "to_person"),
+    [
+        ([], 0, False),
+        (["expected_value_changed"], 0, False),  # a warning under approve_first: the run may still reach a person
+        (["empty_catch_added"], 0, True),  # blocks under every policy
+        ([], 1, True),  # the patched check failed
+    ],
+)
+def test_a_run_that_already_goes_to_a_person_tells_the_step(
+    calls: list[tuple[Any, ...]], monkeypatch: pytest.MonkeyPatch, findings: list[str], patched_exit: int,
+    to_person: bool,
+) -> None:  # fmt: skip
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": findings, "where": []})
+    stub = s.verify_check_step
+    monkeypatch.setattr(
+        s, "verify_check_step",
+        lambda key, *a: {**stub(key, *a), "exit_code": patched_exit} if key.endswith(":patched") else stub(key, *a),
+    )  # fmt: skip
+    monkeypatch.setattr("ddra.workflows.pr_workflow.wait_for", lambda *a, **k: None)
+    monkeypatch.setattr(s, "post_proposal_step", lambda *a, **k: 41)
+    _run()
+    [edge] = [c for c in calls if c[0] == "edge"]
+    assert edge[-1] is to_person
+
+
+def test_docker_down_is_waited_out_then_the_step_runs_again(
+    proposals: list[list[dict[str, str]]], calls: list[tuple[Any, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tries: list[int] = []
+
+    def step(*_a: Any) -> dict[str, Any]:
+        tries.append(1)
+        if len(tries) == 1:
+            raise DockerUnavailableError("docker is not up")
+        return FAILED
+
+    monkeypatch.setattr(s, "edge_inputs_step", step)
+    assert _run()["reason"] == "approval_timeout"  # not an ending: the run went on
+    assert len(tries) == 2
+    assert any(c[0] == "sleep" for c in calls)  # a durable sleep between the tries
+    [card] = proposals
+    assert {r["check"]: r for r in card}[evidence_card.EDGE_CHECK]["state"] == "FAILED"

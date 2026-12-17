@@ -115,19 +115,21 @@ EDGE_CHECK = "Release-notes edge inputs on the old and the new version"
 EDGE_CAVEAT = "the new version wrote these notes and ran them, so a PASS does not replace approval"
 
 
-def _edge(edge: Mapping[str, Any] | None) -> dict[str, str]:
+def _edge(edge: Mapping[str, Any] | None, other_bumps: int) -> dict[str, str]:
     """The release-notes gate's row, from edge_inputs_step's recorded output. Counts and our own reason text only:
-    no call from the notes goes in. An unknown state shows INCONCLUSIVE."""
+    no call from the notes goes in. An unknown state shows INCONCLUSIVE. `other_bumps`: bumped packages in the PR
+    besides the one the run repaired; the gate does not check them, and the row says so."""
+    others = f"; {other_bumps} other bumped packages in this PR not checked" if other_bumps > 0 else ""
     if edge is None:
-        return _row(REPAIR, EDGE_CHECK, "NOT RUN", "not run for this run")
+        return _row(REPAIR, EDGE_CHECK, "NOT RUN", "not run for this run" + others)
     state: State = next((s for s in _STATES if s == edge.get("state")), "INCONCLUSIVE")
     reason = " ".join(str(edge.get("reason", "")).split())[:200]
     cases = edge.get("cases") or []
     if state == "NOT RUN" or not cases:
-        return _row(REPAIR, EDGE_CHECK, state, reason or "no reason recorded")
+        return _row(REPAIR, EDGE_CHECK, state, (reason or "no reason recorded") + others)
     found = [str(c.get("classification")) for c in cases]
     counts = ", ".join(f"{found.count(k)} {k}" for k in ("FAIL", "INCONCLUSIVE", "PASS") if k in found)
-    return _row(REPAIR, EDGE_CHECK, state, f"{len(found)} inputs: {counts}; {EDGE_CAVEAT}")
+    return _row(REPAIR, EDGE_CHECK, state, f"{len(found)} inputs: {counts}{others}; {EDGE_CAVEAT}")
 
 
 def build(
@@ -141,13 +143,15 @@ def build(
     warned: Collection[str],
     pr_head: str,
     edge: Mapping[str, Any] | None = None,
+    other_bumps: int = 0,
 ) -> list[dict[str, str]]:
     """The card's rows, in order. `base`, `head`, `patched`: verify_check_step outputs. `gate_findings`:
     gates_step's codes. `outcome_status`: the run's per-test status (verification.outcomes, after the base run);
     `outcome_codes`: the per-test comparison's codes, None when it did not run. `warned`: the codes the proposal
-    shows as warnings. `pr_head`: the head pr_head_step read before the proposal. `edge`: edge_inputs_step's output
-    (the release-notes gate), None when the run has none. The workflow posts no proposal
-    when that read finds the PR closed or its head moved, so on a proposal this row is always PASSED."""
+    shows as warnings. `pr_head`: the head pr_head_step read before the proposal. The workflow posts no proposal
+    when that read finds the PR closed or its head moved, so on a proposal this row is always PASSED. `edge`:
+    edge_inputs_step's output (the release-notes gate), None when the run has none; `other_bumps`: bumped packages
+    in the PR the gate did not check."""
     return [
         _test_run("Tests pass on the base branch", base, must_pass=True),
         _test_run("Tests fail on the PR head (something to fix)", head, must_pass=False),
@@ -155,7 +159,7 @@ def build(
         _per_test(base, patched, outcome_status, outcome_codes, warned),
         _runner(base, patched),
         _gates(gate_findings, warned),
-        _edge(edge),
+        _edge(edge, other_bumps),
         _row(
             PUBLISHING,
             "PR open and its head unchanged since the run started",
