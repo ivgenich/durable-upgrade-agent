@@ -65,6 +65,7 @@ jobs:
             if [ -s "$added" ]; then
               [ "$(tail -c 1 "$added" | od -An -c | tr -d ' ')" = '\n' ] || { echo "$name: last line is not complete"; exit 1; }
               if LC_ALL=C grep -qa '[^ -~]' "$added"; then echo "$name: a new line has a byte outside printable ASCII"; exit 1; fi
+              # jq's exit status reflects only the last input; the count check below catches the rest.
               objects=$(jq -c 'if type == "object" then 1 else error("not an object") end' "$added" | wc -l) \
                 || { echo "$name: a new line is not JSON"; exit 1; }
               [ "$objects" -eq "$(wc -l < "$added")" ] || { echo "$name: not one JSON object per line"; exit 1; }

@@ -6,7 +6,7 @@ from ddra.bench import fingerprint
 from ddra.bench.ablation import recheck
 from ddra.core import text_lines
 
-BREAKS = ["\x0b", "\x0c", "\x1c", "\x85", chr(0x2028), chr(0x2029)]
+BREAKS = ["\r", "\x0b", "\x0c", "\x1c", "\x85", chr(0x2028), chr(0x2029)]
 
 
 def test_keepends() -> None:
