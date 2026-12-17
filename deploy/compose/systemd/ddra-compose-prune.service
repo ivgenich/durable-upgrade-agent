@@ -1,0 +1,12 @@
+# Prune old rows of ended runs (ddra-admin prune --apply, 90-day retention; docs/OPERATIONS.md, Pruning). Off by
+# default: enable ddra-compose-prune.timer yourself, after one dry run and a backup.
+[Unit]
+Description=durable-upgrade-agent prune for the compose stack
+Documentation=file:///opt/ddra/docs/OPERATIONS.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps admin ddra-admin prune --apply
+TimeoutStartSec=3600

@@ -1,0 +1,159 @@
+# Plan: the remote sandbox on two EC2 VMs (ROADMAP step 4)
+
+**Status: not run. It needs the owner's approval, because it costs money.** Nothing on this page has been done on
+AWS. Written 17 December 2026.
+
+## What it checks
+
+The step 4 setup on two real hosts instead of one Mac:
+
+1. The compose `remote` profile on a service host, with the sandbox on a second host over mutual TLS, comes up
+   healthy, with `sandbox_runtime` `ok` under `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc` (the check asks the remote
+   engine).
+2. `tests/e2e/test_pr_flow.py` and `tests/sandbox` pass with the service host's `docker` CLI pointed at the
+   sandbox host, under gVisor. The service host's own Docker shows no `ddra=1` resource during those runs.
+3. Every container on the sandbox host but the egress proxy runs under `runsc`, the helpers included
+   (`deploy/remote-sandbox/audit-containers.sh` during the tests, and `docker inspect`).
+4. The sandbox host cannot open a connection to the service host (ports 22, 8000, 5432).
+5. The alert timer sends through a stub command when the service is stopped.
+
+Stand-in App values only (a generated key, a fake API key), webhook mode with the catch-up off: no GitHub or
+model call. The tests use a fake GitHub and a scripted model ($0).
+
+## The machines
+
+| Role | Type | vCPU / memory | Why |
+|---|---|---|---|
+| service host | `t4g.medium` | 2 / 4 GiB | the service and Postgres in compose; no repo code runs here |
+| sandbox host | `t4g.large` | 2 / 8 GiB | one check holds up to 3 GB plus its 2 GB work area ([LINUX.md](LINUX.md#1-the-vm)) |
+
+Both: region `eu-central-1` (Frankfurt, as the 16 December single-host run), the Ubuntu 24.04 arm64 image from
+Canonical, 30 GB gp3, the default VPC, IMDSv2 only, no instance role. Each one powers itself off after 4 hours
+and is then terminated (`shutdown -h +240` with `instance-initiated-shutdown-behavior terminate`), in case the
+teardown is missed.
+
+## Cost
+
+On-demand Linux prices in EU (Frankfurt), from AWS's public price file behind the EC2 on-demand pricing page
+(`https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/EU%20(Frankfurt)/Linux/index.json`,
+published 2026-12-17T00:26:33Z, read 17 December 2026):
+
+| Item | Rate | Hours | Cost |
+|---|---|---|---|
+| `t4g.medium` | $0.0384 per hour | 4 | $0.1536 |
+| `t4g.large` | $0.0768 per hour | 4 | $0.3072 |
+| **Instances, at most** | | | **$0.4608** |
+
+Four hours is the self-termination limit, so the instance cost cannot pass this. Not in the table: two 30 GB gp3
+volumes and two public IPv4 addresses for the same hours, and data transfer (image pulls and npm downloads come
+in, which AWS does not charge; little goes out). Their rates were not read from a source here: check
+aws.amazon.com/ebs/pricing and aws.amazon.com/vpc/pricing ("Public IPv4 address") before approving.
+
+## Commands
+
+On the owner's machine, with AWS CLI credentials for the account. `$ME` is the owner's address.
+
+```sh
+export AWS_REGION=eu-central-1
+ME=$(curl -s https://checkip.amazonaws.com)/32
+AMI=$(aws ssm get-parameters --names /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id \
+  --query 'Parameters[0].Value' --output text)
+VPC=$(aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)
+
+SG_SVC=$(aws ec2 create-security-group --group-name ddra-step4-service --description "ddra step 4 service host" \
+  --vpc-id "$VPC" --query GroupId --output text)
+SG_SBX=$(aws ec2 create-security-group --group-name ddra-step4-sandbox --description "ddra step 4 sandbox host" \
+  --vpc-id "$VPC" --query GroupId --output text)
+aws ec2 authorize-security-group-ingress --group-id "$SG_SVC" --protocol tcp --port 22 --cidr "$ME"
+aws ec2 authorize-security-group-ingress --group-id "$SG_SBX" --protocol tcp --port 22 --cidr "$ME"
+aws ec2 authorize-security-group-ingress --group-id "$SG_SBX" --protocol tcp --port 2376 --source-group "$SG_SVC"
+# Nothing allows the sandbox host into the service host.
+
+aws ec2 create-key-pair --key-name ddra-step4 --key-type ed25519 --query KeyMaterial --output text > ddra-step4.pem
+chmod 600 ddra-step4.pem
+
+launch() {  # name type security-group
+  aws ec2 run-instances --image-id "$AMI" --instance-type "$2" --key-name ddra-step4 --security-group-ids "$3" \
+    --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=30,VolumeType=gp3,DeleteOnTermination=true}' \
+    --metadata-options HttpTokens=required --instance-initiated-shutdown-behavior terminate \
+    --user-data '#!/bin/sh
+shutdown -h +240' \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$1},{Key=ddra-step4,Value=1}]" \
+    --query 'Instances[0].InstanceId' --output text
+}
+SVC=$(launch ddra-step4-service t4g.medium "$SG_SVC")
+SBX=$(launch ddra-step4-sandbox t4g.large "$SG_SBX")
+aws ec2 wait instance-running --instance-ids "$SVC" "$SBX"
+aws ec2 describe-instances --instance-ids "$SVC" "$SBX" \
+  --query 'Reservations[].Instances[].[Tags[?Key==`Name`]|[0].Value,PublicIpAddress,PrivateIpAddress,PrivateDnsName]' --output table
+```
+
+**Certificates**, on the owner's machine, for the sandbox host's private name and address:
+
+```sh
+deploy/remote-sandbox/make-certs.sh ./step4-tls DNS:<sandbox private DNS> IP:<sandbox private IP>
+scp -i ddra-step4.pem step4-tls/server/* ubuntu@<sandbox public IP>:
+scp -i ddra-step4.pem step4-tls/client/* ubuntu@<service public IP>:
+```
+
+**Sandbox host** (`ssh -i ddra-step4.pem ubuntu@<sandbox public IP>`): [LINUX.md](LINUX.md) step 2 (Docker and
+gVisor), then [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#set-it-up) step 2 with the files from the home folder and
+`deploy/remote-sandbox/` from a clone at the commit under test: `daemon.json` with the private address, and the
+`ufw` rules (SSH from `$ME`, 2376 from the service host's private address). The security groups and `ufw` both
+apply; the run checks the pair, not each alone.
+
+**Service host** (`ssh -i ddra-step4.pem ubuntu@<service public IP>`):
+
+```sh
+# Docker Engine as in LINUX.md step 2, without runsc. uv for the tests.
+sudo git clone https://github.com/ivgenich/durable-upgrade-agent /opt/ddra && cd /opt/ddra
+sudo git checkout <commit under test>
+sudo docker build -f deploy/image/Dockerfile -t ddra:local .
+sudo install -d -m 0755 /etc/ddra/docker-tls
+sudo install -m 0644 ~/ca.pem ~/cert.pem /etc/ddra/docker-tls/
+sudo install -o 10100 -m 0400 ~/key.pem /etc/ddra/docker-tls/
+# /etc/ddra files as in deploy/compose/README.md "Files", with stand-in App values, DDRA_INGEST=webhook,
+# DDRA_WEBHOOK_CATCH_UP_S=0, DDRA_SANDBOX_RUNTIME=runsc, DDRA_REQUIRE_SANDBOX_RUNTIME=runsc,
+# DDRA_SANDBOX_DOCKER_HOST=tcp://<sandbox private DNS>:2376, and a stub alert command:
+#   DDRA_ALERT_COMMAND=sh -c 'cat >> /var/lib/ddra/alert-out.txt'
+c="sudo docker compose --env-file /etc/ddra/compose.env -f deploy/compose/compose.yaml"
+$c --profile remote up -d --wait
+curl -s http://127.0.0.1:8000/healthz                       # 1: 200, sandbox_runtime ok
+
+# 2: the tests, from the service host against the sandbox engine, with a throwaway Postgres for the tests.
+sudo docker run -d --name ddra-test-pg -e POSTGRES_PASSWORD=ddra -p 127.0.0.1:55432:5432 \
+  mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+sudo chown ubuntu /etc/ddra/docker-tls/key.pem              # for the test run only; back to 10100 after
+export DOCKER_HOST=tcp://<sandbox private DNS>:2376 DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH=/etc/ddra/docker-tls
+export DDRA_TEST_DATABASE_URL=postgresql://postgres:ddra@127.0.0.1:55432/postgres DDRA_REQUIRE_DOCKER=1
+export DDRA_SANDBOX_RUNTIME=runsc
+uv sync --locked
+sudo env -u DOCKER_HOST docker events --filter label=ddra=1 > /tmp/local-events.txt &   # must stay empty
+uv run pytest tests/e2e/test_pr_flow.py tests/sandbox -q
+sudo chown 10100 /etc/ddra/docker-tls/key.pem
+```
+
+On the sandbox host during the tests, several times: `sudo /opt/ddra/deploy/remote-sandbox/audit-containers.sh`
+(3: no findings; every container but the egress proxy on `runsc`). From
+the sandbox host: `nc -zvw3 <service private IP> 22`, `8000` and `5432` must all time out (4). On the service
+host: install `deploy/compose/systemd/ddra-compose-alert.*`, enable the timer, stop `ddra-remote`, wait 5 minutes,
+and read `/var/lib/ddra/alert-out.txt` in the `ddra-state` volume (5).
+
+## Teardown
+
+```sh
+aws ec2 terminate-instances --instance-ids "$SVC" "$SBX"
+aws ec2 wait instance-terminated --instance-ids "$SVC" "$SBX"
+aws ec2 delete-security-group --group-id "$SG_SBX"    # before the service group, which it refers to
+aws ec2 delete-security-group --group-id "$SG_SVC"
+aws ec2 delete-key-pair --key-name ddra-step4 && rm ddra-step4.pem
+rm -r step4-tls                                       # the CA key too: these certificates were for this run only
+# Both must print nothing:
+aws ec2 describe-instances --filters Name=tag:ddra-step4,Values=1 \
+  Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' --output text
+aws ec2 describe-security-groups --filters Name=group-name,Values=ddra-step4-service,ddra-step4-sandbox \
+  --query 'SecurityGroups[].GroupId' --output text
+```
+
+The volumes go with the instances (`DeleteOnTermination=true`). The results go into
+[REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested) and the ROADMAP step 4 bullet.

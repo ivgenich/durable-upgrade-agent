@@ -1,5 +1,9 @@
-# Weekly update PRs for the pinned GitHub Actions and the uv lockfile. Actions are pinned by commit SHA with the
-# version in a comment; Dependabot updates both.
+# Weekly update PRs for the pinned GitHub Actions, the uv lockfile, the service image's base images
+# (deploy/image/Dockerfile: python, uv, docker CLI, each tag@digest) and the compose file's images
+# (deploy/compose/compose.yaml). Actions are pinned by commit SHA with the version in a comment; Dependabot updates
+# both. Still bumped by hand: the sandbox images pinned in code (core/images.py, ecosystems/python/images.py,
+# sandbox/docker_runner.py HELPER_IMAGE, sandbox/egress_proxy.py PROXY_IMAGE), the test engine in
+# scripts/remote_sandbox/test_engine.sh, the audit script's proxy image, and gVisor on the hosts (apt).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,5 +12,13 @@ updates:
       interval: weekly
   - package-ecosystem: uv
     directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /deploy/image
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
     schedule:
       interval: weekly

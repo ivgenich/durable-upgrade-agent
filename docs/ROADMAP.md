@@ -276,8 +276,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
 - Done: a health endpoint and metrics: runs by state, spend in the last 24 h, inbox depth, the age of the last poll
   or delivery, and the sandbox runtime check where one is required (Linux with gVisor; on the Mac nothing checks
   that Docker runs, since the service starts it on demand). Where to check: `src/ddra/app/ops_routes.py`,
-  `tests/app/test_ops_endpoints.py`, [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Still open: an alert that
-  reads `/healthz` from outside launchd or systemd (Linux has no notification channel yet, step 4).
+  `tests/app/test_ops_endpoints.py`, [OPERATIONS.md](OPERATIONS.md) "Health and metrics". An alert that reads `/healthz` on
+  Linux came with step 4 (`ddra-alert`); the Mac alert agent still reads the database only.
 - Done: schema migrations as numbered, versioned steps with a schema-version table, not SQL applied at start-up. An
   upgrade test from today's schema. A database from before is adopted without running the baseline again. Check:
   `src/ddra/storage/migrate.py`, `src/ddra/storage/migrations/`, `tests/integration/test_migrate_upgrade.py`,
@@ -287,10 +287,27 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   `tests/integration/test_prune.py`, [OPERATIONS.md](OPERATIONS.md#pruning).
 
 ### 4. Packaged deployment and a smaller blast radius (about a week)
-- A service image and a compose file that start the service, Postgres and the egress proxy together.
-- The sandbox on a separate Docker host: the service holds a remote Docker connection, never the socket on the host
-  with the App key. Checked on two short-lived EC2 VMs, deleted afterwards.
-- Alerts on Linux. [LINUX.md](LINUX.md) already covers one host.
+- Done: a service image and a compose file that start the service and Postgres together, with migrations on
+  start, a liveness healthcheck that does not depend on the sandbox engine, hardened containers (uid 10100,
+  read-only root, no capabilities), a nightly backup job and an off-by-default prune timer. The egress proxy is not
+  a compose service: the service starts one per install on the sandbox engine, as before. Image size: 404 MB
+  (Python 3.15.3, docker CLI and buildx). Check: `deploy/image/Dockerfile`, `deploy/compose/`,
+  `src/ddra/app/liveness.py`, [deploy/compose/README.md](../deploy/compose/README.md).
+- Done: the sandbox on a separate Docker host over mutual TLS (`DOCKER_HOST`); the service refuses plain TCP. No
+  sandbox code used a bind mount: files move as tar streams on stdin and stdout, so the same calls work on both.
+  The helper containers now run under the sandbox runtime too. On a Mac against a second engine reachable only
+  over TLS: `tests/e2e/test_pr_flow.py` 5 passed and `tests/sandbox` 241 passed, the same counts as on the local
+  engine. Check: `src/ddra/sandbox/docker_endpoint.py`, `tests/unit/test_docker_endpoint.py`,
+  `tests/unit/test_helper_runtime.py`, `deploy/remote-sandbox/`, `scripts/remote_sandbox/test_engine.sh`,
+  [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md) (threat model change and known gaps).
+- Open: checked on two short-lived EC2 VMs, deleted afterwards. The plan, with its cost, waits for the owner's
+  approval: [PLAN-step4-ec2.md](PLAN-step4-ec2.md).
+- Done: alerts on Linux. `ddra-alert` runs the Mac checks plus `/healthz`, backup age, free disk and sandbox
+  certificate expiry, sends through a webhook or a command, and can ping an outside dead-man URL; a systemd timer
+  for the host install and one for the compose stack. Tested with a stub command and a stub webhook, and in the
+  compose stack; the timers pass `systemd-analyze verify` but have not run on a Linux host. Check:
+  `src/ddra/alert/`, `tests/unit/test_linux_alert.py`, `tests/unit/test_linux_alert_host.py`,
+  `deploy/linux/systemd/ddra-alert.*`, [LINUX.md](LINUX.md#alerts), [RUNBOOK.md](RUNBOOK.md#linux-and-the-compose-stack).
 
 ### 5. Isolation between repositories and installations (about a week)
 - Per-repository settings: push policy, budget, and an allowlist that also applies in webhook mode.

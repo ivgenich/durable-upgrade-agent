@@ -1,0 +1,153 @@
+# ddra-serve, its Postgres and (per run, on the sandbox engine) the egress proxy, in one compose project.
+# Pick one profile (deploy/compose/README.md):
+#   local   the sandbox runs on this host's Docker: the Docker socket is mounted into the service container,
+#           which makes the service root-equivalent on this host, next to the App key.
+#   remote  the sandbox runs on another host's Docker over mutual TLS: no socket here (docs/REMOTE-SANDBOX.md).
+#   docker compose --env-file /etc/ddra/compose.env -f deploy/compose/compose.yaml --profile remote up -d --wait
+# One-shot jobs, run by the systemd timers in deploy/compose/systemd: alert, backup, admin (prune).
+# No secret is in this file or the image. They come from root-only files under DDRA_ETC (default /etc/ddra).
+# The egress proxy is not a long-running service here: ddra-serve starts one per install, with its own internal
+# network, on the same engine as the sandbox containers (src/ddra/sandbox/egress_proxy.py), and removes it after.
+name: ddra
+
+# Every container of the service image: non-root, no capabilities, read-only root, no privilege gain.
+x-hardened: &hardened
+  image: ${DDRA_IMAGE:-ddra:local}
+  user: "10100:10100"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+
+x-ddra: &ddra
+  <<: *hardened
+  build:
+    context: ../..
+    dockerfile: deploy/image/Dockerfile
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  env_file:
+    - ${DDRA_ETC:-/etc/ddra}/ddra.env     # settings, no secrets
+    - ${DDRA_ETC:-/etc/ddra}/db.env       # DDRA_DATABASE_URL (host "postgres"), 0600
+    - ${DDRA_ETC:-/etc/ddra}/secrets.env  # ANTHROPIC_API_KEY; DDRA_WEBHOOK_SECRET in webhook mode, 0600
+  secrets:
+    - github-app.pem
+  ports:
+    - "127.0.0.1:${DDRA_PORT:-8000}:8000"  # this host's loopback only; put Caddy in front for webhooks
+  networks:
+    default:
+      aliases: [ddra]  # the name the alert job uses, whichever profile runs
+  healthcheck:
+    # Liveness without the sandbox engine (src/ddra/app/liveness.py); ddra-alert watches the full /healthz.
+    test: ["CMD", "python", "-m", "ddra.app.liveness"]
+    interval: 30s
+    timeout: 10s
+    start_period: 60s
+    retries: 3
+
+x-env: &env
+  DDRA_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+  DDRA_WORK_DIR: /var/lib/ddra/work
+
+services:
+  postgres:
+    image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    restart: unless-stopped
+    env_file: ${DDRA_ETC:-/etc/ddra}/postgres.env  # POSTGRES_PASSWORD, 0600
+    environment:
+      POSTGRES_USER: ddra
+      POSTGRES_DB: ddra
+    volumes:
+      - ddra-pgdata:/var/lib/postgresql  # postgres:18 and later keep data under /var/lib/postgresql/<major>/docker
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ddra -d ddra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No published port: only the compose network reaches it. Whoever can write to it can run code in the service.
+
+  ddra-local:
+    <<: *ddra
+    profiles: [local]
+    environment:
+      <<: *env
+    # The socket is root on this host: the service, its App key and the sandbox share one machine.
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]  # the socket's group: 0 on Docker Desktop, `getent group docker` on Linux
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ddra-state:/var/lib/ddra
+
+  ddra-remote:
+    <<: *ddra
+    profiles: [remote]
+    environment:
+      <<: *env
+      DOCKER_HOST: ${DDRA_SANDBOX_DOCKER_HOST:-unset-see-compose-README}  # tcp://<sandbox host>:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /run/docker-tls
+    volumes:
+      - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro  # ca.pem, cert.pem, key.pem (key readable by uid 10100)
+      - ddra-state:/var/lib/ddra
+
+  # One alert pass: `docker compose ... run --rm alert` (systemd/ddra-compose-alert.timer, every 5 minutes).
+  alert:
+    <<: *hardened
+    profiles: [alert]
+    env_file:
+      - ${DDRA_ETC:-/etc/ddra}/ddra.env
+      - ${DDRA_ETC:-/etc/ddra}/db.env
+      - ${DDRA_ETC:-/etc/ddra}/alert.env  # channel, dead-man URL, 0600
+    environment:
+      DDRA_HEALTHZ_URL: http://ddra:8000/healthz
+      DDRA_ALERT_STATE: /var/lib/ddra/alerts-sent.json
+      DDRA_BACKUP_DIR: /backups
+      DDRA_ALERT_DISK_PATHS: /var/lib/ddra:/backups  # the Docker disk the volumes live on
+      DOCKER_CERT_PATH: ${DDRA_ALERT_CERT_PATH:-}     # /run/docker-tls with the remote profile: expiry alerts
+    volumes:
+      - ddra-state:/var/lib/ddra
+      - ddra-backups:/backups:ro
+      - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro
+    command: ["ddra-alert", "check"]
+
+  # One backup: pg_dump -Fc from the same image as the server, so client and server versions are equal.
+  # `docker compose ... run --rm backup` (systemd/ddra-compose-backup.timer, nightly). Keeps the newest 14.
+  backup:
+    image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    profiles: [backup]
+    user: "0:0"  # root without capabilities: it owns the new backups volume; Postgres is reached over TCP
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file: ${DDRA_ETC:-/etc/ddra}/postgres.env
+    volumes:
+      - ddra-backups:/backups
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        f=/backups/ddra-$$(date -u +%Y%m%dT%H%M%SZ).dump
+        pg_dump -h postgres -U ddra -Fc ddra > "$$f.part"
+        chmod 0600 "$$f.part" && mv "$$f.part" "$$f"
+        ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
+        echo "backup: $$f ($$(wc -c < "$$f") bytes)"
+
+  # ddra-admin (migrate, prune). `docker compose ... run --rm admin ddra-admin prune` (dry run; --apply deletes).
+  admin:
+    <<: *hardened
+    profiles: [admin]
+    env_file:
+      - ${DDRA_ETC:-/etc/ddra}/ddra.env
+      - ${DDRA_ETC:-/etc/ddra}/db.env
+    command: ["ddra-admin", "--help"]
+
+secrets:
+  github-app.pem:
+    file: ${DDRA_ETC:-/etc/ddra}/credentials/github-app.pem  # readable by uid 10100 (README)
+
+volumes:
+  ddra-pgdata:
+  ddra-state:
+  ddra-backups:

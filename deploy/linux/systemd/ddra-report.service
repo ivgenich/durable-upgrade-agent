@@ -1,7 +1,6 @@
 # The daily summary: `ddra-mac report` (the last 24 hours) into the journal. Read it with
 # `journalctl -u ddra-report`. It exits 1 when the database cannot be read, so the unit shows as failed.
-# TODO: no push notification. On the Mac, `ddra-mac notify` and `ddra-mac alert` send a macOS notification
-# (osascript) and the code has no other channel yet, so there is no alert timer on Linux; see docs/LINUX.md.
+# Push alerts are ddra-alert.timer (ddra-alert check, every 5 minutes); this unit only writes the journal.
 [Unit]
 Description=durable-upgrade-agent daily summary (journal only)
 Documentation=file:///opt/ddra/docs/LINUX.md

@@ -501,7 +501,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 |---|---|
 | One Python process (`ddra-serve`, FastAPI + uvicorn) | Webhook endpoint, drainer, DBOS workflows and steps, agent loop, canonical tree, publisher. Holds the GitHub App key path and tokens. |
 | Postgres 19 | DBOS's own tables and ours: `webhook_inbox`, `repair_runs`, `action_ledger`, `usage_records`, `audit_events` (numbered migrations in `src/ddra/storage/migrations/`, recorded in `schema_migrations`; DBOS migrates its own `dbos` schema). `evidence` keeps what verification saw (base/head/patched check results, the patch hashes, the gate findings), each row also named in the run's audit events. |
-| Docker on the same host | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. |
+| Docker on the same host, or on a second host over mutual TLS (`DOCKER_HOST`, [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)) | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. Files go in and out as tar streams on stdin and stdout, never as bind mounts, so both work the same. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |
 | `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. It refuses a fork PR or one not by Dependabot or Renovate, with the router's own check (`github/event_router.py`, `refusal`). |

@@ -1,0 +1,30 @@
+# Prune old rows of ended runs (ddra-admin prune --apply, 90-day retention; docs/OPERATIONS.md, Pruning). Off by
+# default: enable ddra-prune.timer yourself, after one dry run and a backup (docs/LINUX.md, Database upkeep).
+[Unit]
+Description=durable-upgrade-agent prune
+Documentation=file:///opt/ddra/docs/LINUX.md
+
+[Service]
+Type=oneshot
+User=ddra
+Group=ddra
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+ExecStart=/opt/ddra/.venv/bin/ddra-admin prune --apply
+TimeoutStartSec=3600
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

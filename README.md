@@ -209,7 +209,8 @@ Test and benchmark settings (Docker required or not, where records go, the real 
   breaks, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
 - **On a Linux server** (for example an EC2 VM): systemd units, root-only secret files, gVisor for the sandbox.
   Its setup steps ran on one AWS EC2 VM and a local VM. On the EC2 VM, four real runs were started by hand; the
-  service has not yet started one there by itself: [docs/LINUX.md](docs/LINUX.md).
+  service has not yet started one there by itself: [docs/LINUX.md](docs/LINUX.md). A service image and compose
+  stack, with the sandbox on the same host or a second one, are in [deploy/compose/README.md](deploy/compose/README.md) and [docs/REMOTE-SANDBOX.md](docs/REMOTE-SANDBOX.md).
 - **Settings, the GitHub App, polling or webhooks, what the PR sees, endings and upgrades:**
   [docs/OPERATIONS.md](docs/OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host).
 - **The database is trusted.** DBOS stores workflow state with Python pickle: whoever can write to the database can
