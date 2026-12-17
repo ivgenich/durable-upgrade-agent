@@ -69,7 +69,7 @@ On main:
   variable is set.
 - **Prune deletes model transcripts without an export.** With `--apply`, DBOS workflow rows go even without
   `--export-audit` (their step outputs hold the model turns); only audit and evidence rows wait for an export.
-  Fix: export them too, or keep them. Done (PR #TBD): without `--export-audit` the DBOS workflows are kept and
+  Fix: export them too, or keep them. Done (PR #53): without `--export-audit` the DBOS workflows are kept and
   counted. With it, each workflow, its children and their step outputs are written to the export file before DBOS
   deletes them, and a run whose workflows changed during the export is kept (`admin/dbos_export.py`,
   [OPERATIONS.md](OPERATIONS.md#pruning)).
