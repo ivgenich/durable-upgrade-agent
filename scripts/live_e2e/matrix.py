@@ -44,7 +44,7 @@ from scripts.live_e2e.toolenv import tool_env
 INTERRUPTED = "INTERRUPTED"
 # After a scenario: the filter is closed, and the matrix waits this long before the next one, so a late webhook of
 # this scenario's close, reopen or cleanup (smee can lag) cannot reach the next scenario's service.
-QUIET_S = 30.0
+QUIET_S = plays.QUIET_S
 
 
 @contextmanager

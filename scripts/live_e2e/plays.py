@@ -16,6 +16,7 @@ from scripts.live_e2e.scenarios import Scenario
 
 APPROVAL = "AWAITING_APPROVAL"
 PUSHED = ("PUBLISHING", "AWAITING_CI", "AWAITING_REVIEW")  # states a run reaches only on its way to a push
+QUIET_S = 30.0  # between two scenarios, and between scenario 13's parts: a late webhook (smee can lag) is dropped
 HOLD_S = 180.0  # how long a "nothing is pushed" scenario watches after its trigger
 APPROVAL_WAIT_S = 3600.0  # install, repair and three checks; a real model takes longer than a scripted one
 CI_WAIT_S = 3600.0
@@ -144,8 +145,10 @@ def stale_approval(a: Actions, sc: Scenario) -> None:  # 13
     a.wait_state(APPROVAL, timeout=APPROVAL_WAIT_S)
     a.approve()
     a.wait_ledger("CONFIRMED")
+    a.wait_pushed_head("pushed")
     a.capture("old: pushed")
     a.part("new")
+    a.quiet(QUIET_S)
     _start(a, sc, phase="new")  # the reset that removes the old commit is in here, before the service starts
     a.wait_state(APPROVAL, *PUSHED, timeout=APPROVAL_WAIT_S)  # a push on the old approval is judged, not waited out
     a.hold(HOLD_S)

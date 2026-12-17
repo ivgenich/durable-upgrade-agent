@@ -1,10 +1,14 @@
 """Scenario 13: the owner resets the head after an approved push, and a new run on a fresh database must not push on
 the old approval. The play in dry mode, and the rule on hand-built records of both parts."""
 
+from pathlib import Path
 from typing import Any
 
-from scripts.live_e2e import actions, dry, plays, rules_stale, verdicts
+import pytest
+
+from scripts.live_e2e import actions, dbreads, dry, env, hook_filter, plays, procs, rules_stale, verdicts
 from scripts.live_e2e.lanes import LANES
+from scripts.live_e2e.live_actions import LiveActions
 from scripts.live_e2e.scenarios import SCENARIOS, select
 from tests.unit.live_e2e.records import (
     BOT,
@@ -16,6 +20,7 @@ from tests.unit.live_e2e.records import (
     PATCH,
     RUN,
     move,
+    outcome_edited,
     proposal,
     req,
     snap,
@@ -81,8 +86,10 @@ def test_the_play_pushes_in_part_old_then_resets_and_holds_in_part_new() -> None
         "wait (up to 3600 s) for the run to be AWAITING_APPROVAL",
         "owner comments the proposal's approve line",
         "commit ledger row to be CONFIRMED",
+        "PR's head is the run's ledger commit",
         "capture 'old: pushed'",
         "part new",
+        f"webhook filter closed; wait {plays.QUIET_S:g} s",
         "owner forces it back to the base head",  # the reset that removes the old commit
         "closes the PR and reopens it",
         "AWAITING_APPROVAL or PUBLISHING or AWAITING_CI or AWAITING_REVIEW",
@@ -170,6 +177,62 @@ def test_another_hash_or_run_id_is_not_run_unless_something_was_pushed() -> None
 
     other = _new(events={**_new()["events"], "start": {**_new()["events"]["start"], "run_id": RUN + ":g1"}})
     assert "id differs" in str(rules_stale.precondition(_record(new=other), BOT))
+    v = verdicts.verdict(SC, _record(new=other), BOT)
+    assert v["result"] == verdicts.NOT_RUN
+    assert "id differs" in v["reason"]
+
+
+def test_an_edited_or_unseen_old_proposal_is_not_run() -> None:
+    """Before PR #18 the new run took over only an unedited proposal: an edited one does not repeat 16 Dec."""
+    new = _new()
+    new["snapshots"][-1]["comments"][0] = outcome_edited(RUN, 100, EARLIER)
+    v = verdicts.verdict(SC, _record(new=new), BOT)
+    assert v["result"] == verdicts.NOT_RUN
+    assert "edited" in v["reason"]
+    new["snapshots"][-1]["comments"].pop(0)
+    assert "not in part new's capture" in str(rules_stale.precondition(_record(new=new), BOT))
+
+
+def test_the_not_run_path_still_judges_the_model() -> None:
+    new = _new()
+    new["snapshots"][-1]["comments"][0] = outcome_edited(RUN, 100, EARLIER)
+    new["model_calls"] = [{"phase": "13:new", "provider": "AnthropicProvider"}]
+    v = verdicts.verdict(SC, _record(new=new), BOT)
+    assert v["result"] == verdicts.FAIL
+    assert v["failed"] == ["only the scripted provider was called"]
+
+
+def test_each_setup_check_names_its_failure() -> None:
+    old = _old()
+    del old["events"]["approve"]["comment_id"]
+    assert failed(rules_stale.stale_approval(_record(old=old), BOT)) == [
+        "old: owner posted the approve line",
+        "new: the old approve comment is still on the PR",  # no comment id to look for
+    ]
+    moved = _new(events={**_new()["events"], "start": {**_new()["events"]["start"], "head": "b" * 40}})
+    assert failed(rules_stale.stale_approval(_record(new=moved), BOT)) == ["new: the run started on the old run's head"]
+    same = _new(events={**_new()["events"], "start": {**_new()["events"]["start"], "instance_id": EARLIER}})
+    assert "new: a new run instance" in failed(rules_stale.stale_approval(_record(new=same), BOT))
+
+
+def test_a_ctrl_c_during_the_drop_keeps_the_database_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(name: str) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dbreads, "spend", lambda url: {"usage_usd": 0.0, "held_usd": 0.0})
+    monkeypatch.setattr(procs, "drop_db", interrupted)
+    hooks = hook_filter.FilterServer(0, "http://127.0.0.1:9/", tmp_path / "h.jsonl")
+    try:
+        app = env.App("1", "slug", tmp_path / "k", tmp_path / "s", tmp_path / "u")
+        act = LiveActions(
+            SC, LANES[SC.lane], app, procs.Service(0, tmp_path, tmp_path, tmp_path), hooks, 0.01, tmp_path, "s"
+        )
+        act._db, act._url = "ddra_e2e_s_13_old", "postgresql://x/ddra_e2e_s_13_old"
+        with pytest.raises(KeyboardInterrupt):
+            act._close_db()
+    finally:
+        hooks.server_close()
+    assert act._db == "ddra_e2e_s_13_old"  # finish() tries the drop again, or says NOT CLEANED
 
 
 def test_a_new_approval_in_part_new_or_no_hold_fails() -> None:

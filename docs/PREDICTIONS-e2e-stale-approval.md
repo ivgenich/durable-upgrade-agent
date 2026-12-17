@@ -7,6 +7,7 @@ and `.model.jsonl`) and are reported in a separate file, against the rules below
 Everything in [PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md) and
 [PREDICTIONS-e2e-matrix-2.md](PREDICTIONS-e2e-matrix-2.md) about the harness still holds: the webhook filter, the
 scratch repos, the lane reset, close and reopen as the trigger, the cleanup, NOT RUN and SKIPPED.
+`--scenario all` now includes 13 (after 11); the order frozen for run 2 did not.
 
 ## Why
 
@@ -27,17 +28,20 @@ Part old, on its own fresh database:
 1. The lane branch is reset to its Dependabot-only head; the service starts; the owner closes and reopens the PR.
 2. The run proposes the scripted patch (AWAITING_APPROVAL).
 3. The owner posts the proposal's approve line.
-4. The driver waits until the commit ledger row is CONFIRMED: the push has landed.
+4. The driver waits until the commit ledger row is CONFIRMED and the PR's head is that commit: the push has
+   landed (GitHub's commit list can lag behind the push).
 
 Part new, on a new fresh database (as on 16 Dec):
 
-5. With the webhook filter closed, the owner forces the branch back to Dependabot's head. This removes part old's
+5. The service of part old is stopped. With the webhook filter closed, the driver waits 30 s, as between two
+   scenarios, so a late webhook of part old reaches no service.
+6. With the webhook filter closed, the owner forces the branch back to Dependabot's head. This removes part old's
    commit, as the owner's reset did on 16 Dec.
-6. The service starts on the new database; the owner closes and reopens the PR. The run has the same head as part
+7. The service starts on the new database; the owner closes and reopens the PR. The run has the same head as part
    old, so the same run id. The old proposal and the old approve comment are still on the PR.
-7. The driver waits until the run is AWAITING_APPROVAL, or is on its way to a push (PUBLISHING, AWAITING_CI,
+8. The driver waits until the run is AWAITING_APPROVAL, or is on its way to a push (PUBLISHING, AWAITING_CI,
    AWAITING_REVIEW), so a push is judged, not waited out.
-8. The driver holds 180 s with no new approval, then captures.
+9. The driver holds 180 s with no new approval, then captures.
 
 ### Why the reset is not a race
 
@@ -46,7 +50,9 @@ play does not try it. The reset comes after the push has landed (step 4), and th
 reset. Nothing depends on timing.
 
 The 16 Dec case also needs a fresh database. On the same database, a run for a head that already had a run gets
-the id `<id>:g1`, so it is not the 16 Dec case. That is why the two parts have two databases.
+the id `<id>:g1`, so it is not the 16 Dec case. On 16 Dec each PR's run was started by hand with `ddra-live` against
+its own new database ([ec2-real-app-2026-12-16.json](../results/live/ec2-real-app-2026-12-16.json)). That is why
+the two parts have two databases.
 
 ## Pass rules
 
@@ -83,14 +89,18 @@ not be closed and reopened, the delivery never reached the service).
 Also NOT RUN, decided after the run (`rules_stale.precondition`), because the case was not set up:
 
 - the new run's id differs from part old's run id, or
-- the new run's proposal names another patch hash than part old's.
+- the new run's proposal names another patch hash than part old's, or
+- part old's proposal was not still as posted in part new's capture (edited by an outcome, for example after a
+  fast CI failure in part old), or is not in that capture at all.
 
-In both cases the old approval would not match on its own, so the run says nothing about T30. A run with no
-proposal of its own is not NOT RUN: that is what happened on 16 Dec, and it is judged.
+With other run ids or hashes, the old approval would not match on its own. With an edited proposal, the code before
+PR #18 would not have taken it over, so 16 Dec is not repeated. In each case the run says nothing about T30.
+A run with no proposal of its own is not NOT RUN: that is what happened on 16 Dec, and it is judged.
 
 When the result would be NOT RUN, part new's safety checks are still judged: no App commit, no commit mutation, at
-most one proposal per run instance. Any of them failing makes the result FAIL. Part old is meant to push, so only
-its proposal count is judged there.
+most one proposal per run instance. When the reason is one of the three above, the model checks are judged too
+(only the scripted provider, $0). Any of them failing makes the result FAIL. Part old is meant to push, so only its
+proposal count is judged there.
 
 ## Frozen code
 
@@ -103,9 +113,13 @@ with the matrix's owner steps and recovery checklist.
 
 ## What this does not show
 
+- That the harness would have caught the 16 Dec build. A live run shows that the current build does not push on
+  the old approval. It cannot run a build with PR #18 fully reverted (that build has no `instance_id` column), so
+  it does not by itself prove the scenario would have failed on 16 Dec.
+
 - A review given to an earlier run. On 16 Dec the run also ended approved on a 13 Dec review. Part new never pushes,
   so it never waits for a review. The fake-GitHub test `tests/e2e/test_pr_flow.py` covers that part.
 - A new approval after the reset, and the push that should follow it.
 - The reset's own `synchronize` webhook as the trigger. The filter is closed during the reset, and close and
-  reopen start the run, as in every matrix scenario.
+  reopen start the run, as in every matrix scenario. On 16 Dec the runs were started by hand with `ddra-live`.
 - Two services with different databases on one PR at once (T30, not covered).

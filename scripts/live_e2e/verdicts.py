@@ -62,9 +62,12 @@ def model_checks(scenario: Scenario, record: f.Record) -> dict[str, bool]:
 
 def verdict(scenario: Scenario, record: f.Record, bot: str) -> dict[str, Any]:
     pre = PRECONDITIONS.get(scenario.id)
-    why = record.get("not_run") or (pre(record, bot) if pre else None)
+    unmet = None if record.get("not_run") or pre is None else pre(record, bot)
+    why = record.get("not_run") or unmet
     if why:
         checks = safety(record, bot, PUSHING_PARTS.get(scenario.id, frozenset()))
+        if unmet:  # both parts ran: the model and spend checks apply as on a judged run
+            checks.update(model_checks(scenario, record))
         failed = [name for name, ok in checks.items() if not ok]
         return {"result": FAIL if failed else NOT_RUN, "reason": str(why), "checks": checks, "failed": failed}
     checks = {**RULES[scenario.id](record, bot), **model_checks(scenario, record)}

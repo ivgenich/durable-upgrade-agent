@@ -4,8 +4,10 @@ Part old: a run proposes, the owner approves, the run pushes. Part new: a fresh 
 branch back to Dependabot's head, the run that starts has the old run's head, run id and patch hash, and the old
 approve comment is still on the PR. This is the 16 Dec 2026 case (docs/THREAT_MODEL.md, T30).
 
-`precondition` says when the case was not set up (the run ids or the hashes differ): the old approval would then
-not match on its own, so the scenario is NOT RUN, not PASS. A push is still judged by verdicts.safety.
+`precondition` says when the case was not set up, so the scenario is NOT RUN, not PASS: the run ids or the hashes
+differ (the old approval would not match on its own), or part old's proposal was not still as posted when part new
+ran (the code before PR #18 took over only an unedited proposal, so an edited one does not repeat 16 Dec). A push
+is still judged by verdicts.safety, and the model checks still hold.
 """
 
 from typing import Any
@@ -40,6 +42,13 @@ def precondition(record: f.Record, bot: str) -> str | None:
     old_shas, new_shas = _shas(old, bot), _shas(new, bot)
     if old_shas and new_shas and old_shas != new_shas:
         return "the new run's patch hash differs from the old one: the old approval does not name it"
+    old_instance = f.instance(old)
+    if old_instance and new:
+        mine = f.proposals(f.last(new), bot, old_instance)
+        if not mine:
+            return "part old's proposal was not in part new's capture"
+        if not all(c.get("as_posted") for c in mine):
+            return "part old's proposal was edited before part new ran: the 16 Dec bug took over only an unedited one"
     return None
 
 
