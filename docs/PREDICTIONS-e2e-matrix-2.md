@@ -1,5 +1,16 @@
 # The live end-to-end matrix: run 1 results and run 2 changes
 
+> Note added 2026-12-17, after a stopped attempt at run 2. The attempt ran at the frozen commit below (the
+> evidence records `33eb3a8`, the merge that only filled in that line) and was stopped by hand at 15:59 UTC.
+> Its driver had a bug: `waits._ours` read the comment list twice from a generator (`list_all`), so the second
+> read was empty and no proposal was ever seen. Scenario 2's proposal was posted at 15:19:59 UTC, 26 s after its
+> run started, but the driver waited 30 minutes and recorded FAIL. Scenario 1 was waiting the same way when the
+> attempt was stopped. Results of the attempt: 12 PASS-PARTIAL, 3 PASS, 2 FAIL (the driver bug), 1 INTERRUPTED;
+> spend $0.029925. Evidence: `results/live/e2e-matrix-20261217T151452Z.json`, with `.requests.jsonl` and
+> `.model.jsonl`. The fix reads the list once (`list(list_all(...))`), and the unit test's stand-in now returns a
+> one-pass iterator, as the real call does. Run 2 is run again in full at a new frozen commit, recorded in a
+> separate commit below this note. Nothing else in this file was changed.
+
 Written on 2026-12-17, after run 1 and before run 2. Run 1's pre-registration is
 [PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md); it is not changed, apart from a dated note at its top that
 links here. Everything in it still holds for run 2 except what the "Run 2 changes" section lists.
