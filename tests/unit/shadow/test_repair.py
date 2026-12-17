@@ -74,7 +74,7 @@ def test_repair_all_stops_at_the_night_cap(tmp_path: Path) -> None:
     assert calls == [case(n).case_id for n in (3, 4, 5)]
 
 
-def test_a_failed_build_is_recorded_and_charged_at_the_case_cap(tmp_path: Path) -> None:
+def test_a_failure_without_a_meter_is_charged_at_the_case_cap(tmp_path: Path) -> None:
     def broken(_record: CaseRecord) -> tuple[RunRecord, dict[str, bytes], dict[str, bytes]]:
         raise OutOfScopeError("bump changes yarn.lock")
 

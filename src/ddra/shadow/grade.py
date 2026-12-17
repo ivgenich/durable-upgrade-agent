@@ -8,6 +8,8 @@
                   no test change in the fix, the fix out of scope, the case not valid in the sandbox, ...
   pending         the PR is still open, or GitHub could not be read: nothing is written, the next run tries again
 
+A case whose sandbox install failed (ledger.install_failed) is not graded at all: the model never saw it.
+
 A grade line is appended once per case and never rewritten; a graded case is never graded again, and the repair is
 never re-run (the grade uses the patch bytes the repair stored). No model is called; GitHub is read, never written.
 """
@@ -133,11 +135,13 @@ def grade_case(
 
 
 def ungraded(records: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """(case, repair) for every repaired case with no grade, in ledger order."""
+    """(case, repair) for every repaired case with no grade, in ledger order. A case whose sandbox install failed is
+    never graded: the model never saw it, so it stays "could not install", out of every rate."""
     cases = shadow_ledger.by_kind(records, "case")
     repairs = shadow_ledger.by_kind(records, "repair")
     graded = shadow_ledger.by_kind(records, "grade")
-    return [(cases[cid], repairs[cid]) for cid in cases if cid in repairs and cid not in graded]
+    out = [(cases[cid], repairs[cid]) for cid in cases if cid in repairs and cid not in graded]
+    return [(c, r) for c, r in out if not shadow_ledger.install_failed(str(r.get("end_state") or ""))]
 
 
 def record_for(case_id: str, label: Label, evidence_path: str, now: datetime) -> dict[str, Any]:

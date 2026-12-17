@@ -1,11 +1,15 @@
 """`report`: the shadow suite's counts from the ledger alone, kept apart from every other suite (never pooled).
 
   discovered      case records (each registered before any repair)
-  repaired        repair records; with a patch; accepted (end state PATCH_PROPOSED: every gate passed)
-  labels          correct, incorrect, not_gradeable (with reasons), pending (repaired, no grade yet), not repaired
+  repaired        repair records whose case installed; with a patch; accepted (PATCH_PROPOSED: every gate passed)
+  could not       repair records whose sandbox install failed (NOT_REPAIRABLE: install failed, and the older
+    install       "ERROR: RuntimeError: <case>: install failed: ..." rows): counted apart from repaired cases
+  labels          correct, incorrect, not_gradeable (with reasons), pending (repaired, no grade yet),
+                  could_not_install (never graded, out of every rate), not repaired
   gradeable n     correct + incorrect; correct k / n with a 95% Wilson interval (bench.stats)
   false accepts   accepted and incorrect, over accepted gradeable cases (docs/EVALUATION.md's metric), with its interval
-  cost            the repairs' recorded model cost
+  cost            what the repairs booked against the caps: model calls priced, or the case cap where a failure's
+                  spend was unknown (every old ERROR row books the case cap; the ledger is never rewritten)
 
 Writes results/shadow/summary.json and summary.md; `--check` fails when the committed pair is stale.
 """
@@ -23,6 +27,11 @@ from ddra.shadow import ledger as shadow_ledger
 
 SUMMARY = Path("results/shadow/summary")
 ACCEPTED = "PATCH_PROPOSED"
+LABELS = ("correct", "incorrect", "not_gradeable", "pending", "could_not_install", "not_repaired")
+
+
+def install_failed(repair: dict[str, Any]) -> bool:
+    return shadow_ledger.install_failed(str(repair.get("end_state") or ""))
 
 
 def _interval(k: int, n: int) -> dict[str, Any]:
@@ -43,13 +52,18 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     labels: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
     for cid in cases:
-        if cid in grades:
+        if cid in repairs and install_failed(repairs[cid]):
+            labels["could_not_install"] += 1  # never graded (grade.ungraded); a grade line, if any, is not counted
+        elif cid in grades:
             labels[str(grades[cid].get("outcome"))] += 1
             if grades[cid].get("outcome") == "not_gradeable":
                 reasons[reason_key(str(grades[cid].get("reason") or ""))] += 1
+        elif cid in repairs:
+            labels["pending"] += 1
         else:
-            labels["pending" if cid in repairs else "not_repaired"] += 1
-    gradeable = [cid for cid in cases if grades.get(cid, {}).get("outcome") in ("correct", "incorrect")]
+            labels["not_repaired"] += 1
+    gradeable = [cid for cid in cases if grades.get(cid, {}).get("outcome") in ("correct", "incorrect")
+                 and not (cid in repairs and install_failed(repairs[cid]))]  # fmt: skip
     correct = sum(grades[cid]["outcome"] == "correct" for cid in gradeable)
     accepted = [cid for cid in gradeable if repairs[cid].get("end_state") == ACCEPTED]
     false_accepts = sum(grades[cid]["outcome"] == "incorrect" for cid in accepted)
@@ -58,10 +72,11 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "suite": "shadow",
         "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
         "discovered": len(cases),
-        "repaired": sum(cid in repairs for cid in cases),
+        "repaired": sum(cid in repairs and not install_failed(repairs[cid]) for cid in cases),
+        "could_not_install": sum(cid in repairs and install_failed(repairs[cid]) for cid in cases),
         "repaired_with_patch": sum(bool(repairs[cid].get("patch_path")) for cid in cases if cid in repairs),
         "accepted": sum(repairs[cid].get("end_state") == ACCEPTED for cid in cases if cid in repairs),
-        "labels": {k: labels.get(k, 0) for k in ("correct", "incorrect", "not_gradeable", "pending", "not_repaired")},
+        "labels": {k: labels.get(k, 0) for k in LABELS},
         "not_gradeable_reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
         "correct": _interval(correct, len(gradeable)),
         "false_accepts": _interval(false_accepts, len(accepted)),
@@ -81,11 +96,12 @@ def markdown(s: dict[str, Any]) -> str:
         ("Discovered (registered before repair)", str(s["discovered"])),
         ("Repaired / with a patch / accepted by the gates",
          f"{s['repaired']} / {s['repaired_with_patch']} / {s['accepted']}"),
-        ("Correct / incorrect / not gradeable / pending / not repaired",
-         f"{lab['correct']} / {lab['incorrect']} / {lab['not_gradeable']} / {lab['pending']} / {lab['not_repaired']}"),
+        ("Could not install in the sandbox (no model call)", str(s["could_not_install"])),
+        ("Correct / incorrect / not gradeable / pending / could not install / not repaired",
+         " / ".join(str(lab[k]) for k in LABELS)),
         ("Correct among gradeable", _ci(s["correct"])),
         ("Wrong among accepted (false accepts)", _ci(s["false_accepts"])),
-        ("Model cost of the repairs", f"${s['cost_usd']:.4f}"),
+        ("Cost booked against the caps", f"${s['cost_usd']:.4f}"),
     ]  # fmt: skip
     out = ["# Shadow mode summary", "", s["note"], "", "| What | Count |", "|---|---|"]
     out += [f"| {what} | {value} |" for what, value in rows]

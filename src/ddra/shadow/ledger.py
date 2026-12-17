@@ -24,6 +24,8 @@ LEDGER = Path("results/shadow/ledger.jsonl")
 PATCHES = Path("results/shadow/patches")
 _SHA = r"^[0-9a-f]{40}$"
 CASE_ID = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+@[0-9a-f]{12}$")
+NOT_INSTALLED = "NOT_REPAIRABLE: install failed"  # a repair end state: the sandbox install failed, no model call
+_OLD_NOT_INSTALLED = re.compile(r"^ERROR: RuntimeError: \S+: install failed:")  # the same, in rows written before
 
 
 class LedgerError(ValueError):
@@ -65,11 +67,17 @@ class RepairRecord(BaseModel):
     patch_path: str | None  # relative, under results/shadow/patches/; None: no patch, or not kept (end_state says)
     patch_sha256: str | None  # of the patch file's bytes
     gates: dict[str, str]  # gate name -> "passed" | "failed: <codes>" | "not_run"
-    end_state: str  # PATCH_PROPOSED | NEEDS_HUMAN | BUDGET_EXCEEDED | REFUSED | ERROR: <why>
-    cost_usd: float
+    end_state: str  # PATCH_PROPOSED | NEEDS_HUMAN | BUDGET_EXCEEDED | REFUSED | NOT_REPAIRABLE: install failed: <why>
+    #                 | ERROR: <why>  (older rows: ERROR: RuntimeError: <case>: install failed: ..., see install_failed)
+    cost_usd: float  # booked against the night cap: model calls priced, or the case cap when a call's usage is unknown
 
 
 Record = CaseRecord | RepairRecord | dict[str, Any]  # a "grade" record stays a dict here: the grader owns its shape
+
+
+def install_failed(end_state: str) -> bool:
+    """The repair stopped at the sandbox install: the current end state, or the ERROR form older rows carry."""
+    return end_state.startswith(NOT_INSTALLED) or _OLD_NOT_INSTALLED.match(end_state) is not None
 
 
 def parse_line(line: str, number: int = 0) -> Record:
