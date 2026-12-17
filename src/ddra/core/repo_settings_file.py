@@ -1,17 +1,21 @@
 """Load the per-repository settings file (DDRA_REPO_SETTINGS), or fall back to DDRA_REPOS.
 
-The file is TOML, read once at start. It is refused, and the service does not start, when:
-- it is not a regular file, or it is larger than MAX_BYTES;
-- it or its folder can be written by group or others;
-- it is owned by anyone but root or DDRA_REPO_SETTINGS_OWNER;
-- the service's own user can write it or its folder (so a compromised service could raise its own caps at the next
-  restart);
+The file is TOML, read once at start (app/main.py) and passed on. It is opened once without following a symbolic
+link (O_NOFOLLOW), and the checks read that open file (fstat), so it cannot be swapped between check and read. It is
+refused, and the service does not start, when:
+- it is a symbolic link, not a regular file, or larger than MAX_BYTES;
+- it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks);
+- it or any of those folders is owned by anyone but root or DDRA_REPO_SETTINGS_OWNER;
+- it or any of those folders is owned by the service's own user, even when DDRA_REPO_SETTINGS_OWNER names it: that
+  user could rename or replace the file and raise its own caps at the next restart;
+- the service's own user can write it or its folder (an ACL, say);
 - it is not valid TOML, or it fails the models in core/repo_settings.py (unknown keys included).
 
 DDRA_REPO_SETTINGS_SELF_OWNED=true is the override for one Mac, where the service runs as the owner's own user: it
-accepts a file that user owns and can write, with a warning at every start.
+accepts a file and folders that user owns and can write, with a warning at every start.
 """
 
+import errno
 import logging
 import os
 import pwd
@@ -45,10 +49,11 @@ def load(
     euid: Callable[[], int] = os.geteuid,
     writable: Callable[[Path], bool] = _writable,
 ) -> RepoPolicy:
-    path = path.expanduser()
-    _check_access(path, owner=owner, self_owned=self_owned, uid=euid(), writable=writable)
+    path = path.expanduser().absolute()  # links not resolved: each folder on the way is checked
+    allowed = _allowed_owners(owner, self_owned, euid())
+    text = _read_checked(path, allowed, self_owned=self_owned, writable=writable)
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = tomllib.loads(text.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise RepoSettingsError(f"{path}: not valid TOML ({exc})") from None
     try:
@@ -79,34 +84,50 @@ def _uid_of(owner: str) -> int:
         raise RepoSettingsError(f"DDRA_REPO_SETTINGS_OWNER names no user: {owner!r}") from None
 
 
-def _check_access(
-    path: Path, *, owner: str | None, self_owned: bool, uid: int, writable: Callable[[Path], bool]
-) -> None:
-    try:
-        st = path.stat()
-    except OSError as exc:
-        raise RepoSettingsError(f"{path}: cannot read ({exc.strerror})") from None
-    if not stat.S_ISREG(st.st_mode):
-        raise RepoSettingsError(f"{path}: not a regular file")
-    if st.st_size > MAX_BYTES:
-        raise RepoSettingsError(f"{path}: larger than {MAX_BYTES} bytes")
-    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise RepoSettingsError(f"{path}: writable by group or others (chmod 644 or 640)")
-    folder = path.resolve().parent
-    if folder.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise RepoSettingsError(f"{folder}: the folder is writable by group or others")
-    owners = {0} | ({_uid_of(owner)} if owner else set()) | ({uid} if self_owned else set())
-    if st.st_uid not in owners:
-        raise RepoSettingsError(
-            f"{path}: owned by uid {st.st_uid}; it must be owned by root or DDRA_REPO_SETTINGS_OWNER"
-            " (DDRA_REPO_SETTINGS_SELF_OWNED=true accepts the service's own user, for one Mac)"
-        )
+def _allowed_owners(owner: str | None, self_owned: bool, uid: int) -> set[int]:
+    """Root and the named owner; never the service's own user, unless the Mac override is on."""
+    allowed = {0} | ({_uid_of(owner)} if owner else set())
     if self_owned:
-        log.warning("%s: DDRA_REPO_SETTINGS_SELF_OWNED is on: the service could change its own limits", path)
-        return
-    for target in (path, folder):
-        if writable(target):
-            raise RepoSettingsError(
-                f"{target}: the service's own user can write it, so it could raise its own limits"
-                " (DDRA_REPO_SETTINGS_SELF_OWNED=true accepts that, for one Mac)"
-            )
+        return allowed | {uid}
+    return allowed - {uid}
+
+
+def _read_checked(path: Path, allowed: set[int], *, self_owned: bool, writable: Callable[[Path], bool]) -> bytes:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        hint = " (a symbolic link is refused)" if exc.errno == errno.ELOOP else ""
+        raise RepoSettingsError(f"{path}: cannot open ({exc.strerror}){hint}") from None
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd)
+        raise RepoSettingsError(f"{path}: not a regular file")
+    with os.fdopen(fd, "rb") as f:
+        if st.st_size > MAX_BYTES:
+            raise RepoSettingsError(f"{path}: larger than {MAX_BYTES} bytes")
+        _check_owner(path, st, allowed, "the file")
+        for folder in path.parents:
+            _check_owner(folder, folder.stat(), allowed, "a folder above the file")
+        if self_owned:
+            log.warning("%s: DDRA_REPO_SETTINGS_SELF_OWNED is on: the service could change its own limits", path)
+        else:
+            for target in (path, path.parent):
+                if writable(target):
+                    raise RepoSettingsError(
+                        f"{target}: the service's own user can write it, so it could raise its own limits"
+                        " (DDRA_REPO_SETTINGS_SELF_OWNED=true accepts that, for one Mac)"
+                    )
+        data = f.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise RepoSettingsError(f"{path}: larger than {MAX_BYTES} bytes")
+    return data
+
+
+def _check_owner(path: Path, st: os.stat_result, allowed: set[int], what: str) -> None:
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise RepoSettingsError(f"{path}: {what} is writable by group or others")
+    if st.st_uid not in allowed:
+        raise RepoSettingsError(
+            f"{path}: {what} is owned by uid {st.st_uid}; it must be owned by root or DDRA_REPO_SETTINGS_OWNER, and"
+            " not by the service's own user (DDRA_REPO_SETTINGS_SELF_OWNED=true accepts that user, for one Mac)"
+        )

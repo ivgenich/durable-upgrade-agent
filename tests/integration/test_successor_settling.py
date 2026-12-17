@@ -1,11 +1,13 @@
 """Item: a superseded run whose PR head is back at its first head, or is our own commit, gets a settled answer."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.core.repo_settings import RepoEntry, RepoPolicy
 from ddra.core.states import State
 from ddra.github.client import GitHubClient
 from ddra.publish import ledger
@@ -84,3 +86,14 @@ def test_our_own_commit_as_head_settles_with_no_run(conn: Conn, fake: FakeGitHub
     assert create_successor(REPO, 3, ended.run_id) is None
     assert _settled(conn, ended.run_id)  # the reaper stops polling this PR
     assert conn.execute("SELECT count(*) FROM repair_runs").fetchone() == (1,)
+
+
+def test_a_repo_taken_off_the_list_gets_no_successor(conn: Conn, fake: FakeGitHub) -> None:
+    """A new head on the PR of a repo no longer listed starts nothing: the answer is settled with no run."""
+    old = runtime.current()
+    runtime.configure(replace(old, repo_policy=RepoPolicy(repos={"acme/other": RepoEntry()})))
+    ended = _superseded(conn, "old-head", 3600)
+    assert create_successor(REPO, 3, ended.run_id) is None
+    assert _settled(conn, ended.run_id)
+    assert runs.active_for(conn, REPO, 3) is None
+    conn.commit()

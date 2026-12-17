@@ -333,7 +333,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
 - Done in tests: the approval rules with fixture users (non-writers, a writer who is not the owner, the owner, a bot
   with write access, users whose access changed after the proposal), for the approval comment and the PR review.
   A bot's review no longer counts as an approval. A repo may list its approvers; a machine user follows the same
-  rules as a person. The approval is read again before every publish retry (`ddra-11`). Where to check:
+  rules as a person. Approvers are matched by user id; an edited approval comment never counts. The approval is
+  read again before every publish retry (`ddra-11`); an outage during that read keeps reconciling. Where to check:
   `tests/unit/approval/test_approver_roles.py`, `tests/unit/test_pr_workflow_paths.py`.
 - Open: fairness between installations. One installation with many PRs can hold the check slot others wait for;
   their spend stays apart, their waiting does not ([SETTINGS.md](SETTINGS.md#fairness-between-installations)).

@@ -71,9 +71,13 @@ class Runtime:
                 caps.append(Cap("repo", usd, repo.lower()))
         return tuple(caps)
 
-    def approvers_for(self, repo: str) -> frozenset[str] | None:
-        """Who may approve for this repo (lower-case logins), or None: any writer."""
+    def approvers_for(self, repo: str) -> frozenset[int] | None:
+        """The user ids that may approve for this repo; None: any writer; empty: nobody (the repo is not listed)."""
         return self.repo_policy.approvers(repo) if self.repo_policy is not None else None
+
+    def allows(self, repo: str) -> bool:
+        """Whether a new run may start for this repo. No settings (ddra-live, tests): yes."""
+        return self.repo_policy is None or self.repo_policy.allows(repo)
 
 
 _current: Runtime | None = None

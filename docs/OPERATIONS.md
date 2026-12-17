@@ -231,6 +231,15 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 
 ## Upgrade
 
+**Before upgrading to `ddra-11`** (the per-repository settings release, [SETTINGS.md](SETTINGS.md)):
+
+- [ ] `DDRA_BUDGET_USD_PER_DAY` is set. The service does not start without it.
+- [ ] A repo list is set: `DDRA_REPOS`, or `DDRA_REPO_SETTINGS` (a file, owned as SETTINGS.md says; on one Mac,
+      with `DDRA_REPO_SETTINGS_SELF_OWNED=true`). The service does not start without one, in webhook mode too.
+- [ ] No run is waiting on a push you want to keep. `ddra-11` is a new workflow version: every run still in flight
+      under `ddra-10` ends `FAILED workflow_version_retired`, including runs waiting for your approval.
+- [ ] Approval comments: an edited approval no longer counts. Post a new one.
+
 1. Look at what is in flight: `uv run ddra-mac report`.
 2. Read the diff of `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`.
    - Same version: upgrade at any time. Runs resume after the restart.
@@ -252,12 +261,8 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
 5. `uv run ddra-mac status`. The heartbeat should be under a minute old and show the new version.
 
-Since the per-repository settings ([SETTINGS.md](SETTINGS.md)), the service refuses to start without an allowlist:
-set `DDRA_REPOS` or `DDRA_REPO_SETTINGS`, in webhook mode too. Before, webhook mode served every repo the App could
-see. It also refuses to start without `DDRA_BUDGET_USD_PER_DAY`. A settings file the service's own user can write
-is refused; on one Mac set `DDRA_REPO_SETTINGS_SELF_OWNED=true`. This release is workflow version `ddra-11`: runs
-still in progress under `ddra-10` are ended by the reaper (`FAILED workflow_version_retired`), so upgrade when no
-run is waiting on a push you want to keep.
+Since the per-repository settings, webhook mode serves only listed repos; before, it served every repo the App
+could see.
 
 Schema migrations run by themselves at the restart (below). Take a backup before an upgrade: restoring it is the
 only way back. A release with numbered migrations refuses a database that a newer release migrated. Releases up

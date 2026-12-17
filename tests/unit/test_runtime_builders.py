@@ -7,7 +7,9 @@ import pytest
 from pydantic import SecretStr
 
 from ddra.app import runtime_factory
+from ddra.core import repo_settings_file
 from ddra.core.config import Settings
+from ddra.core.repo_settings import RepoPolicy
 from ddra.live import run_pr
 from ddra.sandbox import check_limits
 
@@ -76,3 +78,12 @@ def test_the_service_runtime_carries_the_allowlist(tmp_path: Path, keys: list[st
     assert rt.repo_policy is not None
     assert rt.repo_policy.allows("acme/widget")
     assert not rt.repo_policy.allows("acme/other")
+
+
+def test_the_service_runtime_takes_the_settings_read_at_start(
+    tmp_path: Path, keys: list[str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """app/main.py reads the settings file once and passes it on: the runtime does not read it again."""
+    policy = RepoPolicy.from_repo_list(("acme/widget",), "approve_first")
+    monkeypatch.setattr(repo_settings_file, "from_settings", lambda _s: pytest.fail("read twice"))
+    assert runtime_factory.build_runtime(_settings(tmp_path), policy).repo_policy is policy

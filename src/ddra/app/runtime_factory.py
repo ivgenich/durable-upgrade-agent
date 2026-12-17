@@ -8,6 +8,7 @@ from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.core import repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.core.images import NODE_IMAGE
+from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import app_access
 from ddra.pricing import load_prices
 from ddra.workflows.runtime import Runtime
@@ -21,8 +22,9 @@ def app_key(settings: Settings) -> Path | SecretStr:
     return settings.github_private_key_path.expanduser()
 
 
-def build_runtime(settings: Settings) -> Runtime:
-    """Fails with one error naming every missing setting (core.config.require_service)."""
+def build_runtime(settings: Settings, repo_policy: RepoPolicy | None = None) -> Runtime:
+    """Fails with one error naming every missing setting (core.config.require_service). `repo_policy`: the settings
+    the service read at start (app/main.py), so the file is read once; None reads them here."""
     require_service(settings)
     assert settings.github_app_id is not None
     assert settings.anthropic_api_key is not None
@@ -43,5 +45,5 @@ def build_runtime(settings: Settings) -> Runtime:
         budget_usd_per_day=settings.budget_usd_per_day,
         max_llm_calls=settings.max_llm_calls,
         max_tool_calls=settings.max_tool_calls,
-        repo_policy=repo_settings_file.from_settings(settings),
+        repo_policy=repo_policy or repo_settings_file.from_settings(settings),
     )

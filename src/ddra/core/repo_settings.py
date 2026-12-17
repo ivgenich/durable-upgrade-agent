@@ -6,7 +6,9 @@ wrong types and malformed names are refused, so a typo stops the service at star
 A repository that is not listed is ignored: no run starts for it, in webhook mode or in poll mode. A listed
 repository's push policy can only narrow the service-wide one: `auto` holds only when DDRA_PUSH_POLICY is `auto`
 too. Budgets add caps; they never raise DDRA_BUDGET_USD_PER_DAY, which still applies to all runs together.
-`approvers`, when set, narrows who may approve: a listed login that also has write access. Unset, any writer may.
+`approvers`, when set, narrows who may approve: a listed GitHub user (matched by numeric user id, so a login that
+changes hands does not pass) that also has write access. Unset, any writer may. A repo no longer listed has no
+approvers at all: its runs still in progress can be rejected or end, never approved.
 
 An installation is named by its GitHub installation id (the number in its settings URL). A run's installation is
 recorded when its repair begins, from the token mint, so its spend stays in that installation's scope.
@@ -27,21 +29,36 @@ _INSTALLATION = re.compile(r"[1-9][0-9]{0,18}")
 _STRICT = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
+class Approver(BaseModel):
+    """A GitHub user, by numeric id (`gh api users/<login> --jq .id`). The login is for the reader and the logs."""
+
+    model_config = _STRICT
+    login: str
+    id: int = Field(gt=0)
+
+    @field_validator("login")
+    @classmethod
+    def _login(cls, login: str) -> str:
+        if login.endswith("[bot]"):
+            raise ValueError(f"{login!r} is a bot: bots cannot approve")
+        if not _ACCOUNT.fullmatch(login):
+            raise ValueError(f"approvers must be GitHub logins, not {login!r}")
+        return login
+
+
 class RepoEntry(BaseModel):
     model_config = _STRICT
     push_policy: PushPolicy = "approve_first"
     daily_budget_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    approvers: list[str] | None = Field(default=None, min_length=1)
+    approvers: list[Approver] | None = Field(default=None, min_length=1)
 
     @field_validator("approvers")
     @classmethod
-    def _logins(cls, value: list[str] | None) -> list[str] | None:
-        for login in value or ():
-            if login.endswith("[bot]"):
-                raise ValueError(f"{login!r} is a bot: bots cannot approve")
-            if not _ACCOUNT.fullmatch(login):
-                raise ValueError(f"approvers must be GitHub logins, not {login!r}")
-        _no_case_twins(value or (), "approver")
+    def _unique(cls, value: list[Approver] | None) -> list[Approver] | None:
+        _no_case_twins((a.login for a in value or ()), "approver")
+        ids = [a.id for a in value or ()]
+        if len(set(ids)) != len(ids):
+            raise ValueError("an approver id is listed twice")
         return value
 
 
@@ -127,9 +144,12 @@ class RepoPolicy:
         entry = self.installations.get(str(installation_id)) if installation_id is not None else None
         return entry.daily_budget_usd if entry else None
 
-    def approvers(self, repo: str) -> frozenset[str] | None:
-        """The logins (lower case) that may approve for this repo, or None: any writer."""
+    def approvers(self, repo: str) -> frozenset[int] | None:
+        """The user ids that may approve for this repo; None: any writer. A repo not listed gets the empty set:
+        nobody may approve (a run of a repo taken off the list can only be rejected or end)."""
         entry = self.repos.get(repo.lower())
-        if entry is None or entry.approvers is None:
+        if entry is None:
+            return frozenset()
+        if entry.approvers is None:
             return None
-        return frozenset(login.lower() for login in entry.approvers)
+        return frozenset(a.id for a in entry.approvers)

@@ -1,6 +1,7 @@
 """Shared plumbing for route handlers: context, JSON responses and GitHub's error bodies."""
 
 import json
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -53,8 +54,17 @@ def page_of[T](request: httpx.Request, items: list[T]) -> list[T]:
     return items[(page - 1) * per_page : page * per_page]
 
 
+# GitHub's numeric user ids. A login not set here gets a stable id from its name; a test sets one to model an
+# account that took over a login another account gave up.
+USER_IDS: dict[str, int] = {}
+
+
+def user_id(login: str) -> int:
+    return USER_IDS.get(login.lower(), zlib.crc32(login.lower().encode()) or 1)
+
+
 def user(login: str) -> dict[str, Any]:
-    return {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"}
+    return {"login": login, "id": user_id(login), "type": "Bot" if login.endswith("[bot]") else "User"}
 
 
 def next_page(request: httpx.Request, total: int) -> dict[str, str]:

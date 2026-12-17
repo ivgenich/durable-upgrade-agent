@@ -13,6 +13,7 @@ import jwt
 from pydantic import SecretStr
 
 from ddra.github.client import GitHubClient
+from ddra.github.errors import RequestRejectedError
 
 JWT_TTL_S = 540
 REFRESH_MARGIN_S = 300
@@ -39,7 +40,8 @@ class InstallationTokens:
         return {"Authorization": f"Bearer {app_jwt(self.app_id, self._pem())}"}
 
     def installation_id(self, repo: str) -> int:
-        """The installation that holds `repo`, as GitHub says (cached for the life of the process)."""
+        """The installation that holds `repo`, as GitHub says. Kept only as long as the repo's token: when the
+        token is renewed, or a token request fails, GitHub is asked again (the App may have been reinstalled)."""
         if repo not in self._installs:
             install = self.gh.get_with_headers(f"/repos/{repo}/installation", self._headers())
             self._installs[repo] = int(install["id"])
@@ -50,6 +52,18 @@ class InstallationTokens:
         cached = self._cache.get(repo)
         if cached and cached[1] - time.time() > REFRESH_MARGIN_S:
             return cached[0]
+        self._installs.pop(repo, None)  # a new token: ask again which installation holds the repo
+        try:
+            return self._mint(repo)
+        except RequestRejectedError:
+            # A definite refusal: the cached installation may be gone (uninstalled, reinstalled under a new id).
+            # Ask GitHub again, and try once more only if it names another installation.
+            before = self._installs.pop(repo, None)
+            if self.installation_id(repo) == before:
+                raise
+            return self._mint(repo)
+
+    def _mint(self, repo: str) -> str:
         install = self.installation_id(repo)
         body = {"repositories": [repo.split("/", 1)[1]]}
         resp = self.gh.post_with_headers(f"/app/installations/{install}/access_tokens", body, self._headers())

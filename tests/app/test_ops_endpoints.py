@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -93,6 +94,7 @@ def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, co
         "ddra_runs_ended_total 0",
         "ddra_spend_usd_24h 0",
         "ddra_daily_cap_usd 5",
+        "ddra_repo_settings_self_owned 0",
         "ddra_heartbeat_age_seconds ",
         "ddra_last_delivery_age_seconds ",
         "ddra_drain_pass_age_seconds ",
@@ -207,3 +209,13 @@ def test_the_webhook_route_is_not_held_to_the_loopback_host_check(served: Served
     d = gh.webhooks.pull_request(gh.repo("acme/widget"), pr, "opened")
     r = served.client.post("/webhooks/github", content=d.body, headers=d.headers | {"host": "evil.example"})
     assert r.status_code == 202  # GitHub (or Caddy) sends its own Host; the signature is the check there
+
+
+def test_the_mac_override_shows_in_the_metrics(conn: Conn, tmp_path: Path) -> None:
+    settings_file = tmp_path / "repos.toml"
+    settings_file.write_text('version = 1\n[repos."acme/widget"]\n')
+    settings_file.chmod(0o600)
+    cfg = _settings(conn).model_copy(update={"repo_settings": settings_file, "repo_settings_self_owned": True})
+    app = create_app(cfg, engine=StubEngine(), sweeper=lambda _c: None, lock_watch_s=0.05)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        assert "ddra_repo_settings_self_owned 1" in client.get("/metrics").text

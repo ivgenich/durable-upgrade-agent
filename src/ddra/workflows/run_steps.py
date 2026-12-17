@@ -119,13 +119,19 @@ def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
 
 def create_successor(repo: str, pr: int, ended_run_id: str) -> str | None:
     """Shared by successor_step and the reaper. Returns the new run id, or None (PR closed, a run already exists, or
-    not decided yet). The question is recorded as settled whenever it has an answer, so the reaper stops polling.
+    not decided yet, or the repo is no longer on the allowlist). The question is recorded as settled whenever it has
+    an answer, so the reaper stops polling.
 
     GitHub still showing the ended run's own first head means one of two things: its head update has not shown yet
     (right after the supersede: leave it unsettled, the reaper looks again), or the branch was force-pushed back to
     that head. Once SUCCESSOR_GRACE_S has passed since the run ended, it is the latter: a real head, so it gets a new
     generation of run. A head that is our own commit needs no run: settled with none."""
     rt = runtime.current()
+    if not rt.allows(repo):  # the repo left the list: no new run, like the inbox (storage/inbox_processor.py)
+        with connect(rt.database_url) as conn:
+            runs.record_successor(conn, ended_run_id, None)
+            conn.commit()
+        return None
     pull = rt.github(repo).get(f"/repos/{repo}/pulls/{pr}")
     head = str(pull["head"]["sha"])
     with connect(rt.database_url) as conn:

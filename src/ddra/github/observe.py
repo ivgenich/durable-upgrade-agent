@@ -65,13 +65,14 @@ def review_state(
     head_sha: str,
     *,
     since: str | None = None,
-    approvers: frozenset[str] | None = None,
+    approvers: frozenset[int] | None = None,
 ) -> ReviewState:
     """Latest deciding review per user, counting only reviews of `head_sha`; a COMMENTED review changes nothing.
 
     An approval counts only from a user with write access: anyone can leave an APPROVED review on a public repo. A
     bot's approval never counts, even with write access (another App installed on the repo); a bot's request for
-    changes still stops the run. With `approvers` (the repo's list), only a listed writer's approval counts.
+    changes still stops the run. With `approvers` (user ids from the repo's list), only a listed writer's approval
+    counts.
     With `since` (a GitHub time), a review counts only if GitHub dated it later: a review left for an earlier run's
     commit can carry the same commit id as ours (live 2026-12-16, ddra-scratch#2). A review with no readable date
     does not count then.
@@ -90,7 +91,7 @@ def review_state(
         login = str(author.get("login", ""))
         if state == "APPROVED" and (author.get("type") == "Bot" or login.endswith("[bot]")):
             continue  # a bot cannot approve, as for the approval comment (approval/decision.py); it may still block
-        if state == "APPROVED" and approvers is not None and login.lower() not in approvers:
+        if state == "APPROVED" and approvers is not None and author.get("id") not in approvers:
             continue  # the repo's approver list narrows who may approve (core/repo_settings.py)
         if state in ("APPROVED", "CHANGES_REQUESTED"):
             latest[login] = state

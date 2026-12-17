@@ -46,6 +46,19 @@ def _login(comment: dict[str, Any]) -> str:
     return str((comment.get("user") or {}).get("login", ""))
 
 
+def _user_id(comment: dict[str, Any]) -> int | None:
+    found = (comment.get("user") or {}).get("id")
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
+def _edited(comment: dict[str, Any]) -> bool:
+    """True if GitHub's updated_at is not its created_at. Any writer can edit another user's comment, and REST does
+    not say who edited it, so an edited approval could be someone else's words under the approver's name. A missing
+    updated_at counts as not edited; GitHub always sends it."""
+    updated = comment.get("updated_at")
+    return updated is not None and updated != comment.get("created_at")
+
+
 def _is_bot(comment: dict[str, Any]) -> bool:
     return (comment.get("user") or {}).get("type") == "Bot" or _login(comment).endswith("[bot]")
 
@@ -79,10 +92,11 @@ def find_decision(
     expected_head: str,
     last_wins: bool = False,
     deadline_s: float | None = None,
-    approvers: frozenset[str] | None = None,
+    approvers: frozenset[int] | None = None,
 ) -> Decision:
-    """`approvers`: the repo's approver list (lower-case logins, core/repo_settings.py), or None for any writer. It
-    narrows who may approve; a reject from any writer still counts, since it only stops a push."""
+    """`approvers`: the user ids on the repo's approver list (core/repo_settings.py), or None for any writer. It
+    narrows who may approve; an empty set means nobody may (the repo is no longer listed). A reject from any writer
+    still counts, since it only stops a push."""
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
@@ -110,8 +124,10 @@ def find_decision(
             why = "posted before the proposal"
         elif kind == "approved" and deadline_s is not None and _late(comment, proposal, deadline_s):
             why = "posted after the approval deadline"
-        elif kind == "approved" and approvers is not None and who.lower() not in approvers:
-            why = "not on the repo's approver list"
+        elif kind == "approved" and _edited(comment):
+            why = "edited after it was posted (post a new comment to approve)"
+        elif kind == "approved" and approvers is not None and _user_id(comment) not in approvers:
+            why = "not on the repo's approver list" if approvers else "the repo is no longer listed: nobody may approve"
         elif kind != "pending" and not _writer(writers, gh, repo, who):
             why = "no write access"
         if kind == "pending" or why:

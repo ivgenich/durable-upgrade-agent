@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.core.config import Settings, missing_for_service, require_service
+from ddra.core.config import SETUP_ENV_FILE, Settings, env_files, missing_for_service, require_service
 
 ROOT = Path(__file__).parents[2]
 NO_FILES = (ROOT / "does-not-exist.env",)
@@ -86,3 +86,24 @@ def test_the_settings_file_owner_and_the_mac_override_read_from_the_environment(
     monkeypatch.setenv("DDRA_REPO_SETTINGS_SELF_OWNED", "true")
     s = Settings(_env_file=NO_FILES)  # type: ignore[call-arg]
     assert (s.repo_settings_owner, s.repo_settings_self_owned) == ("ddra-admin", True)
+
+
+def test_under_systemd_no_env_file_is_read() -> None:
+    assert env_files({"INVOCATION_ID": "abc"}) == ()
+    assert env_files({}) == (SETUP_ENV_FILE, ".env")
+
+
+@pytest.mark.parametrize(("invocation", "seen"), [("", "True"), ("abc123", "False")])
+def test_a_dot_env_in_the_working_folder_cannot_turn_on_the_override_under_systemd(
+    tmp_path: Path, invocation: str, seen: str
+) -> None:
+    """The service's user owns its working folder: under systemd only /etc/ddra (the environment) counts."""
+    (tmp_path / ".env").write_text("DDRA_REPO_SETTINGS_SELF_OWNED=true\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DDRA_") and k != "INVOCATION_ID"}
+    env["HOME"] = str(tmp_path)  # no ~/.config/ddra/ddra.env of the real user
+    if invocation:
+        env["INVOCATION_ID"] = invocation
+    code = "from ddra.core.config import Settings; print(Settings().repo_settings_self_owned)"
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip() == seen

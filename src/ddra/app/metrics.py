@@ -51,6 +51,11 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
         ),
         gauge("ddra_daily_cap_usd", "The daily spend cap, USD (absent when none is set).", s.daily_cap_usd),
         gauge(
+            "ddra_repo_settings_self_owned",
+            "1 when DDRA_REPO_SETTINGS_SELF_OWNED is on: the service's own user may change its settings file.",
+            1 if state.settings_self_owned else 0,
+        ),
+        gauge(
             "ddra_heartbeat_age_seconds",
             "Seconds since the service's last heartbeat row.",
             None if s.beat is None else s.beat.age_s,

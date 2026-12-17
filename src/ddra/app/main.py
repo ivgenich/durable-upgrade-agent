@@ -29,6 +29,7 @@ from ddra.app.poller import Clients, Poller
 from ddra.app.runtime_factory import app_key, build_runtime
 from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
+from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import repo_clients
 from ddra.sandbox import check_limits, docker_host
 from ddra.sandbox.sweep import sweep
@@ -80,7 +81,7 @@ def _poll_interval(cfg: Settings, repos: tuple[str, ...]) -> float | None:
 def create_app(
     settings: Settings | None = None,
     *,
-    runtime_factory: Callable[[Settings], Runtime] = build_runtime,
+    runtime_factory: Callable[[Settings, RepoPolicy], Runtime] = build_runtime,
     engine: Engine | None = None,
     drain_interval_s: float = 5.0,
     sweeper: Callable[[Conn], object] = sweep,
@@ -97,7 +98,7 @@ def create_app(
     # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
     policy = repo_settings_file.from_settings(cfg)
     log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)
-    eng = engine or DBOSEngine(cfg, runtime_factory)
+    eng = engine or DBOSEngine(cfg, lambda c: runtime_factory(c, policy))  # the file read once, above
     drainer = Drainer(
         cfg.database_url,
         eng,
@@ -126,6 +127,7 @@ def create_app(
         sandbox_runtime=cfg.sandbox_runtime,
         require_sandbox_runtime=cfg.require_sandbox_runtime,
         daily_cap_usd=cfg.budget_usd_per_day,
+        settings_self_owned=cfg.repo_settings is not None and cfg.repo_settings_self_owned,
     )
 
     @asynccontextmanager

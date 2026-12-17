@@ -10,6 +10,7 @@ from ddra.core.config import Settings
 from ddra.core.repo_settings import RepoPolicy
 from ddra.core.repo_settings_file import RepoSettingsError, from_settings, load
 
+A = 'approvers = [{ login = "Wanda", id = 583 }, { login = "ops-user", id = 9001 }]'
 GOOD = """
 version = 1
 
@@ -20,7 +21,7 @@ daily_budget_usd = 5.0
 [repos."acme/widget"]
 push_policy = "auto"
 daily_budget_usd = 2.0
-approvers = ["Wanda", "ops-user"]
+approvers = [{ login = "Wanda", id = 583 }, { login = "ops-user", id = 9001 }]
 
 [repos."acme/docs"]
 
@@ -38,9 +39,13 @@ def _file(tmp_path: Path, text: str, mode: int = 0o644) -> Path:
     return path
 
 
+ME = str(os.geteuid())  # this test's user: the file's owner, named in DDRA_REPO_SETTINGS_OWNER
+SERVICE = lambda: os.geteuid() + 1  # noqa: E731  the service runs as another user
+
+
 def _load(tmp_path: Path, text: str) -> RepoPolicy:
-    """As if root owned the file: the service's user (this test) is accepted as the owner and cannot write it."""
-    return load(_file(tmp_path, text), owner=str(os.geteuid()), writable=lambda _p: False)
+    """As on a server: a named owner (this test's user) owns the file; the service is another user."""
+    return load(_file(tmp_path, text), owner=ME, euid=SERVICE, writable=lambda _p: False)
 
 
 def test_a_good_file_loads(tmp_path: Path) -> None:
@@ -51,8 +56,9 @@ def test_a_good_file_loads(tmp_path: Path) -> None:
     assert policy.installation_budget(4242) == 5.0
     assert policy.installation_budget(9) is None
     assert policy.installation_budget(None) is None
-    assert policy.approvers("ACME/widget") == frozenset({"wanda", "ops-user"})
+    assert policy.approvers("ACME/widget") == frozenset({583, 9001})
     assert policy.approvers("acme/docs") is None  # any writer
+    assert policy.approvers("other/x") == frozenset()  # not listed: nobody may approve
 
 
 def test_an_unlisted_repo_is_ignored_and_names_ignore_case(tmp_path: Path) -> None:
@@ -85,10 +91,15 @@ def test_a_repo_policy_can_only_narrow_the_service_policy(tmp_path: Path) -> Non
         (GOOD.replace('[repos."acme/docs"]', '[repos."acme-docs"]'), "owner/name"),
         (GOOD.replace('[repos."acme/docs"]', '[repos."ACME/Widget"]'), "listed twice"),
         (GOOD.replace("[installations.4242]", "[installations.acme]"), "numeric id"),
-        (GOOD.replace('approvers = ["Wanda", "ops-user"]', 'approvers = ["helper[bot]"]'), "bots cannot approve"),
-        (GOOD.replace('approvers = ["Wanda", "ops-user"]', "approvers = []"), "at least 1"),
-        (GOOD.replace('approvers = ["Wanda", "ops-user"]', 'approvers = ["wanda", "WANDA"]'), "listed twice"),
-        (GOOD.replace('approvers = ["Wanda", "ops-user"]', 'approvers = "wanda"'), "valid list"),
+        (GOOD.replace(A, 'approvers = [{ login = "helper[bot]", id = 5 }]'), "bots cannot approve"),
+        (GOOD.replace(A, 'approvers = ["wanda"]'), "valid dictionary"),
+        (GOOD.replace(A, 'approvers = [{ login = "wanda" }]'), "Field required"),
+        (GOOD.replace(A, 'approvers = [{ login = "wanda", id = 0 }]'), "greater than 0"),
+        (GOOD.replace(A, 'approvers = [{ login = "wanda", id = "583" }]'), "valid integer"),
+        (GOOD.replace(A, 'approvers = [{ login = "a", id = 1 }, { login = "b", id = 1 }]'), "id is listed twice"),
+        (GOOD.replace(A, "approvers = []"), "at least 1"),
+        (GOOD.replace(A, 'approvers = [{ login = "wanda", id = 1 }, { login = "WANDA", id = 2 }]'), "listed twice"),
+        (GOOD.replace(A, 'approvers = "wanda"'), "valid list"),
         ("version = 1\n[repos]\n", "at least 1"),
         ("version = 1\n", "repos"),
         ("version = 1\nrepos = [", "not valid TOML"),
@@ -101,33 +112,63 @@ def test_a_bad_file_is_refused(tmp_path: Path, text: str, error: str) -> None:
 
 @pytest.mark.parametrize("mode", [0o664, 0o646, 0o666])
 def test_a_file_others_can_write_is_refused(tmp_path: Path, mode: int) -> None:
-    with pytest.raises(RepoSettingsError, match="writable by group or others"):
-        load(_file(tmp_path, GOOD, mode), self_owned=True)
+    with pytest.raises(RepoSettingsError, match="the file is writable by group or others"):
+        load(_file(tmp_path, GOOD, mode), owner=ME, euid=SERVICE)
 
 
 def test_a_folder_others_can_write_is_refused(tmp_path: Path) -> None:
     path = _file(tmp_path, GOOD)
     path.parent.chmod(0o777)
-    with pytest.raises(RepoSettingsError, match="folder is writable"):
-        load(path, self_owned=True)
+    with pytest.raises(RepoSettingsError, match="a folder above the file is writable by group or others"):
+        load(path, owner=ME, euid=SERVICE)
+
+
+def test_every_folder_up_to_the_root_is_checked(tmp_path: Path) -> None:
+    """Not only the file's own folder: one higher up, writable by others, lets anyone swap the whole branch."""
+    path = _file(tmp_path, GOOD)
+    tmp_path.chmod(0o777)
+    with pytest.raises(RepoSettingsError, match=f"{tmp_path}: a folder above the file is writable"):
+        load(path, owner=ME, euid=SERVICE)
+
+
+def test_a_folder_owned_by_the_service_user_is_refused(tmp_path: Path) -> None:
+    """The test's folders belong to this user. Run as that user (the service), a folder above is the service's."""
+    path = _file(tmp_path, GOOD)
+    with pytest.raises(RepoSettingsError, match="owned by uid"):
+        load(path, owner="0", euid=os.geteuid, writable=lambda _p: False)
+
+
+def test_a_symbolic_link_is_refused(tmp_path: Path) -> None:
+    real = _file(tmp_path, GOOD)
+    link = tmp_path / "etc" / "link.toml"
+    link.symlink_to(real)
+    with pytest.raises(RepoSettingsError, match="a symbolic link is refused"):
+        load(link, owner=ME, euid=SERVICE, writable=lambda _p: False)
+    assert load(real, owner=ME, euid=SERVICE, writable=lambda _p: False).allows("acme/widget")
 
 
 def test_a_file_owned_by_the_service_user_is_refused_by_default(tmp_path: Path) -> None:
-    """This test's user owns the file: that is the service's own user, so it could raise its own caps."""
-    with pytest.raises(RepoSettingsError, match="must be owned by root or DDRA_REPO_SETTINGS_OWNER"):
+    """This test's user owns the file and runs the load: that is the service's own user."""
+    with pytest.raises(RepoSettingsError, match="not by the service's own user"):
         load(_file(tmp_path, GOOD))
 
 
-def test_a_file_the_service_user_can_write_is_refused_even_with_a_named_owner(tmp_path: Path) -> None:
+def test_the_owner_setting_cannot_name_the_service_user(tmp_path: Path) -> None:
+    """DDRA_REPO_SETTINGS_OWNER naming the service's own user is still refused: only the Mac override accepts it."""
+    with pytest.raises(RepoSettingsError, match="not by the service's own user"):
+        load(_file(tmp_path, GOOD), owner=ME, writable=lambda _p: False)
+
+
+def test_a_file_the_service_user_can_write_is_refused(tmp_path: Path) -> None:
     path = _file(tmp_path, GOOD)
     with pytest.raises(RepoSettingsError, match="service's own user can write it"):
-        load(path, owner=str(os.geteuid()))  # owned as configured, but this process can write it
+        load(path, owner=ME, euid=SERVICE, writable=lambda p: p == path)  # an ACL, say
 
 
 def test_a_writable_folder_is_refused_too(tmp_path: Path) -> None:
     path = _file(tmp_path, GOOD)
     with pytest.raises(RepoSettingsError, match="can write it"):
-        load(path, owner=str(os.geteuid()), writable=lambda p: p == path.resolve().parent)
+        load(path, owner=ME, euid=SERVICE, writable=lambda p: p == path.parent)
 
 
 def test_the_mac_override_accepts_a_self_owned_file(tmp_path: Path) -> None:
@@ -136,7 +177,7 @@ def test_the_mac_override_accepts_a_self_owned_file(tmp_path: Path) -> None:
 
 def test_a_file_owned_by_someone_else_is_refused(tmp_path: Path) -> None:
     with pytest.raises(RepoSettingsError, match="owned by uid"):
-        load(_file(tmp_path, GOOD), euid=lambda: os.geteuid() + 1, writable=lambda _p: False)
+        load(_file(tmp_path, GOOD), euid=SERVICE, writable=lambda _p: False)
 
 
 def test_an_unknown_owner_name_is_refused(tmp_path: Path) -> None:
@@ -145,10 +186,10 @@ def test_an_unknown_owner_name_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_missing_file_or_a_folder_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(RepoSettingsError, match="cannot read"):
-        load(tmp_path / "nope.toml")
+    with pytest.raises(RepoSettingsError, match="cannot open"):
+        load(tmp_path / "nope.toml", self_owned=True)
     with pytest.raises(RepoSettingsError, match="not a regular file"):
-        load(tmp_path)
+        load(tmp_path, self_owned=True)
 
 
 def _settings(**extra: Any) -> Settings:

@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from ddra.github import app_clients
+from ddra.github.errors import RequestRejectedError
 
 INSTALLS = {"acme/widget": 7, "acme/docs": 7, "other/tool": 9}  # two accounts, two installations
 
@@ -29,17 +30,29 @@ class GitHub:
     def __init__(self) -> None:
         self.issued: list[tuple[int, list[str]]] = []
         self.used: list[tuple[str, str]] = []  # (repo the request was for, Authorization)
+        self.installs = dict(INSTALLS)
+        self.gone: set[int] = set()  # installations removed (the App uninstalled)
+        self.expires = "2099-01-01T00:00:00Z"
+        self.lookups = 0
+        self.reinstall_after_lookup: tuple[str, int] | None = None  # (repo, new id) once the next lookup answered
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        for repo, install in INSTALLS.items():
+        for repo, install in self.installs.items():
             if path == f"/repos/{repo}/installation":
+                self.lookups += 1
+                if self.reinstall_after_lookup and self.reinstall_after_lookup[0] == repo:
+                    self.gone.add(install)
+                    self.installs[repo] = self.reinstall_after_lookup[1]
+                    self.reinstall_after_lookup = None
                 return httpx.Response(200, json={"id": install})
         if path.startswith("/app/installations/") and path.endswith("/access_tokens"):
             install = int(path.split("/")[3])
+            if install in self.gone:
+                return httpx.Response(404, json={"message": "Not Found"})
             names = json.loads(request.content)["repositories"]
             self.issued.append((install, names))
-            body = {"token": f"tok-{install}-{'+'.join(names)}", "expires_at": "2099-01-01T00:00:00Z"}
+            body = {"token": f"tok-{install}-{'+'.join(names)}", "expires_at": self.expires}
             return httpx.Response(201, json=body)
         repo = "/".join(path.split("/")[2:4])
         self.used.append((repo, request.headers.get("Authorization", "")))
@@ -86,3 +99,32 @@ def test_the_installation_id_is_the_one_github_names_for_the_repo(tmp_path: Path
     assert [installation_of(r) for r in ("acme/widget", "acme/docs", "other/tool")] == [7, 7, 9]
     for_repo("other/tool").get("/repos/other/tool/pulls/1")
     assert github.issued == [(9, ["tool"])]  # the same lookup the token mint uses
+
+
+def test_a_reinstalled_app_gets_its_new_installation_when_the_token_is_renewed(tmp_path: Path, github: GitHub) -> None:
+    """The installation id is kept only as long as the repo's token: a renewed token asks GitHub again."""
+    github.expires = "2000-01-01T00:00:00Z"  # every token is already due for renewal
+    for_repo, installation_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    github.installs["acme/widget"] = 11  # uninstalled, then installed again: a new id
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert github.issued == [(7, ["widget"]), (11, ["widget"])]
+    assert installation_of("acme/widget") == 11
+
+
+def test_a_refused_token_request_asks_for_the_installation_again(tmp_path: Path, github: GitHub) -> None:
+    """The App is reinstalled between the lookup and the token request: the request is refused (404), the
+    installation is asked for again, and the new one issues the token, with no restart."""
+    for_repo = app_clients.repo_clients(1, _pem(tmp_path), "https://api.example")
+    github.reinstall_after_lookup = ("acme/widget", 11)
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert github.lookups == 2
+    assert github.issued == [(11, ["widget"])]
+    assert github.used == [("acme/widget", "token tok-11-widget")]
+
+
+def test_a_refusal_for_the_same_installation_is_raised(tmp_path: Path, github: GitHub) -> None:
+    for_repo = app_clients.repo_clients(1, _pem(tmp_path), "https://api.example")
+    github.gone.add(7)
+    with pytest.raises(RequestRejectedError):
+        for_repo("acme/widget").get("/repos/acme/widget/pulls/1")

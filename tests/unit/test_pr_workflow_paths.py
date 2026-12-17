@@ -410,3 +410,36 @@ def test_every_publish_retry_reads_the_approval_again(
     else:
         assert (pub["status"], len(writes)) == ("WITHDRAWN", 1)
         assert str(pub["reason"]).startswith(str(verdict["kind"]))
+
+
+def test_a_github_outage_during_the_publish_recheck_keeps_reconciling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GitHub not answering the re-read is not a loss of approval: the retries go on, as before the re-check, so a
+    commit that did land is still recognised (and only the 24-hour cap ends the run publish_unknown)."""
+    unclear: dict[str, object] = {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
+    answers: list[dict[str, object]] = [unclear, unclear, unclear, {"status": "CONFIRMED", "sha": OURS}]
+    writes: list[int] = []
+
+    def publish(*_a: object) -> dict[str, object]:
+        writes.append(1)
+        return answers.pop(0)
+
+    def recheck() -> dict[str, object]:
+        raise UnclearResponseError("502")
+
+    monkeypatch.setattr(s, "publish_step", publish)
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+    assert wf._publish("run", "o/r", "b", PRE, {}, "Fix", recheck) == {"status": "CONFIRMED", "sha": OURS}
+    assert len(writes) == 4
+
+
+def test_an_outage_through_the_whole_cap_ends_publish_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter(float(t) for t in range(0, 10**7, 3600))
+    monkeypatch.setattr(s, "publish_step", lambda *a: {"status": "UNKNOWN", "reason": "x"})
+    monkeypatch.setattr(s, "now_step", lambda: next(clock))
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+
+    def recheck() -> dict[str, object]:
+        raise UnclearResponseError("502")
+
+    assert wf._publish("run", "o/r", "b", PRE, {}, "Fix", recheck)["status"] == "UNKNOWN"  # then publish_unknown

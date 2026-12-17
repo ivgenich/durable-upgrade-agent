@@ -1,11 +1,17 @@
 """Service settings, read from the environment (prefix DDRA_), then `.env`, then ~/.config/ddra/ddra.env.
 
+Under systemd (INVOCATION_ID is set) only the environment counts: the unit's EnvironmentFile lines in /etc/ddra.
+The service's own user owns its working folder and home, so a `.env` or `~/.config/ddra/ddra.env` there could
+otherwise add settings /etc leaves out, such as DDRA_REPO_SETTINGS_SELF_OWNED.
+
 A blank value (`DDRA_MODEL=` in a copied `.env.example`) counts as unset, so the default applies. Reading the
 settings never fails for a missing secret: `missing_for_service()` names what the service needs, and the service
 checks it when it starts, not when a module is imported. Secrets are paths or env vars, never defaults, and the
 API key and webhook secret are `SecretStr`, so they never show in a repr or a log line.
 """
 
+import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -22,11 +28,16 @@ CONFIG_DIR = Path.home() / ".config" / "ddra"
 SETUP_ENV_FILE = CONFIG_DIR / "ddra.env"
 
 
+def env_files(environ: Mapping[str, str] = os.environ) -> tuple[Path | str, ...]:
+    """The env files read after the environment: none under systemd (INVOCATION_ID set), else the two above."""
+    return () if environ.get("INVOCATION_ID") else (SETUP_ENV_FILE, ".env")
+
+
 class Settings(BaseSettings):
     # pydantic-settings: later env files win, real environment variables win over all of them.
     model_config = SettingsConfigDict(
         env_prefix="DDRA_",
-        env_file=(SETUP_ENV_FILE, ".env"),
+        env_file=env_files(),
         env_ignore_empty=True,
         extra="ignore",
         frozen=True,

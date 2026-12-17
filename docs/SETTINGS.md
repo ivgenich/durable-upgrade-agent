@@ -24,8 +24,14 @@ action `ignore_not_allowed`, and the log says why. This holds in webhook mode an
 same inbox processor (`src/ddra/storage/inbox_processor.py`). Poll mode and the webhook catch-up list only the listed
 repos.
 
-A run that already exists keeps going when its repo leaves the list. It still gets wake-ups, so it can read an
-approval or end. Only new runs are refused.
+A run that already exists keeps going when its repo leaves the list, but it can no longer be approved: nobody is
+an approver for a repo that is not listed. It still gets wake-ups, so it can read a reject, time out or end some
+other way. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
+successor run for a new head on the same PR (`create_successor` in `src/ddra/workflows/run_steps.py`).
+
+In poll mode the poller lists only the listed repos. A run of a repo taken off the list reads GitHub only on its
+own timer (every 900 seconds while it waits), so a reject there is seen up to 15 minutes later. In webhook mode
+the comment's webhook still wakes it at once.
 
 Why ignore rather than propose with the global cap: an App can be installed on "All repositories". A repo you did
 not name would then get paid model calls and a proposal comment from the bot. Ignoring it spends nothing and
@@ -47,7 +53,10 @@ daily_budget_usd = 5.0           # optional: all runs of this installation, last
 [repos."acme/widget"]
 push_policy = "approve_first"    # optional: approve_first (the default) or auto
 daily_budget_usd = 2.0           # optional: this repo's runs, last 24 hours
-approvers = ["wanda", "ops-user"] # optional: only these logins may approve; without it, any writer
+approvers = [                    # optional: only these users may approve; without it, any writer
+  { login = "wanda", id = 583231 },   # id: `gh api users/wanda --jq .id`
+  { login = "ops-user", id = 9001234 },
+]
 
 [repos."acme/docs"]              # listed with no settings: approve_first, no repo cap
 ```
@@ -61,19 +70,35 @@ Rules, each checked at start:
   `push_policy` is `approve_first` or `auto`.
 - Repo names are `owner/name`. Installations are keyed by their numeric id, not by the account name.
 - GitHub names ignore case, so `acme/Widget` and `ACME/widget` are the same repo. Listing both is refused. The same
-  holds for approver logins.
-- `approvers` holds at least one GitHub login. A bot login (ending in `[bot]`) is refused there: a bot never approves.
+  holds for approver logins. An approver id listed twice is refused too.
+- `approvers` holds at least one user, each with a `login` and its numeric `id`. A bot login (ending in `[bot]`) is
+  refused there: a bot never approves.
 
 Access, also checked at start:
 
-- It must be a regular file of at most 1 MiB.
-- Neither the file nor its folder may be writable by group or others.
-- It must be owned by root, or by the user named in `DDRA_REPO_SETTINGS_OWNER` (a user name or uid).
-- The service's own user must not be able to write the file or its folder. Otherwise a compromised service could
-  raise its own caps or add repos, and they would hold after the next restart.
+- It must be a regular file of at most 1 MiB, and not a symbolic link. It is opened once without following a link,
+  and the checks read that open file, so it cannot be swapped between the check and the read.
+- The file and every folder above it, up to `/`, must be owned by root or by the user named in
+  `DDRA_REPO_SETTINGS_OWNER` (a user name or uid), and none of them may be writable by group or others. This is the
+  rule OpenSSH's StrictModes uses: whoever can write a folder on the way can replace what is below it.
+- None of them may be owned by the service's own user, even when `DDRA_REPO_SETTINGS_OWNER` names it. That user
+  could rename the file or its folder and put its own in place. So the service must not run as root either.
+- The service's own user must not be able to write the file or its folder (an ACL, say).
+
+Otherwise a compromised service could raise its own caps or add repos, and they would hold after the next restart.
 
 The one override is `DDRA_REPO_SETTINGS_SELF_OWNED=true`, for one Mac where the service runs as your own user. It
-accepts a file that user owns and can write, and logs a warning at every start. Do not set it on a server.
+accepts a file and folders that user owns and can write. It logs a warning at every start, and the metric
+`ddra_repo_settings_self_owned` is 1. Do not set it on a server.
+
+## What the file protects against
+
+The service holds the GitHub App key. A service that is fully taken over can push, comment and spend with that key
+no matter what the file says. The root-owned file guards against something smaller: a change to the service's
+settings by someone who can write as the service's user (its working folder, its home, its database) but cannot
+run code as it, and against a partial compromise outliving a restart. Under systemd the service reads its settings
+only from the environment the unit sets (`/etc/ddra/*.env`); a `.env` in its working folder or a
+`~/.config/ddra/ddra.env` in its home is ignored, since the service's user owns both (`src/ddra/core/config.py`).
 
 On a Linux server, make it root's and readable by the service:
 
@@ -94,7 +119,8 @@ and restarting does not change the route of a run in progress.
 ## Approvers
 
 Without `approvers`, any human with write, maintain or admin access may approve, as before. With it, an approval
-counts only from a listed login that also has write access now. A reject (`/ddra reject`, or a review asking for
+counts only from a listed user that also has write access now. Users are matched by their numeric GitHub id, not by
+login: if a listed user renames their account and someone else takes the old login, that account does not pass. A reject (`/ddra reject`, or a review asking for
 changes) still counts from any writer: it only stops a push.
 
 The list applies to the approval comment and to the PR review. GitHub teams are not supported: reading team
@@ -104,9 +130,17 @@ A machine user is a plain GitHub account (type User) that a team uses for automa
 person. Without a list it approves like any writer. If that is not what you want, set `approvers` and leave it out.
 Accounts GitHub marks as bots never approve.
 
+An approval comment that was edited after it was posted never counts, with or without a list. Any writer can edit
+another user's comment, and GitHub's REST API does not say who made the edit, so an edited approval could be
+someone else's words under an approver's name. Post a new comment to approve. An edited `/ddra reject` still
+counts: it only stops a push. (GitHub's GraphQL API names the last editor; reading it would add a second API to
+every check, for a case a new comment already covers.)
+
 The approval and the approver's access are read again right before the push, and again before every retry of an
-unclear push (since workflow version `ddra-11`). If the approval no longer counts then, the run stops retrying and
-ends `NEEDS_HUMAN approval_withdrawn_during_publish`. The earlier write may have landed, so check the PR's commits.
+unclear push (since workflow version `ddra-11`). If that read shows a reject, or an approval that no longer counts,
+the run stops retrying and ends `NEEDS_HUMAN approval_withdrawn_during_publish`. The earlier write may have landed,
+so check the PR's commits. If GitHub does not answer that read, the retries go on as before: a write that may have
+landed is still reconciled, for up to 24 hours, then the run ends `publish_unknown`.
 
 ## Budgets
 
@@ -128,8 +162,19 @@ A budget in the file never raises another cap. One installation's spend never co
 A run's installation is the id GitHub gives for its repo when its repair begins (the same lookup that mints its
 token), recorded on the run (`repair_runs.installation_id`). It is recorded once and never changed. So a repo that
 is renamed, or moved to another account, never moves spend already made into another installation's scope; its
-new runs count under the installation it has then. Each
-cap counts what the daily cap has always counted, limited to its runs: usage rows, calls in flight and calls killed
+new runs count under the installation it has then.
+
+If the App is uninstalled and installed again, GitHub gives the installation a new id. Runs from then on count under
+the new id, which starts with no spend: what the old id spent in the last 24 hours is not carried over to it. Add
+the new id to the file (and restart) to give it a cap; until then only the service-wide and repo caps apply to it.
+The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again at
+once when a token request is refused, so a reinstall needs no restart for tokens (`src/ddra/github/app_auth.py`).
+
+After migration 0002, runs that started before it have no installation recorded. Their spend counts toward the
+service-wide cap and their repo's cap, but not toward any installation's cap, for the 24 hours it stays in the
+window.
+
+Each cap counts what the daily cap has always counted, limited to its runs: usage rows, calls in flight and calls killed
 before their usage row at their worst case, and open reservations (`src/ddra/storage/spend_scope.py`). The checks and
 the reservation run under one Postgres advisory lock, so parallel runs cannot both take the last room.
 
@@ -159,10 +204,14 @@ cache is keyed by repo. A repo's client never carries another repo's token. Chec
 ## Where to check
 
 - Validation and the unlisted default: `tests/unit/test_repo_settings.py`, `tests/unit/test_runtime_repo_policy.py`.
-- The allowlist in the inbox: `tests/integration/test_inbox_allowlist.py`, `tests/app/test_service.py`.
-- File ownership and the Mac override: `tests/unit/test_repo_settings.py`.
+- The allowlist in the inbox and for successor runs: `tests/integration/test_inbox_allowlist.py`,
+  `tests/app/test_service.py`, `tests/integration/test_successor_settling.py`.
+- File ownership, folders up to `/`, symbolic links and the Mac override: `tests/unit/test_repo_settings.py`; env
+  files under systemd: `tests/unit/test_config.py`; the metric: `tests/app/test_ops_endpoints.py`.
+- A reinstalled App: `tests/unit/test_installation_isolation.py`.
 - Caps per installation and repo, and a moved repo: `tests/integration/test_spend_scopes.py`.
-- Approvers, machine users, and the re-check before each publish retry: `tests/unit/approval/test_approver_roles.py`,
+- Approvers by user id, edited approvals, a repo taken off the list, machine users, and the re-check before each
+  publish retry (an outage included): `tests/unit/approval/test_approver_roles.py`,
   `tests/unit/test_pr_workflow_paths.py`.
 - The caps on replay: `tests/integration/test_replay_cap.py` (in process) and `tests/faults/test_crash_loop.py` (real
   kills and DBOS recovery).

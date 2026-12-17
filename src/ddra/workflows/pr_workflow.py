@@ -411,11 +411,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     if policy != push_route.AUTO:  # every retry of an unclear write reads the approval again (ddra-11)
 
         def recheck() -> dict[str, Any]:
-            return durable_retry.github(
-                lambda: s.decision_step(
-                    repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S
-                )
-            )
+            return s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S)
 
     headline = f"Fix code for {bump.package} {bump.to_version}"
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, headline, recheck)
@@ -514,7 +510,9 @@ def _publish(
 
     `recheck` reads the approval again (the approver's write access and list included) before each retry. A reject,
     or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"}. A moved head ("stale") does
-    not: the earlier write may have moved it, and the publisher reconciles it and never writes on a moved branch."""
+    not: the earlier write may have moved it, and the publisher reconciles it and never writes on a moved branch.
+    Nor does GitHub failing to answer the re-read: the retries go on as before the re-check existed, until the
+    write is certain or the 24-hour cap ends the run `publish_unknown`."""
     pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     started: float | None = None
     tries = 0
@@ -525,10 +523,20 @@ def _publish(
             return pub
         DBOS.sleep(max(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)], pub.get("retry_after_s") or 0.0))
         tries += 1
-        if recheck is not None and (again := recheck())["kind"] in ("rejected", "pending"):
+        if recheck is not None and (again := _read_again(recheck)) is not None:
             return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
         pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     return pub
+
+
+def _read_again(recheck: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
+    """The definite reject or loss of approval that stops publish retries, else None (an approval, a moved head, or
+    no answer from GitHub this time: a write that may have landed is still reconciled)."""
+    try:
+        again = recheck()
+    except TRANSIENT:
+        return None
+    return again if again["kind"] in ("rejected", "pending") else None
 
 
 def _decided(repo: str, number: int, comment_id: int, sha256: str, head: str) -> dict[str, Any] | None:

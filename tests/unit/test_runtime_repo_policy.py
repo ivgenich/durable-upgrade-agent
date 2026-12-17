@@ -1,13 +1,13 @@
 """The Runtime applies the per-repo settings: the caps a run's call must fit, its push policy and its approvers."""
 
-from ddra.core.repo_settings import InstallationEntry, RepoEntry, RepoPolicy
+from ddra.core.repo_settings import Approver, InstallationEntry, RepoEntry, RepoPolicy
 from ddra.pricing import load_prices
 from ddra.storage.spend_scope import Cap
 from ddra.workflows.runtime import Runtime
 
 POLICY = RepoPolicy(
     repos={
-        "acme/widget": RepoEntry(push_policy="auto", daily_budget_usd=2.0, approvers=["Wanda"]),
+        "acme/widget": RepoEntry(push_policy="auto", daily_budget_usd=2.0, approvers=[Approver(login="Wanda", id=583)]),
         "acme/docs": RepoEntry(),
     },
     installations={"4242": InstallationEntry(daily_budget_usd=5.0)},
@@ -47,6 +47,7 @@ def test_the_push_policy_is_the_repos_and_only_narrows() -> None:
 
 def test_the_approver_list_is_the_repos() -> None:
     rt = _rt(repo_policy=POLICY)
-    assert rt.approvers_for("acme/widget") == frozenset({"wanda"})
+    assert rt.approvers_for("acme/widget") == frozenset({583})
     assert rt.approvers_for("acme/docs") is None
-    assert _rt().approvers_for("acme/widget") is None
+    assert rt.approvers_for("other/x") == frozenset()  # off the list: nobody may approve
+    assert _rt().approvers_for("acme/widget") is None  # no settings (ddra-live): any writer

@@ -11,6 +11,8 @@ import pytest
 
 from ddra.approval.decision import Decision, find_decision
 from ddra.github.observe import review_state
+from tests.fakes import wire
+from tests.fakes.wire import user_id
 from tests.unit.approval.conftest import PATCH_SHA, REPO, World
 
 OWNER = "acme"  # the account that owns acme/widget
@@ -29,7 +31,7 @@ def users(world: World) -> World:
 
 
 def decide(
-    world: World, proposal_id: int, *, last_wins: bool = False, approvers: frozenset[str] | None = None
+    world: World, proposal_id: int, *, last_wins: bool = False, approvers: frozenset[int] | None = None
 ) -> Decision:
     return find_decision(
         world.gh,
@@ -112,7 +114,7 @@ def test_an_owner_who_left_the_repo_no_longer_counts(users: World) -> None:
     assert decide(users, pid, last_wins=True).kind == "pending"
 
 
-def _review(world: World, login: str, state: str = "APPROVED", approvers: frozenset[str] | None = None) -> str:
+def _review(world: World, login: str, state: str = "APPROVED", approvers: frozenset[int] | None = None) -> str:
     since = "2000-01-01T00:00:00Z"
     world.fake.add_review(1, state, user=login)
     return review_state(world.gh, REPO, 1, world.head, since=since, approvers=approvers)
@@ -138,7 +140,7 @@ def test_a_reviewer_who_loses_write_access_no_longer_approves(users: World) -> N
     assert review_state(users.gh, REPO, 1, users.head, since="2000-01-01T00:00:00Z") == "none"
 
 
-LISTED = frozenset({"wanda"})  # the repo's approver list (core/repo_settings.py), lower case
+LISTED = frozenset({user_id("wanda")})  # the repo's approver list (core/repo_settings.py), by user id
 
 
 def test_with_an_approver_list_only_a_listed_writer_approves(users: World) -> None:
@@ -153,7 +155,7 @@ def test_with_an_approver_list_only_a_listed_writer_approves(users: World) -> No
 def test_a_listed_user_without_write_access_still_cannot_approve(users: World) -> None:
     pid = users.propose()
     users.fake.add_comment(1, APPROVE, user="rita")
-    assert decide(users, pid, approvers=frozenset({"rita"})).kind == "pending"
+    assert decide(users, pid, approvers=frozenset({user_id("rita")})).kind == "pending"
 
 
 def test_an_unlisted_writer_can_still_reject(users: World) -> None:
@@ -164,9 +166,9 @@ def test_an_unlisted_writer_can_still_reject(users: World) -> None:
 
 
 @pytest.mark.parametrize(
-    ("approvers", "kind"), [(None, "approved"), (LISTED, "pending"), (frozenset({"deploy-user"}), "approved")]
+    ("approvers", "kind"), [(None, "approved"), (LISTED, "pending"), (frozenset({user_id("deploy-user")}), "approved")]
 )
-def test_a_machine_user_follows_the_approver_rule(users: World, approvers: frozenset[str] | None, kind: str) -> None:
+def test_a_machine_user_follows_the_approver_rule(users: World, approvers: frozenset[int] | None, kind: str) -> None:
     """A machine user is a plain User account with write access: any writer's rule without a list, the list's with
     one. Only accounts GitHub marks as bots are refused outright."""
     pid = users.propose()
@@ -181,3 +183,51 @@ def test_a_review_follows_the_approver_list(users: World) -> None:
 
 def test_a_machine_users_review_follows_the_list_too(users: World) -> None:
     assert _review(users, "deploy-user", approvers=LISTED) == "none"
+
+
+def test_an_account_that_takes_over_a_listed_login_cannot_approve(
+    users: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list holds user ids: wanda renamed her account, and another account took the name "wanda"."""
+    listed = LISTED
+    monkeypatch.setitem(wire.USER_IDS, "wanda", 990001)  # the new holder of the login, with write access
+    pid = users.propose()
+    users.fake.add_comment(1, APPROVE, user="wanda")
+    decision = decide(users, pid, approvers=listed)
+    assert decision.kind == "pending"
+    assert decision.ignored[0].endswith("not on the repo's approver list")
+    assert _review(users, "wanda", approvers=listed) == "none"
+
+
+def test_a_repo_no_longer_listed_cannot_be_approved_but_can_be_rejected(users: World) -> None:
+    """Fail closed: the settings give an unlisted repo an empty approver set (core/repo_settings.py)."""
+    pid = users.propose()
+    users.fake.add_comment(1, APPROVE, user=OWNER)
+    decision = decide(users, pid, approvers=frozenset())
+    assert decision.kind == "pending"
+    assert "no longer listed" in decision.ignored[0]
+    users.fake.add_comment(1, "/ddra reject", user="wanda")
+    assert decide(users, pid, last_wins=True, approvers=frozenset()).kind == "rejected"
+    assert _review(users, OWNER, approvers=frozenset()) == "none"
+
+
+@pytest.mark.parametrize("approvers", [None, LISTED])
+def test_an_approval_edited_by_anyone_does_not_count(users: World, approvers: frozenset[int] | None) -> None:
+    """A writer may edit a listed approver's comment, and REST does not say who edited: an edited approval never
+    counts, with or without a list. The approver posts a new comment instead."""
+    pid = users.propose()
+    cid = users.fake.add_comment(1, "will check", user="wanda").id
+    users.fake.edit_external_comment(1, cid, APPROVE)
+    decision = decide(users, pid, approvers=approvers)
+    assert decision.kind == "pending"
+    assert "edited after it was posted" in decision.ignored[0]
+    users.fake.add_comment(1, APPROVE, user="wanda")  # a new comment counts
+    assert decide(users, pid, approvers=approvers).kind == "approved"
+
+
+def test_an_edited_reject_still_counts(users: World) -> None:
+    pid = users.propose()
+    users.fake.add_comment(1, APPROVE, user="wanda")
+    cid = users.fake.add_comment(1, "hmm", user="wanda").id
+    users.fake.edit_external_comment(1, cid, "/ddra reject")
+    assert decide(users, pid, last_wins=True, approvers=LISTED).kind == "rejected"
