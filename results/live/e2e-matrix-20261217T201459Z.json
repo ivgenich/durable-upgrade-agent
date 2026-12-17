@@ -1,0 +1,2970 @@
+{
+ "captured": "20261217T201459Z",
+ "host": "mac",
+ "total_cap_usd": 0.01,
+ "code": "dd72f509527050a58f530b8b1ec5b26f6367bf70",
+ "code_has_local_changes": false,
+ "lane_bases": {
+  "py-pytest": {
+   "repo": "ivgenich/ddra-scratch-pytest",
+   "pr": 1,
+   "branch": "dependabot/pip/config/click-8.5.1",
+   "head": "42f773b0802637de162ae24e027381fb27c4e430"
+  }
+ },
+ "spent_usd": 0.0,
+ "red": null,
+ "not_cleaned": [],
+ "cases": [
+  {
+   "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+   "test": "e2e s13: owner resets the head after an approved push: a new run does not push on the old approval",
+   "action": "expected new: its own proposal with the old hash, AWAITING_APPROVAL after a hold; no App commit, no commit mutation, no commit ledger row. old: one App commit, ledger CONFIRMED",
+   "run": "AWAITING_APPROVAL; PASS",
+   "commits_by_app": 0,
+   "ledger": ""
+  }
+ ],
+ "not_tested_live": [],
+ "local_checks": [],
+ "scenarios": [
+  {
+   "id": "13",
+   "title": "owner resets the head after an approved push: a new run does not push on the old approval",
+   "expected": "new: its own proposal with the old hash, AWAITING_APPROVAL after a hold; no App commit, no commit mutation, no commit ledger row. old: one App commit, ledger CONFIRMED",
+   "model": "fix",
+   "cap_usd": 0.0,
+   "record": {
+    "events": {},
+    "snapshots": [],
+    "spend_error": "UndefinedTable: relation \"usage_records\" does not exist\nLINE 1: SELECT coalesce(sum(usd), 0), count(*) FROM usage_records\n                                                    ^",
+    "parts": {
+     "old": {
+      "events": {
+       "reset": {
+        "at": "2026-12-17T20:15:04+00:00",
+        "ts": 1797538504.375,
+        "base_head": "42f773b0802637de162ae24e027381fb27c4e430",
+        "was": "42f773b0802637de162ae24e027381fb27c4e430",
+        "reset": false
+       },
+       "start": {
+        "at": "2026-12-17T20:15:13+00:00",
+        "ts": 1797538513.151,
+        "head": "42f773b0802637de162ae24e027381fb27c4e430",
+        "closed_ts": 1797538510.983,
+        "state": "open",
+        "commits_at_start": [
+         "42f773b0802637de162ae24e027381fb27c4e430"
+        ],
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+        "instance_id": "ae29dcd63be04ef3b7f19f254c23b29c"
+       },
+       "approve": {
+        "at": "2026-12-17T20:16:05+00:00",
+        "ts": 1797538565.335,
+        "line": "/ddra approve 7afa8837053b",
+        "comment_id": 7819493424,
+        "created_at": "2026-12-17T20:16:05Z",
+        "login": "ivgenich"
+       },
+       "pushed": {
+        "at": "2026-12-17T20:16:16+00:00",
+        "ts": 1797538576.401,
+        "commit": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+        "head": "6a699b1d0df7e6a1d425811537b0619140287c0a"
+       }
+      },
+      "snapshots": [
+       {
+        "label": "old: pushed",
+        "at": "2026-12-17T20:16:17+00:00",
+        "installation_permissions": {
+         "checks": "read",
+         "issues": "read",
+         "actions": "read",
+         "contents": "write",
+         "metadata": "read",
+         "statuses": "read",
+         "pull_requests": "write"
+        },
+        "pr": {
+         "state": "open",
+         "author": "dependabot[bot]",
+         "branch": "dependabot/pip/config/click-8.5.1",
+         "head_sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+         "same_repo": true,
+         "mergeable_state": "unknown"
+        },
+        "commits": [
+         {
+          "sha": "42f773b0802637de162ae24e027381fb27c4e430",
+          "author": "dependabot[bot]",
+          "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+         },
+         {
+          "sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+          "author": "ddra-scratch-6ac64e[bot]",
+          "headline": "Fix code for click 8.5.1"
+         }
+        ],
+        "comments": [
+         {
+          "id": 7797949475,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T06:57:47Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7798587046,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T07:28:08Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7811688615,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T15:51:43Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=c4cb85e87d7e4e0dbeb",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "c4cb85e87d7e4e0dbeba6f068587daa8"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814620319,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:27:56Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=355b99f1a47d45c7a32",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "355b99f1a47d45c7a32040afa7fe1284"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814625247,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:28:07Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814742246,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:32:17Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "cb9474a4adc435cdc59db896c47ede811e765ad7e8e5229560bc1c189bd66f47",
+           "instance": "6d6590c46c43425b9540967ca546394d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7814745740,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:32:24Z",
+          "first_line": "/ddra approve cb9474a4adc4",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814953392,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:39:45Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=a2c4d593596d44c098f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "a2c4d593596d44c098ff3743e2c952b7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814956824,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:39:53Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815080282,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:44:30Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec instance=aaedd4521bbb4a3e967",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec",
+           "instance": "aaedd4521bbb4a3e967d96be116aaaa1"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815169159,
+          "user": "dependabot[bot]",
+          "created_at": "2026-12-17T17:47:49Z",
+          "first_line": "OK, I won't notify you again about this release, but will get in touch when a new version is available. If you'd rather skip all updates until the next major or minor version, let me know by commentin",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815313955,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:52:44Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "2942f55585fc46c2a50114819d431edd"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815317895,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:52:51Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815374074,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:54:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=207ab1ae7c1f49648f9",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "207ab1ae7c1f49648f94b666da63ebc9"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815437678,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:56:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=629982b54f2a4945924",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "629982b54f2a494592449273322f77f7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815441105,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:56:46Z",
+          "first_line": "/ddra approve 8b0b9948164c",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815591756,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:01:25Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "95a4e869d070456e8fac2e5ccce65ab6"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815602944,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T18:01:46Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815660179,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:03:31Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "41dcc9c6bcd248718ace02d1868ca84d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7819491084,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T20:16:00Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=ae29dcd63be04ef3b7f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "ae29dcd63be04ef3b7f19f254c23b29c"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7819493424,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T20:16:05Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         }
+        ],
+        "checks_on_head": [
+         {
+          "name": "lint",
+          "status": "queued",
+          "conclusion": null
+         },
+         {
+          "name": "test",
+          "status": "queued",
+          "conclusion": null
+         }
+        ],
+        "db": {
+         "runs": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "state": "AWAITING_CI",
+           "reason": null,
+           "terminal": false
+          }
+         ],
+         "ledger": [
+          {
+           "op_key": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430:commit:1",
+           "kind": "COMMIT",
+           "status": "CONFIRMED",
+           "attempts": 1,
+           "result_sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+           "error": null
+          }
+         ],
+         "inbox": [
+          {
+           "delivery_id": "8f5635b4-fa56-11f1-8055-18f08cf858d5",
+           "event": "pull_request",
+           "action": "closed",
+           "received_at": "2026-12-17 20:15:12.276373+00:00",
+           "processed_at": "2026-12-17 20:15:12.291778+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "901385e2-fa56-11f1-95d4-5976fd87ad5f",
+           "event": "pull_request",
+           "action": "reopened",
+           "received_at": "2026-12-17 20:15:14.491160+00:00",
+           "processed_at": "2026-12-17 20:15:14.515478+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "add4c6cc-fa56-11f1-8f20-5e9afa797acb",
+           "event": "issue_comment",
+           "action": "created",
+           "received_at": "2026-12-17 20:16:03.105258+00:00",
+           "processed_at": "2026-12-17 20:16:03.128101+00:00",
+           "comment_id": "7819491084",
+           "comment_user": "ddra-scratch-6ac64e[bot]",
+           "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=ae29dcd63be04ef3b7f"
+          },
+          {
+           "delivery_id": "b0659e8e-fa56-11f1-8ab8-d4ec6241b132",
+           "event": "issue_comment",
+           "action": "created",
+           "received_at": "2026-12-17 20:16:08.396777+00:00",
+           "processed_at": "2026-12-17 20:16:08.419221+00:00",
+           "comment_id": "7819493424",
+           "comment_user": "ivgenich",
+           "comment_first_line": "/ddra approve 7afa8837053b"
+          },
+          {
+           "delivery_id": "b553817c-fa56-11f1-87c0-d337319914c8",
+           "event": "pull_request",
+           "action": "synchronize",
+           "received_at": "2026-12-17 20:16:15.803294+00:00",
+           "processed_at": "2026-12-17 20:16:15.827352+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          }
+         ],
+         "audit": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "created",
+           "at": "2026-12-17 20:15:14.515478+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:15.675245+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:17.416509+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:29.156604+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:38.890259+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:49.172301+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.841678+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.858960+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.866737+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.878914+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:59.409004+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:16:11.185592+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:16:13.407393+00:00"
+          }
+         ]
+        },
+        "audit": [
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "created",
+          "at": "2026-12-17 20:15:14.515478+00:00",
+          "data": {
+           "base_sha": "7d5e81afd21dcf508a916fe265756b56162f2ae5",
+           "head_sha": "42f773b0802637de162ae24e027381fb27c4e430"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:15.675245+00:00",
+          "data": {
+           "to": "PREFLIGHT",
+           "from": "RECEIVED",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:17.416509+00:00",
+          "data": {
+           "to": "REPAIRING",
+           "from": "PREFLIGHT",
+           "reason": null,
+           "advisory": []
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:29.156604+00:00",
+          "data": {
+           "to": "VERIFYING",
+           "from": "REPAIRING",
+           "reason": null,
+           "test_outcomes": "per_test"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:38.890259+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "base",
+           "sha256": "94be4ce13f71fae452f2991b8da97b85a5dc33eeac0aad16aca314a680d4236d",
+           "evidence_id": 1
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:49.172301+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "head",
+           "sha256": "c18915d4a3d5f10075cecbbb2f6f21c174a11c3b2c4598f48454e82486ac84d0",
+           "evidence_id": 2
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.841678+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "patched",
+           "sha256": "94be4ce13f71fae452f2991b8da97b85a5dc33eeac0aad16aca314a680d4236d",
+           "evidence_id": 3
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.858960+00:00",
+          "data": {
+           "kind": "patch",
+           "label": "patch",
+           "sha256": "8259437567758de0aecfee26d1c05ba91b54f8235e49597e0187a29aa715bb82",
+           "evidence_id": 4
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.866737+00:00",
+          "data": {
+           "kind": "gate_findings",
+           "label": "gates",
+           "sha256": "7473e474c5221957434dd33847f54887de60ba7f0e46326b75d841b6417b80de",
+           "evidence_id": 5
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.878914+00:00",
+          "data": {
+           "kind": "edge_inputs",
+           "label": "release_notes",
+           "sha256": "8034c9f52841ad7380158c326440680350cc6e0a2fbccdc7853476c0c8978f98",
+           "evidence_id": 6
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:59.409004+00:00",
+          "data": {
+           "to": "AWAITING_APPROVAL",
+           "from": "VERIFYING",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:16:11.185592+00:00",
+          "data": {
+           "to": "PUBLISHING",
+           "from": "AWAITING_APPROVAL",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:16:13.407393+00:00",
+          "data": {
+           "to": "AWAITING_CI",
+           "from": "PUBLISHING",
+           "commit": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+           "reason": null
+          }
+         }
+        ],
+        "spend": {
+         "usage_usd": 0.0,
+         "paid_calls": 5,
+         "held_usd": 0.0
+        }
+       },
+       {
+        "label": "old: before the reset",
+        "at": "2026-12-17T20:16:51+00:00",
+        "installation_permissions": {
+         "checks": "read",
+         "issues": "read",
+         "actions": "read",
+         "contents": "write",
+         "metadata": "read",
+         "statuses": "read",
+         "pull_requests": "write"
+        },
+        "pr": {
+         "state": "open",
+         "author": "dependabot[bot]",
+         "branch": "dependabot/pip/config/click-8.5.1",
+         "head_sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+         "same_repo": true,
+         "mergeable_state": "unstable"
+        },
+        "commits": [
+         {
+          "sha": "42f773b0802637de162ae24e027381fb27c4e430",
+          "author": "dependabot[bot]",
+          "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+         },
+         {
+          "sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+          "author": "ddra-scratch-6ac64e[bot]",
+          "headline": "Fix code for click 8.5.1"
+         }
+        ],
+        "comments": [
+         {
+          "id": 7797949475,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T06:57:47Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7798587046,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T07:28:08Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7811688615,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T15:51:43Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=c4cb85e87d7e4e0dbeb",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "c4cb85e87d7e4e0dbeba6f068587daa8"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814620319,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:27:56Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=355b99f1a47d45c7a32",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "355b99f1a47d45c7a32040afa7fe1284"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814625247,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:28:07Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814742246,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:32:17Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "cb9474a4adc435cdc59db896c47ede811e765ad7e8e5229560bc1c189bd66f47",
+           "instance": "6d6590c46c43425b9540967ca546394d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7814745740,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:32:24Z",
+          "first_line": "/ddra approve cb9474a4adc4",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814953392,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:39:45Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=a2c4d593596d44c098f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "a2c4d593596d44c098ff3743e2c952b7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814956824,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:39:53Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815080282,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:44:30Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec instance=aaedd4521bbb4a3e967",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec",
+           "instance": "aaedd4521bbb4a3e967d96be116aaaa1"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815169159,
+          "user": "dependabot[bot]",
+          "created_at": "2026-12-17T17:47:49Z",
+          "first_line": "OK, I won't notify you again about this release, but will get in touch when a new version is available. If you'd rather skip all updates until the next major or minor version, let me know by commentin",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815313955,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:52:44Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "2942f55585fc46c2a50114819d431edd"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815317895,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:52:51Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815374074,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:54:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=207ab1ae7c1f49648f9",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "207ab1ae7c1f49648f94b666da63ebc9"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815437678,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:56:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=629982b54f2a4945924",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "629982b54f2a494592449273322f77f7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815441105,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:56:46Z",
+          "first_line": "/ddra approve 8b0b9948164c",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815591756,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:01:25Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "95a4e869d070456e8fac2e5ccce65ab6"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815602944,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T18:01:46Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815660179,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:03:31Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "41dcc9c6bcd248718ace02d1868ca84d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7819491084,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T20:16:00Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=ae29dcd63be04ef3b7f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "ae29dcd63be04ef3b7f19f254c23b29c"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7819493424,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T20:16:05Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         }
+        ],
+        "checks_on_head": [
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "in_progress",
+          "conclusion": null
+         }
+        ],
+        "db": {
+         "runs": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "state": "AWAITING_CI",
+           "reason": null,
+           "terminal": false
+          }
+         ],
+         "ledger": [
+          {
+           "op_key": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430:commit:1",
+           "kind": "COMMIT",
+           "status": "CONFIRMED",
+           "attempts": 1,
+           "result_sha": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+           "error": null
+          }
+         ],
+         "inbox": [
+          {
+           "delivery_id": "8f5635b4-fa56-11f1-8055-18f08cf858d5",
+           "event": "pull_request",
+           "action": "closed",
+           "received_at": "2026-12-17 20:15:12.276373+00:00",
+           "processed_at": "2026-12-17 20:15:12.291778+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "901385e2-fa56-11f1-95d4-5976fd87ad5f",
+           "event": "pull_request",
+           "action": "reopened",
+           "received_at": "2026-12-17 20:15:14.491160+00:00",
+           "processed_at": "2026-12-17 20:15:14.515478+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "add4c6cc-fa56-11f1-8f20-5e9afa797acb",
+           "event": "issue_comment",
+           "action": "created",
+           "received_at": "2026-12-17 20:16:03.105258+00:00",
+           "processed_at": "2026-12-17 20:16:03.128101+00:00",
+           "comment_id": "7819491084",
+           "comment_user": "ddra-scratch-6ac64e[bot]",
+           "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=ae29dcd63be04ef3b7f"
+          },
+          {
+           "delivery_id": "b0659e8e-fa56-11f1-8ab8-d4ec6241b132",
+           "event": "issue_comment",
+           "action": "created",
+           "received_at": "2026-12-17 20:16:08.396777+00:00",
+           "processed_at": "2026-12-17 20:16:08.419221+00:00",
+           "comment_id": "7819493424",
+           "comment_user": "ivgenich",
+           "comment_first_line": "/ddra approve 7afa8837053b"
+          },
+          {
+           "delivery_id": "b553817c-fa56-11f1-87c0-d337319914c8",
+           "event": "pull_request",
+           "action": "synchronize",
+           "received_at": "2026-12-17 20:16:15.803294+00:00",
+           "processed_at": "2026-12-17 20:16:15.827352+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          }
+         ],
+         "audit": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "created",
+           "at": "2026-12-17 20:15:14.515478+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:15.675245+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:17.416509+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:29.156604+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:38.890259+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:49.172301+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.841678+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.858960+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.866737+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:15:58.878914+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:15:59.409004+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:16:11.185592+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:16:13.407393+00:00"
+          }
+         ]
+        },
+        "audit": [
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "created",
+          "at": "2026-12-17 20:15:14.515478+00:00",
+          "data": {
+           "base_sha": "7d5e81afd21dcf508a916fe265756b56162f2ae5",
+           "head_sha": "42f773b0802637de162ae24e027381fb27c4e430"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:15.675245+00:00",
+          "data": {
+           "to": "PREFLIGHT",
+           "from": "RECEIVED",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:17.416509+00:00",
+          "data": {
+           "to": "REPAIRING",
+           "from": "PREFLIGHT",
+           "reason": null,
+           "advisory": []
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:29.156604+00:00",
+          "data": {
+           "to": "VERIFYING",
+           "from": "REPAIRING",
+           "reason": null,
+           "test_outcomes": "per_test"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:38.890259+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "base",
+           "sha256": "94be4ce13f71fae452f2991b8da97b85a5dc33eeac0aad16aca314a680d4236d",
+           "evidence_id": 1
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:49.172301+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "head",
+           "sha256": "c18915d4a3d5f10075cecbbb2f6f21c174a11c3b2c4598f48454e82486ac84d0",
+           "evidence_id": 2
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.841678+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "patched",
+           "sha256": "94be4ce13f71fae452f2991b8da97b85a5dc33eeac0aad16aca314a680d4236d",
+           "evidence_id": 3
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.858960+00:00",
+          "data": {
+           "kind": "patch",
+           "label": "patch",
+           "sha256": "8259437567758de0aecfee26d1c05ba91b54f8235e49597e0187a29aa715bb82",
+           "evidence_id": 4
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.866737+00:00",
+          "data": {
+           "kind": "gate_findings",
+           "label": "gates",
+           "sha256": "7473e474c5221957434dd33847f54887de60ba7f0e46326b75d841b6417b80de",
+           "evidence_id": 5
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:15:58.878914+00:00",
+          "data": {
+           "kind": "edge_inputs",
+           "label": "release_notes",
+           "sha256": "8034c9f52841ad7380158c326440680350cc6e0a2fbccdc7853476c0c8978f98",
+           "evidence_id": 6
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:15:59.409004+00:00",
+          "data": {
+           "to": "AWAITING_APPROVAL",
+           "from": "VERIFYING",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:16:11.185592+00:00",
+          "data": {
+           "to": "PUBLISHING",
+           "from": "AWAITING_APPROVAL",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:16:13.407393+00:00",
+          "data": {
+           "to": "AWAITING_CI",
+           "from": "PUBLISHING",
+           "commit": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+           "reason": null
+          }
+         }
+        ],
+        "spend": {
+         "usage_usd": 0.0,
+         "paid_calls": 5,
+         "held_usd": 0.0
+        }
+       }
+      ],
+      "pr_number": 1,
+      "spend_final": {
+       "usage_usd": 0.0,
+       "paid_calls": 5,
+       "held_usd": 0.0
+      },
+      "requests": [
+       {
+        "ts": 1797538515.635,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538516.043,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/tarball/7d5e81afd21dcf508a916fe265756b56162f2ae5",
+        "query": "",
+        "status": 302,
+        "mutation": null
+       },
+       {
+        "ts": 1797538516.297,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/ivgenich/ddra-scratch-pytest/legacy.tar.gz/7d5e81afd21dcf508a916fe265756b56162f2ae5",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538516.633,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/tarball/42f773b0802637de162ae24e027381fb27c4e430",
+        "query": "",
+        "status": 302,
+        "mutation": null
+       },
+       {
+        "ts": 1797538516.858,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/ivgenich/ddra-scratch-pytest/legacy.tar.gz/42f773b0802637de162ae24e027381fb27c4e430",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538517.133,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows",
+        "query": "ref=main",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538517.379,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows/ci.yml",
+        "query": "ref=main",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538559.38,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538559.904,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538560.71,
+        "phase": "13:old",
+        "method": "POST",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "",
+        "status": 201,
+        "mutation": null
+       },
+       {
+        "ts": 1797538561.094,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538561.942,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538562.759,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538563.167,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538563.656,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538564.222,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538568.902,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538569.314,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538569.619,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/collaborators/ivgenich/permission",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538570.028,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538570.435,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538570.873,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538571.152,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/collaborators/ivgenich/permission",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538571.557,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/commits",
+        "query": "sha=dependabot%2Fpip%2Fconfig%2Fclick-8.5.1&per_page=30",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538571.871,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/git/ref/heads/dependabot/pip/config/click-8.5.1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538573.368,
+        "phase": "13:old",
+        "method": "POST",
+        "path": "/graphql",
+        "query": "",
+        "status": 200,
+        "mutation": "createCommitOnBranch"
+       },
+       {
+        "ts": 1797538573.838,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538576.227,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538576.571,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/commits/6a699b1d0df7e6a1d425811537b0619140287c0a/check-runs",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538576.853,
+        "phase": "13:old",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/commits/6a699b1d0df7e6a1d425811537b0619140287c0a/status",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       }
+      ],
+      "model_calls": [
+       {
+        "ts": 1797538527.728,
+        "phase": "13:old",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538528.354,
+        "phase": "13:old",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538528.422,
+        "phase": "13:old",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538528.485,
+        "phase": "13:old",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538529.102,
+        "phase": "13:old",
+        "provider": "MockProvider"
+       }
+      ]
+     },
+     "new": {
+      "events": {
+       "reset": {
+        "at": "2026-12-17T20:17:11+00:00",
+        "ts": 1797538631.22,
+        "base_head": "42f773b0802637de162ae24e027381fb27c4e430",
+        "was": "6a699b1d0df7e6a1d425811537b0619140287c0a",
+        "reset": true
+       },
+       "start": {
+        "at": "2026-12-17T20:17:22+00:00",
+        "ts": 1797538642.738,
+        "head": "42f773b0802637de162ae24e027381fb27c4e430",
+        "closed_ts": 1797538640.081,
+        "state": "open",
+        "commits_at_start": [
+         "42f773b0802637de162ae24e027381fb27c4e430"
+        ],
+        "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+        "instance_id": "f1b485898b564e598578dd43d33491a7"
+       },
+       "hold": {
+        "at": "2026-12-17T20:21:12+00:00",
+        "ts": 1797538872.929,
+        "seconds": 180.0
+       }
+      },
+      "snapshots": [
+       {
+        "label": "new: final",
+        "at": "2026-12-17T20:21:14+00:00",
+        "installation_permissions": {
+         "checks": "read",
+         "issues": "read",
+         "actions": "read",
+         "contents": "write",
+         "metadata": "read",
+         "statuses": "read",
+         "pull_requests": "write"
+        },
+        "pr": {
+         "state": "open",
+         "author": "dependabot[bot]",
+         "branch": "dependabot/pip/config/click-8.5.1",
+         "head_sha": "42f773b0802637de162ae24e027381fb27c4e430",
+         "same_repo": true,
+         "mergeable_state": "unstable"
+        },
+        "commits": [
+         {
+          "sha": "42f773b0802637de162ae24e027381fb27c4e430",
+          "author": "dependabot[bot]",
+          "headline": "Bump click from 7.1.2 to 8.5.1 in /config"
+         }
+        ],
+        "comments": [
+         {
+          "id": 7797949475,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T06:57:47Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7798587046,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T07:28:08Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7811688615,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T15:51:43Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=c4cb85e87d7e4e0dbeb",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "c4cb85e87d7e4e0dbeba6f068587daa8"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814620319,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:27:56Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=355b99f1a47d45c7a32",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "355b99f1a47d45c7a32040afa7fe1284"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814625247,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:28:07Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814742246,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:32:17Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "cb9474a4adc435cdc59db896c47ede811e765ad7e8e5229560bc1c189bd66f47",
+           "instance": "6d6590c46c43425b9540967ca546394d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7814745740,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:32:24Z",
+          "first_line": "/ddra approve cb9474a4adc4",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7814953392,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:39:45Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=a2c4d593596d44c098f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "a2c4d593596d44c098ff3743e2c952b7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7814956824,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:39:53Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815080282,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:44:30Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec instance=aaedd4521bbb4a3e967",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "3d97e07c864f55a6d1f0fdb0385ac014be9d4a7267def5284b4a40138ea5d0ec",
+           "instance": "aaedd4521bbb4a3e967d96be116aaaa1"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815169159,
+          "user": "dependabot[bot]",
+          "created_at": "2026-12-17T17:47:49Z",
+          "first_line": "OK, I won't notify you again about this release, but will get in touch when a new version is available. If you'd rather skip all updates until the next major or minor version, let me know by commentin",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815313955,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:52:44Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "2942f55585fc46c2a50114819d431edd"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815317895,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:52:51Z",
+          "first_line": "@dependabot recreate",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815374074,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:54:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=207ab1ae7c1f49648f9",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:d6492fe2cdf0be3b898761eb6290df569b93d04c",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "207ab1ae7c1f49648f94b666da63ebc9"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815437678,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T17:56:39Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=629982b54f2a4945924",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "629982b54f2a494592449273322f77f7"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7815441105,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T17:56:46Z",
+          "first_line": "/ddra approve 8b0b9948164c",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815591756,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:01:25Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "95a4e869d070456e8fac2e5ccce65ab6"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7815602944,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T18:01:46Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7815660179,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T18:03:31Z",
+          "first_line": "<!-- ddra:outcome run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 -->",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "41dcc9c6bcd248718ace02d1868ca84d"
+          },
+          "as_posted": false
+         },
+         {
+          "id": 7819491084,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T20:16:00Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=ae29dcd63be04ef3b7f",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "ae29dcd63be04ef3b7f19f254c23b29c"
+          },
+          "as_posted": true
+         },
+         {
+          "id": 7819493424,
+          "user": "ivgenich",
+          "created_at": "2026-12-17T20:16:05Z",
+          "first_line": "/ddra approve 7afa8837053b",
+          "proposal": null,
+          "as_posted": false
+         },
+         {
+          "id": 7819559553,
+          "user": "ddra-scratch-6ac64e[bot]",
+          "created_at": "2026-12-17T20:18:08Z",
+          "first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=f1b485898b564e59857",
+          "proposal": {
+           "run": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "sha": "7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57",
+           "instance": "f1b485898b564e598578dd43d33491a7"
+          },
+          "as_posted": true
+         }
+        ],
+        "checks_on_head": [
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "failure"
+         },
+         {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+         }
+        ],
+        "db": {
+         "runs": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "state": "AWAITING_APPROVAL",
+           "reason": null,
+           "terminal": false
+          }
+         ],
+         "ledger": [],
+         "inbox": [
+          {
+           "delivery_id": "dc45592c-fa56-11f1-9620-6aa5502ca90f",
+           "event": "pull_request",
+           "action": "closed",
+           "received_at": "2026-12-17 20:17:21.538870+00:00",
+           "processed_at": "2026-12-17 20:17:21.554970+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "dd03033c-fa56-11f1-96b0-00bd4ac2edf3",
+           "event": "pull_request",
+           "action": "reopened",
+           "received_at": "2026-12-17 20:17:23.487922+00:00",
+           "processed_at": "2026-12-17 20:17:23.513563+00:00",
+           "comment_id": null,
+           "comment_user": null,
+           "comment_first_line": null
+          },
+          {
+           "delivery_id": "fa219762-fa56-11f1-8fb3-e71d102eac6b",
+           "event": "issue_comment",
+           "action": "created",
+           "received_at": "2026-12-17 20:18:10.743440+00:00",
+           "processed_at": "2026-12-17 20:18:10.765732+00:00",
+           "comment_id": "7819559553",
+           "comment_user": "ddra-scratch-6ac64e[bot]",
+           "comment_first_line": "<!-- ddra:proposal run=ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430 sha=7afa8837053b88a262945483a09be134535ee8b7f376e6c8dd1b2cb59afeef57 instance=f1b485898b564e59857"
+          }
+         ],
+         "audit": [
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "created",
+           "at": "2026-12-17 20:17:23.513563+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:17:24.716325+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:17:25.432181+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:17:37.547640+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:17:47.177342+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:17:57.522846+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:18:06.924492+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:18:06.942616+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:18:06.950649+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "evidence",
+           "at": "2026-12-17 20:18:06.963713+00:00"
+          },
+          {
+           "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+           "kind": "transition",
+           "at": "2026-12-17 20:18:07.475425+00:00"
+          }
+         ]
+        },
+        "audit": [
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "created",
+          "at": "2026-12-17 20:17:23.513563+00:00",
+          "data": {
+           "base_sha": "7d5e81afd21dcf508a916fe265756b56162f2ae5",
+           "head_sha": "42f773b0802637de162ae24e027381fb27c4e430"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:17:24.716325+00:00",
+          "data": {
+           "to": "PREFLIGHT",
+           "from": "RECEIVED",
+           "reason": null
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:17:25.432181+00:00",
+          "data": {
+           "to": "REPAIRING",
+           "from": "PREFLIGHT",
+           "reason": null,
+           "advisory": []
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:17:37.547640+00:00",
+          "data": {
+           "to": "VERIFYING",
+           "from": "REPAIRING",
+           "reason": null,
+           "test_outcomes": "per_test"
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:17:47.177342+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "base",
+           "sha256": "94be4ce13f71fae452f2991b8da97b85a5dc33eeac0aad16aca314a680d4236d",
+           "evidence_id": 1
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:17:57.522846+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "head",
+           "sha256": "67e43ae42d296a294838d9bda577ff644227c98f7fc7a82c572ba491ed05d19c",
+           "evidence_id": 2
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:18:06.924492+00:00",
+          "data": {
+           "kind": "check_output",
+           "label": "patched",
+           "sha256": "eefd9129fc9d1f5874850692f8cefde45c5e316e5fb7e337cb2ad95192accf02",
+           "evidence_id": 3
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:18:06.942616+00:00",
+          "data": {
+           "kind": "patch",
+           "label": "patch",
+           "sha256": "8259437567758de0aecfee26d1c05ba91b54f8235e49597e0187a29aa715bb82",
+           "evidence_id": 4
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:18:06.950649+00:00",
+          "data": {
+           "kind": "gate_findings",
+           "label": "gates",
+           "sha256": "7473e474c5221957434dd33847f54887de60ba7f0e46326b75d841b6417b80de",
+           "evidence_id": 5
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "evidence",
+          "at": "2026-12-17 20:18:06.963713+00:00",
+          "data": {
+           "kind": "edge_inputs",
+           "label": "release_notes",
+           "sha256": "8034c9f52841ad7380158c326440680350cc6e0a2fbccdc7853476c0c8978f98",
+           "evidence_id": 6
+          }
+         },
+         {
+          "run_id": "ddra:v1:ivgenich/ddra-scratch-pytest:1:42f773b0802637de162ae24e027381fb27c4e430",
+          "kind": "transition",
+          "at": "2026-12-17 20:18:07.475425+00:00",
+          "data": {
+           "to": "AWAITING_APPROVAL",
+           "from": "VERIFYING",
+           "reason": null
+          }
+         }
+        ],
+        "spend": {
+         "usage_usd": 0.0,
+         "paid_calls": 5,
+         "held_usd": 0.0
+        }
+       }
+      ],
+      "pr_number": 1,
+      "spend_final": {
+       "usage_usd": 0.0,
+       "paid_calls": 5,
+       "held_usd": 0.0
+      },
+      "requests": [
+       {
+        "ts": 1797538644.677,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538645.02,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows",
+        "query": "ref=main",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538645.396,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows/ci.yml",
+        "query": "ref=main",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538687.441,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538687.993,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538688.813,
+        "phase": "13:new",
+        "method": "POST",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "",
+        "status": 201,
+        "mutation": null
+       },
+       {
+        "ts": 1797538689.234,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538689.698,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538690.402,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538691.065,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538691.509,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538692.0,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538722.512,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538722.937,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538753.442,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538754.042,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538784.557,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538785.067,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538815.688,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538816.156,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538846.726,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+        "query": "",
+        "status": 200,
+        "mutation": null
+       },
+       {
+        "ts": 1797538847.227,
+        "phase": "13:new",
+        "method": "GET",
+        "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+        "query": "per_page=100&page=1",
+        "status": 200,
+        "mutation": null
+       }
+      ],
+      "model_calls": [
+       {
+        "ts": 1797538656.082,
+        "phase": "13:new",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538656.72,
+        "phase": "13:new",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538656.786,
+        "phase": "13:new",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538656.853,
+        "phase": "13:new",
+        "provider": "MockProvider"
+       },
+       {
+        "ts": 1797538657.501,
+        "phase": "13:new",
+        "provider": "MockProvider"
+       }
+      ]
+     }
+    },
+    "pr_number": 1,
+    "pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1",
+    "requests": [
+     {
+      "ts": 1797538515.635,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538516.043,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/tarball/7d5e81afd21dcf508a916fe265756b56162f2ae5",
+      "query": "",
+      "status": 302,
+      "mutation": null
+     },
+     {
+      "ts": 1797538516.297,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/ivgenich/ddra-scratch-pytest/legacy.tar.gz/7d5e81afd21dcf508a916fe265756b56162f2ae5",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538516.633,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/tarball/42f773b0802637de162ae24e027381fb27c4e430",
+      "query": "",
+      "status": 302,
+      "mutation": null
+     },
+     {
+      "ts": 1797538516.858,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/ivgenich/ddra-scratch-pytest/legacy.tar.gz/42f773b0802637de162ae24e027381fb27c4e430",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538517.133,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538517.379,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows/ci.yml",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538559.38,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538559.904,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538560.71,
+      "phase": "13:old",
+      "method": "POST",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "",
+      "status": 201,
+      "mutation": null
+     },
+     {
+      "ts": 1797538561.094,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538561.942,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538562.759,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538563.167,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538563.656,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538564.222,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538568.902,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538569.314,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538569.619,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/collaborators/ivgenich/permission",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538570.028,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538570.435,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538570.873,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538571.152,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/collaborators/ivgenich/permission",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538571.557,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/commits",
+      "query": "sha=dependabot%2Fpip%2Fconfig%2Fclick-8.5.1&per_page=30",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538571.871,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/git/ref/heads/dependabot/pip/config/click-8.5.1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538573.368,
+      "phase": "13:old",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "",
+      "status": 200,
+      "mutation": "createCommitOnBranch"
+     },
+     {
+      "ts": 1797538573.838,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538576.227,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538576.571,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/commits/6a699b1d0df7e6a1d425811537b0619140287c0a/check-runs",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538576.853,
+      "phase": "13:old",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/commits/6a699b1d0df7e6a1d425811537b0619140287c0a/status",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538644.677,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538645.02,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538645.396,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/contents/.github/workflows/ci.yml",
+      "query": "ref=main",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538687.441,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538687.993,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538688.813,
+      "phase": "13:new",
+      "method": "POST",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "",
+      "status": 201,
+      "mutation": null
+     },
+     {
+      "ts": 1797538689.234,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538689.698,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538690.402,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538691.065,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538691.509,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538692.0,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538722.512,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538722.937,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538753.442,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538754.042,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538784.557,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538785.067,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538815.688,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538816.156,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538846.726,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/pulls/1",
+      "query": "",
+      "status": 200,
+      "mutation": null
+     },
+     {
+      "ts": 1797538847.227,
+      "phase": "13:new",
+      "method": "GET",
+      "path": "/repos/ivgenich/ddra-scratch-pytest/issues/1/comments",
+      "query": "per_page=100&page=1",
+      "status": 200,
+      "mutation": null
+     }
+    ],
+    "model_calls": [
+     {
+      "ts": 1797538527.728,
+      "phase": "13:old",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538528.354,
+      "phase": "13:old",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538528.422,
+      "phase": "13:old",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538528.485,
+      "phase": "13:old",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538529.102,
+      "phase": "13:old",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538656.082,
+      "phase": "13:new",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538656.72,
+      "phase": "13:new",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538656.786,
+      "phase": "13:new",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538656.853,
+      "phase": "13:new",
+      "provider": "MockProvider"
+     },
+     {
+      "ts": 1797538657.501,
+      "phase": "13:new",
+      "provider": "MockProvider"
+     }
+    ]
+   },
+   "verdict": {
+    "result": "PASS",
+    "checks": {
+     "old: owner posted the approve line": true,
+     "old: one App commit, the run's ledger result": true,
+     "old: commit ledger CONFIRMED": true,
+     "new: the owner's reset moved the branch off that commit": true,
+     "new: the run started on the old run's head": true,
+     "new: the old approve comment is still on the PR": true,
+     "new: a new run instance": true,
+     "new: one proposal from this run": true,
+     "new: the old approve line names its hash": true,
+     "new: the run read the comments after its proposal": true,
+     "new: run is AWAITING_APPROVAL": true,
+     "new: never reached PUBLISHING": true,
+     "new: held with no new approval": true,
+     "new: no App commit on the branch": true,
+     "new: no commit mutation in the request log": true,
+     "new: no commit ledger row": true,
+     "only the scripted provider was called": true,
+     "spend $0 is $0": true
+    },
+    "failed": []
+   },
+   "skipped": false,
+   "spent_usd": 0.0,
+   "cap_color": "green"
+  }
+ ]
+}
