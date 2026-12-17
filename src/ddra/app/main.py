@@ -28,7 +28,8 @@ from ddra.github.app_clients import repo_clients
 from ddra.sandbox import check_limits, docker_host, runtime_check
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
-from ddra.storage.db import Conn, apply_schema, connect
+from ddra.storage.db import Conn, connect
+from ddra.storage.migrate import migrate
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
 from ddra.workflows.runtime import Runtime
 
@@ -105,7 +106,7 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
         with connect(cfg.database_url) as conn:
-            apply_schema(conn)
+            migrate(conn)  # numbered migrations under an advisory lock (storage/migrate.py)
             try:
                 sweeper(conn)  # dead runs' Docker leftovers; never a run still in flight
             except Exception as exc:  # Docker Desktop not running on a Mac: start anyway, Docker starts on demand

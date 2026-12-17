@@ -20,7 +20,8 @@ from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
 from ddra.sandbox import check_limits
 from ddra.storage import runs
-from ddra.storage.db import apply_schema, connect
+from ddra.storage.db import connect
+from ddra.storage.migrate import migrate
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.pr_workflow import pr_run
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     if (why := refusal(args.repo, pull)) is not None:  # the same rule ddra-serve applies to webhooks and polls
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     with connect(args.database_url) as conn:
-        apply_schema(conn)
+        migrate(conn)
         # Resume the PR's active run: after our own push the PR head is our commit, not the run's initial head.
         run = runs.active_for(conn, args.repo, args.pr) or runs.create(
             conn, repo=args.repo, pr_number=args.pr, head_sha=pull["head"]["sha"], base_sha=pull["base"]["sha"]

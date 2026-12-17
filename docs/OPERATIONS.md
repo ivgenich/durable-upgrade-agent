@@ -239,6 +239,9 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
 5. `uv run ddra-mac status`. The heartbeat should be under a minute old and show the new version.
 
+Schema migrations run by themselves at the restart (below). A backup before an upgrade lets you go back: an
+older release refuses a database a newer one migrated.
+
 If the templates changed, run `uv run ddra-mac install` again instead of step 4.
 
 ## Backups
@@ -254,10 +257,92 @@ If the templates changed, run `uv run ddra-mac install` again instead of step 4.
 
 Restore drill, 2026-12-14 (`results/ops/restore-drill-2026-12-14.json`): a copy of a database from the live
 runs (5 runs, 1,651 workflow steps) was backed up with `ddra-mac drill`, restored into a new database
-`ddra_restore_drill`, and every table counted. 22 tables, 1,748 rows, all equal. The schema then applied
-cleanly to the restored database, and `ddra-mac report` read it. The tools ran inside the compose Postgres 19
+`ddra_restore_drill`, and every table counted. 22 tables, 1,748 rows, all equal. The schema (then applied at
+every start, before numbered migrations) applied cleanly to the restored database, and `ddra-mac report` read it. The tools ran inside the compose Postgres 19
 container, because this Mac has no Homebrew Postgres yet. Not yet done: a drill with Homebrew's `pg_dump` 17,
 and a service run on a restored database.
+
+## Schema migrations
+
+Our tables are built by numbered SQL files in `src/ddra/storage/migrations/` (`0001_baseline.sql`, ...). The table
+`schema_migrations` records each applied one: version, name, the sha256 of the file, and when.
+
+How they apply. `ddra-serve`, `ddra-live` and `ddra-admin migrate` call `storage/migrate.py` at start-up:
+
+1. Take a Postgres advisory lock. A second starter waits for it, then finds nothing left to do.
+2. A database built before migrations (our tables, no `schema_migrations` rows) is adopted, see below.
+3. Check every recorded migration against its file, and look for versions this code does not know.
+4. Run each pending file in its own transaction, together with its `schema_migrations` row. A failing file
+   leaves nothing of itself; the ones before it stay applied.
+
+`uv run ddra-admin migrate` does the same by hand and lists the applied versions.
+
+Adoption of a database from before migrations. The baseline, `0001_baseline.sql`, holds the old `schema.sql`
+statements unchanged. Adoption builds the baseline in a scratch schema inside a transaction that is rolled back, and
+compares its columns, indexes and constraints with our tables:
+
+- the same: the baseline is recorded as applied and none of its statements run;
+- different, because an older release lacked a later column or index: the baseline runs, as that release's own
+  start-up ran it every time (the statements are idempotent), and the layouts must then match;
+- still different, because a table was changed by hand: start-up stops with "cannot be adopted" and the list of
+  differences. Nothing is recorded. Fix the table or restore a backup.
+
+The scratch schema needs the CREATE privilege on the database. It is used only on a fresh database or an adoption.
+
+How to add a migration:
+
+1. Add `src/ddra/storage/migrations/NNNN_short_name.sql`, the next number, no gap.
+2. Write plain SQL. It runs in one transaction, so no `CREATE INDEX CONCURRENTLY`.
+3. Never edit a file once it is merged. Fix a mistake with a new file.
+4. Add an integration test that migrates a database holding rows, like `tests/integration/test_migrate_upgrade.py`.
+
+What the errors mean:
+
+| Message | Meaning | What to do |
+|---|---|---|
+| `migration NNNN_name was applied with sha256 ..., but its file now has ...` | A migration file changed after it ran here. | Restore the file from git. Put the change in a new migration. |
+| `the database has schema version NNNN, newer than this code knows` | A newer release migrated this database. | Run that release or a newer one, or restore a backup taken before the upgrade. |
+| `the database's tables differ from the baseline schema, so it cannot be adopted` | A table of ours was changed by hand. | Undo the change the list shows, or restore a backup. |
+
+DBOS's own tables live in the `dbos` schema. DBOS creates and migrates them itself when it launches. Our migrations
+never touch them.
+
+## Pruning
+
+`ddra-admin prune` deletes old rows of runs that ended. Without `--apply` it only prints counts.
+
+```
+uv run ddra-admin prune                # dry run, retention 90 days
+uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
+uv run ddra-admin prune --apply        # delete
+```
+
+Retention: 90 days by default. A run counts as ended when its `repair_runs` row is terminal and last changed before
+the retention. Shorter than 7 days is refused: the successor reaper reads the audit rows of runs that ended in the
+last 24 hours.
+
+What goes, with `--apply`:
+
+- the DBOS workflows of those runs and their child workflows (the repair rounds), through DBOS's own client
+  (`DBOSClient.delete_workflows`), which removes their status, inputs, outputs and step outputs. Only when the
+  run's workflow and every child are in a terminal DBOS status (`SUCCESS`, `ERROR`, `CANCELLED`,
+  `MAX_RECOVERY_ATTEMPTS_EXCEEDED`). A run with any workflow still active is held back whole, and the output says
+  how many;
+- `audit_events` and `evidence` rows of those runs;
+- `audit_events` rows with no run (`inbox_dead`, `reopen_refused`) older than the retention;
+- processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
+  days, so this count is usually 0.
+
+What is kept, always:
+
+- every `repair_runs` row: the run id is built from the PR's head, so the row stops a second run for the same head;
+- `action_ledger`: the crash-safety ledger of GitHub writes. The router uses it to recognise our own commits;
+- `usage_records`, `call_intents` and `spend_reservations`: spend;
+- every row of a run that is not terminal, and every row newer than the retention.
+
+DBOS rows of workflows that are not one of our runs are not touched. The DBOS workflows are deleted before our rows,
+which go in one transaction. If a prune stops in between, the next prune finishes it. Take a backup before
+you run `--apply`.
 
 ## Monitoring
 
