@@ -28,7 +28,7 @@ from ddra.app.runtime_factory import app_key, build_runtime
 from ddra.core import hard_exit, keychain
 from ddra.core.config import Settings, require_service
 from ddra.github.app_clients import repo_clients
-from ddra.sandbox import check_limits, docker_host, runtime_check
+from ddra.sandbox import check_limits, docker_endpoint, docker_host, runtime_check
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
 from ddra.storage.db import Conn, connect
@@ -89,6 +89,7 @@ def create_app(
     cfg = keychain.apply(settings or Settings())  # DDRA_SECRETS=keychain: the secrets from the macOS Keychain
     check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
     docker_host.configure(start_s=cfg.docker_start_s, runtime=cfg.sandbox_runtime)
+    log.info("sandbox engine: %s", docker_endpoint.check().describe())  # tcp:// without mutual TLS: refused here
     runtime_check.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # unset: no check, no Docker call
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing

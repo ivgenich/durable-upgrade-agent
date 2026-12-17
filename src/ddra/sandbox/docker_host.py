@@ -5,7 +5,8 @@ On a Mac, Docker Desktop does not have to run all the time. Before a sandbox cal
 for `docker info` to pass. If Docker never comes up, it raises DockerUnavailableError, a SandboxInfraError: the
 workflow waits that out with durable sleeps (workflows/durable_retry.sandbox) and ends the run `FAILED
 docker_unavailable` only if Docker stays down for about half an hour. Elsewhere (Linux, CI) nothing is started: the
-error is raised at once.
+error is raised at once. The same holds for a remote engine (DOCKER_HOST is `tcp://` or `ssh://`,
+sandbox/docker_endpoint.py): Docker Desktop on this Mac would not bring that engine back.
 
 A successful check is remembered for OK_TTL_S, so a run's many checks do not each pay for `docker info`. If Docker
 stops inside that window, the next `docker` command fails (`docker run` exits 125). `sandbox_call` catches that
@@ -25,6 +26,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal
 
+from ddra.sandbox import docker_endpoint
 from ddra.sandbox.docker_runner import SandboxInfraError
 
 DEFAULT_START_S = 120.0
@@ -71,6 +73,14 @@ def runtime() -> Runtime:
     return _config.runtime
 
 
+def runtime_flags() -> list[str]:
+    """`docker run` flags for the configured runtime: none for runc, `--runtime=runsc` for gVisor. The helper
+    containers (sandbox/volumes.py, install_record.py, the site-packages export) use them too, so under gVisor
+    nothing that touches files repo install code wrote runs under runc. The egress proxy is the one exception
+    (sandbox/egress_proxy.py)."""
+    return [] if _config.runtime == "runc" else [f"--runtime={_config.runtime}"]
+
+
 def ensure_docker(
     *,
     run: Command = run_command,
@@ -78,6 +88,7 @@ def ensure_docker(
     clock: Callable[[], float] = time.monotonic,
     platform: str = sys.platform,
     start_s: float | None = None,
+    remote: bool | None = None,
 ) -> None:
     """Return once `docker info` passes; start Docker Desktop on macOS if it does not. Raises DockerUnavailableError."""
     global _ok_at
@@ -88,6 +99,9 @@ def ensure_docker(
             _ok_at = clock()
             return
         _ok_at = None
+        is_remote = docker_endpoint.remote() if remote is None else remote
+        if is_remote:  # Docker Desktop on this machine would not bring a remote engine back
+            raise DockerUnavailableError("docker info failed: the remote Docker engine (DOCKER_HOST) did not answer")
         if platform != "darwin":
             raise DockerUnavailableError("docker info failed: the Docker daemon is not running")
         wait_s = _config.start_s if start_s is None else start_s

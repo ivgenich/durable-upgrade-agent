@@ -30,6 +30,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from ddra.sandbox import docker_host
 from ddra.sandbox.bounded_capture import capture
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, labels, remove_quietly, resource_name
@@ -64,7 +65,8 @@ READ_MANIFESTS_TIMEOUT_S = 600
 
 def helper_argv(volume: str, run_id: str | None, name: str | None = None) -> list[str]:
     """`docker run` of the helper image on the deps volume, read-only, with no daemon-side copy of the output."""
-    args = ["docker", "run", "--rm", "--log-driver", "none", *(["--name", name] if name else [])]
+    args = ["docker", "run", "--rm", *docker_host.runtime_flags(), "--log-driver", "none"]
+    args += ["--name", name] if name else []
     args += ["--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
     return [
         *args,

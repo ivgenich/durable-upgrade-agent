@@ -14,6 +14,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import IO
 
+from ddra.sandbox import docker_host
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, VOLUME_MOUNT, docker, labels
 
@@ -28,6 +29,11 @@ _ROOT_CAPS = ["--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERR
 
 class VolumeError(RuntimeError):
     pass
+
+
+def _helper_flags() -> list[str]:
+    """The helper's hardening plus the sandbox runtime (gVisor when configured, docker_host.runtime_flags)."""
+    return [*_HELPER_FLAGS, *docker_host.runtime_flags()]
 
 
 def _check(args: list[str], *, stdin: bytes | None = None, timeout_s: float = 300) -> str:
@@ -51,7 +57,7 @@ def recreate(volume: str, *, run_id: str | None = None) -> None:
 def recreate_owned(volume: str, *, run_id: str | None = None) -> None:
     """Recreate `volume` empty, its root owned by uid 10001 (a container's own output folder)."""
     recreate(volume, run_id=run_id)
-    args = ["run", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
+    args = ["run", *_helper_flags(), *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
     _check([*args, "sh", "-c", f"chown {SANDBOX_USER} {VOLUME_MOUNT}"])
 
 
@@ -93,7 +99,7 @@ def fill(
     """Recreate `volume` and unpack the tree into /sandbox/repo, owned by uid 10001."""
     recreate(volume, run_id=run_id)
     script = f"mkdir -p {REPO_DIR} && tar -xf - -C {VOLUME_MOUNT} && chown -R {SANDBOX_USER} {VOLUME_MOUNT}"
-    args = ["run", "-i", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
+    args = ["run", "-i", *_helper_flags(), *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:{VOLUME_MOUNT}", HELPER_IMAGE]
     stdin = tree_tar(tree, with_edits=with_edits, skip_names=skip_names)
     _check([*args, "sh", "-c", script], stdin=stdin)
 
@@ -110,7 +116,7 @@ def fill_files(volume: str, files: Mapping[str, bytes], *, run_id: str | None = 
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.uid, info.gid = len(content), 0o644, 0, 0
             tar.addfile(info, io.BytesIO(content))
-    args = ["run", "-i", *_HELPER_FLAGS, *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:/files", HELPER_IMAGE]
+    args = ["run", "-i", *_helper_flags(), *labels(run_id), *_ROOT_CAPS, "-v", f"{volume}:/files", HELPER_IMAGE]
     _check([*args, "sh", "-c", "tar -xf - -C /files && chmod 755 /files"], stdin=buf.getvalue())
 
 
@@ -143,7 +149,7 @@ def export_node_modules(
     capped in total bytes and entries."""
     dest.mkdir(parents=True, exist_ok=True)
     script = "cd /deps/repo && if [ -d node_modules ]; then tar -cf - node_modules; fi"
-    args = ["docker", "run", *_HELPER_FLAGS, *labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER]
+    args = ["docker", "run", *_helper_flags(), *labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER]
     args += ["-v", f"{deps_volume}:/deps:ro", HELPER_IMAGE, "sh", "-c", script]
     cap_bytes = MAX_EXPORT_BYTES if max_bytes is None else max_bytes
     cap_entries = MAX_EXPORT_ENTRIES if max_entries is None else max_entries

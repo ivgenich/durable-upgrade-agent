@@ -71,20 +71,34 @@ def write(root: Path, files: dict[str, str | bytes]) -> None:
         (root / rel).write_bytes(content if isinstance(content, bytes) else content.encode())
 
 
+def src_tar(src: Path) -> bytes:
+    """`src` as a tar, sent on stdin and unpacked into the container's own /src: no bind mount, so the tests run
+    the same on a local and a remote Docker engine (docs/REMOTE-SANDBOX.md)."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        tar.add(src, arcname=".")
+    return buf.getvalue()
+
+
+UNPACK_SRC = "tar -xf - -C /src && "
+SRC_FLAGS = ["-i", "--tmpfs", "/src:exec,uid=10001"]
+
+
 def raw_install(src: Path, image: str, after: str = "", env: tuple[tuple[str, str], ...] = ()) -> tuple[int, str]:
     """The service's yarn command on `src/repo`, hardened like the sandbox, with the test server running."""
     write(src, {"server.js": SERVER})
     script = (
-        "cp -a /src/repo /sandbox/repo && cd /sandbox/repo && (node /src/server.js &) &&"
+        UNPACK_SRC + "cp -a /src/repo /sandbox/repo && cd /sandbox/repo && (node /src/server.js &) &&"
         " for i in $(seq 50); do [ -f /tmp/up ] && break; sleep 0.1; done;"
         f" ( ({installers.YARN.command}) && {install_record.LINK_CHECK} ); rc=$?; echo ddra-rc=$rc; {after}"
     )
     flags = ["--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     flags += ["--user", "10001:10001", "--tmpfs", "/sandbox:exec,uid=10001", "--tmpfs", "/tmp:exec,uid=10001"]  # noqa: S108 (the container's own tmpfs)
-    flags += ["--name", f"ddra-test-yarnbypass-{uuid.uuid4().hex[:8]}", "-v", f"{src}:/src:ro", "-e", "HOME=/sandbox"]
+    flags += ["--name", f"ddra-test-yarnbypass-{uuid.uuid4().hex[:8]}", *SRC_FLAGS, "-e", "HOME=/sandbox"]
     for key, value in (*installers.YARN.env, *env):
         flags += ["-e", f"{key}={value}"]
-    proc = subprocess.run(["docker", "run", *flags, image, "sh", "-c", script], capture_output=True, timeout=300)
+    argv = ["docker", "run", *flags, image, "sh", "-c", script]
+    proc = subprocess.run(argv, input=src_tar(src), capture_output=True, timeout=300)
     out = proc.stdout.decode(errors="replace") + proc.stderr.decode(errors="replace")
     rc = int(out.split("ddra-rc=")[1].split()[0]) if "ddra-rc=" in out else -1
     return rc, out
@@ -243,16 +257,17 @@ def test_npm_ci_refuses_a_workspace_range_outside_package_lock(tmp_path: Path, i
         "repo/packages/a/package.json": json.dumps({"name": "a", "version": "1.0.0", "dependencies": {"bar": "^1"}}),
     })  # fmt: skip
     script = (
-        "cp -a /src/repo /sandbox/repo && cd /sandbox/repo && (node /src/server.js &) &&"
+        UNPACK_SRC + "cp -a /src/repo /sandbox/repo && cd /sandbox/repo && (node /src/server.js &) &&"
         " for i in $(seq 50); do [ -f /tmp/up ] && break; sleep 0.1; done;"
         f" {installers.NPM.command} --cache /sandbox/.npm; echo ddra-rc=$?"
     )
     flags = ["--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", "10001:10001"]
     flags += ["--tmpfs", "/sandbox:exec,uid=10001", "--tmpfs", "/tmp:uid=10001", "-e", "HOME=/sandbox"]  # noqa: S108
-    flags += ["-v", f"{tmp_path / 'src'}:/src:ro", "-e", "npm_config_registry=http://127.0.0.1:8080/"]
+    flags += [*SRC_FLAGS, "-e", "npm_config_registry=http://127.0.0.1:8080/"]
     for key, value in installers.NPM.env:
         flags += ["-e", f"{key}={value}"]
-    proc = subprocess.run(["docker", "run", *flags, image, "sh", "-c", script], capture_output=True, timeout=300)
+    argv = ["docker", "run", *flags, image, "sh", "-c", script]
+    proc = subprocess.run(argv, input=src_tar(tmp_path / "src"), capture_output=True, timeout=300)
     out = proc.stdout.decode(errors="replace") + proc.stderr.decode(errors="replace")
     assert "ddra-rc=1" in out, out[-1500:]
     assert "Missing: bar@1.0.0 from lock file" in out
