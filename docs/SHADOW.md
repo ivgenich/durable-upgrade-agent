@@ -85,7 +85,8 @@ The grade reads GitHub in one step (the PRs' fates, into a cache) and runs the s
 that cache, so no GitHub token is in the environment while repository tests run.
 
 Each grade is one line in the ledger, written once, plus an evidence file under `results/shadow/grades/`. The
-report counts every registered case: correct, incorrect, not gradeable (by reason), pending, and not repaired.
+report counts every registered case: correct, incorrect, not gradeable (by reason), pending, could not install
+(the sandbox install failed; no grade yet), and not repaired.
 "Correct among gradeable" is correct over correct plus incorrect, with a 95% Wilson interval; false accepts are
 incorrect patches that every gate passed, over gradeable patches every gate passed (the EVALUATION metric). Shadow
 numbers are reported on their own and never pooled with the other suites.
@@ -105,12 +106,41 @@ The owner sets, in the GitHub repository settings (Settings, Secrets and variabl
 | Variable (optional) | `DDRA_SHADOW_CASE_USD` | Per-case cap in dollars, default `0.5` |
 
 The night cap is a cap per UTC day: the repair counts what the ledger already shows for that day, so a re-run on the
-same day cannot spend it again. A case starts only if that spend plus the case's full cap stays under the cap. A
-case whose run fails is counted at its full cap. Repair lines are published even when the job fails or is
+same day cannot spend it again. A case starts only if that spend plus the case's full cap stays under the cap.
+Repair lines are published even when the job fails or is
 cancelled, so a repaired case is never paid for twice; a case cut off in the middle of its run is not recorded and
 can be tried again, so at most one case cap per cancelled run is spent without a record. The paid repair runs on
 the nightly schedule only; a manual run repairs only with its `paid` input set, under the same day cap. To switch
 off, delete the variable or set it to anything but `1`.
+
+**What a case books against the night.** Each model call goes through a meter (`src/ddra/shadow/spend.py`). The
+meter marks a call as started before it is sent and adds its price when the answer comes back, with the same price
+table the agent's budget uses. A case that ends normally books its run's cost (or the meter's, if the meter saw
+more). A case whose run fails books:
+
+| What the meter saw | Booked |
+| --- | --- |
+| No call started | $0 |
+| Every started call came back | The sum of those calls' prices |
+| A call started and never came back (or could not be priced) | The case cap |
+
+The case cap stays only for the call whose usage is unknown. The agent's budget lets a call start only if its worst
+case fits under the case cap, so the cap bounds what the case can have cost. So no case books less than its priced
+calls, none books more than its cap, and the start rule above still keeps the night under the night cap.
+
+**Cases that cannot install.** The sandbox install (through the registry-only proxy, with the lockfile pin check)
+runs before any test run and before the agent (`src/ddra/bench/run.py`). If it fails, the
+case ends `NOT_REPAIRABLE: install failed: <npm output>`, booked at $0, and the report counts it on its own line
+("Could not install"), apart from repaired cases. The install rules are not relaxed for this: the pin check and the
+proxy are security checks. Discovery does not screen for this: it reads GitHub only, and only an install against
+the registry shows these failures.
+
+Why this changed: the paid run on GitHub Actions (run 49987789927, night cap $3.00, case cap $0.50) repaired
+11 of 16 cases and then stopped at the night cap with 5 left. 5 of the 11 had failed at the install (an npm peer
+conflict, a package the lockfile does not pin, an npm argument error, an npm internal error, an HTTP 403 from a
+package host) and were each booked at the $0.50 case cap. The ledger booked $2.7170; the model calls cost $0.2170.
+Those rows stay in the ledger as written (`ERROR: RuntimeError: ...: install failed: ...` at $0.50; the ledger is
+append-only). The report reads them as "could not install", and its cost line is what the ledger booked.
 
 **Cost.** In paid run 4 (claude-sonnet-5-5, 30 real cases) the median case cost $0.0323 and the 30 cost $1.32 in
 all. At that rate, 10 cases a night is about $0.45. The caps bound it: at most $3 a night with the defaults, about
@@ -126,5 +156,6 @@ $90 for 30 nights if every night hits the cap. Discovery, grading and the report
 - Hidden tests are the tests the human changed. They can test more than the bump needs, and a patch that passes
   them is not proven correct.
 - Only repaired cases are graded. With the paid repair off, cases are registered and counted as not repaired.
-- The paid repair and the grade have not run on a live shadow case yet, and the nightly workflow has not run on
-  GitHub yet. One discovery pass has run (read-only, 16 Dec 2026): 1,647 PRs seen, 60 screened, 17 registered.
+- The paid repair has run once on GitHub Actions (run 49987789927): 11 of 16 cases repaired, 5 of them stopped at
+  the install. No case has a grade yet. The spend meter and the install screen above have not run in a paid run
+  yet. One discovery pass has run (read-only, 16 Dec 2026): 1,647 PRs seen, 60 screened, 17 registered.

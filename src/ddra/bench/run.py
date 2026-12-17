@@ -46,6 +46,10 @@ GATES = (
 Agent = Callable[[Case, CanonicalTree, Callable[[], CheckResult], str], AgentReport]
 
 
+class InstallFailedError(RuntimeError):
+    """The sandbox install failed. It runs before any test run and before the agent, so no model was called."""
+
+
 def _with_hidden(case: Case, tree: CanonicalTree, scratch: Path) -> CanonicalTree:
     graded = graded_tree(case, tree.patch().files, scratch)
     graded.deps_snapshot = tree.deps_snapshot
@@ -112,7 +116,7 @@ def run_case(
         builds = _allowed_sdists(case, work / run_id)
         installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=work / run_id, sdists=builds)
         if not installed.passed:
-            raise RuntimeError(f"{case.case_id}: install failed: {installed.output_tail[-500:]}")
+            raise InstallFailedError(f"{case.case_id}: install failed: {installed.output_tail[-500:]}")
         before = run_check()
         report = (
             AgentReport("not_run", reasons=["nothing_to_fix"])

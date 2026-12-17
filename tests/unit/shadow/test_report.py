@@ -46,7 +46,14 @@ def _ledger() -> list[dict[str, Any]]:
 def test_summary_counts_every_case_once() -> None:
     s = report.summarize(_ledger())
     assert (s["discovered"], s["repaired"], s["repaired_with_patch"], s["accepted"]) == (7, 6, 5, 4)
-    assert s["labels"] == {"correct": 2, "incorrect": 1, "not_gradeable": 2, "pending": 1, "not_repaired": 1}
+    assert s["labels"] == {
+        "correct": 2,
+        "incorrect": 1,
+        "not_gradeable": 2,
+        "pending": 1,
+        "could_not_install": 0,
+        "not_repaired": 1,
+    }
     assert sum(s["labels"].values()) == s["discovered"]
     assert s["not_gradeable_reasons"] == {"superseded by bot PR #N": 1, "the repair stored no patch": 1}
     assert s["cost_usd"] == 1.0
@@ -76,3 +83,23 @@ def test_writes_json_and_markdown_and_checks_them(tmp_path: Path, capsys: pytest
     assert (tmp_path / "results/shadow/summary.json").is_file()
     assert report.main(["--root", str(tmp_path), "--check"]) == 0
     capsys.readouterr()
+
+
+def test_install_failures_count_apart_and_old_rows_read_as_written() -> None:
+    cases = [case_record(pr=n) for n in range(1, 4)]
+    ids = [c["case_id"] for c in cases]
+    old = "ERROR: RuntimeError: octo__widget__1__bbbbbbbbbbbb: install failed: npm error E403"
+    repairs = [
+        repair_record(ids[0], None, None, end_state=old, cost=0.5),  # an old row: booked at the case cap, kept
+        repair_record(ids[1], None, None, end_state="NOT_REPAIRABLE: install failed: npm error ERESOLVE", cost=0.0),
+        repair_record(ids[2], None, None, end_state="ERROR: RuntimeError: docker: gone", cost=0.04),
+    ]
+    s = report.summarize([*cases, *repairs])
+    assert (s["repaired"], s["could_not_install"]) == (1, 2)
+    assert s["labels"]["could_not_install"] == 2
+    assert s["labels"]["pending"] == 1
+    assert sum(s["labels"].values()) == s["discovered"]
+    assert s["cost_usd"] == 0.54  # what the ledger booked, old rows as written
+    md = report.markdown(s)
+    assert "| Could not install in the sandbox (no model call) | 2 |" in md
+    assert "| Cost booked against the caps | $0.5400 |" in md

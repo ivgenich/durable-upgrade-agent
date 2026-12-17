@@ -73,19 +73,23 @@ def _repair(args: argparse.Namespace) -> int:
     print(f"sandbox runtime: {runtime.configure(os.environ)}")
     import functools
 
-    from ddra.agent.anthropic_provider import make_client
+    from ddra.agent.anthropic_provider import AnthropicProvider, make_client
     from ddra.bench import agents
     from ddra.pricing import load_prices
+    from ddra.shadow.spend import MeteredProvider, SpendMeter
 
     prices = load_prices()
     client = make_client(api_key=os.environ.get(caps.KEY_ENV), sdk_retries=2)
-    real = functools.partial(agents.real, client=client, model=args.agent, effort=args.effort, prices=prices,
-                             max_usd=limits.case_usd)  # fmt: skip
+    meter = SpendMeter()  # the same price as the agent's budget, kept outside the attempt so a failure can book it
+    provider = MeteredProvider(AnthropicProvider(client, model=args.agent, effort=args.effort), meter,
+                               lambda turn: prices.turn_cost(turn, requested=args.agent))  # fmt: skip
+    real = functools.partial(agents.real, client=None, provider=provider, model=args.agent, effort=args.effort,
+                             prices=prices, max_usd=limits.case_usd)  # fmt: skip
     attempt = repair.sandbox_attempt(lambda c, t, chk, fail: real(c, t, chk, fail), provider="anthropic",
                                      model=args.agent, effort=args.effort, pricing_version=prices.version)  # fmt: skip
     print(f"paid repair on: night cap ${limits.night_usd:.2f}, case cap ${limits.case_usd:.2f}")
     repair.repair_all(args.ledger, attempt, patches=args.patches, model=args.agent, caps=limits,
-                      max_age_hours=args.max_age_hours)  # fmt: skip
+                      max_age_hours=args.max_age_hours, meter=meter)  # fmt: skip
     return 0
 
 

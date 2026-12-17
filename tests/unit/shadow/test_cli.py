@@ -23,3 +23,29 @@ def test_report_runs_through_the_bench_cli(tmp_path: Path) -> None:
     assert cli.main(["shadow", "report", "--root", str(tmp_path)]) == 0
     assert (tmp_path / "results/shadow/summary.json").is_file()
     assert cli.main(["shadow", "report", "--root", str(tmp_path), "--check"]) == 0
+
+
+def test_paid_repair_meters_the_provider_it_books_from(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The provider the agent calls reports to the same meter repair_all books failed cases from."""
+    from ddra.bench import agents
+    from ddra.shadow import repair, runtime
+    from ddra.shadow.spend import MeteredProvider
+
+    monkeypatch.setenv("DDRA_SHADOW_PAID", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")  # no call is made: repair_all is replaced below
+    monkeypatch.setattr(runtime, "configure", lambda _env: "runc")
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(agents, "real", lambda *_a, **kw: seen.update(kw))
+    monkeypatch.setattr(repair, "sandbox_attempt", lambda agent, **_kw: agent)
+
+    def fake_repair_all(_path: Path, attempt: object, **kw: object) -> list[object]:
+        attempt(None, None, None, "")  # type: ignore[operator]
+        seen["meter"] = kw["meter"]
+        return []
+
+    monkeypatch.setattr(repair, "repair_all", fake_repair_all)
+    assert cli.main(["shadow", "repair", "--ledger", str(tmp_path / "l.jsonl")]) == 0
+    provider = seen["provider"]
+    assert isinstance(provider, MeteredProvider)
+    assert provider.meter is seen["meter"]
+    assert seen["client"] is None
