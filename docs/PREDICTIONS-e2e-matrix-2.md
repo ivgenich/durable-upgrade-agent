@@ -108,7 +108,7 @@ scenario again.
 
 ## Frozen code for run 2
 
-- Frozen commit: `________` (filled in by a separate commit before the run; nothing else in this file changes)
+- Frozen commit: `9b57a36` (main after PR #44 and #45) (filled in by a separate commit before the run; nothing else in this file changes)
 
 ## The paid command
 
