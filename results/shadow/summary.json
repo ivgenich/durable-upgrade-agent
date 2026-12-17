@@ -10,8 +10,8 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 0,
- "discovered": 14,
+ "cost_usd": 2.717,
+ "discovered": 16,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -25,12 +25,12 @@
   "correct": 0,
   "incorrect": 0,
   "not_gradeable": 0,
-  "not_repaired": 14,
-  "pending": 0
+  "not_repaired": 5,
+  "pending": 11
  },
  "not_gradeable_reasons": {},
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 0,
- "repaired_with_patch": 0,
+ "repaired": 11,
+ "repaired_with_patch": 2,
  "suite": "shadow"
 }
