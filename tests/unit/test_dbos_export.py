@@ -52,7 +52,7 @@ def test_a_tree_is_written_parents_first_with_its_steps_and_run() -> None:
         {"run-1": ["round-1"], "round-1": ["round-1b"], "round-1b": []},
         {"run-1": [{"function_id": 1, "function_name": "call_model", "output": {"text": "turn"}, "error": None}]},
     )
-    rows = [json.loads(r) for r in dbos_export.records(cast(DBOSClient, client), "run-1")]
+    rows = [json.loads(r) for _, r in dbos_export.records(cast(DBOSClient, client), "run-1")]
     assert [r["workflow_id"] for r in rows] == ["run-1", "round-1", "round-1b"]
     assert {r["run_id"] for r in rows} == {"run-1"}
     assert rows[0]["input"] == {"args": ["run-1"]}
@@ -65,7 +65,7 @@ def test_a_tree_is_written_parents_first_with_its_steps_and_run() -> None:
 
 def test_a_notice_workflow_names_its_run() -> None:
     nid = notice_id("run-2", 1)
-    rows = [json.loads(r) for r in dbos_export.records(cast(DBOSClient, _client({nid: []})), nid)]
+    rows = [json.loads(r) for _, r in dbos_export.records(cast(DBOSClient, _client({nid: []})), nid)]
     assert rows[0]["run_id"] == "run-2"
 
 
@@ -80,7 +80,7 @@ def test_values_json_cannot_hold_are_written_as_text() -> None:
         "cycle": cycle,
         "pickled": "gASVAAAA-not-deserialised",
     }
-    row = json.loads(dbos_export.records(cast(DBOSClient, _client({"w": []}, {"w": [step]})), "w")[0])
+    row = json.loads(dbos_export.records(cast(DBOSClient, _client({"w": []}, {"w": [step]})), "w")[0][1])
     out = row["steps"][0]
     assert out["output"]["blob"] == {"base64": "AP8="}
     assert out["output"]["tags"] == ["a"]
@@ -92,16 +92,30 @@ def test_values_json_cannot_hold_are_written_as_text() -> None:
     assert out["pickled"] == "gASVAAAA-not-deserialised"  # what DBOS hands back, stored as is
 
 
-def test_export_writes_one_tree_per_call_and_counts_records() -> None:
+def test_export_writes_one_tree_per_call_and_returns_the_ids_written() -> None:
     client = _client({"a": ["a1"], "a1": [], "b": []})
     calls: list[tuple[str, int]] = []
-    n = dbos_export.export(cast(DBOSClient, client), ["a", "b", "gone"], lambda t, rows: calls.append((t, len(rows))))
+    ids = dbos_export.export(cast(DBOSClient, client), ["a", "b", "gone"], lambda t, rows: calls.append((t, len(rows))))
     assert calls == [("dbos_workflows", 2), ("dbos_workflows", 1)]
-    assert n == 3
+    assert ids == ["a", "a1", "b"]
+
+
+class _RaisesOnAnyAttribute:
+    def __getattr__(self, name: str) -> object:
+        raise RuntimeError("no attributes here")
+
+    def __repr__(self) -> str:
+        return "<odd>"
+
+
+def test_an_object_whose_attributes_raise_is_written_as_its_repr() -> None:
+    step = {"output": _RaisesOnAnyAttribute()}
+    row = json.loads(dbos_export.records(cast(DBOSClient, _client({"w": []}, {"w": [step]})), "w")[0][1])
+    assert row["steps"][0]["output"] == "<odd>"
 
 
 def test_a_record_is_one_line() -> None:
     step = {"output": "line\nbreak" + chr(0x2028)}
-    row = dbos_export.records(cast(DBOSClient, _client({"w": []}, {"w": [step]})), "w")[0]
+    row = dbos_export.records(cast(DBOSClient, _client({"w": []}, {"w": [step]})), "w")[0][1]
     assert "\n" not in row
     assert chr(0x2028) not in row

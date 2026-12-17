@@ -3,11 +3,11 @@
   ddra-admin [--database-url URL] migrate
       Apply pending schema migrations and print the applied versions. Stop the service before, start it after.
   ddra-admin [--database-url URL] prune [--days N] [--apply] [--export-audit FILE]
-      Delete DBOS workflows of runs that ended more than N days ago (default 90, at least 7), plus old processed
-      inbox rows. Audit rows and evidence are the audit trail: they are kept unless --export-audit FILE is given,
-      and then each batch is appended to FILE (JSON lines, mode 0600) and fsynced before it is deleted. Prints
-      the counts; deletes only with --apply. Never migrates: it refuses a database with migrations pending or
-      newer than this code.
+      Delete old processed inbox rows, and the rows of runs that ended more than N days ago (default 90, at least
+      7). DBOS workflows (with the model turns), audit rows and evidence are the audit trail: they are kept unless
+      --export-audit FILE is given, and then they are appended to FILE (JSON lines, mode 0600) and fsynced before
+      they are deleted. Prints the counts; deletes only with --apply. Never migrates: it refuses a database with
+      migrations pending or newer than this code.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.
@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import TextIO
 
 import psycopg
+import sqlalchemy.exc
+from dbos._error import DBOSException  # not exported by dbos itself (as in app/engine.py)
 
 from ddra.admin import prune_run
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
@@ -103,8 +105,18 @@ def main(
     except ExportWriteError as exc:
         write(f"ddra-admin: audit export failed: {exc}\n")
         write(
-            "ddra-admin: the rows of the write that failed were not deleted. Rows written before it are in the"
-            " export file; run prune again to finish (a row still in the database is written again).\n"
+            "ddra-admin: nothing written by the failed write was deleted. Rows written before it are in the export"
+            " file and deleted, except the audit and evidence rows of the same batch (their delete rolled back) and"
+            " the DBOS workflows of a run held back: those are still in the database. Run prune again to finish;"
+            " it writes those again.\n"
+        )
+        return 1
+    except (DBOSException, sqlalchemy.exc.SQLAlchemyError) as exc:
+        write(f"ddra-admin: DBOS error: {type(exc).__name__}: {_top_line(exc)}\n")
+        write(
+            "ddra-admin: nothing of the run it was on was deleted, nor our rows of its batch. With --export-audit,"
+            " runs before it are in the export file and their DBOS workflows may be deleted. Run prune again to"
+            " finish.\n"
         )
         return 1
     except ExportFileError as exc:
@@ -118,6 +130,12 @@ def main(
 
 def _planned(table: str, rows: list[str]) -> None:
     raise AssertionError("a dry run never deletes")
+
+
+def _top_line(exc: Exception) -> str:
+    """The top line only: SQLAlchemy adds the statement and its parameters on the lines after it."""
+    lines = str(exc).splitlines()
+    return (lines[0] if lines else "")[:300]
 
 
 def _one_line(exc: psycopg.Error) -> str:

@@ -71,7 +71,8 @@ On main:
   `--export-audit` (their step outputs hold the model turns); only audit and evidence rows wait for an export.
   Fix: export them too, or keep them. Done (PR #TBD): without `--export-audit` the DBOS workflows are kept and
   counted. With it, each workflow, its children and their step outputs are written to the export file before DBOS
-  deletes them (`admin/dbos_export.py`, [OPERATIONS.md](OPERATIONS.md#pruning)).
+  deletes them, and a run whose workflows changed during the export is kept (`admin/dbos_export.py`,
+  [OPERATIONS.md](OPERATIONS.md#pruning)).
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
   under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
   flag; it has not run on real gVisor.

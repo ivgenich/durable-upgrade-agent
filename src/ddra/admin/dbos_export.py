@@ -10,9 +10,11 @@ DBOS hands back input and outputs deserialised; a value it cannot deserialise co
 that string goes in the file. A value JSON cannot hold is written as text: an exception as its type and message,
 bytes as base64, anything else as its repr. So building a record never fails on a value.
 
-DBOS's delete and our file cannot share one transaction. So the order is export, then delete (admin/prune_run.py):
-a write that fails leaves the batch's workflows in DBOS, and a crash after the write but before the delete leaves
-them both in the file and in DBOS. The next prune writes them again: a duplicate with the same key.
+DBOS's delete and our file cannot share one transaction. So the order is, per run: export, read again, delete
+(admin/prune_run.py). A write that fails leaves the run's workflows in DBOS; a run whose workflows changed during
+the export is kept whole; a crash after the write but before the delete leaves them both in the file and in DBOS.
+The next prune writes them again: a duplicate with the same key. A workflow's DBOS notifications (empty wake
+messages) go with it by cascade and are not written.
 Read through DBOS's client only; no DBOS table is touched with our own SQL.
 """
 
@@ -32,26 +34,26 @@ TABLE = "dbos_workflows"
 Write = Callable[[str, list[str]], None]
 
 
-def export(client: DBOSClient, workflows: list[str], write: Write) -> int:
+def export(client: DBOSClient, workflows: list[str], write: Write) -> list[str]:
     """Hand every workflow in `workflows` and each descendant to `write`, one top-level tree per call, so only one
-    tree's step outputs are in memory at a time. Returns how many records were written."""
-    total = 0
+    tree's step outputs are in memory at a time. Returns the ids written."""
+    written: list[str] = []
     for root in workflows:
-        rows = records(client, root)
-        if rows:
-            write(TABLE, rows)
-        total += len(rows)
-    return total
+        tree = records(client, root)
+        if tree:
+            write(TABLE, [row for _, row in tree])
+        written += [wid for wid, _ in tree]
+    return written
 
 
-def records(client: DBOSClient, root: str) -> list[str]:
-    """The workflow `root` and every descendant (parents before children), as JSON text."""
+def records(client: DBOSClient, root: str) -> list[tuple[str, str]]:
+    """The workflow `root` and every descendant (parents before children): (workflow id, JSON text)."""
     run = run_of(root)
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     seen = {root}
     level = client.list_workflows(workflow_ids=[root], load_input=True, load_output=True)
     while level:
-        out += [_record(client, s, run) for s in level]
+        out += [(s.workflow_id, _record(client, s, run)) for s in level]
         listed = client.list_workflows(
             parent_workflow_id=[s.workflow_id for s in level], load_input=True, load_output=True
         )
@@ -72,10 +74,11 @@ def _object(fields: Mapping[str, object]) -> str:
 
 
 def _value(value: object) -> str:
-    """One field as JSON. A field that still cannot be written (a cycle, NaN) is written as its repr."""
+    """One field as JSON. A field that still cannot be written (a cycle, NaN, an object whose attributes raise) is
+    written as its repr, so building a record never fails on a value."""
     try:
         return json.dumps(value, default=_plain, allow_nan=False)
-    except TypeError, ValueError, RecursionError:
+    except Exception:
         return json.dumps(_repr(value))
 
 

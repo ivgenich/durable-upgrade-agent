@@ -12,10 +12,11 @@ from typing import Any
 
 import psycopg
 import pytest
+import sqlalchemy.exc
 from dbos import DBOS, DBOSClient, SetWorkflowID
 from psycopg.conninfo import make_conninfo
 
-from ddra.admin import dbos_prune
+from ddra.admin import dbos_export, dbos_prune
 from ddra.admin.cli import main
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
@@ -113,6 +114,19 @@ def _steps(conn: Conn) -> int:
 
 def _records(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().split("\n")[:-1]]
+
+
+def _clone(conn: Conn, src: str, new: str, parent: str | None) -> None:
+    """Stage one more workflow: a copy of `src`'s status row under a new id and parent."""
+    conn.execute("CREATE TEMP TABLE wf_copy ON COMMIT DROP AS SELECT * FROM dbos.workflow_status WHERE false")
+    conn.execute("INSERT INTO wf_copy SELECT * FROM dbos.workflow_status WHERE workflow_uuid = %s", (src,))
+    conn.execute("UPDATE wf_copy SET workflow_uuid = %s, parent_workflow_id = %s", (new, parent))
+    conn.execute("INSERT INTO dbos.workflow_status SELECT * FROM wf_copy")
+    conn.commit()
+
+
+def _exported_workflows(path: Path) -> set[str]:
+    return {x["row"]["workflow_id"] for x in _records(path) if x["table"] == "dbos_workflows"}
 
 
 def _workflows(conn: Conn) -> set[str]:
@@ -357,7 +371,69 @@ def test_a_failed_dbos_export_deletes_none_of_its_batch(
     assert main(["--database-url", url, "prune", "--apply", "--export-audit", str(export)], out=out) == 1
     assert "audit export failed" in out.getvalue()
     assert "No space left" in out.getvalue()
-    assert "were not deleted" in out.getvalue()
+    assert "nothing written by the failed write was deleted" in out.getvalue()
     after = (_per_run(staged, "audit_events"), _per_run(staged, "evidence"), _workflows(staged), _steps(staged))
     assert after == before
     assert export.read_text() == ""  # cut back: no half record
+
+
+def test_a_notice_tree_is_exported_whole_and_only_what_is_exported_goes(staged: Conn, url: str, tmp_path: Path) -> None:
+    _clone(staged, "child-done", "grandchild-done", "child-done")
+    _clone(staged, "old-done", notice_id("old-done"), None)
+    _clone(staged, "child-done", "notice-child", notice_id("old-done"))
+    _clone(staged, "child-done", "notice-grandchild", "notice-child")
+    before = _workflows(staged)
+    export = tmp_path / "audit.jsonl"
+    text = _prune(url, "--apply", "--export-audit", str(export))
+    gone = before - _workflows(staged)
+    expected = {"old-done", "child-done", "grandchild-done", notice_id("old-done"), "notice-child", "notice-grandchild"}
+    assert gone == expected
+    assert _exported_workflows(export) == expected
+    assert "deleted: DBOS workflows 2 (and 4 child workflows)," in text  # counted from what was written
+
+
+@pytest.mark.parametrize("change", ["child started", "resumed"])
+def test_a_run_whose_workflows_change_during_the_export_is_kept_whole(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    real_export = dbos_export.export
+
+    def change_after_writing(client: DBOSClient, workflows: list[str], write: dbos_export.Write) -> list[str]:
+        written = real_export(client, workflows, write)
+        if change == "child started":
+            _clone(staged, "child-done", "late-child", "old-done")
+        else:
+            staged.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid = 'child-done'")
+            staged.commit()
+        return written
+
+    monkeypatch.setattr(dbos_export, "export", change_after_writing)
+    audit_before = _per_run(staged, "audit_events")["old-done"]
+    export = tmp_path / "audit.jsonl"
+    text = _prune(url, "--apply", "--export-audit", str(export))
+    assert "held back, a DBOS workflow still active: 3" in text
+    assert "deleted: DBOS workflows 0 (and 0 child workflows)," in text
+    assert {"old-done", "child-done"} <= _workflows(staged)
+    assert ("late-child" in _workflows(staged)) == (change == "child started")
+    assert _exported_workflows(export) == {"old-done", "child-done"}  # copies the next prune writes again
+    assert _per_run(staged, "audit_events")["old-done"] == audit_before  # its rows stay with it
+    assert "old-no-workflow" not in _per_run(staged, "audit_events")
+
+
+def test_a_dbos_error_is_reported_plainly(
+    staged: Conn, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(client: DBOSClient, workflows: list[str]) -> None:
+        raise sqlalchemy.exc.OperationalError("DELETE FROM x", {"p": "secret-parameter"}, Exception("server gone"))
+
+    monkeypatch.setattr(dbos_prune, "delete", fail)
+    before = (_per_run(staged, "audit_events"), _workflows(staged))
+    out = io.StringIO()
+    code = main(["--database-url", url, "prune", "--apply", "--export-audit", str(tmp_path / "a.jsonl")], out=out)
+    text = out.getvalue()
+    assert code == 1
+    assert text.startswith("ddra-admin: DBOS error: OperationalError: ")
+    assert "nothing of the run it was on was deleted" in text
+    assert "secret-parameter" not in text
+    assert "Traceback" not in text
+    assert (_per_run(staged, "audit_events"), _workflows(staged)) == before
