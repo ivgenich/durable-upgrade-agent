@@ -1,6 +1,6 @@
 """The Runtime applies the per-repo settings: the caps a run's call must fit, its push policy and its approvers."""
 
-from ddra.core.repo_settings import Approver, InstallationEntry, RepoEntry, RepoPolicy
+from ddra.core.repo_settings import AccountEntry, Approver, RepoEntry, RepoPolicy
 from ddra.pricing import load_prices
 from ddra.storage.spend_scope import Cap
 from ddra.workflows.runtime import Runtime
@@ -10,7 +10,7 @@ POLICY = RepoPolicy(
         "acme/widget": RepoEntry(push_policy="auto", daily_budget_usd=2.0, approvers=[Approver(login="Wanda", id=583)]),
         "acme/docs": RepoEntry(),
     },
-    installations={"4242": InstallationEntry(daily_budget_usd=5.0)},
+    accounts={"4242": AccountEntry(daily_budget_usd=5.0)},
     names=("Acme/Widget", "acme/docs"),
 )
 
@@ -19,15 +19,15 @@ def _rt(**extra: object) -> Runtime:
     return Runtime(None, load_prices(), "postgresql://unused", **extra)  # type: ignore[arg-type]
 
 
-def test_a_run_gets_its_installation_and_repo_caps_under_the_service_cap() -> None:
+def test_a_run_gets_its_account_and_repo_caps_under_the_service_cap() -> None:
     rt = _rt(budget_usd_per_day=10.0, repo_policy=POLICY)
     assert rt.spend_caps_for("Acme/Widget", 4242) == (
         Cap("all", 10.0),
-        Cap("installation", 5.0, "4242"),
+        Cap("account", 5.0, "4242"),
         Cap("repo", 2.0, "acme/widget"),
     )
-    assert rt.spend_caps_for("acme/docs", 4242) == (Cap("all", 10.0), Cap("installation", 5.0, "4242"))
-    assert rt.spend_caps_for("acme/docs", 9) == (Cap("all", 10.0),)  # another installation: not 4242's cap
+    assert rt.spend_caps_for("acme/docs", 4242) == (Cap("all", 10.0), Cap("account", 5.0, "4242"))
+    assert rt.spend_caps_for("acme/docs", 9) == (Cap("all", 10.0),)  # another account: not 4242's cap
 
 
 def test_an_unlisted_repo_gets_the_service_cap_only() -> None:

@@ -59,7 +59,7 @@ Do these once. Nothing here is done for you.
 
    Also set a monthly limit in the Anthropic console. The daily cap in the service is a second guard.
    `DDRA_REPOS` is the allowlist: a repo not listed gets no run. For a push policy or a daily budget per repo or per
-   installation, use a settings file instead (`DDRA_REPO_SETTINGS`, [SETTINGS.md](SETTINGS.md)).
+   account, use a settings file instead (`DDRA_REPO_SETTINGS`, [SETTINGS.md](SETTINGS.md)).
 
 5. **Secrets in the Keychain.** Each command reads the value from stdin and never prints it.
 
@@ -698,7 +698,7 @@ uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a re
 ```
 
 The service works only on the repos you list, in both modes: `DDRA_REPOS`, or the per-repository settings file
-`DDRA_REPO_SETTINGS` with a push policy and daily budgets per repo and per installation ([SETTINGS.md](SETTINGS.md)).
+`DDRA_REPO_SETTINGS` with a push policy and daily budgets per repo and per account ([SETTINGS.md](SETTINGS.md)).
 It refuses to start with neither. GitHub does not send a failed delivery again on its own. The webhook service also
 lists the open PRs of the allowed repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
 so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. A lost
@@ -714,7 +714,7 @@ limit, [THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)),
 the per-run limits
 `DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the
 `DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours, required by `ddra-serve`; the settings file
-adds caps per installation and per repo under it) and `DDRA_WORK_DIR`. `ddra-live` falls back
+adds caps per account and per repo under it) and `DDRA_WORK_DIR`. `ddra-live` falls back
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a

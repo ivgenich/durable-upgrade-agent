@@ -20,8 +20,8 @@ def _no_github(repo: str) -> GitHubClient:
     raise RuntimeError(f"no GitHub client configured (asked for {repo})")
 
 
-def _no_installation(repo: str) -> int | None:
-    return None  # tests and benchmarks: no App, so no installation cap applies
+def _no_account(repo: str) -> int | None:
+    return None  # tests and benchmarks: no App, so no account cap applies
 
 
 @dataclass
@@ -30,8 +30,9 @@ class Runtime:
     prices: PriceTable
     database_url: str
     github: Callable[[str], GitHubClient] = _no_github  # repo -> client authenticated for that repo
-    # repo -> the id of the App installation that holds it, as the token mint finds it (github/app_auth.py)
-    installation_of: Callable[[str], int | None] = _no_installation
+    # repo -> the id of the GitHub account whose App installation holds it, from the same lookup as the token mint
+    # (github/app_auth.py). An account's daily cap is keyed by it: a reinstall keeps it.
+    account_of: Callable[[str], int | None] = _no_account
     work_dir: Path = Path(".cache/runs")
     trace_dir: Path | None = None  # one <run>.spans.jsonl per run; None: <work_dir>/traces
     image: str = NODE_IMAGE  # pinned by digest, like every image that runs repository code
@@ -58,15 +59,15 @@ class Runtime:
             return self.push_policy
         return self.repo_policy.push_policy(repo, self.push_policy)
 
-    def spend_caps_for(self, repo: str | None, installation_id: int | None = None) -> tuple[Cap, ...]:
-        """The daily caps a call of this run must fit: all runs, its installation (the id recorded for the run), its
+    def spend_caps_for(self, repo: str | None, account_id: int | None = None) -> tuple[Cap, ...]:
+        """The daily caps a call of this run must fit: all runs, its account (the id recorded for the run), its
         repo."""
         caps: list[Cap] = []
         if self.budget_usd_per_day is not None:
             caps.append(Cap("all", self.budget_usd_per_day))
         if self.repo_policy is not None:
-            if (usd := self.repo_policy.installation_budget(installation_id)) is not None:
-                caps.append(Cap("installation", usd, str(installation_id)))
+            if (usd := self.repo_policy.account_budget(account_id)) is not None:
+                caps.append(Cap("account", usd, str(account_id)))
             if repo is not None and (usd := self.repo_policy.repo_budget(repo)) is not None:
                 caps.append(Cap("repo", usd, repo.lower()))
         return tuple(caps)

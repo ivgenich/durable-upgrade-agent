@@ -14,8 +14,8 @@ A = 'approvers = [{ login = "Wanda", id = 583 }, { login = "ops-user", id = 9001
 GOOD = """
 version = 1
 
-[installations.4242]
-account = "acme"
+[accounts.4242]
+login = "acme"
 daily_budget_usd = 5.0
 
 [repos."acme/widget"]
@@ -53,9 +53,9 @@ def test_a_good_file_loads(tmp_path: Path) -> None:
     assert policy.names == ("acme/widget", "acme/docs", "other/tool")
     assert policy.repo_budget("acme/widget") == 2.0
     assert policy.repo_budget("acme/docs") is None
-    assert policy.installation_budget(4242) == 5.0
-    assert policy.installation_budget(9) is None
-    assert policy.installation_budget(None) is None
+    assert policy.account_budget(4242) == 5.0
+    assert policy.account_budget(9) is None
+    assert policy.account_budget(None) is None
     assert policy.approvers("ACME/widget") == frozenset({583, 9001})
     assert policy.approvers("acme/docs") is None  # any writer
     assert policy.approvers("other/x") == frozenset()  # not listed: nobody may approve
@@ -90,7 +90,7 @@ def test_a_repo_policy_can_only_narrow_the_service_policy(tmp_path: Path) -> Non
         (GOOD.replace("daily_budget_usd = 2.0", 'daily_budget_usd = "2.0"'), "valid number"),
         (GOOD.replace('[repos."acme/docs"]', '[repos."acme-docs"]'), "owner/name"),
         (GOOD.replace('[repos."acme/docs"]', '[repos."ACME/Widget"]'), "listed twice"),
-        (GOOD.replace("[installations.4242]", "[installations.acme]"), "numeric id"),
+        (GOOD.replace("[accounts.4242]", "[accounts.acme]"), "numeric id"),
         (GOOD.replace(A, 'approvers = [{ login = "helper[bot]", id = 5 }]'), "bots cannot approve"),
         (GOOD.replace(A, 'approvers = ["wanda"]'), "valid dictionary"),
         (GOOD.replace(A, 'approvers = [{ login = "wanda" }]'), "Field required"),

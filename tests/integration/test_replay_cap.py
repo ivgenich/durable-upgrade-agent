@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from ddra.agent.mock_provider import final_turn
-from ddra.core.repo_settings import InstallationEntry, RepoEntry, RepoPolicy
+from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
 from ddra.pricing import load_prices
 from ddra.storage import call_intents, runs
 from ddra.storage.db import Conn
@@ -27,7 +27,7 @@ pytestmark = pytest.mark.integration
 WORST = 0.10  # the call's reserved worst case, held by its intent
 KILL_AT = "round.before_usage_recorded"
 MESSAGES = [{"role": "user", "content": "fix it"}]
-INSTALLATION = 4242
+ACCOUNT = 4242
 
 
 class KilledError(Exception):
@@ -45,7 +45,7 @@ def _kill_at_failpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 def _setup(conn: Conn, tmp_path: Path, **rt: Any) -> tuple[str, Path]:
     run = runs.create(conn, repo="acme/widget", pr_number=1, head_sha="h", base_sha="b")
     assert run is not None
-    runs.record_installation(conn, run.run_id, INSTALLATION)
+    runs.record_account(conn, run.run_id, ACCOUNT)
     conn.commit()
     calls = tmp_path / "calls.log"
     provider = PricedScript([final_turn("done")] * 20, calls)
@@ -78,7 +78,7 @@ def _crash_loop(run_id: str, *, run_cap: float, recoveries: int) -> list[str]:
                 "npm",
                 run_cap_usd=run_cap,
                 repo="acme/widget",
-                installation_id=INSTALLATION,
+                account_id=ACCOUNT,
             )
         except KilledError:
             ends.append("killed")
@@ -105,18 +105,18 @@ def test_a_crash_loop_stops_at_the_runs_cap(conn: Conn, tmp_path: Path, monkeypa
     assert state == ("refused",)  # holds no room beyond its orphaned calls
 
 
-def test_a_crash_loop_stops_at_the_installations_daily_cap(
+def test_a_crash_loop_stops_at_the_accounts_daily_cap(
     conn: Conn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     policy = RepoPolicy(
-        repos={"acme/widget": RepoEntry()}, installations={str(INSTALLATION): InstallationEntry(daily_budget_usd=0.25)}
+        repos={"acme/widget": RepoEntry()}, accounts={str(ACCOUNT): AccountEntry(daily_budget_usd=0.25)}
     )
     run_id, log = _setup(conn, tmp_path, repo_policy=policy, budget_usd_per_day=10.0)
     _kill_at_failpoint(monkeypatch)
     ends = _crash_loop(run_id, run_cap=100.0, recoveries=6)
     assert ends == ["killed"] * 2 + ["refused"] * 4
     assert _calls(log) == 2
-    assert committed(conn, Cap("installation", 0.25, str(INSTALLATION))) == pytest.approx(0.20)
+    assert committed(conn, Cap("account", 0.25, str(ACCOUNT))) == pytest.approx(0.20)
     conn.commit()
 
 

@@ -13,6 +13,7 @@ from ddra.github import app_clients
 from ddra.github.errors import RequestRejectedError
 
 INSTALLS = {"acme/widget": 7, "acme/docs": 7, "other/tool": 9}  # two accounts, two installations
+ACCOUNTS = {"acme": 70, "other": 90}  # the account ids: a reinstall keeps them
 
 
 def _pem(tmp_path: Path) -> Path:
@@ -46,7 +47,9 @@ class GitHub:
                     self.gone.add(install)
                     self.installs[repo] = self.reinstall_after_lookup[1]
                     self.reinstall_after_lookup = None
-                return httpx.Response(200, json={"id": install})
+                owner = repo.split("/")[0]
+                account = {"id": ACCOUNTS[owner], "login": owner}
+                return httpx.Response(200, json={"id": install, "account": account})
         if path.startswith("/app/installations/") and path.endswith("/access_tokens"):
             install = int(path.split("/")[3])
             if install in self.gone:
@@ -98,22 +101,25 @@ def test_a_client_never_sends_its_token_to_another_installations_repo(tmp_path: 
     assert github.issued == [(7, ["widget"])]  # installation 9 never issued a token for acme's client
 
 
-def test_the_installation_id_is_the_one_github_names_for_the_repo(tmp_path: Path, github: GitHub) -> None:
-    for_repo, installation_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
-    assert [installation_of(r) for r in ("acme/widget", "acme/docs", "other/tool")] == [7, 7, 9]
+def test_the_account_id_is_the_one_github_names_for_the_repos_installation(tmp_path: Path, github: GitHub) -> None:
+    for_repo, account_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
+    assert [account_of(r) for r in ("acme/widget", "acme/docs", "other/tool")] == [70, 70, 90]
     for_repo("other/tool").get("/repos/other/tool/pulls/1")
     assert github.issued == [(9, ["tool"])]  # the same lookup the token mint uses
+    assert github.lookups == 4  # one per repo, and one more: a new token always asks GitHub again
 
 
 def test_a_reinstalled_app_gets_its_new_installation_when_the_token_is_renewed(tmp_path: Path, github: GitHub) -> None:
-    """The installation id is kept only as long as the repo's token: a renewed token asks GitHub again."""
+    """The installation id is kept only as long as the repo's token: a renewed token asks GitHub again. The account
+    id, which keys the spend cap, is the same before and after the reinstall."""
     github.expires = "2000-01-01T00:00:00Z"  # every token is already due for renewal
-    for_repo, installation_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
+    for_repo, account_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
     for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert account_of("acme/widget") == 70
     github.installs["acme/widget"] = 11  # uninstalled, then installed again: a new id
     for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
     assert github.issued == [(7, ["widget"]), (11, ["widget"])]
-    assert installation_of("acme/widget") == 11
+    assert account_of("acme/widget") == 70  # the same account: the cap carries on
 
 
 def test_a_refused_token_request_asks_for_the_installation_again(tmp_path: Path, github: GitHub) -> None:
@@ -146,3 +152,16 @@ def test_a_revoked_token_is_dropped_at_once(tmp_path: Path, github: GitHub) -> N
         for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
     for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
     assert github.used[-1] == ("acme/widget", "token tok-11-widget")
+
+
+def test_a_lookup_without_an_account_id_raises_instead_of_guessing(
+    tmp_path: Path, github: GitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No account id from GitHub: the round does not start (it would not know whose cap it spends). The token mint
+    needs only the installation id and still works."""
+    for_repo, account_of = app_clients.app_access(1, _pem(tmp_path), "https://api.example")
+    monkeypatch.setitem(ACCOUNTS, "acme", 0)
+    with pytest.raises(ValueError, match="no usable id"):
+        account_of("acme/widget")
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert github.issued == [(7, ["widget"])]

@@ -189,7 +189,7 @@ the work-folder rebuilds in replay rule 3:
 | `load_pr_step`, `pr_head_step`, `ci_step`, `review_step`, `decision_step` | GitHub answers change over time. Replay must see the answer the run acted on. |
 | `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
 | `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
-| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with any daily cap (all runs, the run's installation, its repo), its reservation under those caps. |
+| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with any daily cap (all runs, the run's account, its repo), its reservation under those caps. |
 | `intent_step` | The call intent: the reserved worst case held on the books from before the paid call until its usage row (`storage/call_intents.py`). |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `edge_inputs_step` | The release-notes gate reads the round's installed package and runs the probe in Docker on the old and the new version. The proposal's card and the `auto` rule read its saved result, so a replay runs nothing again. |
@@ -262,7 +262,8 @@ atomically (`storage/spend.py`): under a Postgres advisory lock it adds the usag
 reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits. So
 parallel runs cannot both take the last room. There can be three daily caps, each over its own runs
 (`storage/spend_scope.py`): `DDRA_BUDGET_USD_PER_DAY` over all runs, and from the settings file
-([SETTINGS.md](SETTINGS.md)) one per installation (the runs recorded with its id) and one per repo. The call must
+([SETTINGS.md](SETTINGS.md)) one per GitHub account (the runs recorded with its id; a reinstall of the App keeps
+it) and one per repo. The call must
 fit all of them. Right before the call, the model step checks the run's cap and the daily caps again
 (`storage/replay_check.py`), now counting this call as in flight. On a step's normal attempt this passes whenever
 the reservation passed; on a replay after a kill it also counts the killed calls, so a crash loop stops at the cap. The `intent_step` turns the reservation into the call's intent,
@@ -542,7 +543,7 @@ cleaned text.
 
 ddra-11 ([SETTINGS.md](SETTINGS.md)): every retry of an unclear publish reads the approval again before it writes
 (a `decision_step` before each later `publish_step`), which changes the step order. In the same version,
-`begin_round_step` records the run's installation id, and the model step reads the caps again on every attempt and
+`begin_round_step` records the run's account id (the owner of the App installation), and the model step reads the caps again on every attempt and
 may record `{"refused": why}` in place of a turn (the round then ends `budget`).
 
 **What a bump does to runs in flight.** DBOS resumes only workflows saved under the running version, so the new

@@ -33,21 +33,21 @@ from ddra.workflows.usage import record_usage, run_spent_usd
 @transient_retry
 def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dict[str, Any]:
     """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
-    the runtime's budget limits, what the run had already spent when this round began, and its installation."""
+    the runtime's budget limits, what the run had already spent when this round began, and its account."""
     rt = runtime.current()
     run, spent = with_db(rt.database_url, lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id)))
     if repo is None and run is not None:
         repo = run.repo
     if head_sha is None and run is not None:
         head_sha = run.initial_head_sha
-    # The installation that holds the repo now, kept on the run row once (an installation's cap counts by it). A
-    # lookup that fails raises: the round does not start without knowing whose cap it spends.
-    found = rt.installation_of(repo) if repo is not None else None
-    installation_id = found
+    # The account whose installation holds the repo now, kept on the run row once (an account's cap counts by it).
+    # A lookup that fails raises: the round does not start without knowing whose cap it spends.
+    found = rt.account_of(repo) if repo is not None else None
+    account_id = found
     if found is not None and run is not None:
-        installation_id = with_db(rt.database_url, lambda conn: runs.record_installation(conn, run_id, found))
+        account_id = with_db(rt.database_url, lambda conn: runs.record_account(conn, run_id, found))
     return {
-        "installation_id": installation_id,
+        "account_id": account_id,
         "repo": repo,
         "head_sha": head_sha,
         "nonce": secrets.token_hex(16),
@@ -102,14 +102,14 @@ def model_turn_step(
     ecosystem: str = "npm",
     run_cap_usd: float | None = None,
     repo: str | None = None,
-    installation_id: int | None = None,
+    account_id: int | None = None,
 ) -> dict[str, Any]:
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
     `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending. `ecosystem` picks the
     system prompt and tool texts (dispatch.agent_text; npm's are SYSTEM and TOOLS, unchanged).
 
     Every attempt, a replay or a recovery included, reads the caps again before the call: the run's own
-    (`run_cap_usd`) and the daily caps of all runs, the run's installation (`installation_id`) and its repo
+    (`run_cap_usd`) and the daily caps of all runs, the run's account (`account_id`) and its repo
     (`repo`). Over any of them, the step returns {"refused": why} and calls nothing (storage/replay_check.py)."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
@@ -117,7 +117,7 @@ def model_turn_step(
     # This attempt's token: a replay after a kill gets a new one, and the unsettled earlier attempt is then counted
     # as an orphaned call at its worst case (storage/call_intents.py).
     attempt = uuid.uuid4().hex
-    caps = rt.spend_caps_for(repo, installation_id)
+    caps = rt.spend_caps_for(repo, account_id)
 
     def begin(conn: Conn) -> str | None:
         return replay_check.begin_checked(

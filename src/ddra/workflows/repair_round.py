@@ -8,7 +8,7 @@ that was paid but killed before its usage row was written stays counted through 
 worst case (intent_step, storage/call_intents.py): both the run's cap and the daily cap see it.
 
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
-spend caps across runs (all runs, the installation, the repo). The model step reads the run's cap and those caps
+spend caps across runs (all runs, the account, the repo). The model step reads the run's cap and those caps
 again on every attempt, so a round recovered after a crash cannot keep paying for the same call
 (storage/replay_check.py); a refusal there ends the round as over budget. A model outage is waited out durably
 (durable_retry.py); an error the API request itself raised is taken as unpaid and leaves no usage row, so a retry
@@ -86,7 +86,8 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
 def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     spec = RoundSpec(**spec_data)
     bind_run(spec.run_id)  # recovered on its own, before its parent, it still traces into the run's file
-    # It asks GitHub for the repo's installation: retried through a GitHub outage like the other GitHub reads.
+    # It asks GitHub for the repo's installation and its account: retried through a GitHub outage like the other
+    # GitHub reads.
     begun = durable_retry.github(lambda: begin_round_step(spec.run_id, spec.repo, spec.head_sha))
     ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
     tree = CanonicalTree.from_dir(Path(spec.repo_dir))
@@ -121,7 +122,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         turn_no = sum(1 for m in messages if m.get("role") == "assistant") + 1  # the call this reserves for
         call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
         room = budget.max_usd - budget.spent_usd
-        got = reserve_call_step(messages, spec.run_id, call_key, room, begun["repo"], begun.get("installation_id"))
+        got = reserve_call_step(messages, spec.run_id, call_key, room, begun["repo"], begun.get("account_id"))
         if not got["allowed"]:
             cap, whose = got["day_cap"], got.get("cap_label") or "all runs"  # older records have no label
             raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of {whose} in 24 hours")
@@ -141,7 +142,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
                 spec.ecosystem,
                 run_cap_usd=budget.max_usd,
                 repo=begun["repo"],
-                installation_id=begun.get("installation_id"),
+                account_id=begun.get("account_id"),
             )
         )
         if "refused" in recorded:  # the caps, read again by this attempt, had no room: nothing was called

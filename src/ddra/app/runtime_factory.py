@@ -28,14 +28,14 @@ def build_runtime(settings: Settings, repo_policy: RepoPolicy | None = None) -> 
     require_service(settings)
     assert settings.github_app_id is not None
     assert settings.anthropic_api_key is not None
-    for_repo, installation_of = app_access(settings.github_app_id, app_key(settings), settings.github_api_url)
+    for_repo, account_of = app_access(settings.github_app_id, app_key(settings), settings.github_api_url)
     client = make_client(api_key=settings.anthropic_api_key.get_secret_value())
     return Runtime(
         provider=AnthropicProvider(client, model=settings.model, effort=settings.effort),
         prices=load_prices(),
         database_url=settings.database_url,
         github=for_repo,
-        installation_of=installation_of,
+        account_of=account_of,
         work_dir=settings.work_dir.expanduser() / "runs",
         image=NODE_IMAGE,
         push_policy=settings.push_policy,

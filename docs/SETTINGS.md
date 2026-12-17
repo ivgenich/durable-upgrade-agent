@@ -1,7 +1,8 @@
 # Per-repository settings
 
 The service works only on repositories you list. For each one you can set a push policy, a daily budget and who may
-approve. For each installation of the GitHub App (by its numeric id) you can set a daily budget too. The code is in
+approve. For each GitHub account the App is installed on (by the account's numeric id) you can set a daily budget
+too. The code is in
 `src/ddra/core/repo_settings.py` (the rules) and `src/ddra/core/repo_settings_file.py` (loading the file).
 
 ## Where the settings come from
@@ -9,7 +10,7 @@ approve. For each installation of the GitHub App (by its numeric id) you can set
 Set one of these two, not both:
 
 - `DDRA_REPO_SETTINGS`: the path of a TOML file, described below. Use it when you want per-repo or
-  per-installation settings.
+  per-account settings.
 - `DDRA_REPOS`: a comma list of `owner/name`. Every listed repo uses `DDRA_PUSH_POLICY` and only the service-wide
   daily cap. This is how the service worked before the settings file.
 
@@ -40,7 +41,7 @@ not name would then get paid model calls and a proposal comment from the bot. Ig
 writes nothing. You add a repo by naming it.
 
 `ddra-live` does not read the list or the file. It runs the one PR you name, with `DDRA_PUSH_POLICY`, the run's cap
-and the service-wide daily cap only: no repo or installation cap and no approver list. It is the operator's own
+and the service-wide daily cap only: no repo or account cap and no approver list. It is the operator's own
 command, run by hand; anyone who can run it can also edit the file.
 
 ## The file
@@ -48,9 +49,9 @@ command, run by hand; anyone who can run it can also edit the file.
 ```toml
 version = 1                      # required; the only layout so far
 
-[installations.4242]             # the installation id (GitHub: Settings, Applications, Configure: the URL ends in it)
-account = "acme"                 # optional: a label for people; nothing reads it
-daily_budget_usd = 5.0           # optional: all runs of this installation, last 24 hours
+[accounts.4242]                  # the account's id: `gh api users/acme --jq .id` (an organization too)
+login = "acme"                   # optional: a label for people; nothing reads it
+daily_budget_usd = 5.0           # optional: all runs of repos this account's installation holds, last 24 hours
 
 [repos."acme/widget"]
 push_policy = "approve_first"    # optional: approve_first (the default) or auto
@@ -70,7 +71,7 @@ Rules, each checked at start:
   limit by being ignored.
 - Values must have the right type: a budget is a number above 0 and finite (`"2.0"` in quotes is refused).
   `push_policy` is `approve_first` or `auto`.
-- Repo names are `owner/name`. Installations are keyed by their numeric id, not by the account name.
+- Repo names are `owner/name`. Accounts are keyed by their numeric id, not by their login.
 - GitHub names ignore case, so `acme/Widget` and `ACME/widget` are the same repo. Listing both is refused. The same
   holds for approver logins. An approver id listed twice is refused too.
 - `approvers` holds at least one user, each with a `login` and its numeric `id`. A bot login (ending in `[bot]`) is
@@ -160,31 +161,35 @@ Every model call must fit every cap that applies to it, before the call:
 |---|---|---|
 | The run's cap | `DDRA_BUDGET_USD_PER_RUN` (default $2) | this run |
 | All runs | `DDRA_BUDGET_USD_PER_DAY` (required by `ddra-serve`) | every run, last 24 hours |
-| The installation | `[installations.<id>] daily_budget_usd` | the runs recorded for that installation, last 24 hours |
+| The account | `[accounts.<id>] daily_budget_usd` | the runs recorded for that account, last 24 hours |
 | The repo | `[repos."<owner/name>"] daily_budget_usd` | that repo's runs, last 24 hours |
 
 `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`. There is no default amount: only the operator knows
 what a day may cost. There is no monthly cap: a daily cap bounds a month too (30 times the day), and a second window
 would add a query under the same lock for little gain.
 
-A budget in the file never raises another cap. One installation's spend never counts against another's cap.
+A budget in the file never raises another cap. One account's spend never counts against another's cap.
 
-A run's installation is the id GitHub gives for its repo when its repair begins (the same lookup that mints its
-token), recorded on the run (`repair_runs.installation_id`). It is recorded once and never changed. So a repo that
-is renamed, or moved to another account, never moves spend already made into another installation's scope; its
-new runs count under the installation it has then.
+A run's account is the GitHub user or organization whose App installation holds its repo when its repair begins.
+GitHub names it in the same lookup that finds the installation for the token
+(`GET /repos/<owner>/<name>/installation`, its `account.id`). It is recorded on the run (`repair_runs.account_id`),
+once, and never changed. So a repo that is renamed, or moved to another account, never moves spend already made
+into another account's scope; its new runs count under the account it has then. A lookup with no account id stops
+the round: it would not know whose cap it spends.
 
-If the App is uninstalled and installed again, GitHub gives the installation a new id. Runs from then on count under
-the new id, which starts with no spend: what the old id spent in the last 24 hours is not carried over to it. Add
-the new id to the file (and restart) to give it a cap; until then only the service-wide and repo caps apply to it.
-The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again at
-once when a token request is refused. A request that GitHub answers 401 (the old installation's token was revoked)
-drops the repo's token, so the next request mints a new one. A reinstall needs no restart
-(`src/ddra/github/app_auth.py`, `src/ddra/github/app_clients.py`).
+Why the account id and not the installation id: if the App is uninstalled and installed again, GitHub gives the
+installation a new id, but the account keeps its id. Keyed by the installation, a reinstall would start a fresh
+cap with no spend, and what the old id spent in the last 24 hours would not count. Keyed by the account, it does.
+The id and not the login: a renamed account keeps its id, and a login given up can be taken by someone else. An
+App can be installed once per account, so an account's cap covers what one installation would.
 
-After migration 0002, runs that started before it have no installation recorded. Their spend counts toward the
-service-wide cap and their repo's cap, but not toward any installation's cap, for the 24 hours it stays in the
-window.
+The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again
+at once when a token request is refused. A request that GitHub answers 401 (the old installation's token was
+revoked) drops the repo's token and its installation, so the next request looks them up and mints a new token. A
+reinstall needs no restart (`src/ddra/github/app_auth.py`, `src/ddra/github/app_clients.py`).
+
+After migration 0002, runs that started before it have no account recorded. Their spend counts toward the
+service-wide cap and their repo's cap, but not toward any account's cap, for the 24 hours it stays in the window.
 
 Each cap counts what the daily cap has always counted, limited to its runs: usage rows, calls in flight and calls killed
 before their usage row at their worst case, and open reservations (`src/ddra/storage/spend_scope.py`). The checks and
@@ -202,9 +207,9 @@ in progress, because each call reads the caps again.
 
 Spend is kept apart; time is not. The service runs `DDRA_MAX_CONCURRENT_CHECKS` checks at once (default 1). Every
 run waits for a free slot, in no set order, so one installation with many open PRs can keep another waiting. Its
-daily cap bounds how much it can spend, not how long others wait. With more than one tenant, raise the slot count
-if the host has the memory, or give a busy tenant its own service. A per-installation slot or a round-robin queue
-is not built.
+account's daily cap bounds how much it can spend, not how long others wait. With more than one tenant, raise the
+slot count if the host has the memory, or give a busy tenant its own service. A per-installation slot or a
+round-robin queue is not built.
 
 ## Credentials
 
@@ -220,8 +225,9 @@ cache is keyed by repo. A repo's client never carries another repo's token. Chec
   `tests/app/test_service.py`, `tests/integration/test_successor_settling.py`.
 - File ownership, folders up to `/`, symbolic links and the Mac override: `tests/unit/test_repo_settings.py`; env
   files off with `DDRA_ENV_FILES=none`: `tests/unit/test_config.py`; the metric: `tests/app/test_ops_endpoints.py`.
-- A reinstalled App: `tests/unit/test_installation_isolation.py`.
-- Caps per installation and repo, and a moved repo: `tests/integration/test_spend_scopes.py`.
+- A reinstalled App (a new installation, the same account): `tests/unit/test_installation_isolation.py`,
+  `tests/integration/test_spend_scopes.py`.
+- Caps per account and repo, and a moved repo: `tests/integration/test_spend_scopes.py`.
 - Approvers by user id, edited approvals, a repo taken off the list, machine users, and the re-check before each
   publish retry (an outage included): `tests/unit/approval/test_approver_roles.py`,
   `tests/unit/test_pr_workflow_paths.py`.

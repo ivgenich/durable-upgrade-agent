@@ -66,15 +66,15 @@ def reserve_call_step(
     call_key: str,
     run_room_usd: float,
     repo: str | None = None,
-    installation_id: int | None = None,
+    account_id: int | None = None,
 ) -> dict[str, Any]:
     """This call's worst case, and whether the spend caps across runs still have room for it: the service's daily
-    cap, and the daily caps of the run's installation (`installation_id`) and repo (`repo`). `run_room_usd`
+    cap, and the daily caps of the run's account (`account_id`) and repo (`repo`). `run_room_usd`
     is what the run's own cap has left: a call that does not fit there reserves nothing across runs (the round stops
     anyway).
 
     {"usd", "allowed", "day_spent" (what the refusing cap's scope committed, or None), "day_cap" (or None),
-    "cap_label" (whose cap: "all runs", "installation <id>", "repo <owner/name>")}."""
+    "cap_label" (whose cap: "all runs", "account <id>", "repo <owner/name>")}."""
     rt = runtime.current()
     provider = rt.provider
     if isinstance(provider, TokenCounter):
@@ -83,7 +83,7 @@ def reserve_call_step(
     else:  # the scripted test model: free, nothing to count
         counted, source = local_estimate(messages), "local"
         usd = worst_case_usd(rt.prices, getattr(provider, "model", None), counted_input=counted, max_tokens=0)
-    caps = rt.spend_caps_for(repo, installation_id)
+    caps = rt.spend_caps_for(repo, account_id)
     day_spent, allowed, cap_usd, label = None, True, caps[0].usd if caps else None, caps[0].label if caps else None
     if caps and usd <= run_room_usd:
         # Safe to repeat: the reservation is an upsert on call_key, under the caps' lock.

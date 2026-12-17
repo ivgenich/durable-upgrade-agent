@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     ingest: Ingest = "webhook"
     repos: str = ""  # comma list of owner/name: the allowlist when there is no DDRA_REPO_SETTINGS file
     # The per-repository settings file (TOML, core/repo_settings_file.py): the allowlist, push policy and daily
-    # budgets per repository and per installation. Set this or DDRA_REPOS, not both. A repo not listed is ignored.
+    # budgets per repository and per GitHub account. Set this or DDRA_REPOS, not both. A repo not listed is ignored.
     repo_settings: Path | None = None
     # Who besides root may own that file (a user name or uid). The service's own user is refused unless
     # DDRA_REPO_SETTINGS_SELF_OWNED=true, the documented override for one Mac (docs/SETTINGS.md).

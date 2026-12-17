@@ -98,9 +98,9 @@ def test_the_later_migrations_run_after_adoption_and_keep_every_row(blank_db: st
         assert (out.adopted, out.ran) == (1, LATER)
         conn.commit()
         with conn.transaction():
-            runs = conn.execute("SELECT run_id, installation_id FROM repair_runs ORDER BY 1").fetchall()
-        assert runs == [("run-done", None), ("run-live", None)]  # no installation known for older runs
-        conn.execute("ALTER TABLE repair_runs DROP COLUMN installation_id")  # compare what main had
+            runs = conn.execute("SELECT run_id, account_id FROM repair_runs ORDER BY 1").fetchall()
+        assert runs == [("run-done", None), ("run-live", None)]  # no account known for older runs
+        conn.execute("ALTER TABLE repair_runs DROP COLUMN account_id")  # compare what main had
         assert _snapshot(conn) == before
         conn.rollback()
 

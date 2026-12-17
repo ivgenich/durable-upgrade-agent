@@ -69,8 +69,8 @@ def declared_bump_lock(name: str, package: str, version_range: str) -> str:
 
 def as_before_migrations(conn: Conn) -> None:
     """Turn a migrated test database back into one from before numbered migrations: no schema_migrations table and
-    nothing a migration after the baseline added (0002: the installation column and two indexes)."""
+    nothing a migration after the baseline added (0002: the account column and two indexes)."""
     conn.execute("DROP INDEX IF EXISTS call_intents_updated")
     conn.execute("DROP INDEX IF EXISTS repair_runs_repo_lower")
-    conn.execute("ALTER TABLE repair_runs DROP COLUMN IF EXISTS installation_id")
+    conn.execute("ALTER TABLE repair_runs DROP COLUMN IF EXISTS account_id")
     conn.execute("DROP TABLE schema_migrations")
