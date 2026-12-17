@@ -315,10 +315,33 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   `deploy/linux/systemd/ddra-alert.*`, [LINUX.md](LINUX.md#alerts), [RUNBOOK.md](RUNBOOK.md#linux-and-the-compose-stack).
 
 ### 5. Isolation between repositories and installations (about a week)
-- Per-repository settings: push policy, budget, and an allowlist that also applies in webhook mode.
-- Per-installation budgets and credentials, so one installation cannot spend another's cap.
-- A cap that is read on replay, so a crash loop cannot keep paying for the same call.
-- A second approver account in testing: a non-writer and a reviewer who is not the owner (e2e scenario 06).
+- Done: per-repository settings: push policy, daily budget, and an allowlist that applies in webhook mode and poll
+  mode alike. A root-owned TOML file (`DDRA_REPO_SETTINGS`), validated strictly at start, unknown keys refused,
+  refused too if the service's own user can write it (one override for a Mac); or `DDRA_REPOS` as before. A repo
+  not listed is ignored, and the service refuses to start with no list or no daily cap. Where to
+  check: [SETTINGS.md](SETTINGS.md), `src/ddra/core/repo_settings.py`, `src/ddra/core/repo_settings_file.py`,
+  `tests/unit/test_repo_settings.py`, `tests/integration/test_inbox_allowlist.py`.
+- Done: per-installation budgets and credentials. An installation is keyed by its id, recorded on each run when its
+  repair begins (migration 0002), so a renamed or moved repo moves no spend. Its daily cap counts only its own runs,
+  under the service-wide cap. Each repo's token comes from its own installation, scoped to that repo. Where to
+  check: `src/ddra/storage/spend_scope.py`, `tests/integration/test_spend_scopes.py`,
+  `tests/unit/test_installation_isolation.py`.
+- Done: a cap that is read on replay. The model step reads the run's cap and the daily caps again on every attempt,
+  so a crash loop stops paying at the cap. Shipped as workflow version `ddra-11` (with the publish re-check below). Where
+  to check: `src/ddra/storage/replay_check.py`, `tests/integration/test_replay_cap.py`,
+  `tests/faults/test_crash_loop.py` (real kills and DBOS recovery, in the nightly kill matrix).
+- Done in tests: the approval rules with fixture users (non-writers, a writer who is not the owner, the owner, a bot
+  with write access, users whose access changed after the proposal), for the approval comment and the PR review.
+  A bot's review no longer counts as an approval. A repo may list its approvers; a machine user follows the same
+  rules as a person. The approval is read again before every publish retry (`ddra-11`). Where to check:
+  `tests/unit/approval/test_approver_roles.py`, `tests/unit/test_pr_workflow_paths.py`.
+- Open: fairness between installations. One installation with many PRs can hold the check slot others wait for;
+  their spend stays apart, their waiting does not ([SETTINGS.md](SETTINGS.md#fairness-between-installations)).
+- Open: e2e scenario 06 on real GitHub. It needs, from the owner, a second real GitHub account that has read access
+  (or none) on `ivgenich/ddra-scratch-pytest`, and a token of that account in a file named by
+  `DDRA_E2E_SECOND_TOKEN_FILE`, used for the one comment it posts. Until then scenario 06 is SKIPPED
+  ([PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md), scenario 6). A reviewer who is not the owner, live,
+  would need the same account given write access (not admin) and a play of its own; the matrix has none yet.
 
 ### 6. A measured repair rate (weeks to months of nightly runs)
 - Shadow mode collects new cases every night, within the owner's caps, and grades them as upstream fixes merge.

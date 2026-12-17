@@ -53,7 +53,8 @@ class Settings(BaseSettings):
     budget_usd_per_run: float = Field(default=2.0, gt=0)
     max_llm_calls: int = Field(default=25, gt=0)
     max_tool_calls: int = Field(default=60, gt=0)
-    # Spend of all runs together over the last 24 hours, from usage_records. None: no such cap.
+    # Spend of all runs together over the last 24 hours, from usage_records. ddra-serve refuses to start without it
+    # (missing_for_service); None is left for tests, benchmarks and ddra-live.
     budget_usd_per_day: float | None = Field(default=None, gt=0)
     work_dir: Path = Path(".cache")  # snapshots and run folders; never inside site-packages
     # Each check's work area is a tmpfs (memory): size it for the largest node_modules (sandbox.check_limits).
@@ -61,13 +62,19 @@ class Settings(BaseSettings):
     max_concurrent_checks: int = Field(default=1, gt=0)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
-    # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists DDRA_REPOS itself every
-    # DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
+    # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself
+    # every DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
     ingest: Ingest = "webhook"
-    repos: str = ""  # comma list of owner/name, read in poll mode, and in webhook mode for the catch-up below
-    # Webhook mode: every this many seconds (and once at start), list DDRA_REPOS as poll mode does, so a
-    # run-starting delivery that was lost (service, tunnel or database down) still starts its run. 0: off. Needs
-    # DDRA_REPOS; without it there is no catch-up (app/main.py logs it at start).
+    repos: str = ""  # comma list of owner/name: the allowlist when there is no DDRA_REPO_SETTINGS file
+    # The per-repository settings file (TOML, core/repo_settings_file.py): the allowlist, push policy and daily
+    # budgets per repository and per installation. Set this or DDRA_REPOS, not both. A repo not listed is ignored.
+    repo_settings: Path | None = None
+    # Who besides root may own that file (a user name or uid). The service's own user is refused unless
+    # DDRA_REPO_SETTINGS_SELF_OWNED=true, the documented override for one Mac (docs/SETTINGS.md).
+    repo_settings_owner: str | None = None
+    repo_settings_self_owned: bool = False
+    # Webhook mode: every this many seconds (and once at start), list the allowed repos as poll mode does, so a
+    # run-starting delivery that was lost (service, tunnel or database down) still starts its run. 0: off.
     webhook_catch_up_s: float = Field(default=900.0, ge=0)
     poll_s: float = Field(default=180.0, ge=10)
     # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
@@ -112,6 +119,8 @@ class Settings(BaseSettings):
         "webhook_secret",
         "anthropic_api_key",
         "github_private_key",
+        "repo_settings",
+        "repo_settings_owner",
         mode="before",
     )
     @classmethod
@@ -131,8 +140,10 @@ def missing_for_service(settings: Settings) -> list[str]:
     ]
     if settings.ingest == "webhook":  # poll mode has no endpoint, so nothing to sign
         needed.insert(3, ("DDRA_WEBHOOK_SECRET", settings.webhook_secret))
-    else:
-        needed.append(("DDRA_REPOS", settings.repo_list or None))
+    # The allowlist, in both modes: a repo not listed is ignored, so with none the service would do nothing.
+    needed.append(("DDRA_REPOS or DDRA_REPO_SETTINGS", settings.repo_list or settings.repo_settings))
+    # A daily cap over all runs, always: there is no default amount, so the operator states one.
+    needed.append(("DDRA_BUDGET_USD_PER_DAY", settings.budget_usd_per_day))
     missing = [name for name, value in needed if value is None]
     key = settings.github_private_key_path
     if settings.github_private_key is None and key is not None and not key.is_file():

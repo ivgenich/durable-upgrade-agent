@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.live_e2e import toolenv
+from scripts.live_e2e.lanes import LANES
 from scripts.live_e2e.scenarios import Scenario
 
 CFG = Path.home() / ".config" / "ddra"
@@ -78,7 +79,8 @@ def service_env(
     env.update(
         DDRA_SECRETS="env",
         DDRA_INGEST="webhook",
-        DDRA_REPOS="",
+        # The allowlist (required since step 5): the lane's repo only. The catch-up stays off, so nothing is listed.
+        DDRA_REPOS=LANES[scenario.lane].repo if scenario.lane in LANES else "",
         DDRA_WEBHOOK_CATCH_UP_S="0",  # the catch-up lists every PR of the repo: it would start runs the filter stops
         DDRA_GITHUB_APP_ID=app.app_id,
         DDRA_GITHUB_APP_SLUG=app.slug,

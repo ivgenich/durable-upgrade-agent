@@ -1,5 +1,6 @@
 """The service as one process: intake (webhooks, or polling with DDRA_INGEST=poll), the inbox drain loop, the DBOS
-workflows and a heartbeat row. In webhook mode a slower catch-up poll over DDRA_REPOS runs too (_poll_interval).
+workflows and a heartbeat row. In webhook mode a slower catch-up poll over the allowed repos runs too
+(_poll_interval). Only repos on the allowlist (DDRA_REPO_SETTINGS or DDRA_REPOS) get runs, in both modes.
 One instance per database: start-up takes the instance lock (app/instance_lock.py) before any work. /healthz and
 /metrics (app/ops_routes.py) are served in both modes.
 
@@ -26,7 +27,7 @@ from ddra.app.heartbeat import Heartbeat
 from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
 from ddra.app.runtime_factory import app_key, build_runtime
-from ddra.core import hard_exit, keychain
+from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.github.app_clients import repo_clients
 from ddra.sandbox import check_limits, docker_host
@@ -60,9 +61,9 @@ def app_github_clients(cfg: Settings) -> Clients:
     return repo_clients(cfg.github_app_id, app_key(cfg), cfg.github_api_url)
 
 
-def _poll_interval(cfg: Settings) -> float | None:
+def _poll_interval(cfg: Settings, repos: tuple[str, ...]) -> float | None:
     """Seconds between poll passes, or None for no poller. Poll mode: DDRA_POLL_S. Webhook mode: the catch-up
-    (DDRA_WEBHOOK_CATCH_UP_S) over DDRA_REPOS, which lists GitHub as poll mode does. GitHub does not redeliver a
+    (DDRA_WEBHOOK_CATCH_UP_S) over the allowed repos, which lists GitHub as poll mode does. GitHub does not redeliver a
     failed delivery by itself, so without it a lost `opened`/`synchronize` meant no run for that head (R3-09). A
     delivery that arrives both ways is safe: the inbox and the processor never start a second run for a head that
     has one, and a wake-up only makes the run read GitHub again."""
@@ -70,8 +71,8 @@ def _poll_interval(cfg: Settings) -> float | None:
         return cfg.poll_s
     if cfg.webhook_catch_up_s <= 0:
         return None
-    if not cfg.repo_list:
-        log.warning("webhook catch-up is off: DDRA_REPOS is empty, so a lost run-starting delivery is not retried")
+    if not repos:
+        log.warning("webhook catch-up is off: no repo is allowed, so a lost run-starting delivery is not retried")
         return None
     return cfg.webhook_catch_up_s
 
@@ -93,19 +94,23 @@ def create_app(
     sandbox = sandbox_start.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # refuses a wrong setting
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
+    # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
+    policy = repo_settings_file.from_settings(cfg)
+    log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)
     eng = engine or DBOSEngine(cfg, runtime_factory)
     drainer = Drainer(
         cfg.database_url,
         eng,
         drain_interval_s,
         held=lambda: sandbox.engine_down(cfg.sandbox_runtime, cfg.require_sandbox_runtime, time.monotonic()),
+        allowed=policy.allows,
     )
     poller = None
-    interval_s = _poll_interval(cfg)
+    interval_s = _poll_interval(cfg, policy.names)
     if interval_s is not None:
         poller = Poller(
             cfg.database_url,
-            cfg.repo_list,
+            policy.names,
             poll_clients(cfg),
             interval_s=interval_s,
             nudge=lambda: drainer.nudge(),

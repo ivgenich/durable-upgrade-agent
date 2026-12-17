@@ -42,12 +42,14 @@ def route(
     deciding: Deciding,
     policy_step: PolicyStep,
     edge_state: str,
+    repo: str | None = None,
 ) -> tuple[str, str | None]:
     """(the recorded policy, the rule's result or None). With the rule off the policy step gets the one argument it
     always got; with it on, the rule's result too (run_steps.policy_step counts it only while the setting is on)."""
     rule = rule_result(
         rt,
         run_id=run_id,
+        repo=repo,
         route_status=route_status,
         ecosystem=ecosystem,
         test_cmd=test_cmd,
@@ -59,7 +61,7 @@ def route(
         deciding=deciding,
         edge_state=edge_state,
     )
-    policy = policy_step(route_status) if rule is None else policy_step(route_status, rule)
+    policy = policy_step(route_status, repo=repo) if rule is None else policy_step(route_status, rule, repo=repo)
     return policy, rule
 
 
@@ -77,10 +79,11 @@ def rule_result(
     head: dict[str, Any],
     deciding: Deciding,
     edge_state: str,
+    repo: str | None = None,
 ) -> str | None:
     """None when the rule is off. Else auto_rule.PASSED or the reason code the run goes to a person with. `base`
     and `head` are the recorded base and head checks; `edge_state` is the release-notes gate's recorded state."""
-    if not auto_rule.wanted(rt.push_policy, rt.auto_rule):
+    if not auto_rule.wanted(rt.push_policy_for(repo), rt.auto_rule):
         return None
     dropped = pristine.dropped(patch, ecosystem)
     why = auto_rule.precheck(route_status, ecosystem, test_cmd, dropped, patch, base.get("outcomes"))

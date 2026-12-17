@@ -322,10 +322,13 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         deciding=s.deciding_check_step,
         policy_step=s.policy_step,
         edge_state=edge["state"],
+        repo=repo,
     )
     # Why `auto` was not followed: for the proposal and the audit row only (text, never the route), so it is read
     # from the settings here. The hand-over keeps seen["notice"]: it posts no proposal and pushes nothing.
-    not_auto = push_route.reason(rt.push_policy, route_status, rule) if policy == push_route.APPROVE_FIRST else None
+    not_auto = (
+        push_route.reason(rt.push_policy_for(repo), route_status, rule) if policy == push_route.APPROVE_FIRST else None
+    )
     # Declared removals (verification.declared) and the text rules that warn only next to a clean per-test check
     # route by this code only when the round's recorded output has `declared` (a round recorded before them has
     # none): from recorded outputs alone, so a replay takes the same route. See dbos_setup.py, ddra-9 notes.
@@ -392,7 +395,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
         return _end(run_id, *blocked)
     if policy != push_route.AUTO:
         # R1-03: read the decision again right before the push: same hash, a writer now, the PR head unchanged, and
-        # no later reject. Only before the first write: a retry after an unclear write reconciles the same bytes.
+        # no later reject. A retry after an unclear write reads it again too (_publish, `recheck`).
         again = durable_retry.github(
             lambda: s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S)
         )
@@ -404,7 +407,20 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn", detail=again["reason"])
     seen["publishing"] = True  # from here a commit may land: a "not pushed" hand-over could be false
     s.transition_step(run_id, State.PUBLISHING.value)
-    pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, f"Fix code for {bump.package} {bump.to_version}")
+    recheck = None
+    if policy != push_route.AUTO:  # every retry of an unclear write reads the approval again (ddra-11)
+
+        def recheck() -> dict[str, Any]:
+            return durable_retry.github(
+                lambda: s.decision_step(
+                    repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S
+                )
+            )
+
+    headline = f"Fix code for {bump.package} {bump.to_version}"
+    pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, headline, recheck)
+    if pub["status"] == "WITHDRAWN":
+        return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn_during_publish", detail=pub["reason"])
     if pub["status"] == "REJECTED":
         return _superseded(run_id, repo, number, "branch_moved")
     if pub["status"] == "UNKNOWN":
@@ -485,8 +501,20 @@ def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
     return _superseded(run_id, repo, number, "stale_before_push", detail=detail)
 
 
-def _publish(run_id: str, repo: str, branch: str, head: str, patch: dict[str, str], headline: str) -> dict[str, Any]:
-    """An UNKNOWN outcome is never an ending: sleep durably and reconcile again until it is certain, or the cap."""
+def _publish(
+    run_id: str,
+    repo: str,
+    branch: str,
+    head: str,
+    patch: dict[str, str],
+    headline: str,
+    recheck: Callable[[], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """An UNKNOWN outcome is never an ending: sleep durably and reconcile again until it is certain, or the cap.
+
+    `recheck` reads the approval again (the approver's write access and list included) before each retry. A reject,
+    or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"}. A moved head ("stale") does
+    not: the earlier write may have moved it, and the publisher reconciles it and never writes on a moved branch."""
     pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     started: float | None = None
     tries = 0
@@ -497,6 +525,8 @@ def _publish(run_id: str, repo: str, branch: str, head: str, patch: dict[str, st
             return pub
         DBOS.sleep(max(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)], pub.get("retry_after_s") or 0.0))
         tries += 1
+        if recheck is not None and (again := recheck())["kind"] in ("rejected", "pending"):
+            return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
         pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     return pub
 

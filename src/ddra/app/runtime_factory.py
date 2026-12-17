@@ -5,9 +5,10 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
+from ddra.core import repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.core.images import NODE_IMAGE
-from ddra.github.app_clients import repo_clients
+from ddra.github.app_clients import app_access
 from ddra.pricing import load_prices
 from ddra.workflows.runtime import Runtime
 
@@ -25,13 +26,14 @@ def build_runtime(settings: Settings) -> Runtime:
     require_service(settings)
     assert settings.github_app_id is not None
     assert settings.anthropic_api_key is not None
-    for_repo = repo_clients(settings.github_app_id, app_key(settings), settings.github_api_url)
+    for_repo, installation_of = app_access(settings.github_app_id, app_key(settings), settings.github_api_url)
     client = make_client(api_key=settings.anthropic_api_key.get_secret_value())
     return Runtime(
         provider=AnthropicProvider(client, model=settings.model, effort=settings.effort),
         prices=load_prices(),
         database_url=settings.database_url,
         github=for_repo,
+        installation_of=installation_of,
         work_dir=settings.work_dir.expanduser() / "runs",
         image=NODE_IMAGE,
         push_policy=settings.push_policy,
@@ -41,4 +43,5 @@ def build_runtime(settings: Settings) -> Runtime:
         budget_usd_per_day=settings.budget_usd_per_day,
         max_llm_calls=settings.max_llm_calls,
         max_tool_calls=settings.max_tool_calls,
+        repo_policy=repo_settings_file.from_settings(settings),
     )

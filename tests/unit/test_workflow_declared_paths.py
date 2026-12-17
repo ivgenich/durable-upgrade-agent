@@ -37,7 +37,7 @@ def _setup(
     monkeypatch.setattr(s, "preflight_step", lambda *a: {**PRE, "test_cmd": "python -m pytest -q"})
     monkeypatch.setattr(s, "verify_check_step", lambda key, *a: rows[key.rsplit(":", 1)[1]])
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": findings, "where": where})
-    monkeypatch.setattr(s, "policy_step", lambda *a: policy)
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: policy)
     monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
     round_result = {**ROUND, "declared": declared} if declared is not None else dict(ROUND)
     monkeypatch.setattr(wf, "repair_round", lambda spec: round_result)

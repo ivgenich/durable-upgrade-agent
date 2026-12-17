@@ -78,8 +78,9 @@ def decision_step(
 ) -> dict[str, Any]:
     """`last_wins`: the re-check right before the push. `deadline_s`: an approval GitHub dated later than the proposal
     plus this does not count (approval.decision). The verdict is this step's recorded output, so replay keeps it."""
+    rt = runtime.current()
     d = decision.find_decision(
-        runtime.current().github(repo),
+        rt.github(repo),
         repo,
         pr,
         proposal_comment_id=comment_id,
@@ -87,6 +88,7 @@ def decision_step(
         expected_head=head,
         last_wins=last_wins,
         deadline_s=deadline_s,
+        approvers=rt.approvers_for(repo),
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}
@@ -152,7 +154,12 @@ def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = 
     gh = runtime.current().github(repo)
     start = _comment_time(gh, repo, proposal_comment_id) if proposal_comment_id is not None else None
     # No proposal, a deleted one, or an unreadable date: no review can be shown to be newer.
-    state = "none" if start is None else observe.review_state(gh, repo, pr, sha, since=start.isoformat())
+    approvers = runtime.current().approvers_for(repo)
+    state = (
+        "none"
+        if start is None
+        else observe.review_state(gh, repo, pr, sha, since=start.isoformat(), approvers=approvers)
+    )
     annotate(state=state)
     return state
 

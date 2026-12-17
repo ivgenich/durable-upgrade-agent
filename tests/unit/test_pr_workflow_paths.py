@@ -370,3 +370,43 @@ def test_the_fake_shows_mergeable_lazily_and_runs_no_ci_on_a_conflicting_pr() ->
     gh.get("/repos/o/r/pulls/3")
     assert gh.get("/repos/o/r/pulls/3")["mergeable_state"] == "dirty"
     assert not fake.repo("o/r").check_runs.get(pr.head_sha)  # GitHub runs no PR CI on a conflicting PR
+
+
+@pytest.mark.parametrize(
+    ("verdict", "retried"),
+    [
+        ({"kind": "approved", "by": "wanda", "reason": "comment 9"}, True),
+        ({"kind": "stale", "by": None, "reason": "PR head moved to ours"}, True),  # maybe our own write: reconcile
+        ({"kind": "pending", "by": None, "reason": "no valid approval yet"}, False),  # access lost, or delisted
+        ({"kind": "rejected", "by": "wanda", "reason": "comment 10"}, False),
+    ],
+)
+def test_every_publish_retry_reads_the_approval_again(
+    monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object], retried: bool
+) -> None:
+    """ddra-11: before each retry of an unclear write, the approval (and the approver's access) is read again."""
+    answers: list[dict[str, object]] = [
+        {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"},
+        {"status": "CONFIRMED", "sha": OURS},
+    ]
+    writes: list[int] = []
+    checks: list[int] = []
+
+    def publish(*_a: object) -> dict[str, object]:
+        writes.append(1)
+        return answers.pop(0)
+
+    def recheck() -> dict[str, object]:
+        checks.append(1)
+        return verdict
+
+    monkeypatch.setattr(s, "publish_step", publish)
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+    pub = wf._publish("run", "o/r", "b", PRE, {}, "Fix", recheck)
+    assert checks == [1]  # none before the initial write (read just before it), one before the retry
+    if retried:
+        assert (pub["status"], len(writes)) == ("CONFIRMED", 2)
+    else:
+        assert (pub["status"], len(writes)) == ("WITHDRAWN", 1)
+        assert str(pub["reason"]).startswith(str(verdict["kind"]))

@@ -114,7 +114,15 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-10 (no bump): the reaper's notice, a new workflow (workflows/notice_workflow.py). pr_run
 #         and repair_round keep their steps and their order, so every recorded run replays as before. A retired
 #         run's notice runs under the version that retired it, never inside the old run's workflow.
-APPLICATION_VERSION = "ddra-10"
+# ddra-11: per-repository settings and isolation (core/repo_settings.py, docs/SETTINGS.md). Every retry of an
+#         unclear publish reads the approval again before it writes (decision_step before each later
+#         publish_step), so the step order changes. Also: begin_round_step records the run's installation id;
+#         policy_step, reserve_call_step and model_turn_step take the run's repo (and installation, run cap) as new
+#         arguments; reserve_call_step's output gains `cap_label`; model_turn_step reads the caps again on every
+#         attempt and may record {"refused": why} instead of a turn (the round then ends `budget`). In-flight
+#         ddra-10 runs are retired by the reaper (FAILED workflow_version_retired) and each gets the reaper's
+#         notice on its PR, as for every bump.
+APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0

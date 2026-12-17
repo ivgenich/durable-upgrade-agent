@@ -62,6 +62,7 @@ def test_service_check_names_every_missing_setting(tmp_path: Path) -> None:
     assert "DDRA_GITHUB_APP_ID" in missing
     assert "ANTHROPIC_API_KEY" in missing
     assert "DDRA_WEBHOOK_SECRET" in missing
+    assert "DDRA_BUDGET_USD_PER_DAY" in missing  # required, with no default amount
     assert any("no file at" in m for m in missing)
     with pytest.raises(RuntimeError, match="DDRA_GITHUB_APP_SLUG"):
         require_service(s)
@@ -74,3 +75,14 @@ def test_importing_the_app_module_reads_no_settings(tmp_path: Path) -> None:
     code = "import ddra.app.main as m; assert callable(m.create_app)"
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_the_settings_file_owner_and_the_mac_override_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_OWNER", "")
+    assert Settings(_env_file=NO_FILES).repo_settings_owner is None  # type: ignore[call-arg]
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_OWNER", "ddra-admin")
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_SELF_OWNED", "true")
+    s = Settings(_env_file=NO_FILES)  # type: ignore[call-arg]
+    assert (s.repo_settings_owner, s.repo_settings_self_owned) == ("ddra-admin", True)

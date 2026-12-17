@@ -40,6 +40,10 @@ NEXT_STEP: dict[str, str] = {
     "branch_moved": "The PR branch moved during the push: the new head gets its own run and proposal.",
     "head_moved": "Someone pushed to the PR after our commit: the new head gets its own run.",
     "head_moved_before_start": "The PR head moved before the run started: the new head gets its own run.",
+    "approval_withdrawn_during_publish": (
+        "The approval no longer counted while ddra retried an unclear push: check the PR's commits for ours "
+        "before anything else, then revert it or approve a new run."
+    ),
     "publish_unknown": "ddra could not confirm whether its commit landed: check the PR's commits before anything else.",
     "publish_attempts_exhausted": "GitHub refused the commit several times: apply the proposed patch below by hand.",
     "publish_write_refused": "GitHub refused the commit: apply the proposed patch below by hand.",

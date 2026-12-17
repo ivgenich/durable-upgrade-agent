@@ -17,7 +17,7 @@ from ddra.core.states import TERMINAL, IllegalTransitionError, State
 from ddra.publish import ledger
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
-from ddra.storage.inbox_processor import Processed, drain
+from ddra.storage.inbox_processor import Processed, RepoGate, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
 from ddra.workflows import notice_ids, notice_steps, run_endings
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
@@ -49,10 +49,12 @@ class Drainer:
         workflows: Workflows | None = None,
         inbox_retention_days: float = RETENTION_DAYS,
         held: Callable[[], bool] = lambda: False,
+        allowed: RepoGate | None = None,
     ) -> None:
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
         self._was_held = False
         self._hold_failed = False
+        self._allowed = allowed  # the allowlist; the service always sets it (app/main.py)
         self._retention_days = inbox_retention_days
         self._url = database_url
         if workflows is None:
@@ -71,7 +73,7 @@ class Drainer:
 
     def run_once(self) -> list[Processed]:
         with connect(self._url) as conn:
-            return drain(conn, self._engine.start, self._engine.wake)
+            return drain(conn, self._engine.start, self._engine.wake, allowed=self._allowed)
 
     def sweep_inbox(self) -> Swept:
         """Mark deliveries that used up their attempts dead (audited) and delete processed rows past retention."""

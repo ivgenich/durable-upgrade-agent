@@ -1,15 +1,15 @@
 """Read the human decision on a proposal back from GitHub (never from a webhook payload, threat T1).
 
 An approval counts only if it names the current patch hash (12+ hex prefix), comes from a human with
-admin/maintain/write access, is posted after the proposal comment, and the PR head is still the head
-the patch was built on. The proposal comment is the one this run instance posted (its marker names the run row's
-instance id, approval/proposal.py), so "after the proposal" means after this run's own proposal: a reply to a
-proposal an earlier run posted, even under the same run id and hash, is older and does not count. GitHub keeps
-created_at on an edit, so an old comment edited into a command later is still older. The same holds for
-`/ddra reject`, and for the re-check right before the push (it reads the same comment).
-The first valid command after the proposal decides. With `last_wins` (the re-check just
-before the push, R1-03) the last valid command decides instead, so a `/ddra reject` after an approval stops the push,
-and an approval whose comment was deleted, or whose writer lost write access, no longer counts.
+admin/maintain/write access (and, when the repo has an approver list, one on that list), is posted after the
+proposal comment, and the PR head is still the head the patch was built on. The proposal comment is the one this run
+instance posted (its marker names the run row's instance id, approval/proposal.py), so "after the proposal" means
+after this run's own proposal: a reply to a proposal an earlier run posted, even under the same run id and hash, is
+older and does not count. GitHub keeps created_at on an edit, so an old comment edited into a command later is still
+older. The same holds for `/ddra reject`, and for the re-check right before the push (it reads the same comment).
+The first valid command after the proposal decides. With `last_wins` (the re-check just before the push, R1-03) the
+last valid command decides instead, so a `/ddra reject` after an approval stops the push, and an approval whose
+comment was deleted, or whose writer lost write access, no longer counts.
 
 With `deadline_s`, an approval counts only if GitHub dated it at or before the proposal comment's created_at plus
 `deadline_s` (both timestamps from GitHub's clock). An approval posted while the service was down, after the
@@ -79,7 +79,10 @@ def find_decision(
     expected_head: str,
     last_wins: bool = False,
     deadline_s: float | None = None,
+    approvers: frozenset[str] | None = None,
 ) -> Decision:
+    """`approvers`: the repo's approver list (lower-case logins, core/repo_settings.py), or None for any writer. It
+    narrows who may approve; a reject from any writer still counts, since it only stops a push."""
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
@@ -107,6 +110,8 @@ def find_decision(
             why = "posted before the proposal"
         elif kind == "approved" and deadline_s is not None and _late(comment, proposal, deadline_s):
             why = "posted after the approval deadline"
+        elif kind == "approved" and approvers is not None and who.lower() not in approvers:
+            why = "not on the repo's approver list"
         elif kind != "pending" and not _writer(writers, gh, repo, who):
             why = "no write access"
         if kind == "pending" or why:

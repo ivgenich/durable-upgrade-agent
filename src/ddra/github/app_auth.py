@@ -29,20 +29,30 @@ class InstallationTokens:
     private_key: Path | SecretStr
     gh: GitHubClient  # an unauthenticated client; the JWT is passed per request
     _cache: dict[str, tuple[str, float]] = field(default_factory=dict, repr=False)
+    _installs: dict[str, int] = field(default_factory=dict, repr=False)
 
     def _pem(self) -> str:
         key = self.private_key
         return key.get_secret_value() if isinstance(key, SecretStr) else key.read_text()
 
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {app_jwt(self.app_id, self._pem())}"}
+
+    def installation_id(self, repo: str) -> int:
+        """The installation that holds `repo`, as GitHub says (cached for the life of the process)."""
+        if repo not in self._installs:
+            install = self.gh.get_with_headers(f"/repos/{repo}/installation", self._headers())
+            self._installs[repo] = int(install["id"])
+        return self._installs[repo]
+
     def token_for(self, repo: str) -> str:
+        """A token of the installation that holds `repo`, scoped to that one repo."""
         cached = self._cache.get(repo)
         if cached and cached[1] - time.time() > REFRESH_MARGIN_S:
             return cached[0]
-        jwt_token = app_jwt(self.app_id, self._pem())
-        headers = {"Authorization": f"Bearer {jwt_token}"}
-        install = self.gh.get_with_headers(f"/repos/{repo}/installation", headers)
+        install = self.installation_id(repo)
         body = {"repositories": [repo.split("/", 1)[1]]}
-        resp = self.gh.post_with_headers(f"/app/installations/{install['id']}/access_tokens", body, headers)
+        resp = self.gh.post_with_headers(f"/app/installations/{install}/access_tokens", body, self._headers())
         expires = datetime.fromisoformat(resp["expires_at"].replace("Z", "+00:00")).timestamp()
         self._cache[repo] = (resp["token"], expires)
         return str(resp["token"])

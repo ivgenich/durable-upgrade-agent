@@ -58,6 +58,8 @@ Do these once. Nothing here is done for you.
    ```
 
    Also set a monthly limit in the Anthropic console. The daily cap in the service is a second guard.
+   `DDRA_REPOS` is the allowlist: a repo not listed gets no run. For a push policy or a daily budget per repo or per
+   installation, use a settings file instead (`DDRA_REPO_SETTINGS`, [SETTINGS.md](SETTINGS.md)).
 
 5. **Secrets in the Keychain.** Each command reads the value from stdin and never prints it.
 
@@ -116,10 +118,10 @@ flight, its comments (since the run began), its reviews and the CI results on ou
 has already seen. So nothing that happened to a run's PR while the Mac slept or was off is lost; it is only
 handled later. New bump PRs opened meanwhile are started too, within the age limit below.
 
-In webhook mode, set `DDRA_REPOS` too. The service then runs the same poller over those repos at start and every
-`DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off, any other value must be at least 60), so a lost
-`opened` or `synchronize` delivery still starts its run. A head delivered both ways starts one run. Without
-`DDRA_REPOS` there is no catch-up, and the start-up log says so. Against the real App (16 Dec 2026,
+In webhook mode the service runs the same poller over the allowed repos (`DDRA_REPOS` or the settings file,
+[SETTINGS.md](SETTINGS.md)) at start and every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off, any
+other value must be at least 60), so a lost `opened` or `synchronize` delivery still starts its run. A head
+delivered both ways starts one run. Against the real App (16 Dec 2026,
 [`results/live/webhook-catchup-2026-12-16.json`](../results/live/webhook-catchup-2026-12-16.json)) a lost comment
 on a PR with a run in flight was caught up by the next pass; a lost `opened` or `synchronize` is tested on the fake
 GitHub only.
@@ -249,6 +251,13 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 3. `git pull && uv sync`.
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
 5. `uv run ddra-mac status`. The heartbeat should be under a minute old and show the new version.
+
+Since the per-repository settings ([SETTINGS.md](SETTINGS.md)), the service refuses to start without an allowlist:
+set `DDRA_REPOS` or `DDRA_REPO_SETTINGS`, in webhook mode too. Before, webhook mode served every repo the App could
+see. It also refuses to start without `DDRA_BUDGET_USD_PER_DAY`. A settings file the service's own user can write
+is refused; on one Mac set `DDRA_REPO_SETTINGS_SELF_OWNED=true`. This release is workflow version `ddra-11`: runs
+still in progress under `ddra-10` are ended by the reaper (`FAILED workflow_version_retired`), so upgrade when no
+run is waiting on a push you want to keep.
 
 Schema migrations run by themselves at the restart (below). Take a backup before an upgrade: restoring it is the
 only way back. A release with numbered migrations refuses a database that a newer release migrated. Releases up
@@ -679,21 +688,24 @@ uv run ddra-live ivgenich/ddra-scratch 1
 uv run ddra-serve --port 8000    # GitHub must reach POST /webhooks/github (a reverse proxy or a relay)
 ```
 
-GitHub does not send a failed delivery again on its own. With `DDRA_REPOS` set, the webhook service also lists
-the open PRs of those repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
+The service works only on the repos you list, in both modes: `DDRA_REPOS`, or the per-repository settings file
+`DDRA_REPO_SETTINGS` with a push policy and daily budgets per repo and per installation ([SETTINGS.md](SETTINGS.md)).
+It refuses to start with neither. GitHub does not send a failed delivery again on its own. The webhook service also
+lists the open PRs of the allowed repos at start and then every `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off),
 so a lost delivery that would start a run still starts it. A head delivered both ways starts one run. A lost
 comment was caught up live (see "Catch-up after sleep"); a lost run-starting delivery is tested on the fake GitHub
 only.
 
 Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
-`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; one policy for every repo; `auto` is turned off for
+`DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; a repo in the settings file can narrow it, never widen it; `auto` is turned off for
 every ecosystem, so every run still waits for an approval, because a test file can forge the per-test results
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)); a run that recorded `auto` before this change keeps that route),
 `DDRA_AUTO_RULE` (`off`, the default; leave it off: `pristine_canary` is a rule still under review, with a known
 limit, [THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)),
 the per-run limits
-`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the optional
-`DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours) and `DDRA_WORK_DIR`. `ddra-live` falls back
+`DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the
+`DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours, required by `ddra-serve`; the settings file
+adds caps per installation and per repo under it) and `DDRA_WORK_DIR`. `ddra-live` falls back
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a
@@ -741,8 +753,10 @@ counts. A review ends the run approved only if GitHub dated it after this run's 
 Right before the push, the approval is read again: the same hash, the approver's write access, the same head, and
 posted after this run's proposal.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
-Publish retries after the first write are not re-checked, and a crash between this read and the write replays the
-recorded read. If GitHub's answer to our write is lost and the branch is back on the expected head, the retry
+Since ddra-11 each retry after an unclear write reads it again too, before it writes: a reject, or an approval that
+no longer counts, stops the retries and ends the run `NEEDS_HUMAN approval_withdrawn_during_publish` (the earlier
+write may have landed, so check the PR's commits); a moved head does not stop them, since the publisher reconciles
+it and never writes on a moved branch. A crash between a read and the write replays the recorded read. If GitHub's answer to our write is lost and the branch is back on the expected head, the retry
 first reads the repo's activity log for force pushes on the branch: a commit of ours that was pushed away ends
 `NEEDS_HUMAN publish_commit_removed`, and a log that cannot be read ends `NEEDS_HUMAN publish_reconcile_unavailable`
 instead of pushing. The activity-log check is tested on the fake
@@ -765,7 +779,7 @@ run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` i
 the process exits and the step runs again on restart ([ARCHITECTURE.md](ARCHITECTURE.md), replay rule 7). A failed run's head does not get a second run from a webhook: a
 new head, a close and reopen, or `ddra-live` starts one.
 
-**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-10`) changes when a workflow's
+**Upgrades.** `APPLICATION_VERSION` (`src/ddra/workflows/dbos_setup.py`, now `ddra-11`) changes when a workflow's
 steps change. After such a deploy the new process ends every run still in flight under the old version, including
 runs waiting for an approval, as `FAILED workflow_version_retired` ([ARCHITECTURE.md](ARCHITECTURE.md#the-app-version-pin)).
 Each such PR is told so on GitHub, once (see "Upgrade"). Deploy a version change when no run is waiting, or nudge

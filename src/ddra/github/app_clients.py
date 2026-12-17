@@ -13,8 +13,11 @@ from ddra.github.app_auth import InstallationTokens
 from ddra.github.client import DEFAULT_API, GitHubClient
 
 
-def repo_clients(app_id: int, key: Path | SecretStr, api_url: str = DEFAULT_API) -> Callable[[str], GitHubClient]:
-    """`key`: the App's .pem path, or the PEM itself (from the Keychain)."""
+def app_access(
+    app_id: int, key: Path | SecretStr, api_url: str = DEFAULT_API
+) -> tuple[Callable[[str], GitHubClient], Callable[[str], int]]:
+    """(repo -> its client, repo -> its installation id), sharing one token mint. `key`: the App's .pem path, or the
+    PEM itself (from the Keychain)."""
     tokens = InstallationTokens(app_id, key, GitHubClient(httpx.Client(timeout=30), api_url))
     cache: dict[str, GitHubClient] = {}
 
@@ -29,4 +32,9 @@ def repo_clients(app_id: int, key: Path | SecretStr, api_url: str = DEFAULT_API)
             cache[repo] = GitHubClient(http, api_url)
         return cache[repo]
 
-    return for_repo
+    return for_repo, tokens.installation_id
+
+
+def repo_clients(app_id: int, key: Path | SecretStr, api_url: str = DEFAULT_API) -> Callable[[str], GitHubClient]:
+    """`key`: the App's .pem path, or the PEM itself (from the Keychain)."""
+    return app_access(app_id, key, api_url)[0]

@@ -4,6 +4,7 @@ import psycopg
 import pytest
 
 from ddra.storage.migrate import migrate
+from tests.helpers import as_before_migrations
 
 pytestmark = pytest.mark.integration
 Conn = psycopg.Connection[tuple[object, ...]]
@@ -66,7 +67,7 @@ def test_ledger_rejects_unknown_status(conn: Conn) -> None:
 
 def test_the_unused_patch_hash_column_is_dropped_even_from_an_old_layout(conn: Conn) -> None:
     conn.execute("ALTER TABLE repair_runs ADD COLUMN IF NOT EXISTS patch_sha256 text")  # the layout before
-    conn.execute("DROP TABLE schema_migrations")  # a database from before numbered migrations
+    as_before_migrations(conn)  # a database from before numbered migrations
     conn.commit()
     assert migrate(conn).adopted_ran_baseline
     cols = conn.execute(

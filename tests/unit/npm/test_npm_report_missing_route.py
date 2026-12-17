@@ -37,7 +37,7 @@ def _setup(
     monkeypatch.setattr(s, "preflight_step", lambda *a: NPM)
     monkeypatch.setattr(s, "verify_check_step", lambda key, *a: rows[key.rsplit(":", 1)[1]])
     monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": gates, "where": []})
-    monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: "approve_first")
     monkeypatch.setattr(s, "publish_step", lambda *a: pytest.fail("pushed"))
     monkeypatch.setattr(wf, "repair_round", lambda spec: {**ROUND, "declared": []})
 

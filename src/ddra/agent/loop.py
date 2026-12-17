@@ -79,7 +79,10 @@ def run_round(
         except BudgetExceededError as exc:
             return LoopResult("budget", str(exc), turn_no, log, refused, declared)
         turn_no += 1
-        turn = call_model(turn_no, messages)
+        try:
+            turn = call_model(turn_no, messages)
+        except BudgetExceededError as exc:  # the caps read again right before the call had no room: not called
+            return LoopResult("budget", str(exc), turn_no - 1, log, refused, declared)
         budget.charge(cost_of(turn))
         messages.append({"role": "assistant", "content": history_content(turn.content)})  # thinking kept verbatim
         match turn.stop_reason:

@@ -159,6 +159,7 @@ def test_service_env_and_what_is_shown(tmp_path: Path) -> None:
     assert e["DDRA_WEBHOOK_SECRET"] == "whsec"
     assert e["ANTHROPIC_API_KEY"] == "sk-test"
     assert e["DDRA_WEBHOOK_CATCH_UP_S"] == "0"
+    assert e["DDRA_REPOS"] == "ivgenich/ddra-scratch-pytest"  # the allowlist: the lane's repo only
     assert (e["DDRA_SANDBOX_RUNTIME"], e["DDRA_REQUIRE_SANDBOX_RUNTIME"]) == ("runsc", "runsc")
     shown = json.dumps(env.shown(e))
     for secret in ("whsec", "pw", "sk-test", "slug"):

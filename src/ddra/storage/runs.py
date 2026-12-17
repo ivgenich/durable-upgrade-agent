@@ -177,3 +177,15 @@ def unsettled_superseded(conn: Conn, *, min_age_s: float, max_age_s: float) -> l
         (State.SUPERSEDED.value, min_age_s, max_age_s, SUCCESSOR_AUDIT),
     ).fetchall()
     return [run for (raw,) in rows if (run := get(conn, str(raw))) is not None]
+
+
+def record_installation(conn: Conn, run_id: str, installation_id: int) -> int | None:
+    """Keep the installation the run's repo belonged to when its repair began; never move it once set. Returns the
+    id the run has now (an earlier round's, if one was set)."""
+    with conn.transaction():
+        row = conn.execute(
+            "UPDATE repair_runs SET installation_id = coalesce(installation_id, %s) WHERE run_id = %s"
+            " RETURNING installation_id",
+            (installation_id, run_id),
+        ).fetchone()
+    return int(str(row[0])) if row and row[0] is not None else None

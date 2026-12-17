@@ -217,7 +217,8 @@ the Prometheus metrics. Both are listed in [OPERATIONS.md](OPERATIONS.md) "Healt
 Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`
 every `DDRA_POLL_S` seconds. Use it unless you need faster starts.
 
-For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` for the catch-up poll,
+For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` (the allowlist, also
+read by the catch-up poll; or a root-owned settings file, [SETTINGS.md](SETTINGS.md)),
 and put HTTPS in front with Caddy ([deploy/linux/caddy/Caddyfile](../deploy/linux/caddy/Caddyfile)). It passes
 only `/webhooks/github` to 127.0.0.1:8000 and gets its own certificate. Install Caddy from its apt repository
 (caddyserver.com/docs/install, "Debian, Ubuntu"), copy the file to `/etc/caddy/Caddyfile` with your host name,

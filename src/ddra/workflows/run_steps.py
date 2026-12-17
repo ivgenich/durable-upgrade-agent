@@ -31,13 +31,14 @@ def now_step() -> float:
 
 @DBOS.step()
 @traced
-def policy_step(test_outcomes: str | None = None, rule: str | None = None) -> str:
+def policy_step(test_outcomes: str | None = None, rule: str | None = None, repo: str | None = None) -> str:
     """The run's push route, recorded once, so a config change between a crash and the restart cannot change a
     run's path. `auto` records `approve_first` for every run: auto is turned off (workflows/push_route.py). The one
-    way past that is `rule`, the off-by-default auto rule's result; it counts only while DDRA_AUTO_RULE names it."""
+    way past that is `rule`, the off-by-default auto rule's result; it counts only while DDRA_AUTO_RULE names it.
+    The policy is the repo's own (`repo`, core/repo_settings.py), which can only narrow DDRA_PUSH_POLICY."""
     rt = runtime.current()
     counted = rule if rt.auto_rule == auto_rule.PRISTINE_CANARY else None
-    return push_route.decide(rt.push_policy, test_outcomes, counted)
+    return push_route.decide(rt.push_policy_for(repo), test_outcomes, counted)
 
 
 @DBOS.step()

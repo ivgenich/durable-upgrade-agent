@@ -12,6 +12,8 @@ by the daily cap. Now:
    where it stays counted.
 3. `settle`, in the same transaction as the usage row, marks it `settled`: the usage row counts instead.
    `release` (the call raised: taken as unpaid, as model_retry.py does) puts it back to `open`.
+4. `refused` (storage/replay_check.py): the caps, read again by this attempt, had no room, so nothing was called.
+   It holds no room; its orphaned calls stay counted.
 
 `charged_for_run` and `held_since` are what the two caps add to the usage rows. Over-counting is possible and
 accepted: a kill after `begin_attempt` committed and before the request left counts one call that was never sent,

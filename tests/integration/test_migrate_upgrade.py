@@ -28,6 +28,8 @@ TABLES = (
     "service_heartbeat",
 )
 Conn = psycopg.Connection[tuple[object, ...]]
+BASELINE = load()[:1]  # adoption is about the baseline; the later files run after it
+LATER = [m.version for m in load()[1:]]
 
 
 def _build_like_main(conn: Conn) -> None:
@@ -75,7 +77,7 @@ def test_a_database_built_by_main_is_adopted_and_its_rows_kept(blank_db: str) ->
         _build_like_main(conn)
         _seed(conn)
         before = _snapshot(conn)
-        out = migrate(conn)
+        out = migrate(conn, BASELINE)
         assert out.adopted == 1
         assert not out.adopted_ran_baseline  # today's layout: recorded, the baseline's statements not run
         assert out.ran == []
@@ -83,13 +85,30 @@ def test_a_database_built_by_main_is_adopted_and_its_rows_kept(blank_db: str) ->
         assert applied(conn) == {1: ("baseline", baseline.sha256)}
         assert _snapshot(conn) == before
         conn.commit()
-        assert migrate(conn).adopted is None  # the next start finds it recorded
+        assert migrate(conn, BASELINE).adopted is None  # the next start finds it recorded
 
 
-def test_a_fresh_database_gets_the_baseline(blank_db: str) -> None:
+def test_the_later_migrations_run_after_adoption_and_keep_every_row(blank_db: str) -> None:
+    """0002 adds a column and indexes: every row and value main's database had is still there."""
+    with psycopg.connect(blank_db) as conn:
+        _build_like_main(conn)
+        _seed(conn)
+        before = _snapshot(conn)
+        out = migrate(conn)
+        assert (out.adopted, out.ran) == (1, LATER)
+        conn.commit()
+        with conn.transaction():
+            runs = conn.execute("SELECT run_id, installation_id FROM repair_runs ORDER BY 1").fetchall()
+        assert runs == [("run-done", None), ("run-live", None)]  # no installation known for older runs
+        conn.execute("ALTER TABLE repair_runs DROP COLUMN installation_id")  # compare what main had
+        assert _snapshot(conn) == before
+        conn.rollback()
+
+
+def test_a_fresh_database_gets_every_migration(blank_db: str) -> None:
     with psycopg.connect(blank_db) as conn:
         out = migrate(conn)
-        assert (out.ran, out.adopted) == ([1], None)
+        assert (out.ran, out.adopted) == ([1, *LATER], None)
         _seed(conn)  # every table the old schema had is there, with the same columns
         assert migrate(conn).ran == []
 
@@ -97,10 +116,10 @@ def test_a_fresh_database_gets_the_baseline(blank_db: str) -> None:
 def test_a_fresh_database_has_the_same_layout_main_built(blank_db: str) -> None:
     """The baseline is today's schema: a fresh database and main's database describe the same."""
     with psycopg.connect(blank_db) as fresh:
-        migrate(fresh)
+        migrate(fresh, BASELINE)
         fresh.execute("DROP TABLE schema_migrations")
         fresh.commit()
-        out = migrate(fresh)  # adoption compares the layout with what the baseline builds
+        out = migrate(fresh, BASELINE)  # adoption compares the layout with what the baseline builds
         assert (out.adopted, out.adopted_ran_baseline) == (1, False)
 
 
@@ -109,4 +128,4 @@ def test_ddra_admin_migrate_adopts_and_lists_the_versions(blank_db: str) -> None
         _build_like_main(conn)
     out = io.StringIO()
     assert main(["--database-url", blank_db, "migrate"], out=out) == 0
-    assert out.getvalue() == f"0001_baseline  sha256 {load()[0].sha256}\n"
+    assert out.getvalue() == "".join(f"{m.version:04d}_{m.name}  sha256 {m.sha256}\n" for m in load())

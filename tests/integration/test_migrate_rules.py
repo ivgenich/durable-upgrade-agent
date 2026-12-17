@@ -23,6 +23,9 @@ pytestmark = pytest.mark.integration
 Conn = psycopg.Connection[tuple[object, ...]]
 
 
+SHIPPED = [m.version for m in load()]
+
+
 def _with(*extra: tuple[str, str]) -> list[Migration]:
     shipped = load()
     return shipped + [from_bytes(len(shipped) + i, name, sql.encode()) for i, (name, sql) in enumerate(extra, 1)]
@@ -44,8 +47,9 @@ def test_a_database_newer_than_the_code_is_refused(conn: Conn) -> None:
 
 def test_new_migrations_apply_in_order(conn: Conn) -> None:
     todo = _with(("add_t", "CREATE TABLE t (id int)"), ("add_col", "ALTER TABLE t ADD COLUMN v text"))
-    assert migrate(conn, todo).ran == [2, 3]
-    assert sorted(applied(conn)) == [1, 2, 3]
+    n = len(SHIPPED)
+    assert migrate(conn, todo).ran == [n + 1, n + 2]
+    assert sorted(applied(conn)) == [*SHIPPED, n + 1, n + 2]
     assert migrate(conn, todo).ran == []
 
 
@@ -53,7 +57,7 @@ def test_a_failing_migration_leaves_nothing_of_itself(conn: Conn) -> None:
     todo = _with(("ok", "CREATE TABLE t (id int)"), ("bad", "CREATE TABLE u (id int); SELECT no_such_column FROM t"))
     with pytest.raises(psycopg.errors.UndefinedColumn):
         migrate(conn, todo)
-    assert sorted(applied(conn)) == [1, 2]  # 0002 committed on its own; 0003 rolled back whole
+    assert sorted(applied(conn)) == [*SHIPPED, len(SHIPPED) + 1]  # "ok" committed on its own; "bad" rolled back whole
     assert conn.execute("SELECT to_regclass('u')").fetchone() == (None,)
 
 
@@ -85,9 +89,9 @@ def test_two_concurrent_starters_both_succeed_and_apply_once(blank_db: str) -> N
         t.join(timeout=60)
     outcomes = [r for r in results if isinstance(r, Outcome)]
     assert len(outcomes) == 2, results
-    assert sorted(o.ran for o in outcomes) == [[], [1]]
+    assert sorted(o.ran for o in outcomes) == [[], SHIPPED]
     with psycopg.connect(blank_db) as c:
-        assert sorted(applied(c)) == [1]
+        assert sorted(applied(c)) == SHIPPED
 
 
 def test_a_starter_waits_while_another_holds_the_lock(blank_db: str) -> None:
