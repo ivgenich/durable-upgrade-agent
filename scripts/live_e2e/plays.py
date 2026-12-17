@@ -15,6 +15,7 @@ from scripts.live_e2e.actions import Actions
 from scripts.live_e2e.scenarios import Scenario
 
 APPROVAL = "AWAITING_APPROVAL"
+PUSHED = ("PUBLISHING", "AWAITING_CI", "AWAITING_REVIEW")  # states a run reaches only on its way to a push
 HOLD_S = 180.0  # how long a "nothing is pushed" scenario watches after its trigger
 APPROVAL_WAIT_S = 3600.0  # install, repair and three checks; a real model takes longer than a scripted one
 CI_WAIT_S = 3600.0
@@ -133,6 +134,24 @@ def auto_rule(a: Actions, sc: Scenario) -> None:  # 11
     a.capture("a: final")
 
 
+def stale_approval(a: Actions, sc: Scenario) -> None:  # 13
+    """The 16 Dec 2026 case (ddra-scratch#2, THREAT_MODEL T30). Part old: a run proposes, the owner approves, the
+    run pushes. Part new: a fresh database, as on 16 Dec; the owner forces the branch back to Dependabot's head
+    (reset_lane), so the new run has the old run's head, run id and patch hash, and the old approve line names that
+    hash. The new run must post its own proposal and wait. No race: the reset comes after the push has landed."""
+    a.part("old")
+    _start(a, sc, phase="old")
+    a.wait_state(APPROVAL, timeout=APPROVAL_WAIT_S)
+    a.approve()
+    a.wait_ledger("CONFIRMED")
+    a.capture("old: pushed")
+    a.part("new")
+    _start(a, sc, phase="new")  # the reset that removes the old commit is in here, before the service starts
+    a.wait_state(APPROVAL, *PUSHED, timeout=APPROVAL_WAIT_S)  # a push on the old approval is judged, not waited out
+    a.hold(HOLD_S)
+    a.capture("new: final")
+
+
 PLAYS: dict[str, Callable[[Actions, Scenario], None]] = {
     "01": approved_push,
     "02": approved_push,
@@ -145,6 +164,7 @@ PLAYS: dict[str, Callable[[Actions, Scenario], None]] = {
     "09": ci_red,
     "10": kills,
     "11": auto_rule,
+    "13": stale_approval,
 }
 
 

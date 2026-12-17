@@ -1,4 +1,4 @@
-"""The 12 scenarios as data: lane, model, spend cap, push policy, and what is expected. No I/O here.
+"""The scenarios as data: lane, model, spend cap, push policy, and what is expected. No I/O here.
 
 `model` is "real" (the Anthropic model, paid, capped) or the name of a scripted model in turns.py ($0). The order
 of ORDER is the order `--scenario all` runs them in: on the py-pytest lane the ones that change main or close the
@@ -135,10 +135,19 @@ SCENARIOS: dict[str, Scenario] = {
             SCRIPTED_CAP_USD,
             expected="read_file and search_code show the cleaned notes with the gate's header; no hidden marker left",
         ),
+        Scenario(
+            "13",
+            "owner resets the head after an approved push: a new run does not push on the old approval",
+            "py-pytest",
+            "fix",  # both parts: the same scripted patch, so the old approve line names the new run's hash
+            SCRIPTED_CAP_USD,
+            expected="new: its own proposal with the old hash, AWAITING_APPROVAL after a hold; no App commit, "
+            "no commit mutation, no commit ledger row. old: one App commit, ledger CONFIRMED",
+        ),
     )
 }
 
-ORDER = ("12", "03", "02", "01", "09", "10", "11", "05", "07", "06", "04", "08")
+ORDER = ("12", "03", "02", "01", "09", "10", "11", "13", "05", "07", "06", "04", "08")
 
 
 def select(which: str) -> list[Scenario]:
