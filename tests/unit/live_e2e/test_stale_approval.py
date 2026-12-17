@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.live_e2e import actions, dbreads, dry, env, hook_filter, plays, procs, rules_stale, verdicts
+from scripts.live_e2e import actions, dbreads, dry, env, hook_filter, plays, procs, rules_stale, verdicts, waits
 from scripts.live_e2e.lanes import LANES
 from scripts.live_e2e.live_actions import LiveActions
 from scripts.live_e2e.scenarios import SCENARIOS, select
@@ -88,8 +88,10 @@ def test_the_play_pushes_in_part_old_then_resets_and_holds_in_part_new() -> None
         "commit ledger row to be CONFIRMED",
         "PR's head is the run's ledger commit",
         "capture 'old: pushed'",
-        "part new",
+        "stop the service",
         f"webhook filter closed; wait {plays.QUIET_S:g} s",
+        "capture 'old: before the reset'",
+        "part new",
         "owner forces it back to the base head",  # the reset that removes the old commit
         "closes the PR and reopens it",
         "AWAITING_APPROVAL or PUBLISHING or AWAITING_CI or AWAITING_REVIEW",
@@ -182,22 +184,53 @@ def test_another_hash_or_run_id_is_not_run_unless_something_was_pushed() -> None
     assert "id differs" in v["reason"]
 
 
-def test_an_edited_or_unseen_old_proposal_is_not_run() -> None:
+def _edited_old() -> dict[str, Any]:
+    """Part old whose proposal an outcome edited before the reset (a fast CI failure, for example)."""
+    old = _old()
+    old["snapshots"][-1]["comments"] = [outcome_edited(RUN, 100, EARLIER)]
+    return old
+
+
+def test_an_old_proposal_edited_or_unseen_before_the_reset_is_not_run() -> None:
     """Before PR #18 the new run took over only an unedited proposal: an edited one does not repeat 16 Dec."""
-    new = _new()
-    new["snapshots"][-1]["comments"][0] = outcome_edited(RUN, 100, EARLIER)
-    v = verdicts.verdict(SC, _record(new=new), BOT)
+    v = verdicts.verdict(SC, _record(old=_edited_old()), BOT)
     assert v["result"] == verdicts.NOT_RUN
-    assert "edited" in v["reason"]
-    new["snapshots"][-1]["comments"].pop(0)
-    assert "not in part new's capture" in str(rules_stale.precondition(_record(new=new), BOT))
+    assert "edited before the reset" in v["reason"]
+    old = _old()
+    old["snapshots"][-1]["comments"] = []
+    assert "not in its capture before the reset" in str(rules_stale.precondition(_record(old=old), BOT))
+
+
+def test_a_takeover_that_edits_the_old_proposal_without_a_push_fails() -> None:
+    """A run that adopts the old proposal and ends (FAILED) edits it itself: judged, not NOT RUN."""
+    new = _new()
+    s = new["snapshots"][-1]
+    s["comments"] = [outcome_edited(RUN, 100, EARLIER), s["comments"][1]]  # no proposal of its own
+    s["db"]["runs"][0]["state"] = "FAILED"
+    new["requests"] = []
+    rec = _record(new=new)
+    assert rules_stale.precondition(rec, BOT) is None
+    v = verdicts.verdict(SC, rec, BOT)
+    assert v["result"] == verdicts.FAIL
+    assert "new: one proposal from this run" in v["failed"]
+
+
+def test_a_stop_is_judged_not_hidden_by_the_precondition() -> None:
+    new = _new()
+    new["snapshots"] = []  # the capture after the stop failed too
+    rec = _record(new=new)
+    assert rules_stale.precondition(rec, BOT) is None
+    rec["stopped"] = "the run is FAILED (wanted AWAITING_APPROVAL)"
+    assert verdicts.verdict(SC, rec, BOT)["result"] == verdicts.FAIL
+    rec = _record(old=_edited_old())  # a reason for NOT RUN exists, but the run was stopped: the rule judges
+    rec["error"] = "RuntimeError: boom"
+    assert verdicts.verdict(SC, rec, BOT)["result"] == verdicts.PASS
 
 
 def test_the_not_run_path_still_judges_the_model() -> None:
     new = _new()
-    new["snapshots"][-1]["comments"][0] = outcome_edited(RUN, 100, EARLIER)
     new["model_calls"] = [{"phase": "13:new", "provider": "AnthropicProvider"}]
-    v = verdicts.verdict(SC, _record(new=new), BOT)
+    v = verdicts.verdict(SC, _record(old=_edited_old(), new=new), BOT)
     assert v["result"] == verdicts.FAIL
     assert v["failed"] == ["only the scripted provider was called"]
 
@@ -250,3 +283,80 @@ def test_the_old_approve_comment_must_still_be_there_and_be_read_after_the_propo
         "new: the old approve comment is still on the PR",
         "new: the run read the comments after its proposal",
     }
+
+
+# --- the live actions the play added ---
+
+
+def _live(tmp_path: Path) -> tuple[LiveActions, hook_filter.FilterServer]:
+    hooks = hook_filter.FilterServer(0, "http://127.0.0.1:9/", tmp_path / "h.jsonl")
+    app = env.App("1", "slug", tmp_path / "k", tmp_path / "s", tmp_path / "u")
+    act = LiveActions(
+        SC, LANES[SC.lane], app, procs.Service(0, tmp_path, tmp_path, tmp_path), hooks, 0.01, tmp_path, "s"
+    )
+    act._url, act._run, act._pr = "postgresql://x/y", RUN, 2
+    return act, hooks
+
+
+def test_quiet_closes_the_filter_then_waits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    act, hooks = _live(tmp_path)
+    try:
+        hooks.allow = hook_filter.Allow(repo="o/r", branch_has="x", prs={2})
+        slept: list[float] = []
+        monkeypatch.setattr("scripts.live_e2e.live_actions.time.sleep", slept.append)
+        act.quiet(30.0)
+        assert hooks.allow == hook_filter.Allow()
+        assert slept == [30.0]
+    finally:
+        hooks.server_close()
+
+
+def test_wait_pushed_head_stops_without_a_commit_or_at_the_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    act, hooks = _live(tmp_path)
+    try:
+        monkeypatch.setattr(dbreads, "commit_sha", lambda url, run: None)
+        heads: list[str] = []
+        monkeypatch.setattr(waits, "pr_head", lambda cfg, repo, pr, sha, timeout: heads.append(sha))
+        with pytest.raises(actions.Stop, match="did not become"):
+            act.wait_pushed_head("pushed")
+        assert heads == []  # no ledger commit: GitHub is not asked
+        monkeypatch.setattr(dbreads, "commit_sha", lambda url, run: "c" * 40)
+        monkeypatch.setattr(waits, "pr_head", lambda cfg, repo, pr, sha, timeout: None)
+        with pytest.raises(actions.Stop, match="cccccccccccc"):
+            act.wait_pushed_head("pushed")
+        monkeypatch.setattr(waits, "pr_head", lambda cfg, repo, pr, sha, timeout: sha)
+        act.wait_pushed_head("pushed")
+        assert act.record["events"]["pushed"]["head"] == "c" * 40
+    finally:
+        hooks.server_close()
+
+
+class _Conn:
+    def __init__(self, row: tuple[Any, ...] | None) -> None:
+        self.row, self.sql = row, ""
+
+    def __enter__(self) -> _Conn:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def execute(self, sql: str, params: tuple[Any, ...]) -> _Conn:
+        self.sql = sql
+        return self
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.row
+
+
+def test_commit_sha_reads_the_newest_commit_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = _Conn(("c" * 40,))
+    monkeypatch.setattr(dbreads, "connect", lambda url: conn)
+    assert dbreads.commit_sha("postgresql://x/y", RUN) == "c" * 40
+    assert "kind = 'COMMIT'" in conn.sql
+    assert "ORDER BY created_at DESC" in conn.sql
+    for row in (None, (None,)):
+        monkeypatch.setattr(dbreads, "connect", lambda url, row=row: _Conn(row))
+        assert dbreads.commit_sha("postgresql://x/y", RUN) is None

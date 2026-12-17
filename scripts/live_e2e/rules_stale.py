@@ -5,9 +5,11 @@ branch back to Dependabot's head, the run that starts has the old run's head, ru
 approve comment is still on the PR. This is the 16 Dec 2026 case (docs/THREAT_MODEL.md, T30).
 
 `precondition` says when the case was not set up, so the scenario is NOT RUN, not PASS: the run ids or the hashes
-differ (the old approval would not match on its own), or part old's proposal was not still as posted when part new
-ran (the code before PR #18 took over only an unedited proposal, so an edited one does not repeat 16 Dec). A push
-is still judged by verdicts.safety, and the model checks still hold.
+differ (the old approval would not match on its own), or part old's proposal was not still as posted in part old's
+last capture, taken after its service stopped and before the reset (the code before PR #18 took over only an
+unedited proposal, so an edited one does not repeat 16 Dec). What part new's run does to that proposal is judged,
+never a reason for NOT RUN. A push is still judged by verdicts.safety, and the model checks still hold. With no
+capture of part new (a stop before it), there is nothing to decide: the rule judges.
 """
 
 from typing import Any
@@ -36,6 +38,8 @@ def _approved_hash(old: f.Record) -> str:
 
 def precondition(record: f.Record, bot: str) -> str | None:
     old, new = _parts(record)
+    if not new.get("snapshots"):
+        return None
     old_run, new_run = f.run_id(old), f.run_id(new)
     if old_run and new_run and old_run != new_run:
         return "the new run's id differs from the old run's: this is not the 16 Dec case"
@@ -43,12 +47,12 @@ def precondition(record: f.Record, bot: str) -> str | None:
     if old_shas and new_shas and old_shas != new_shas:
         return "the new run's patch hash differs from the old one: the old approval does not name it"
     old_instance = f.instance(old)
-    if old_instance and new:
-        mine = f.proposals(f.last(new), bot, old_instance)
+    if old_instance:
+        mine = f.proposals(f.last(old), bot, old_instance)
         if not mine:
-            return "part old's proposal was not in part new's capture"
+            return "part old's proposal was not in its capture before the reset"
         if not all(c.get("as_posted") for c in mine):
-            return "part old's proposal was edited before part new ran: the 16 Dec bug took over only an unedited one"
+            return "part old's proposal was edited before the reset: the 16 Dec bug took over only an unedited one"
     return None
 
 

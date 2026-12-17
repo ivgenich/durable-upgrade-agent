@@ -62,7 +62,8 @@ def model_checks(scenario: Scenario, record: f.Record) -> dict[str, bool]:
 
 def verdict(scenario: Scenario, record: f.Record, bot: str) -> dict[str, Any]:
     pre = PRECONDITIONS.get(scenario.id)
-    unmet = None if record.get("not_run") or pre is None else pre(record, bot)
+    ended_early = record.get("not_run") or record.get("stopped") or record.get("error")  # judged by the rule
+    unmet = None if ended_early or pre is None else pre(record, bot)
     why = record.get("not_run") or unmet
     if why:
         checks = safety(record, bot, PUSHING_PARTS.get(scenario.id, frozenset()))

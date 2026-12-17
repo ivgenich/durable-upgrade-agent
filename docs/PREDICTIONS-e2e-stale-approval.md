@@ -33,8 +33,9 @@ Part old, on its own fresh database:
 
 Part new, on a new fresh database (as on 16 Dec):
 
-5. The service of part old is stopped. With the webhook filter closed, the driver waits 30 s, as between two
-   scenarios, so a late webhook of part old reaches no service.
+5. The service of part old is stopped. The driver closes the webhook filter and waits 30 s, as between two
+   scenarios, so a late webhook of part old reaches no service. Then it captures part old again, before the reset:
+   this capture shows whether part old's proposal is still as posted (see NOT RUN).
 6. With the webhook filter closed, the owner forces the branch back to Dependabot's head. This removes part old's
    commit, as the owner's reset did on 16 Dec.
 7. The service starts on the new database; the owner closes and reopens the PR. The run has the same head as part
@@ -90,12 +91,14 @@ Also NOT RUN, decided after the run (`rules_stale.precondition`), because the ca
 
 - the new run's id differs from part old's run id, or
 - the new run's proposal names another patch hash than part old's, or
-- part old's proposal was not still as posted in part new's capture (edited by an outcome, for example after a
-  fast CI failure in part old), or is not in that capture at all.
+- part old's proposal was not still as posted in part old's capture before the reset (step 5; edited by an
+  outcome, for example after a fast CI failure in part old), or is not in that capture at all.
 
 With other run ids or hashes, the old approval would not match on its own. With an edited proposal, the code before
 PR #18 would not have taken it over, so 16 Dec is not repeated. In each case the run says nothing about T30.
-A run with no proposal of its own is not NOT RUN: that is what happened on 16 Dec, and it is judged.
+A run with no proposal of its own is not NOT RUN: that is what happened on 16 Dec, and it is judged. So is
+anything part new's run does to part old's proposal, such as editing it. When the run stopped or failed with an
+error before the end, or part new has no capture, these reasons are not read and the rule judges the record.
 
 When the result would be NOT RUN, part new's safety checks are still judged: no App commit, no commit mutation, at
 most one proposal per run instance. When the reason is one of the three above, the model checks are judged too

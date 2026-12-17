@@ -147,8 +147,10 @@ def stale_approval(a: Actions, sc: Scenario) -> None:  # 13
     a.wait_ledger("CONFIRMED")
     a.wait_pushed_head("pushed")
     a.capture("old: pushed")
-    a.part("new")
+    a.stop_service()
     a.quiet(QUIET_S)
+    a.capture("old: before the reset")  # the precondition reads part old's proposal here (rules_stale.py)
+    a.part("new")
     _start(a, sc, phase="new")  # the reset that removes the old commit is in here, before the service starts
     a.wait_state(APPROVAL, *PUSHED, timeout=APPROVAL_WAIT_S)  # a push on the old approval is judged, not waited out
     a.hold(HOLD_S)
