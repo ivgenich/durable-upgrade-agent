@@ -31,6 +31,8 @@ def test_the_lock_connection_uses_tcp_keepalives(slot: tuple[str, psycopg.Connec
     params = lock_conn.info.get_parameters()
     assert (params["keepalives"], params["keepalives_idle"]) == ("1", "30")
     assert (params["keepalives_interval"], params["keepalives_count"]) == ("10", "3")
+    assert (params["tcp_user_timeout"], params["application_name"]) == ("60000", "ddra-executor-svc")
+    assert lock_conn.execute("SELECT current_setting('tcp_keepalives_idle')").fetchone() == ("30",)
     dbos_setup._held.pop((url, "svc"))[0].close()
 
 

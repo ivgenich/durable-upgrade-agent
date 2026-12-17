@@ -182,8 +182,12 @@ journalctl -u ddra-serve -f                       # the service log; Ctrl-C to s
 sudo systemctl start ddra-report && journalctl -u ddra-report -n 12 -o cat
 ```
 
-The report should say `service: alive, last heartbeat ... ago`. The service has no health endpoint; the
-heartbeat row is the check. In webhook mode, an unsigned POST must get 401:
+The report should say `service: alive, last heartbeat ... ago`. The service also answers on 127.0.0.1:8000:
+`curl -s http://127.0.0.1:8000/healthz` gives 200 and `"status": "ok"` when the database answers, the instance
+lock is held, the loops tick and gVisor is registered (`sandbox_runtime`, since this setup sets
+`DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`); 503 names each failing check. `curl -s http://127.0.0.1:8000/metrics` gives
+the Prometheus metrics. Both are listed in [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Caddy forwards only
+`/webhooks/github`, so neither is reachable from outside. In webhook mode, an unsigned POST must get 401:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-GitHub-Event: ping' -H 'X-GitHub-Delivery: check-1'
 -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
@@ -231,7 +235,15 @@ through `osascript`. The code has no other channel, so on Linux:
   (`journalctl -u ddra-report`). It exits 1, and the unit shows as failed, when the database cannot be read.
 - There is no alert timer. `ddra-mac alert` would fail here when it has something to send. A Linux alert needs a
   notification channel in the code (for example a command or a webhook URL), which does not exist yet.
-- Until then, look at `systemctl --failed` and the daily report.
+- Until then, look at `systemctl --failed`, the daily report, and `curl -s http://127.0.0.1:8000/healthz`.
+
+The unit does not use `/healthz`. systemd cannot act on an HTTP answer by itself, and a restart on 503 would be
+wrong for the common cases: a database outage is already waited out by the service, and a stalled loop needs a
+person to read the log. The service already exits by itself when it loses the instance lock or its executor slot,
+and `Restart=on-failure` starts it again. A second `ddra-serve` on the same database (a copy of the unit under
+another name, or a manual start) exits with code 3, so systemd counts it as a failed start.
+After a network break to a remote database (RDS), a restart may wait up to 5 minutes for Postgres to drop the old
+process's lock; [OPERATIONS.md](OPERATIONS.md) "One instance per database" has the details and the manual recovery.
 
 ## Upgrades
 

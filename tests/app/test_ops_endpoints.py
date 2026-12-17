@@ -1,0 +1,209 @@
+"""GET /healthz and GET /metrics on the running app (stub engine, real Postgres), and the start-up refusal of a
+second instance in the same process."""
+
+import re
+import threading
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from ddra.app import health_probe, metrics, ops_routes
+from ddra.app.instance_lock import InstanceLockHeldError
+from ddra.app.main import create_app
+from ddra.app.ops_state import OpsState
+from ddra.core.config import Settings
+from ddra.storage import inbox, runs
+from ddra.storage.db import Conn
+from tests.app.test_service import SECRET, StubEngine
+from tests.fakes import FakeGitHub
+from tests.helpers import db_url
+
+pytestmark = pytest.mark.integration
+SAMPLE = re.compile(r'[a-z0-9_]+(\{state="[A-Z_]+"\})? -?[0-9.e+]+')
+
+
+@dataclass
+class Served:
+    client: TestClient
+    ops: OpsState
+    routes: ops_routes.Ops
+    lost: list[str]
+    fired: threading.Event
+
+
+def _settings(conn: Conn) -> Settings:
+    return Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        database_url=db_url(conn),
+        webhook_secret=SecretStr(SECRET),
+        webhook_catch_up_s=0,
+        budget_usd_per_day=5.0,
+    )
+
+
+@pytest.fixture
+def served(conn: Conn) -> Iterator[Served]:
+    lost: list[str] = []
+    fired = threading.Event()
+
+    def on_lost(message: str) -> None:
+        lost.append(message)
+        fired.set()
+
+    app = create_app(
+        _settings(conn), engine=StubEngine(), sweeper=lambda _c: None, on_lock_lost=on_lost, lock_watch_s=0.05
+    )
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        yield Served(client, app.state.ops, app.dependency_overrides[ops_routes.get_ops](), lost, fired)
+
+
+def test_healthz_is_200_with_every_check_named(served: Served) -> None:
+    r = served.client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {
+        "status": "ok",
+        "failing": [],
+        "checks": {
+            "database": "ok",
+            "instance_lock": "ok",
+            "drain_loop": "ok",
+            "poll_loop": "off",
+            "sandbox_runtime": "off",
+        },
+    }
+
+
+def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, conn: Conn) -> None:
+    inbox.store(conn, delivery_id="d-1", event="ping", payload={"zen": "x"})
+    assert runs.create(conn, repo="acme/widget", pr_number=7, head_sha="a" * 40, base_sha="b" * 40) is not None
+    conn.commit()
+    r = served.client.get("/metrics")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/plain; version=0.0.4")
+    text = r.text
+    for name in (
+        'ddra_runs_active{state="RECEIVED"} 1',
+        'ddra_runs_ended_24h{state="FAILED"} 0',
+        "ddra_runs_started_total 1",
+        "ddra_runs_ended_total 0",
+        "ddra_spend_usd_24h 0",
+        "ddra_daily_cap_usd 5",
+        "ddra_heartbeat_age_seconds ",
+        "ddra_last_delivery_age_seconds ",
+        "ddra_drain_pass_age_seconds ",
+        "ddra_sandbox_slots_in_use 0",
+        "ddra_sandbox_slots 1",
+        "process_start_time_seconds ",
+        "ddra_database_up 1",
+    ):
+        assert name in text, name
+    assert "ddra_inbox_unprocessed " in text
+    assert "ddra_poll_pass_age_seconds" not in text  # no poller in this mode
+    health_text = served.client.get("/healthz").text
+    i = conn.info
+    secrets = [SECRET, "acme/widget", "postgresql://", db_url(conn), f"{i.user}:{i.password}@"]
+    # Names and HELP texts are constants in the code. A short password such as the README's `ddra` is a substring
+    # of every metric name, so the bare password is checked only where it cannot be part of that fixed text.
+    fixed = "\n".join(line.split(" ", 1)[0] if not line.startswith("#") else line for line in text.splitlines())
+    if i.password and i.password not in fixed:
+        secrets.append(i.password)
+    for line in text.splitlines():  # every sample: a fixed name, at most a run-state label, a number
+        assert line.startswith("#") or SAMPLE.fullmatch(line), line
+    for leaked in secrets:
+        assert leaked not in text, leaked
+        assert leaked not in health_text, leaked
+
+
+def test_neither_endpoint_needs_the_webhook_secret(served: Served) -> None:
+    assert served.client.get("/healthz", headers={}).status_code == 200
+    assert served.client.get("/metrics", headers={}).status_code == 200
+
+
+def test_a_lost_lock_is_503_naming_it_and_asks_the_process_to_stop(served: Served, conn: Conn) -> None:
+    assert served.ops.lock is not None
+    with psycopg.connect(db_url(conn), autocommit=True) as admin:
+        admin.execute("SELECT pg_terminate_backend(%s)", (served.ops.lock.backend_pid,))
+    assert served.fired.wait(5.0)  # in the real service this is hard_exit.die
+    r = served.client.get("/healthz")
+    assert r.status_code == 503
+    assert r.json()["failing"] == ["instance_lock"]
+    assert r.json()["checks"]["instance_lock"] == "not held"
+
+
+def test_a_stalled_drain_loop_is_503(served: Served) -> None:
+    served.ops.drainer.last_pass_at = time.monotonic() - 1000
+    r = served.client.get("/healthz")
+    assert r.status_code == 503
+    assert r.json()["failing"] == ["drain_loop"]
+
+
+def test_a_second_app_on_the_same_database_refuses_before_any_work(served: Served, conn: Conn) -> None:
+    second = StubEngine()
+    app = create_app(_settings(conn), engine=second, sweeper=lambda _c: pytest.fail("swept"))
+    with pytest.raises(InstanceLockHeldError, match="refusing to start a second ddra-serve"), TestClient(app):
+        pass
+    assert not second.launched
+    assert app.state.drainer.last_pass_at is None  # the drain loop never started
+    assert served.client.get("/healthz").status_code == 200  # the running one is untouched
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.1:8000", "localhost:8000", "LOCALHOST", "[::1]:8000", "[::1]"])
+def test_loopback_host_headers_are_served(served: Served, host: str) -> None:
+    for path in ("/healthz", "/metrics"):
+        assert served.client.get(path, headers={"host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:8000", "127.0.0.1.evil.example", "[::2]:8000", ""])
+def test_other_host_headers_are_refused(served: Served, host: str) -> None:
+    for path in ("/healthz", "/metrics"):
+        assert served.client.get(path, headers={"host": host}).status_code == 403
+
+
+def test_a_slow_metrics_read_is_cut_by_the_statement_timeout(served: Served, monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(conn: Conn, state: object) -> list[object]:
+        conn.execute("SELECT pg_sleep(30)")
+        return []
+
+    monkeypatch.setattr(health_probe, "STATEMENT_TIMEOUT_MS", 200)
+    monkeypatch.setattr(metrics, "from_database", slow)
+    served.routes.metrics_cache._at = None  # the fixture's earlier reads are not cached
+    t0 = time.monotonic()
+    r = served.client.get("/metrics")
+    assert time.monotonic() - t0 < 10.0
+    assert "ddra_database_up 0" in r.text
+
+
+def test_metrics_while_the_only_refresh_is_running_is_503_not_a_wait(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops = served.routes
+    started, finish = threading.Event(), threading.Event()
+
+    def slow() -> str:
+        started.set()
+        assert finish.wait(10.0)
+        return "x 1\n"
+
+    monkeypatch.setattr(ops.metrics_cache, "_compute", slow)
+    ops.metrics_cache._value, ops.metrics_cache._at = None, None
+    out: list[int] = []
+    t = threading.Thread(target=lambda: out.append(served.client.get("/metrics").status_code))
+    t.start()
+    assert started.wait(10.0)
+    assert served.client.get("/metrics").status_code == 503  # answered at once, no second connection
+    finish.set()
+    t.join(10.0)
+    assert out == [200]
+
+
+def test_the_webhook_route_is_not_held_to_the_loopback_host_check(served: Served) -> None:
+    gh = FakeGitHub(webhook_secret=SECRET)
+    pr = gh.seed_pr("acme/widget", number=7)
+    d = gh.webhooks.pull_request(gh.repo("acme/widget"), pr, "opened")
+    r = served.client.post("/webhooks/github", content=d.body, headers=d.headers | {"host": "evil.example"})
+    assert r.status_code == 202  # GitHub (or Caddy) sends its own Host; the signature is the check there

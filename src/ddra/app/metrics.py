@@ -1,0 +1,100 @@
+"""/metrics content: the 24-hour report's numbers (mac/report.py gather), a few inbox and run reads, and the
+process's own state.
+
+Labels: only `state`, a run state from core/states.py (13 fixed values). No repository, PR or run id labels: they
+grow with use (high cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond
+counts, ages and money totals.
+
+Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
+The counters count runs from the database since this process took its instance lock (by the database's clock,
+before any start-up work); runs started by `ddra-live` on the same database count too. ddra_spend_usd_24h is the
+paid usage only: the daily cap also counts the worst case of calls in flight (storage/spend.py).
+"""
+
+import time
+from collections.abc import Callable
+
+from ddra.app.metrics_text import Metric, by_label, counter, gauge
+from ddra.app.ops_state import OpsState
+from ddra.core.states import TERMINAL, State
+from ddra.mac import report
+from ddra.sandbox import check_limits
+from ddra.storage import ops_reads
+from ddra.storage.db import Conn
+
+ACTIVE_STATES = [s.value for s in State if s not in TERMINAL]
+END_STATES = sorted(s.value for s in TERMINAL)
+
+
+def _filled(found: dict[str, int], states: list[str]) -> dict[str, int]:
+    return {s: found.get(s, 0) for s in states}
+
+
+def from_database(conn: Conn, state: OpsState) -> list[Metric]:
+    s = report.gather(conn, daily_cap_usd=state.daily_cap_usd)
+    out = [
+        by_label(
+            "ddra_runs_active", "gauge", "Runs not finished, by state.", "state", _filled(s.active, ACTIVE_STATES)
+        ),
+        by_label(
+            "ddra_runs_ended_24h",
+            "gauge",
+            "Runs that ended in the last 24 h, by end state.",
+            "state",
+            _filled(s.ended, END_STATES),
+        ),
+        gauge("ddra_runs_stuck", "Runs not finished with no step for 2 h (as ddra-mac report).", len(s.stuck)),
+        gauge(
+            "ddra_spend_usd_24h",
+            "Paid model usage in the last 24 h, USD; the daily cap also counts calls in flight.",
+            s.spend_usd,
+        ),
+        gauge("ddra_daily_cap_usd", "The daily spend cap, USD (absent when none is set).", s.daily_cap_usd),
+        gauge(
+            "ddra_heartbeat_age_seconds",
+            "Seconds since the service's last heartbeat row.",
+            None if s.beat is None else s.beat.age_s,
+        ),
+        gauge(
+            "ddra_inbox_unprocessed",
+            "Inbox deliveries stored and not processed yet.",
+            ops_reads.inbox_unprocessed(conn),
+        ),
+        gauge(
+            "ddra_last_delivery_age_seconds",
+            "Seconds since the newest inbox row (webhook or poll event).",
+            ops_reads.last_delivery_age_s(conn),
+        ),
+    ]
+    since = state.lock.started_at if state.lock is not None else (s.beat.started_at if s.beat else None)
+    if since is not None:
+        started, ended = ops_reads.runs_since(conn, since)
+        out += [
+            counter("ddra_runs_started_total", "Runs created since this process took its instance lock.", started),
+            counter(
+                "ddra_runs_ended_total",
+                "Runs that reached an end state since this process took its instance lock.",
+                ended,
+            ),
+        ]
+    conn.commit()
+    return out
+
+
+def from_process(state: OpsState, *, now: Callable[[], float] = time.monotonic) -> list[Metric]:
+    t = now()
+    return [
+        gauge("ddra_drain_pass_age_seconds", "Seconds since the inbox drain loop's last pass.", state.drain_age_s(t)),
+        gauge(
+            "ddra_poll_pass_age_seconds",
+            "Seconds since the poller's last pass (absent without a poller).",
+            state.poll_age_s(t),
+        ),
+        gauge("ddra_sandbox_slots_in_use", "Check containers holding a sandbox slot now.", check_limits.in_use()),
+        gauge("ddra_sandbox_slots", "Sandbox slots (DDRA_MAX_CONCURRENT_CHECKS).", check_limits.max_concurrent()),
+        gauge(
+            "process_start_time_seconds",
+            "Start time of the process since the Unix epoch, in seconds.",
+            state.started_at,
+        ),
+    ]

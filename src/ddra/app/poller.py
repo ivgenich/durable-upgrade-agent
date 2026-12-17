@@ -78,6 +78,7 @@ class Poller:
         self._clock = clock
         self.cache = ConditionalCache()
         self.backoff_until: dict[str, float] = {}
+        self.last_pass_at: float | None = None  # time.monotonic() after the last pass, failed or not, for /healthz
         self._task: asyncio.Task[None] | None = None
 
     def poll_once(self) -> PassResult:
@@ -184,6 +185,8 @@ class Poller:
         except Exception:
             log.exception("catch-up poll failed; the next pass is in %.0fs", self._interval_s)
             return None
+        finally:
+            self.last_pass_at = time.monotonic()
         log.info("catch-up poll: %d new events from %d seen, skipped %s", done.stored, done.seen, done.skipped)
         return done
 
@@ -196,3 +199,4 @@ class Poller:
                     log.info("poll: %d new events from %d seen", done.stored, done.seen)
             except Exception:
                 log.exception("poll pass failed; retrying in %.0fs", self._interval_s)
+            self.last_pass_at = time.monotonic()

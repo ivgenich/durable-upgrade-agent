@@ -1,0 +1,73 @@
+"""Read the live inputs for /healthz (app/health.py decides): one short database connection, the loops' last
+ticks, and the sandbox runtime check, whose `docker info` result is kept for SANDBOX_TTL_S.
+
+The lock check runs on that short connection, not on the lock's own: it asks pg_locks whether the lock's backend
+still holds the key, so a hung lock connection cannot hang /healthz.
+"""
+
+import threading
+import time
+from collections.abc import Callable
+
+import psycopg
+
+from ddra.app import health, instance_lock
+from ddra.app.ops_state import OpsState
+from ddra.sandbox import runtime_check
+from ddra.storage.db import connect
+
+CONNECT_TIMEOUT_S = 5
+STATEMENT_TIMEOUT_MS = 5000
+SANDBOX_TTL_S = 60.0
+
+SandboxCheck = Callable[[str, str | None], None]  # runtime_check.check: raises when the runtime is not there
+
+
+class SandboxCache:
+    def __init__(self, check: SandboxCheck = runtime_check.check, ttl_s: float = SANDBOX_TTL_S) -> None:
+        self._check = check
+        self._ttl_s = ttl_s
+        self._at: float | None = None
+        self._result = health.OK
+        self._lock = threading.Lock()
+
+    def result(self, configured: str, required: str | None, now: float) -> str:
+        if required is None:
+            return "off"
+        with self._lock:
+            if self._at is None or now - self._at >= self._ttl_s:
+                try:
+                    self._check(configured, required)
+                    self._result = health.OK
+                except runtime_check.SandboxRuntimeError:
+                    self._result = f"runtime {required} not available"
+                self._at = now
+            return self._result
+
+
+def _database(state: OpsState) -> tuple[bool, bool | None]:
+    """(database answers, lock held: None when not asked)."""
+    try:
+        with connect(state.database_url, connect_timeout=CONNECT_TIMEOUT_S) as conn:
+            conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+            conn.execute("SELECT 1")
+            if state.lock is None:
+                return True, False
+            row = conn.execute(instance_lock.HELD_SQL, (state.lock.backend_pid, instance_lock.LOCK_NAME)).fetchone()
+            return True, bool(row and row[0])
+    except psycopg.Error:
+        return False, None
+
+
+def inputs(state: OpsState, sandbox: SandboxCache, *, now: Callable[[], float] = time.monotonic) -> health.Inputs:
+    database_ok, lock_held = _database(state)
+    t = now()
+    return health.Inputs(
+        database_ok=database_ok,
+        lock_held=lock_held,
+        drain_age_s=state.drain_age_s(t),
+        drain_interval_s=state.drain_interval_s,
+        poll_age_s=state.poll_age_s(t),
+        poll_interval_s=state.poll_interval_s,
+        sandbox=sandbox.result(state.sandbox_runtime, state.require_sandbox_runtime, t),
+    )

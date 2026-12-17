@@ -1,0 +1,35 @@
+"""What /healthz and /metrics read from the running service: its loops, its lock and a few settings."""
+
+import time
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from ddra.app.instance_lock import InstanceLock
+
+
+class Ticking(Protocol):
+    """The drain loop and the poller: `last_pass_at` is time.monotonic() at the end of the last pass, or None."""
+
+    last_pass_at: float | None
+
+
+@dataclass
+class OpsState:
+    database_url: str
+    drainer: Ticking
+    drain_interval_s: float
+    poller: Ticking | None = None
+    poll_interval_s: float | None = None
+    sandbox_runtime: str = "runc"
+    require_sandbox_runtime: str | None = None
+    daily_cap_usd: float | None = None
+    started_at: float = field(default_factory=time.time)  # unix time, for process_start_time_seconds
+    lock: InstanceLock | None = None  # set by the start-up once the lock is taken
+
+    def drain_age_s(self, now: float) -> float | None:
+        at = self.drainer.last_pass_at
+        return None if at is None else max(0.0, now - at)
+
+    def poll_age_s(self, now: float) -> float | None:
+        at = None if self.poller is None else self.poller.last_pass_at
+        return None if at is None else max(0.0, now - at)
