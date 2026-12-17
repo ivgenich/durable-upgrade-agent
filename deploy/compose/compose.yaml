@@ -93,8 +93,10 @@ services:
     environment:
       <<: *env
     # The socket is root on this host: the service, its App key and the sandbox share one machine.
-    # The socket's group: 0 on Docker Desktop, `getent group docker | cut -d: -f3` on Linux. No default.
-    group_add: ["${DOCKER_SOCKET_GID:?set DOCKER_SOCKET_GID in compose.env for the local profile}"]
+    # The socket's group: 0 on Docker Desktop, `getent group docker | cut -d: -f3` on Linux. Set it for this
+    # profile. The default 0 only keeps the file valid for the others (compose reads every service, whatever the
+    # profile); with the wrong group the service refuses to start, naming DOCKER_SOCKET_GID.
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ddra-state:/var/lib/ddra

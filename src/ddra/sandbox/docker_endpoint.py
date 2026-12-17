@@ -55,7 +55,31 @@ def remote(env: Mapping[str, str] | None = None, inspect: Inspect = docker_conte
     try:
         return docker_context.endpoint(name, env, inspect).host.startswith(REMOTE_SCHEMES)
     except docker_context.DockerContextError:
-        return True  # unknown: do not start Docker Desktop for it
+        # A context the CLI cannot read is not a local engine we know how to start: say so (ensure_docker raises
+        # DockerUnavailableError for a remote engine) rather than open Docker Desktop. ddra-serve never gets here
+        # with such a context: check() refuses it at start.
+        return True
+
+
+DEFAULT_SOCKET = "/var/run/docker.sock"
+
+
+def socket_problem(env: Mapping[str, str] | None = None) -> str | None:
+    """A local socket that exists but this process cannot read and write, named; None otherwise. A missing socket
+    is not a problem here (on a Mac, Docker Desktop starts on demand). Only for DOCKER_HOST unset or unix://."""
+    env = os.environ if env is None else env
+    value = env.get("DOCKER_HOST", "").strip()
+    if value and not value.startswith("unix://"):
+        return None
+    if not value and docker_context.current_name(env) not in docker_context.LOCAL_NAMES:
+        return None  # a named context: check() above judged its endpoint
+    path = value.removeprefix("unix://") or DEFAULT_SOCKET
+    if Path(path).exists() and not os.access(path, os.R_OK | os.W_OK):
+        return (
+            f"no access to the Docker socket {path}: this user is not in its group. In the compose local profile, "
+            "set DOCKER_SOCKET_GID to the socket's group (`getent group docker | cut -d: -f3`)"
+        )
+    return None
 
 
 def check(env: Mapping[str, str] | None = None, inspect: Inspect = docker_context.run_inspect) -> Endpoint:

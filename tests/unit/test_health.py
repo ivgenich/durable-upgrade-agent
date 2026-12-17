@@ -104,3 +104,28 @@ def test_a_stale_sandbox_answer_is_refreshed_off_the_request_path() -> None:
     assert len(pending) == 1  # one probe at a time
     pending.pop()()  # type: ignore[operator]
     assert cache.result("runsc", "runsc", now=2.0) == "ok"
+
+
+def test_a_spawn_that_fails_lets_the_next_call_try_again() -> None:
+    calls: list[int] = []
+
+    def spawn(_work: object) -> None:
+        calls.append(1)
+        raise RuntimeError("can't start new thread")
+
+    cache = SandboxCache(check=lambda configured, required: None, spawn=spawn)
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            cache.result("runsc", "runsc", now=0.0)
+    assert len(calls) == 2
+
+
+def test_the_start_answer_is_seeded_and_engine_down_follows_it() -> None:
+    pending: list[object] = []
+    cache = SandboxCache(check=lambda configured, required: None, spawn=pending.append)
+    cache.seed("sandbox engine not reachable", now=0.0)
+    assert cache.engine_down("runsc", "runsc", now=1.0)
+    assert pending == []  # no second docker info right after the start check
+    cache.seed("ok", now=2.0)
+    assert not cache.engine_down("runsc", "runsc", now=3.0)
+    assert not cache.engine_down("runc", None, now=3.0)  # nothing required: never held

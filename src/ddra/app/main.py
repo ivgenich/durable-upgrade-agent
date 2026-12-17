@@ -18,7 +18,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import instance_lock, ops_routes, webhooks
+from ddra.app import instance_lock, ops_routes, sandbox_start, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
@@ -29,7 +29,7 @@ from ddra.app.runtime_factory import app_key, build_runtime
 from ddra.core import hard_exit, keychain
 from ddra.core.config import Settings, require_service
 from ddra.github.app_clients import repo_clients
-from ddra.sandbox import check_limits, docker_endpoint, docker_host, runtime_check
+from ddra.sandbox import check_limits, docker_host
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
 from ddra.storage.db import Conn, connect
@@ -90,15 +90,16 @@ def create_app(
     cfg = keychain.apply(settings or Settings())  # DDRA_SECRETS=keychain: the secrets from the macOS Keychain
     check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
     docker_host.configure(start_s=cfg.docker_start_s, runtime=cfg.sandbox_runtime)
-    log.info("sandbox engine: %s", docker_endpoint.check().describe())  # tcp:// without mutual TLS: refused here
-    try:
-        runtime_check.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # unset: no check, no Docker call
-    except runtime_check.SandboxEngineUnreachableError as exc:  # down, not misconfigured: do not crash-loop
-        log.warning("%s. Starting anyway: runs wait for the sandbox engine; /healthz shows sandbox_runtime.", exc)
+    sandbox = sandbox_start.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # refuses a wrong setting
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
     eng = engine or DBOSEngine(cfg, runtime_factory)
-    drainer = Drainer(cfg.database_url, eng, drain_interval_s)
+    drainer = Drainer(
+        cfg.database_url,
+        eng,
+        drain_interval_s,
+        held=lambda: sandbox.engine_down(cfg.sandbox_runtime, cfg.require_sandbox_runtime, time.monotonic()),
+    )
     poller = None
     interval_s = _poll_interval(cfg)
     if interval_s is not None:
@@ -175,8 +176,7 @@ def create_app(
     store = _inbox_store(cfg.database_url)
     app.dependency_overrides[webhooks.get_store] = lambda: store
     app.dependency_overrides[webhooks.get_nudge] = lambda: drainer.nudge
-    served = ops_routes.Ops(ops)
-    served.sandbox.result(ops.sandbox_runtime, ops.require_sandbox_runtime, time.monotonic())  # probe in background
+    served = ops_routes.Ops(ops, sandbox)
     app.dependency_overrides[ops_routes.get_ops] = lambda: served
     app.state.drainer = drainer
     app.state.ops = ops

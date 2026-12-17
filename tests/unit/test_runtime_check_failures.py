@@ -1,0 +1,37 @@
+"""What a failed `docker info` means at start: a wrong setting stops ddra-serve, an outage does not."""
+
+import pytest
+
+from ddra.sandbox import runtime_check
+from ddra.sandbox.runtime_check import SandboxEngineTLSError, SandboxEngineUnreachableError, SandboxRuntimeError
+
+
+def _check(code: int, err: str) -> None:
+    runtime_check.check("runsc", "runsc", run=lambda _argv: (code, err))
+
+
+def test_no_docker_cli_is_a_setting_error() -> None:
+    with pytest.raises(SandboxRuntimeError, match="docker CLI") as info:
+        _check(runtime_check.NO_CLI, "docker: command not found")
+    assert not isinstance(info.value, SandboxEngineUnreachableError)
+    assert info.value.health == "docker CLI missing"
+
+
+def test_permission_denied_on_the_socket_names_the_group_setting() -> None:
+    err = "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"
+    with pytest.raises(SandboxRuntimeError, match="DOCKER_SOCKET_GID") as info:
+        _check(1, err)
+    assert not isinstance(info.value, SandboxEngineUnreachableError)
+
+
+def test_a_tls_failure_is_an_outage_named_tls() -> None:
+    with pytest.raises(SandboxEngineTLSError, match="TLS handshake"):
+        _check(1, "tls: failed to verify certificate: x509: certificate has expired or is not yet valid")
+
+
+def test_no_answer_is_an_outage() -> None:
+    with pytest.raises(SandboxEngineUnreachableError, match="is the Docker daemon running") as info:
+        _check(1, "Cannot connect to the Docker daemon at tcp://10.0.0.5:2376. Is the docker daemon running?")
+    assert not isinstance(info.value, SandboxEngineTLSError)
+    with pytest.raises(SandboxEngineUnreachableError):
+        _check(-1, "no answer")

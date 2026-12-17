@@ -1,13 +1,16 @@
 #!/bin/sh
 # Run on the sandbox host (as root, or with DOCKER_HOST pointing at it): list every container, running or stopped,
 # and fail when one has a setting the sandbox never uses:
-#   - privileged; host network, PID, IPC or user namespace; added capabilities; devices; an "unconfined" security
-#     option;
-#   - a bind mount, or a volume whose driver options bind a host path (o=bind, or device=);
+#   - privileged; host network, PID, IPC, UTS, cgroup or user namespace; added capabilities; devices; an
+#     "unconfined" security option;
+#   - a bind mount; a volume whose driver options bind a host path (o=bind, or device=); a volume of a driver
+#     other than "local";
 #   - a runtime other than RUNTIME (default runsc). The one container allowed on runc is the egress proxy
 #     (src/ddra/sandbox/egress_proxy.py), and only when it matches all of its own settings below: its pinned
 #     image, the ddra=1 label, a ddra-...-egress-proxy-... name, user 10001:10001, read-only root, all
-#     capabilities dropped and no-new-privileges.
+#     capabilities dropped and no-new-privileges. Any client with the certificate can copy those settings; the
+#     most such a copy gets is that one hardened shape (non-root, no capabilities, read-only) under runc.
+# Every field is read as JSON, one per line, so no label or path can shift the fields.
 # It is a check you run (by hand or from a timer), not an enforcement: Docker would still start such a container.
 # It asks the engine, so an engine an attacker controls can lie to it (docs/REMOTE-SANDBOX.md, known gaps).
 #   deploy/remote-sandbox/audit-containers.sh            exit 0: clean; 1: findings printed; 2: Docker unreachable
@@ -18,43 +21,81 @@ ids=$(docker ps -a -q --no-trunc) || exit 2
 bad=0
 fail() { echo "FAIL $1: $2"; bad=1; }
 
-F='{{.Name}}|{{.HostConfig.Runtime}}|{{.HostConfig.Privileged}}|{{.Config.Image}}'
-F="$F"'|{{.HostConfig.NetworkMode}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{.HostConfig.UsernsMode}}'
-F="$F"'|{{len .HostConfig.CapAdd}}|{{len .HostConfig.Devices}}|{{join .HostConfig.SecurityOpt ","}}'
-F="$F"'|{{.HostConfig.ReadonlyRootfs}}|{{.Config.User}}|{{index .Config.Labels "ddra"}}|{{join .HostConfig.CapDrop ","}}'
-F="$F"'|{{range .Mounts}}{{.Type}}:{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}} {{end}}'
+# One JSON value per line, in this order; then one line per mount: "<type> <json name> <json source>".
+F='{{json .Name}}
+{{json .HostConfig.Runtime}}
+{{json .HostConfig.Privileged}}
+{{json .Config.Image}}
+{{json .HostConfig.NetworkMode}}
+{{json .HostConfig.PidMode}}
+{{json .HostConfig.IpcMode}}
+{{json .HostConfig.UTSMode}}
+{{json .HostConfig.CgroupnsMode}}
+{{json .HostConfig.UsernsMode}}
+{{json .HostConfig.CapAdd}}
+{{json .HostConfig.Devices}}
+{{json .HostConfig.SecurityOpt}}
+{{json .HostConfig.ReadonlyRootfs}}
+{{json .Config.User}}
+{{json (index .Config.Labels "ddra")}}
+{{json .HostConfig.CapDrop}}
+{{range .Mounts}}{{json .Type}} {{json .Name}} {{json .Source}}
+{{end}}'
 
 for id in $ids; do
-  line=$(docker inspect --format "$F" "$id") || continue
-  IFS='|' read -r name runtime privileged image netmode pidmode ipcmode userns capadd devices secopt \
-    readonly user ddra capdrop mounts <<EOF
-$line
+  out=$(docker inspect --format "$F" "$id") || continue
+  n=0; mounts=""
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case $n in
+      1) name=$(printf '%s' "$line" | tr -d '"') ;;
+      2) runtime=$line ;; 3) privileged=$line ;; 4) image=$line ;; 5) netmode=$line ;; 6) pidmode=$line ;;
+      7) ipcmode=$line ;; 8) utsmode=$line ;; 9) cgroupns=$line ;; 10) userns=$line ;; 11) capadd=$line ;;
+      12) devices=$line ;; 13) secopt=$line ;; 14) readonly=$line ;; 15) user=$line ;; 16) ddra=$line ;;
+      17) capdrop=$line ;;
+      *) [ -n "$line" ] && mounts="$mounts$line
+" ;;
+    esac
+  done <<EOF
+$out
 EOF
   [ "$privileged" = "true" ] && fail "$name" "privileged"
-  [ "$netmode" = "host" ] && fail "$name" "host network"
-  [ "$pidmode" = "host" ] && fail "$name" "host PID namespace"
-  [ "$ipcmode" = "host" ] && fail "$name" "host IPC namespace"
-  [ "$userns" = "host" ] && fail "$name" "host user namespace"
-  [ "$capadd" != "0" ] && fail "$name" "added capabilities"
-  [ "$devices" != "0" ] && fail "$name" "devices"
-  case "$secopt" in *unconfined*) fail "$name" "unconfined security option ($secopt)" ;; esac
-  for m in $mounts; do
-    case "$m" in
-      bind:*) fail "$name" "bind mount (${m#bind:})" ;;
-      volume:*)
-        opts=$(docker volume inspect --format '{{range $k, $v := .Options}}{{$k}}={{$v}} {{end}}' "${m#volume:}") ||
-          { fail "$name" "volume ${m#volume:} cannot be inspected"; continue; }
-        case " $opts" in *" o=bind"* | *",bind"* | *" device="*) fail "$name" "volume ${m#volume:} binds a host path ($opts)" ;; esac ;;
+  [ "$netmode" = '"host"' ] && fail "$name" "host network"
+  [ "$pidmode" = '"host"' ] && fail "$name" "host PID namespace"
+  [ "$ipcmode" = '"host"' ] && fail "$name" "host IPC namespace"
+  [ "$utsmode" = '"host"' ] && fail "$name" "host UTS namespace"
+  [ "$cgroupns" = '"host"' ] && fail "$name" "host cgroup namespace"
+  [ "$userns" = '"host"' ] && fail "$name" "host user namespace"
+  case "$capadd" in null | '[]') ;; *) fail "$name" "added capabilities $capadd" ;; esac
+  case "$devices" in null | '[]') ;; *) fail "$name" "devices" ;; esac
+  case "$secopt" in *unconfined*) fail "$name" "unconfined security option $secopt" ;; esac
+  while IFS=' ' read -r mtype mname _rest; do
+    [ -n "$mtype" ] || continue
+    case "$mtype" in
+      '"bind"') fail "$name" "bind mount" ;;
+      '"volume"')
+        vol=$(printf '%s' "$mname" | tr -d '"')
+        info=$(docker volume inspect --format '{{json .Driver}} {{json .Options}}' -- "$vol") ||
+          { fail "$name" "volume $vol cannot be inspected"; continue; }
+        case "$info" in '"local" '*) ;; *) fail "$name" "volume $vol has a non-local driver" ;; esac
+        case "$info" in
+          *'"o":"bind'* | *'"o":"'*',bind'* | *'"device":'*) fail "$name" "volume $vol binds a host path" ;;
+        esac ;;
+      '"tmpfs"') ;;
+      *) fail "$name" "mount of type $mtype" ;;
     esac
-  done
-  if [ "$runtime" != "$RUNTIME" ]; then
+  done <<EOF
+$mounts
+EOF
+  if [ "$runtime" != "\"$RUNTIME\"" ]; then
     proxy=no
     case "$name" in
       /ddra-*-egress-proxy-*)
-        [ "$image" = "$PROXY_IMAGE" ] && [ "$ddra" = "1" ] && [ "$user" = "10001:10001" ] && [ "$readonly" = "true" ] &&
-          [ "$capdrop" = "ALL" ] && case "$secopt" in *no-new-privileges*) true ;; *) false ;; esac && proxy=yes ;;
+        [ "$image" = "\"$PROXY_IMAGE\"" ] && [ "$ddra" = '"1"' ] && [ "$user" = '"10001:10001"' ] &&
+          [ "$readonly" = "true" ] && [ "$capdrop" = '["ALL"]' ] &&
+          case "$secopt" in *'"no-new-privileges'*) true ;; *) false ;; esac && proxy=yes ;;
     esac
-    [ "$proxy" = "yes" ] || fail "$name" "runtime ${runtime:-default}, want $RUNTIME"
+    [ "$proxy" = "yes" ] || fail "$name" "runtime $runtime, want $RUNTIME"
   fi
 done
 [ "$bad" -eq 0 ] && echo "audit: $(echo "$ids" | grep -c . || true) containers, no findings"

@@ -13,24 +13,45 @@ from collections.abc import Callable
 INFO = ["docker", "info", "--format", "{{json .Runtimes}}"]
 TIMEOUT_S = 20.0
 
-Output = Callable[[list[str]], tuple[int, str]]  # argv -> (exit code, stdout); never through a shell
+# argv -> (exit code, stdout on success, stderr on failure); never through a shell. 127: no docker CLI.
+Output = Callable[[list[str]], tuple[int, str]]
+NO_CLI = 127
+TLS_WORDS = ("x509", "tls", "certificate")
 
 
 class SandboxRuntimeError(RuntimeError):
-    """The required runtime is not the configured one, or Docker does not have it."""
+    """The required runtime is not the configured one, or Docker does not have it. `health`: the short text
+    /healthz shows for it (app/health_probe.py); empty means "runtime <name> not available"."""
+
+    health = ""
+
+    def __init__(self, message: str, health: str = "") -> None:
+        super().__init__(message)
+        self.health = health
 
 
 class SandboxEngineUnreachableError(SandboxRuntimeError):
     """`docker info` did not answer: the engine is down or unreachable, not misconfigured. ddra-serve starts anyway
-    (app/main.py): runs wait for the engine, and /healthz shows `sandbox_runtime` failing until it answers."""
+    (app/main.py): /healthz shows `sandbox_runtime` failing, and the drain loop starts no new run until the engine
+    answers (app/drainer.py). Runs already started keep their own retries (about half an hour, then FAILED
+    docker_unavailable)."""
+
+
+class SandboxEngineTLSError(SandboxEngineUnreachableError):
+    """The engine answered but the TLS handshake failed: an expired or untrusted certificate. Treated like an
+    outage (no crash loop on an expired certificate); /healthz names it."""
 
 
 def run_output(argv: list[str]) -> tuple[int, str]:
     try:
         done = subprocess.run(argv, capture_output=True, timeout=TIMEOUT_S, check=False)  # noqa: S603 - fixed argv
+    except FileNotFoundError:
+        return NO_CLI, "docker: command not found"
     except OSError, subprocess.TimeoutExpired:
-        return -1, ""
-    return done.returncode, done.stdout.decode(errors="replace")
+        return -1, "no answer"
+    if done.returncode != 0:
+        return done.returncode, done.stderr.decode(errors="replace")
+    return 0, done.stdout.decode(errors="replace")
 
 
 def check(configured: str, required: str | None, run: Output = run_output) -> None:
@@ -44,9 +65,7 @@ def check(configured: str, required: str | None, run: Output = run_output) -> No
         )
     code, out = run(INFO)
     if code != 0:
-        raise SandboxEngineUnreachableError(
-            f"cannot ask Docker for its runtimes (docker info exit {code}); is the Docker daemon running?"
-        )
+        raise failure(code, out)
     try:
         runtimes = json.loads(out)
     except ValueError:
@@ -59,3 +78,24 @@ def check(configured: str, required: str | None, run: Output = run_output) -> No
             f"Docker has no runtime named {required} (it has: {have}). Register it (docs/LINUX.md, gVisor), "
             "then restart Docker and ddra-serve."
         )
+
+
+def failure(code: int, err: str) -> SandboxRuntimeError:
+    """What a failed `docker info` means. Only the kind is reported, never the CLI's text."""
+    low = err.lower()
+    if code == NO_CLI:
+        return SandboxRuntimeError("the docker CLI is not installed or not on PATH", "docker CLI missing")
+    if "permission denied" in low:
+        return SandboxRuntimeError(
+            "no access to the Docker socket (permission denied). In the compose local profile, set "
+            "DOCKER_SOCKET_GID to the socket's group (deploy/compose/README.md).",
+            "no access to the Docker socket",
+        )
+    if any(word in low for word in TLS_WORDS):
+        return SandboxEngineTLSError(
+            f"the sandbox engine refused the TLS handshake (docker info exit {code}): check that the client "
+            "certificate has not expired and was signed by the engine's CA (docs/RUNBOOK.md)"
+        )
+    return SandboxEngineUnreachableError(
+        f"cannot ask Docker for its runtimes (docker info exit {code}); is the Docker daemon running?"
+    )

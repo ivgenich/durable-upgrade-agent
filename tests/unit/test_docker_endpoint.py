@@ -132,3 +132,17 @@ def test_the_config_files_current_context_is_used_and_docker_host_wins(tmp_path:
     assert docker_endpoint.check({**env, "DOCKER_HOST": "unix:///var/run/docker.sock"}) == Endpoint("local", "")
     subprocess.run(["docker", "context", "use", "default"], env=env, check=True, capture_output=True)
     assert docker_endpoint.check(env) == Endpoint("local", "")
+
+
+def test_a_local_socket_this_user_cannot_use_is_named(tmp_path: Path) -> None:
+    sock = tmp_path / "docker.sock"
+    sock.write_text("")
+    sock.chmod(0o000)
+    env = {"DOCKER_HOST": f"unix://{sock}", "HOME": str(tmp_path)}
+    found = docker_endpoint.socket_problem(env)
+    assert found is not None
+    assert "DOCKER_SOCKET_GID" in found
+    sock.chmod(0o600)
+    assert docker_endpoint.socket_problem(env) is None
+    assert docker_endpoint.socket_problem({"DOCKER_HOST": f"unix://{tmp_path}/missing.sock"}) is None
+    assert docker_endpoint.socket_problem({"DOCKER_HOST": "tcp://10.0.0.5:2376"}) is None

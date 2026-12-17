@@ -143,6 +143,15 @@ approving is already a pause. To stop everything at once:
    Settings, "GitHub Apps", the App, "Suspend"). That stops every GitHub write made with the App, wherever the key
    is. Lift the suspension only at the last step of the section that sent you here.
 
+### The sandbox engine is down
+
+`/healthz` names it in `sandbox_runtime` ("sandbox engine not reachable", or "TLS handshake failed" for an
+expired or untrusted certificate), and `ddra-alert` sends it. No new run starts meanwhile: deliveries wait in the
+inbox and start within about a minute of the engine answering. A run that had already started waits about half
+an hour, then ends `FAILED docker_unavailable`; give its PR a new run once the engine is back
+(`uv run ddra-live owner/repo <pr>`, or a new head). Bring the engine back: on the sandbox host,
+`sudo systemctl status docker`; for TLS, Rotate the sandbox TLS certificates (below).
+
 ### Rotate the GitHub App key
 
 1. On the App's GitHub settings page, "Generate a private key".
@@ -164,8 +173,9 @@ approving is already a pause. To stop everything at once:
 
 ### Rotate the Postgres password
 
-1. `pw=$(openssl rand -hex 24)`, then
-   `$c exec -T postgres psql -U ddra -d ddra -c "ALTER ROLE ddra PASSWORD '$pw'"`.
+1. `pw=$(openssl rand -hex 24)`, then send the statement on stdin, so the password is on no command line (`ps`
+   shows command lines; `printf` is a shell builtin and starts no process):
+   `printf "ALTER ROLE ddra PASSWORD '%s';\n" "$pw" | $c exec -T postgres psql -q -U ddra -d ddra`.
 2. Write it to `credentials/postgres-password`, and the URL `postgresql://ddra:$pw@postgres:5432/ddra` to
    `credentials/database-url` (above, both). `unset pw`.
 3. `$c up -d --wait --force-recreate ddra-remote`. The alert, backup and admin jobs read the files on each run.

@@ -9,6 +9,10 @@
 # sandbox/docker_runner.py HELPER_IMAGE, sandbox/egress_proxy.py PROXY_IMAGE and the same in
 # deploy/remote-sandbox/audit-containers.sh), the test engine in scripts/remote_sandbox/test_engine.sh, and gVisor
 # on the hosts (apt).
+# No npm entry: every package.json here is a test or benchmark fixture kept at old versions on purpose, and there
+# is none at the root, so an npm entry for "/" would find nothing. Version updates never touch the fixtures. Security
+# update PRs for them (PR #32 was one) come from the repository's Dependabot security updates setting, not from this
+# file, and this file cannot stop them: close them, or turn that setting off.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -33,16 +37,3 @@ updates:
     ignore:
       - dependency-name: "*postgres"
         update-types: ["version-update:semver-major"]
-  # No npm project of our own: every package.json is a test or benchmark fixture, kept at its old versions on
-  # purpose (PR #32 was such a bump). Limit 0 turns version updates off; exclude-paths keeps the scan out of the
-  # fixture folders. GitHub's reference marks exclude-paths "version updates only", so a security update PR for a
-  # fixture may still open: close it, or turn off Dependabot security updates for npm in the repo settings.
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    exclude-paths:
-      - "tests/fixtures/**"
-      - "scripts/live_e2e/fixtures/**"
-      - "benchmarks/**"

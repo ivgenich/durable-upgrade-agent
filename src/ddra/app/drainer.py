@@ -48,7 +48,10 @@ class Drainer:
         successor: Successor = create_successor,
         workflows: Workflows | None = None,
         inbox_retention_days: float = RETENTION_DAYS,
+        held: Callable[[], bool] = lambda: False,
     ) -> None:
+        self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
+        self._was_held = False
         self._retention_days = inbox_retention_days
         self._url = database_url
         if workflows is None:
@@ -279,6 +282,16 @@ class Drainer:
                 log.warning("run %s: started its missing successor %s", run.run_id, successor)
         return started
 
+    def _hold(self) -> bool:
+        held = self._held()
+        if held != self._was_held:
+            if held:
+                log.warning("sandbox engine down: no new run starts; deliveries wait in the inbox")
+            else:
+                log.warning("sandbox engine back: draining the inbox again")
+            self._was_held = held
+        return held
+
     def nudge(self) -> None:
         """Ask for a pass now. Safe from any thread."""
         if self._loop is not None:
@@ -308,11 +321,14 @@ class Drainer:
                 await asyncio.wait_for(self._event.wait(), timeout=self._interval_s)
             self._event.clear()
             passes += 1  # counted even when the drain fails, so the reaper and the sweep still run meanwhile
-            try:
-                done = await asyncio.to_thread(self.run_once)
-            except Exception:
-                log.exception("inbox drain pass failed; retrying in %.0fs", self._interval_s)
-                done = []
+            done = []
+            if self._hold():
+                pass  # pending deliveries keep their place and attempts; they are drained once the engine is back
+            else:
+                try:
+                    done = await asyncio.to_thread(self.run_once)
+                except Exception:
+                    log.exception("inbox drain pass failed; retrying in %.0fs", self._interval_s)
             for item in done:
                 log.info("delivery %s -> %s %s", item.delivery_id, item.action, item.run_id or "")
             if passes % RESUME_EVERY_PASSES == 0:

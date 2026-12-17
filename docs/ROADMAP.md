@@ -292,8 +292,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   read-only root, no capabilities), a nightly backup job and an off-by-default prune timer. The egress proxy is not
   a compose service: the service starts one per install on the sandbox engine, as before. Secrets reach the
   containers as files (`*_FILE`), not environment variables; backups survive `down -v`; the service starts with
-  the sandbox engine down and reports it on `/healthz`. Image size: 399 MB (Python 3.14.11, docker CLI and
-  buildx). Check: `deploy/image/Dockerfile`, `deploy/compose/`,
+  the sandbox engine down, reports it on `/healthz`, and starts no new run until it answers. Image size: 399 MB
+  (Python 3.14.11, docker CLI and buildx). Check: `deploy/image/Dockerfile`, `deploy/compose/`,
   `src/ddra/app/liveness.py`, [deploy/compose/README.md](../deploy/compose/README.md).
 - Done: the sandbox on a separate Docker host over mutual TLS (`DOCKER_HOST`); the service refuses plain TCP. No
   sandbox code used a bind mount: files move as tar streams on stdin and stdout, so the same calls work on both.

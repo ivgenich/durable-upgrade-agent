@@ -38,10 +38,16 @@ not `sandbox_runtime` (`src/ddra/app/liveness.py`). So a sandbox engine that is 
 mark a working service unhealthy. The `docker info` behind `sandbox_runtime` runs in the background, at most once
 a minute, so a slow engine never holds a `/healthz` request either.
 
-**The sandbox engine down at start.** The service starts anyway and logs a warning: an engine that does not
-answer is an outage, not a wrong setting. `/healthz` is 503 with `sandbox_runtime` failing until the engine
-answers, and `ddra-alert` reports it. Runs that need the sandbox wait it out (durable sleeps, about half an hour).
-A wrong runtime setting still stops the start. Docker does not restart an unhealthy container in any case; the
+**The sandbox engine down.** With `DDRA_REQUIRE_SANDBOX_RUNTIME` set (the example `ddra.env` sets it), the
+service checks the engine at start and once a minute after. An engine that does not answer, or refuses the TLS
+handshake (an expired certificate), is an outage, not a wrong setting: the service starts anyway and logs a
+warning, `/healthz` is 503 naming it in `sandbox_runtime`, and `ddra-alert` reports it. While it lasts, no new
+run starts: new deliveries wait in the inbox and are picked up within about a minute of the engine answering
+again. A run that had already started and needs the sandbox keeps its own retries (durable sleeps, about half an
+hour); if the outage lasts longer, it ends `FAILED docker_unavailable` and its PR needs a new head, a reopen or
+`ddra-live` (docs/RUNBOOK.md). Without `DDRA_REQUIRE_SANDBOX_RUNTIME` nothing checks the engine, and new runs
+start and wait the same way. A missing docker CLI, a socket the service may not use, or a wrong runtime setting
+still stops the start. Docker does not restart an unhealthy container in any case; the
 service exits by itself when it loses its instance lock, and `restart: unless-stopped` starts it again.
 
 ## Files
@@ -115,8 +121,10 @@ lock.
 backups survive it (tried: a dump was still there after `down -v`). Never use `-v` unless you mean to start from an empty database.
 
 **`local`** mounts `/var/run/docker.sock` into the service container and adds the socket's group
-(`DOCKER_SOCKET_GID` in `compose.env`, required with this profile: `getent group docker | cut -d: -f3` on Linux, 0
-on Docker Desktop). The socket is root-equivalent on this host: the service container, which holds the App key and
+(`DOCKER_SOCKET_GID` in `compose.env`: `getent group docker | cut -d: -f3` on Linux, 0 on Docker Desktop). Set
+it for this profile. It defaults to 0 so the file stays valid for the `remote` profile and the jobs (compose
+reads every service's settings, whatever the profile); on Linux, 0 is the wrong group, and the service then
+refuses to start, naming `DOCKER_SOCKET_GID`. The socket is root-equivalent on this host: the service container, which holds the App key and
 the API key, can start a container that mounts `/`. The hardening above does not change that. Use gVisor
 ([LINUX.md](../../docs/LINUX.md#why-gvisor-is-required-here)) or the `remote` profile.
 
@@ -196,8 +204,8 @@ webhook mode with the catch-up off, so the service made no GitHub or model call:
 
 - The image built (399 MB); it runs as uid 10100 with Python 3.14.11, docker 29.10.2 and buildx, without
   `ddra-mac`.
-- With no `--profile`, `up` started only Postgres. With `local` and no `DOCKER_SOCKET_GID`, compose refused,
-  naming the variable.
+- With no `--profile`, `up` started only Postgres. The `remote` flow above ran with `compose.env` copied from
+  the example as shipped (empty `DOCKER_SOCKET_GID`), except for the paths and the test engine's address.
 - `local`: `up -d --wait` came up healthy, the migrations ran, `/healthz` gave 200 on 127.0.0.1 with
   `sandbox_runtime` `ok`. No secret value was in `docker inspect` of the service or Postgres container. The repo
   settings file was mounted read-only. Postgres ran with the five capabilities above and `no-new-privileges`.

@@ -112,8 +112,9 @@ It does not get:
   the remote engine.
 - **Certificates expire, and cannot be revoked one by one.** `make-certs.sh` makes them valid for 90 days by
   default; `ddra-alert` warns 21 days ahead (on by default with the compose `remote` profile: the
-  `alert-remote` job reads the mounted client files). After expiry the service cannot reach the engine and runs wait, then
-  fail as `docker_unavailable`. Docker reads no revocation list for these certificates, so a leaked client key is
+  `alert-remote` job reads the mounted client files). After expiry the engine refuses the service's TLS
+  handshake: `/healthz` names it, no new run starts, and a run already started waits, then fails as
+  `docker_unavailable`. Docker reads no revocation list for these certificates, so a leaked client key is
   made useless only by a new CA ([RUNBOOK.md](RUNBOOK.md#rotate-the-sandbox-tls-certificates)).
 
 ## Known gaps
@@ -121,12 +122,15 @@ It does not get:
 - **Nothing on the sandbox host refuses a dangerous container.** The client certificate is full Docker API
   access: whoever holds it can start a privileged container, mount `/`, or skip gVisor. No Docker authorization
   plugin is built. `deploy/remote-sandbox/audit-containers.sh` is a check, not a guard. It lists every container,
-  running or stopped, and fails on: privileged; host network, PID, IPC or user namespace; added capabilities;
-  devices; an `unconfined` security option; a bind mount, or a volume whose options bind a host path; a runtime
-  other than `runsc`. The egress proxy may run on runc only when its image, label, name, user, read-only root,
-  dropped capabilities and `no-new-privileges` all match. Run it by hand or from a timer on the sandbox host. It
-  was tried against the test engine: each of those settings was flagged, a stand-in proxy with the right settings
-  passed, and one running as root was flagged.
+  running or stopped, and fails on: privileged; host network, PID, IPC, UTS, cgroup or user namespace; added
+  capabilities; devices; an `unconfined` security option; a bind mount, a volume whose options bind a host path,
+  or a volume of a non-local driver; a runtime other than `runsc`. It reads each field as JSON, so a label such as
+  `ddra=x|y` cannot hide a bind mount. The egress proxy may run on runc only when its image, label, name, user,
+  read-only root, dropped capabilities and `no-new-privileges` all match. Any client with the certificate can copy
+  those settings, but the copy is then a non-root, capability-free, read-only container on runc. Run the audit by
+  hand or from a timer on the sandbox host. It was tried against the test engine: each of those settings was
+  flagged (the non-local driver was not tried: no such driver was installed), a `ddra=x|y` label with `-v /:/host`
+  was flagged, a stand-in proxy with the right settings passed, and one running as root was flagged.
 - **The audit cannot catch a lying engine.** It asks the sandbox host's own Docker engine. Someone who controls
   that host can make the engine hide containers or report false settings, so a clean audit does not prove a clean
   host. It catches mistakes and a client that misuses the API; it does not catch a compromised host.

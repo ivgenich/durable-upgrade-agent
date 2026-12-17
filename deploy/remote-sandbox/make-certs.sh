@@ -8,8 +8,8 @@
 # (docs/RUNBOOK.md, "Rotate the sandbox TLS certificates"; ddra-alert warns 21 days ahead).
 # The CA can sign only leaf certificates (CA:TRUE, pathlen:0, keyCertSign and cRLSign); the two leaves are
 # CA:FALSE. Every extension is written out, so LibreSSL and OpenSSL 3 give the same certificates.
-# Everything is made in a temporary folder and moved into <out> at the end: a failed run leaves <out> as it was,
-# and the same command can run again.
+# Everything is made in a temporary folder inside <out> and moved into place at the end: a failed run leaves no
+# key behind (at most an empty <out>), and the same command can run again.
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <out dir> DNS:<name>|IP:<address> ..." >&2; exit 2; }
 out=$1; shift
@@ -31,7 +31,9 @@ for d in ca server client; do
 done
 
 umask 077
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+# The temporary folder sits inside <out>, so the final move stays on one file system (a rename, not a copy).
+work=$(mktemp -d "$out/.make-certs.XXXXXX"); trap 'rm -rf "$work"' EXIT
 mkdir "$work/ca" "$work/server" "$work/client"
 key() { openssl ecparam -name prime256v1 -genkey -noout -out "$1"; }
 
@@ -71,7 +73,6 @@ openssl verify -CAfile "$work/ca/ca.pem" "$work/server/server-cert.pem" "$work/c
 cp "$work/ca/ca.pem" "$work/server/ca.pem"
 cp "$work/ca/ca.pem" "$work/client/ca.pem"
 chmod 0644 "$work"/*/ca.pem "$work/server/server-cert.pem" "$work/client/cert.pem"
-mkdir -p "$out"
 mv "$work/ca" "$work/server" "$work/client" "$out/"
 echo "server files: $out/server (ca.pem, server-cert.pem, server-key.pem)"
 echo "client files: $out/client (ca.pem, cert.pem, key.pem)"

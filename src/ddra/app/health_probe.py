@@ -20,6 +20,8 @@ CONNECT_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_MS = 5000
 SANDBOX_TTL_S = 60.0
 NOT_CHECKED = "not checked yet"
+UNREACHABLE = "sandbox engine not reachable"
+TLS_FAILED = "sandbox engine TLS handshake failed"
 
 SandboxCheck = Callable[[str, str | None], None]  # runtime_check.check: raises when the runtime is not there
 
@@ -55,18 +57,35 @@ class SandboxCache:
             if start:
                 self._running, self._at = True, now
         if start:
-            self._spawn(lambda: self._refresh(configured, required))
+            try:
+                self._spawn(lambda: self._refresh(configured, required))
+            except Exception:  # no thread: let the next call try again
+                with self._lock:
+                    self._running, self._at = False, None
+                raise
         with self._lock:
             return self._result
+
+    def seed(self, result: str, now: float) -> None:
+        """The answer of the check ddra-serve ran at start, so the probe does not run `docker info` again at once."""
+        with self._lock:
+            self._result, self._at = result, now
+
+    def engine_down(self, configured: str, required: str | None, now: float) -> bool:
+        """True while the last answer says the sandbox engine is unreachable or refuses TLS. The drain loop starts
+        no new run then. Unknown (not checked yet) and "off" count as up."""
+        return self.result(configured, required, now) in (UNREACHABLE, TLS_FAILED)
 
     def _refresh(self, configured: str, required: str) -> None:
         try:
             self._check(configured, required)
             found = health.OK
+        except runtime_check.SandboxEngineTLSError:
+            found = TLS_FAILED
         except runtime_check.SandboxEngineUnreachableError:
-            found = "sandbox engine not reachable"
-        except runtime_check.SandboxRuntimeError:
-            found = f"runtime {required} not available"
+            found = UNREACHABLE
+        except runtime_check.SandboxRuntimeError as exc:
+            found = exc.health or f"runtime {required} not available"
         except Exception:  # never let the probe thread die silently with the flag set
             found = f"runtime {required} not checked (error)"
         with self._lock:

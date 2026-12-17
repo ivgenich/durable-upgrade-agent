@@ -1,5 +1,5 @@
 """A sandbox engine that does not answer at start does not stop ddra-serve (no crash loop): it starts, and /healthz
-shows `sandbox_runtime` failing. A misconfigured runtime still stops it."""
+shows `sandbox_runtime` failing, and the drain loop holds new runs. A misconfigured runtime still stops it."""
 
 import time
 
@@ -38,6 +38,7 @@ def test_an_unreachable_engine_at_start_is_waited_for_not_fatal(
         checks = body["checks"]
         assert isinstance(checks, dict)
         assert (checks["database"], checks["sandbox_runtime"]) == ("ok", "sandbox engine not reachable")
+        assert app.state.drainer._held()  # no new run starts while the engine is down
 
 
 def test_a_runtime_mismatch_still_stops_the_start(conn: Conn) -> None:
