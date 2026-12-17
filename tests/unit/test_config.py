@@ -88,21 +88,22 @@ def test_the_settings_file_owner_and_the_mac_override_read_from_the_environment(
     assert (s.repo_settings_owner, s.repo_settings_self_owned) == ("ddra-admin", True)
 
 
-def test_under_systemd_no_env_file_is_read() -> None:
-    assert env_files({"INVOCATION_ID": "abc"}) == ()
-    assert env_files({}) == (SETUP_ENV_FILE, ".env")
+def test_the_explicit_marker_turns_the_env_files_off() -> None:
+    assert env_files({"DDRA_ENV_FILES": "none"}) == ()
+    assert env_files({}) == (SETUP_ENV_FILE, ".env")  # unset: as before
+    assert env_files({"INVOCATION_ID": "abc"}) == (SETUP_ENV_FILE, ".env")  # inherited by any systemd child
 
 
-@pytest.mark.parametrize(("invocation", "seen"), [("", "True"), ("abc123", "False")])
-def test_a_dot_env_in_the_working_folder_cannot_turn_on_the_override_under_systemd(
-    tmp_path: Path, invocation: str, seen: str
+@pytest.mark.parametrize(("marker", "seen"), [("", "True"), ("none", "False")])
+def test_a_dot_env_in_the_working_folder_cannot_turn_on_the_override_with_the_marker(
+    tmp_path: Path, marker: str, seen: str
 ) -> None:
-    """The service's user owns its working folder: under systemd only /etc/ddra (the environment) counts."""
+    """The service's user owns its working folder: with the units' marker only /etc/ddra (the environment) counts."""
     (tmp_path / ".env").write_text("DDRA_REPO_SETTINGS_SELF_OWNED=true\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("DDRA_") and k != "INVOCATION_ID"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DDRA_")}
     env["HOME"] = str(tmp_path)  # no ~/.config/ddra/ddra.env of the real user
-    if invocation:
-        env["INVOCATION_ID"] = invocation
+    if marker:
+        env["DDRA_ENV_FILES"] = marker
     code = "from ddra.core.config import Settings; print(Settings().repo_settings_self_owned)"
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]

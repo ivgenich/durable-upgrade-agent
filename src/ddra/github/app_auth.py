@@ -47,6 +47,11 @@ class InstallationTokens:
             self._installs[repo] = int(install["id"])
         return self._installs[repo]
 
+    def forget(self, repo: str) -> None:
+        """Drop the repo's token and installation id: GitHub refused the token (401)."""
+        self._cache.pop(repo, None)
+        self._installs.pop(repo, None)
+
     def token_for(self, repo: str) -> str:
         """A token of the installation that holds `repo`, scoped to that one repo."""
         cached = self._cache.get(repo)

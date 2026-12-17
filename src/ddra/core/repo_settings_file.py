@@ -4,11 +4,13 @@ The file is TOML, read once at start (app/main.py) and passed on. It is opened o
 link (O_NOFOLLOW), and the checks read that open file (fstat), so it cannot be swapped between check and read. It is
 refused, and the service does not start, when:
 - it is a symbolic link, not a regular file, or larger than MAX_BYTES;
-- it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks);
+- it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks). The
+  folders are those of the path as written (read with lstat, so a link is checked as itself) and those of the path
+  with every link resolved;
 - it or any of those folders is owned by anyone but root or DDRA_REPO_SETTINGS_OWNER;
 - it or any of those folders is owned by the service's own user, even when DDRA_REPO_SETTINGS_OWNER names it: that
   user could rename or replace the file and raise its own caps at the next restart;
-- the service's own user can write it or its folder (an ACL, say);
+- the service's own user can write it or its own folder (an ACL, say; only these two are checked for ACLs);
 - it is not valid TOML, or it fails the models in core/repo_settings.py (unknown keys included).
 
 DDRA_REPO_SETTINGS_SELF_OWNED=true is the override for one Mac, where the service runs as the owner's own user: it
@@ -106,8 +108,7 @@ def _read_checked(path: Path, allowed: set[int], *, self_owned: bool, writable: 
         if st.st_size > MAX_BYTES:
             raise RepoSettingsError(f"{path}: larger than {MAX_BYTES} bytes")
         _check_owner(path, st, allowed, "the file")
-        for folder in path.parents:
-            _check_owner(folder, folder.stat(), allowed, "a folder above the file")
+        _check_folders(path, allowed)
         if self_owned:
             log.warning("%s: DDRA_REPO_SETTINGS_SELF_OWNED is on: the service could change its own limits", path)
         else:
@@ -123,8 +124,24 @@ def _read_checked(path: Path, allowed: set[int], *, self_owned: bool, writable: 
     return data
 
 
-def _check_owner(path: Path, st: os.stat_result, allowed: set[int], what: str) -> None:
-    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+def _check_folders(path: Path, allowed: set[int]) -> None:
+    """Every folder above the path as written, each read with lstat (a symbolic link is checked as the link: its
+    owner, as its own mode means nothing), then every folder above the path with all links resolved. On macOS
+    /etc is a link to /private/etc, so both /etc (the link) and /private, /private/etc are checked."""
+    for folder in path.parents:
+        st = folder.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            _check_owner(folder, st, allowed, "a link above the file", mode=False)
+        else:
+            _check_owner(folder, st, allowed, "a folder above the file")
+    written = set(path.parents)
+    for folder in path.resolve().parents:
+        if folder not in written:
+            _check_owner(folder, folder.stat(), allowed, "a folder above the file")
+
+
+def _check_owner(path: Path, st: os.stat_result, allowed: set[int], what: str, *, mode: bool = True) -> None:
+    if mode and st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         raise RepoSettingsError(f"{path}: {what} is writable by group or others")
     if st.st_uid not in allowed:
         raise RepoSettingsError(

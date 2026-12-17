@@ -219,3 +219,30 @@ def test_the_file_is_read_through_the_setting(tmp_path: Path) -> None:
     policy = from_settings(_settings(repo_settings=_file(tmp_path, GOOD), repo_settings_self_owned=True))
     assert policy.source.endswith("repos.toml")
     assert policy.allows("other/tool")
+
+
+def test_a_linked_folder_is_checked_as_the_link_and_as_its_target(tmp_path: Path) -> None:
+    """A folder on the way that is a link: its target's folders are walked too, so a writable target is refused."""
+    real = tmp_path / "real"
+    real.mkdir(mode=0o755)
+    (real / "repos.toml").write_text(GOOD)
+    (real / "repos.toml").chmod(0o644)
+    (tmp_path / "etc").symlink_to(real)
+    path = tmp_path / "etc" / "repos.toml"
+    assert load(path, owner=ME, euid=SERVICE, writable=lambda _p: False).allows("acme/widget")
+    real.chmod(0o777)
+    with pytest.raises(RepoSettingsError, match=f"{real.resolve()}: a folder above the file is writable"):
+        load(path, owner=ME, euid=SERVICE, writable=lambda _p: False)
+
+
+def test_the_owners_mac_chain_passes_with_the_override(tmp_path: Path) -> None:
+    """~/.config/ddra 700, ~/.config 700, ~ 750 (all the owner's), with DDRA_REPO_SETTINGS_SELF_OWNED=true."""
+    home = tmp_path / "home"
+    folder = home / ".config" / "ddra"
+    folder.mkdir(parents=True)
+    for d, mode in ((home, 0o750), (home / ".config", 0o700), (folder, 0o700)):
+        d.chmod(mode)
+    path = folder / "repos.toml"
+    path.write_text(GOOD)
+    path.chmod(0o600)
+    assert load(path, self_owned=True).allows("acme/widget")

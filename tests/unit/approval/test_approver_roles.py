@@ -220,7 +220,7 @@ def test_an_approval_edited_by_anyone_does_not_count(users: World, approvers: fr
     users.fake.edit_external_comment(1, cid, APPROVE)
     decision = decide(users, pid, approvers=approvers)
     assert decision.kind == "pending"
-    assert "edited after it was posted" in decision.ignored[0]
+    assert "edited or hidden after it was posted" in decision.ignored[0]
     users.fake.add_comment(1, APPROVE, user="wanda")  # a new comment counts
     assert decide(users, pid, approvers=approvers).kind == "approved"
 

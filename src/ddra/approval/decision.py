@@ -14,6 +14,9 @@ comment was deleted, or whose writer lost write access, no longer counts.
 With `deadline_s`, an approval counts only if GitHub dated it at or before the proposal comment's created_at plus
 `deadline_s` (both timestamps from GitHub's clock). An approval posted while the service was down, after the
 deadline, is ignored, so the wait ends as a timeout instead of pushing on restart. A late reject still counts.
+
+An approval comment edited or hidden after it was posted never counts: any writer can edit another user's comment,
+and GitHub's REST API does not say who did. An edited reject still counts: it only stops a push.
 """
 
 import re
@@ -53,8 +56,10 @@ def _user_id(comment: dict[str, Any]) -> int | None:
 
 def _edited(comment: dict[str, Any]) -> bool:
     """True if GitHub's updated_at is not its created_at. Any writer can edit another user's comment, and REST does
-    not say who edited it, so an edited approval could be someone else's words under the approver's name. A missing
-    updated_at counts as not edited; GitHub always sends it."""
+    not say who edited it, so an edited approval could be someone else's words under the approver's name. Hiding
+    (minimizing) a comment moves updated_at too, so a hidden approval is refused as well: that fails safe. An edit
+    within the same second as the post keeps the two equal and is not caught; GraphQL lastEditedAt would close
+    that. A missing updated_at counts as not edited; GitHub always sends it."""
     updated = comment.get("updated_at")
     return updated is not None and updated != comment.get("created_at")
 
@@ -125,7 +130,7 @@ def find_decision(
         elif kind == "approved" and deadline_s is not None and _late(comment, proposal, deadline_s):
             why = "posted after the approval deadline"
         elif kind == "approved" and _edited(comment):
-            why = "edited after it was posted (post a new comment to approve)"
+            why = "edited or hidden after it was posted (post a new comment to approve)"
         elif kind == "approved" and approvers is not None and _user_id(comment) not in approvers:
             why = "not on the repo's approver list" if approvers else "the repo is no longer listed: nobody may approve"
         elif kind != "pending" and not _writer(writers, gh, repo, who):

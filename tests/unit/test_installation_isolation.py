@@ -35,6 +35,7 @@ class GitHub:
         self.expires = "2099-01-01T00:00:00Z"
         self.lookups = 0
         self.reinstall_after_lookup: tuple[str, int] | None = None  # (repo, new id) once the next lookup answered
+        self.revoked: set[str] = set()  # tokens GitHub no longer accepts
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -55,7 +56,10 @@ class GitHub:
             body = {"token": f"tok-{install}-{'+'.join(names)}", "expires_at": self.expires}
             return httpx.Response(201, json=body)
         repo = "/".join(path.split("/")[2:4])
-        self.used.append((repo, request.headers.get("Authorization", "")))
+        auth = request.headers.get("Authorization", "")
+        self.used.append((repo, auth))
+        if auth.removeprefix("token ") in self.revoked:
+            return httpx.Response(401, json={"message": "Bad credentials"})
         return httpx.Response(200, json={})
 
 
@@ -128,3 +132,17 @@ def test_a_refusal_for_the_same_installation_is_raised(tmp_path: Path, github: G
     github.gone.add(7)
     with pytest.raises(RequestRejectedError):
         for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+
+
+def test_a_revoked_token_is_dropped_at_once(tmp_path: Path, github: GitHub) -> None:
+    """Uninstalled and installed again: the cached token gets 401. The next request mints a new one from the new
+    installation, with no wait for the old token's expiry."""
+    for_repo = app_clients.repo_clients(1, _pem(tmp_path), "https://api.example")
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    github.revoked.add("tok-7-widget")
+    github.installs["acme/widget"] = 11
+    github.gone.add(7)
+    with pytest.raises(RequestRejectedError):
+        for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert github.used[-1] == ("acme/widget", "token tok-11-widget")

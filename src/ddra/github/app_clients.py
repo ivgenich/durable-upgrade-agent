@@ -1,6 +1,7 @@
 """One GitHub client per repo, authenticated as the App's installation with a token scoped to that repo only.
 
-The token is attached per request, so a long wait never sends an expired one (InstallationTokens refreshes it).
+The token is attached per request, so a long wait never sends an expired one (InstallationTokens refreshes it). A 401
+answer drops the repo's token and installation id, so the next request mints a new one (after a reinstall, say).
 """
 
 from collections.abc import Callable
@@ -28,7 +29,16 @@ def app_access(
                 request.headers["Authorization"] = f"token {tokens.token_for(repo)}"
                 return request
 
-            http = httpx.Client(auth=sign, headers={"Accept": "application/vnd.github+json"}, timeout=30)
+            def revoked(response: httpx.Response) -> None:
+                if response.status_code == 401:  # the token was revoked (an uninstall, say): mint a new one next time
+                    tokens.forget(repo)
+
+            http = httpx.Client(
+                auth=sign,
+                headers={"Accept": "application/vnd.github+json"},
+                timeout=30,
+                event_hooks={"response": [revoked]},
+            )
             cache[repo] = GitHubClient(http, api_url)
         return cache[repo]
 

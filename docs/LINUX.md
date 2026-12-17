@@ -319,7 +319,7 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 `ddra`, as it does for the service:
 
 ```sh
-sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
   /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; DBOS workflows and audit rows are kept
 ```

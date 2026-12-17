@@ -20,6 +20,7 @@ SupplementaryGroups=docker
 WorkingDirectory=/var/lib/ddra
 Environment=HOME=/var/lib/ddra
 # Settings, then the database URL, then the API key and webhook secret. All read by systemd as root.
+Environment=DDRA_ENV_FILES=none
 EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
 EnvironmentFile=/etc/ddra/secrets.env

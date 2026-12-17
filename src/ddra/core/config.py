@@ -1,8 +1,9 @@
 """Service settings, read from the environment (prefix DDRA_), then `.env`, then ~/.config/ddra/ddra.env.
 
-Under systemd (INVOCATION_ID is set) only the environment counts: the unit's EnvironmentFile lines in /etc/ddra.
-The service's own user owns its working folder and home, so a `.env` or `~/.config/ddra/ddra.env` there could
-otherwise add settings /etc leaves out, such as DDRA_REPO_SETTINGS_SELF_OWNED.
+With DDRA_ENV_FILES=none (set by the Linux units, deploy/linux/systemd) only the environment counts: the unit's
+EnvironmentFile lines in /etc/ddra. The service's own user owns its working folder and home, so a `.env` or
+`~/.config/ddra/ddra.env` there could otherwise add settings /etc leaves out, such as DDRA_REPO_SETTINGS_SELF_OWNED.
+Unset, both files are read, as before.
 
 A blank value (`DDRA_MODEL=` in a copied `.env.example`) counts as unset, so the default applies. Reading the
 settings never fails for a missing secret: `missing_for_service()` names what the service needs, and the service
@@ -29,8 +30,9 @@ SETUP_ENV_FILE = CONFIG_DIR / "ddra.env"
 
 
 def env_files(environ: Mapping[str, str] = os.environ) -> tuple[Path | str, ...]:
-    """The env files read after the environment: none under systemd (INVOCATION_ID set), else the two above."""
-    return () if environ.get("INVOCATION_ID") else (SETUP_ENV_FILE, ".env")
+    """The env files read after the environment: none with DDRA_ENV_FILES=none, else the two above. An explicit
+    marker, not systemd's INVOCATION_ID, which every child of any systemd service inherits."""
+    return () if environ.get("DDRA_ENV_FILES") == "none" else (SETUP_ENV_FILE, ".env")
 
 
 class Settings(BaseSettings):

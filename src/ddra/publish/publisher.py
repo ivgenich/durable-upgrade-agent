@@ -10,8 +10,10 @@ Order, every time (including after a restart):
      repository activity log shows a force-push away from a commit of ours (parent + op-key trailer + made by
      the App), our write landed and was removed -> NEEDS_HUMAN `commit_removed`, never a second commit object
      (V1-01). A log we cannot read -> NEEDS_HUMAN `reconcile_unavailable`.
-  5. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
-  6. write with expectedHeadOid; an unclear answer (including a GraphQL error without a known refusal type)
+  5. called with write=False (the approval could not be read again) -> UNKNOWN `not_read_again`: reconcile only,
+     never write
+  6. attempts exhausted                -> NEEDS_HUMAN (reason `attempts_exhausted`)
+  7. write with expectedHeadOid; an unclear answer (including a GraphQL error without a known refusal type)
      or STALE_DATA -> UNKNOWN, returned to the caller. The caller
      (pr_workflow._publish) sleeps durably with backoff and calls again, which starts at 1: it never writes again
      without reading the branch first. Never re-read the head and resend blind: GitHub creates a duplicate commit
@@ -71,12 +73,13 @@ def _autocommit(conn: Conn) -> Iterator[None]:
             conn.autocommit = False
 
 
-def publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> PublishResult:
+def publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest, *, write: bool = True) -> PublishResult:
+    """`write=False` reconciles only: it recognises a commit that already landed and never sends a write."""
     with _autocommit(conn):
-        return _publish(conn, gh, run_id, req)
+        return _publish(conn, gh, run_id, req, write)
 
 
-def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> PublishResult:
+def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest, write: bool) -> PublishResult:
     entry = ledger.record_intent(
         conn, op_key=req.op_key, run_id=run_id, repo=req.repo, branch=req.branch, parent_sha=req.expected_head
     )
@@ -108,6 +111,8 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest) -> P
         if removed is not None:
             ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=f"our commit {removed} was force-pushed away")
             return PublishResult(Status.NEEDS_HUMAN, None, "commit_removed")
+    if not write:
+        return PublishResult(Status.UNKNOWN, None, "not_read_again")  # the ledger keeps its status: nothing was sent
     if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
         ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error="attempts exhausted")
         return PublishResult(Status.NEEDS_HUMAN, None, "attempts_exhausted")

@@ -97,9 +97,11 @@ def decision_step(
 @DBOS.step()
 @traced
 def publish_step(
-    run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str
+    run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str, write: bool = True
 ) -> dict[str, Any]:
-    """Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
+    """`write=False` reconciles only and never writes (the approval could not be read again before this retry).
+
+    Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
     workflow sleeps durably and calls this again. Safe, because every call reconciles against the ledger and the
     branch first. No in-step retry: the backoff is the workflow's, so it survives a restart. A rate limit adds
     `retry_after_s`, which the workflow waits at least."""
@@ -114,7 +116,7 @@ def publish_step(
         author=rt.bot_login,
     )
     try:
-        result = _publish(run_id, req)
+        result = _publish(run_id, req, write)
     except RateLimitedError as exc:
         annotate(status="UNKNOWN")
         return {"status": "UNKNOWN", "sha": None, "reason": "rate_limited", "retry_after_s": exc.retry_after_s}
@@ -125,10 +127,10 @@ def publish_step(
     return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
 
 
-def _publish(run_id: str, req: CommitRequest) -> PublishResult:
+def _publish(run_id: str, req: CommitRequest, write: bool) -> PublishResult:
     rt = runtime.current()
     with connect(rt.database_url) as conn:
-        return publish(conn, rt.github(req.repo), run_id, req)
+        return publish(conn, rt.github(req.repo), run_id, req, write=write)
 
 
 @DBOS.step()

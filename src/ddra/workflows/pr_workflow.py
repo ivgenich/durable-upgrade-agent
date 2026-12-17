@@ -417,6 +417,8 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, headline, recheck)
     if pub["status"] == "WITHDRAWN":
         return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn_during_publish", detail=pub["reason"])
+    if pub["status"] == "STALE":  # the PR was closed, or the proposal deleted, during the retries
+        return _stale(run_id, repo, number, pub["reason"])
     if pub["status"] == "REJECTED":
         return _superseded(run_id, repo, number, "branch_moved")
     if pub["status"] == "UNKNOWN":
@@ -508,11 +510,14 @@ def _publish(
 ) -> dict[str, Any]:
     """An UNKNOWN outcome is never an ending: sleep durably and reconcile again until it is certain, or the cap.
 
-    `recheck` reads the approval again (the approver's write access and list included) before each retry. A reject,
-    or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"}. A moved head ("stale") does
-    not: the earlier write may have moved it, and the publisher reconciles it and never writes on a moved branch.
-    Nor does GitHub failing to answer the re-read: the retries go on as before the re-check existed, until the
-    write is certain or the 24-hour cap ends the run `publish_unknown`."""
+    `recheck` reads the approval again (the approver's write access and list included) before each retry:
+    - a reject, or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"};
+    - a closed PR or a missing proposal stops them too: {"status": "STALE"}, ended as before the push (_stale);
+    - a moved head does not: the earlier write may have moved it, and the publisher reconciles it and never writes on
+      a moved branch (expected_head);
+    - no answer from GitHub does not either, but that retry only reconciles (write=False): it recognises a commit
+      that landed and never writes unread. The retries go on until a read succeeds, the write is certain, or the
+      24-hour cap ends the run `publish_unknown`."""
     pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     started: float | None = None
     tries = 0
@@ -523,20 +528,24 @@ def _publish(
             return pub
         DBOS.sleep(max(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)], pub.get("retry_after_s") or 0.0))
         tries += 1
-        if recheck is not None and (again := _read_again(recheck)) is not None:
-            return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
-        pub = s.publish_step(run_id, repo, branch, head, patch, headline)
+        write = True
+        if recheck is not None:
+            again = _read_again(recheck)
+            if again is not None and again["kind"] in ("rejected", "pending"):
+                return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
+            if again is not None and again["kind"] == "stale" and not again["reason"].startswith("PR head moved"):
+                return {"status": "STALE", "sha": None, "reason": again["reason"]}
+            write = again is not None  # unread: reconcile only
+        pub = s.publish_step(run_id, repo, branch, head, patch, headline, write)
     return pub
 
 
 def _read_again(recheck: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
-    """The definite reject or loss of approval that stops publish retries, else None (an approval, a moved head, or
-    no answer from GitHub this time: a write that may have landed is still reconciled)."""
+    """The approval read again, or None when GitHub did not answer this time."""
     try:
-        again = recheck()
+        return recheck()
     except TRANSIENT:
         return None
-    return again if again["kind"] in ("rejected", "pending") else None
 
 
 def _decided(repo: str, number: int, comment_id: int, sha256: str, head: str) -> dict[str, Any] | None:

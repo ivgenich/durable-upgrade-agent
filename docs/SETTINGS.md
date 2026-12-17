@@ -27,7 +27,9 @@ repos.
 A run that already exists keeps going when its repo leaves the list, but it can no longer be approved: nobody is
 an approver for a repo that is not listed. It still gets wake-ups, so it can read a reject, time out or end some
 other way. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
-successor run for a new head on the same PR (`create_successor` in `src/ddra/workflows/run_steps.py`).
+successor run for a new head on the same PR (`create_successor` in `src/ddra/workflows/run_steps.py`). A successor
+refused this way is settled for good: it does not come back when the repo is listed again. A later push to the PR
+starts a run as usual.
 
 In poll mode the poller lists only the listed repos. A run of a repo taken off the list reads GitHub only on its
 own timer (every 900 seconds while it waits), so a reject there is seen up to 15 minutes later. In webhook mode
@@ -80,10 +82,14 @@ Access, also checked at start:
   and the checks read that open file, so it cannot be swapped between the check and the read.
 - The file and every folder above it, up to `/`, must be owned by root or by the user named in
   `DDRA_REPO_SETTINGS_OWNER` (a user name or uid), and none of them may be writable by group or others. This is the
-  rule OpenSSH's StrictModes uses: whoever can write a folder on the way can replace what is below it.
+  rule OpenSSH's StrictModes uses: whoever can write a folder on the way can replace what is below it. Two sets of
+  folders are checked: those of the path as written, each read without following a link (a link is checked by its
+  owner only, since a link's own mode means nothing), and those of the path with every link resolved. On macOS
+  `/etc` is a link to `/private/etc`, so `/private` and `/private/etc` are checked too.
 - None of them may be owned by the service's own user, even when `DDRA_REPO_SETTINGS_OWNER` names it. That user
   could rename the file or its folder and put its own in place. So the service must not run as root either.
-- The service's own user must not be able to write the file or its folder (an ACL, say).
+- The service's own user must not be able to write the file or its own folder (an ACL, say). Only these two are
+  checked for ACLs; the folders higher up are checked by owner and mode alone.
 
 Otherwise a compromised service could raise its own caps or add repos, and they would hold after the next restart.
 
@@ -96,9 +102,10 @@ accepts a file and folders that user owns and can write. It logs a warning at ev
 The service holds the GitHub App key. A service that is fully taken over can push, comment and spend with that key
 no matter what the file says. The root-owned file guards against something smaller: a change to the service's
 settings by someone who can write as the service's user (its working folder, its home, its database) but cannot
-run code as it, and against a partial compromise outliving a restart. Under systemd the service reads its settings
-only from the environment the unit sets (`/etc/ddra/*.env`); a `.env` in its working folder or a
+run code as it, and against a partial compromise outliving a restart. The Linux units set `DDRA_ENV_FILES=none`, so the service reads its
+settings only from the environment the unit sets (`/etc/ddra/*.env`); a `.env` in its working folder or a
 `~/.config/ddra/ddra.env` in its home is ignored, since the service's user owns both (`src/ddra/core/config.py`).
+Run `ddra-admin` the same way (`systemd-run -p Environment=DDRA_ENV_FILES=none`, [LINUX.md](LINUX.md)).
 
 On a Linux server, make it root's and readable by the service:
 
@@ -130,11 +137,14 @@ A machine user is a plain GitHub account (type User) that a team uses for automa
 person. Without a list it approves like any writer. If that is not what you want, set `approvers` and leave it out.
 Accounts GitHub marks as bots never approve.
 
-An approval comment that was edited after it was posted never counts, with or without a list. Any writer can edit
-another user's comment, and GitHub's REST API does not say who made the edit, so an edited approval could be
-someone else's words under an approver's name. Post a new comment to approve. An edited `/ddra reject` still
-counts: it only stops a push. (GitHub's GraphQL API names the last editor; reading it would add a second API to
-every check, for a case a new comment already covers.)
+An approval comment that was edited or hidden after it was posted never counts, with or without a list. Any writer
+can edit another user's comment, and GitHub's REST API does not say who made the edit, so an edited approval could
+be someone else's words under an approver's name. The check compares the comment's `updated_at` with its
+`created_at`. Hiding (minimizing) a comment moves `updated_at` too, so a hidden approval is refused as well; that
+fails safe. Post a new comment to approve. An edited `/ddra reject` still counts: it only stops a push.
+
+One known gap: an edit within the same second as the post keeps the two times equal and is not caught. GitHub's
+GraphQL API (`lastEditedAt`, `editor`) would close it; reading it would add a second API to every check.
 
 The approval and the approver's access are read again right before the push, and again before every retry of an
 unclear push (since workflow version `ddra-11`). If that read shows a reject, or an approval that no longer counts,
@@ -168,7 +178,9 @@ If the App is uninstalled and installed again, GitHub gives the installation a n
 the new id, which starts with no spend: what the old id spent in the last 24 hours is not carried over to it. Add
 the new id to the file (and restart) to give it a cap; until then only the service-wide and repo caps apply to it.
 The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again at
-once when a token request is refused, so a reinstall needs no restart for tokens (`src/ddra/github/app_auth.py`).
+once when a token request is refused. A request that GitHub answers 401 (the old installation's token was revoked)
+drops the repo's token, so the next request mints a new one. A reinstall needs no restart
+(`src/ddra/github/app_auth.py`, `src/ddra/github/app_clients.py`).
 
 After migration 0002, runs that started before it have no installation recorded. Their spend counts toward the
 service-wide cap and their repo's cap, but not toward any installation's cap, for the 24 hours it stays in the
@@ -207,7 +219,7 @@ cache is keyed by repo. A repo's client never carries another repo's token. Chec
 - The allowlist in the inbox and for successor runs: `tests/integration/test_inbox_allowlist.py`,
   `tests/app/test_service.py`, `tests/integration/test_successor_settling.py`.
 - File ownership, folders up to `/`, symbolic links and the Mac override: `tests/unit/test_repo_settings.py`; env
-  files under systemd: `tests/unit/test_config.py`; the metric: `tests/app/test_ops_endpoints.py`.
+  files off with `DDRA_ENV_FILES=none`: `tests/unit/test_config.py`; the metric: `tests/app/test_ops_endpoints.py`.
 - A reinstalled App: `tests/unit/test_installation_isolation.py`.
 - Caps per installation and repo, and a moved repo: `tests/integration/test_spend_scopes.py`.
 - Approvers by user id, edited approvals, a repo taken off the list, machine users, and the re-check before each
