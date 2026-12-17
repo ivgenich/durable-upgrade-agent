@@ -4,6 +4,9 @@ Every package yarn fetches gets a cache entry with a `.yarn-metadata.json` (sand
 `remote.resolved` is the URL yarn fetched and its `manifest.version` the version it got. Each entry must name a
 yarn.lock `resolved` URL, with that entry's version. An entry without readable metadata fails too.
 
+The resolved URL is what makes this safe. `manifest.version` comes from the fetched package itself, so a tarball
+can claim any version; only the URL, written by yarn from where it fetched, ties the entry to yarn.lock.
+
 This repeats the `.yarn-integrity` check (install_record.verify_yarn) from a second source. It matters for bundled
 packages: yarn v1 can fetch a package live and merge its files into a bundled copy inside a pinned parent
 (sandbox.yarn_bundled), and the live fetch shows up here as an entry yarn.lock does not have.

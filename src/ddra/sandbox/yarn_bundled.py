@@ -11,8 +11,11 @@ enclosing package P (`<P>/node_modules/...`, the nearest P is tried before outer
   that integrity, with the strongest algorithm the entry lists;
 - that tarball's package.json is byte for byte P's installed package.json, and it declares `bundleDependencies`
   (or `bundledDependencies`): a non-empty list, or true;
-- every file of the package's folder (its own `node_modules` aside, whose packages are checked one by one) is in
-  that tarball at the same place under P with the same sha256, and the folder holds no other file and no link.
+- every file of the package's folder outside its own `node_modules` is in that tarball at the same place under P
+  with the same sha256, and the folder holds no other file and no link;
+- every file inside its own `node_modules` is either in that tarball at that path with the same sha256, or under
+  a nested package folder that is itself pinned or passes this same check. Anything else (a loose file, a
+  folder with no package.json, a link) fails.
 At most MAX_PARENTS parents are tried per install; past that nothing more passes.
 
 The tarball is the proof, not the declaration: yarn v1 fetches a declared bundled dependency the tarball does not
@@ -87,6 +90,20 @@ def _own_files(files: Mapping[str, str], folder: str) -> dict[str, str]:
     return {p: h for p, h in files.items() if p.startswith(prefix) and not p.startswith(nested)}
 
 
+def _package_folders(path: str) -> list[str]:
+    """The package folders (`.../node_modules/<name>`, scoped names too) that hold the file at `path`, deepest
+    leading."""
+    segments = path.split("/")[:-1]
+    out: list[str] = []
+    for i, segment in enumerate(segments):
+        if segment != "node_modules" or i + 1 >= len(segments):
+            continue
+        end = i + 3 if segments[i + 1].startswith("@") else i + 2
+        if end <= len(segments) and all(s and not s.startswith(".") for s in segments[i + 1 : end]):
+            out.append("/".join(segments[:end]))
+    return out[::-1]
+
+
 class Bundled:
     """Decides, per unpinned installed package, whether it came inside a pinned parent's tarball."""
 
@@ -96,12 +113,20 @@ class Bundled:
             if entry.version is not None and entry.integrity and entry.integrity.strip():
                 for name in entry.names():
                     self._integrity.setdefault((name, entry.version), []).append(entry.integrity)
+        self._pinned = {(name, e.version) for e in entries.values() for name in e.names()}
         self._manifests = manifests
         self._reader = reader
         self._proofs: dict[str, _Proof | None] = {}
+        self._accepted: dict[str, bool] = {}
         self._read = 0
 
     def accepts(self, key: str) -> bool:
+        if key not in self._accepted:
+            self._accepted[key] = False  # while it is being decided: a cycle proves nothing
+            self._accepted[key] = self._accepts(key)
+        return self._accepted[key]
+
+    def _accepts(self, key: str) -> bool:
         installed = self._manifests.get(f"{key}/package.json")
         if installed is None:
             return False
@@ -113,8 +138,30 @@ class Bundled:
             if proof is None or proof.packed.get(f"{rel}/package.json") != _sha(installed):
                 continue
             packed, on_disk = _own_files(proof.packed, rel), _own_files(proof.installed, rel)
-            return packed == on_disk and not ({OTHER, TWICE} & set(packed.values()))
+            if packed != on_disk or {OTHER, TWICE} & set(packed.values()):
+                return False
+            nested = f"{rel}/node_modules/"
+            return all(
+                self._accounted(parent, nested, path, digest, proof)
+                for path, digest in proof.installed.items()
+                if path.startswith(nested)
+            )
         return False
+
+    def _accounted(self, parent: str, nested: str, path: str, digest: str, proof: _Proof) -> bool:
+        """A file in a bundled package's own node_modules: in the parent tarball at that path with the same sha256,
+        or under a nested package that is itself pinned or proved bundled."""
+        if digest not in {OTHER, TWICE} and proof.packed.get(path) == digest:
+            return True
+        folders = [f for f in _package_folders(path) if f.startswith(nested)]  # inside the package, not itself
+        return any(self._pinned_or_bundled(f"{parent}/{folder}") for folder in folders)
+
+    def _pinned_or_bundled(self, key: str) -> bool:
+        doc = _json(self._manifests.get(f"{key}/package.json"))
+        version = doc.get("version") if doc else None
+        if not isinstance(version, str):
+            return False
+        return (key.rsplit("node_modules/", 1)[1], version) in self._pinned or self.accepts(key)
 
     def _proof(self, parent: str) -> _Proof | None:
         if parent not in self._proofs:

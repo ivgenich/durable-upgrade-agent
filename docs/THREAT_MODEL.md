@@ -118,8 +118,10 @@ parent with its integrity but does not list what is inside its tarball, so the p
   hashes to that integrity, with the strongest algorithm the entry lists.
 - That tarball's `package.json` is byte for byte P's installed one, and it declares `bundleDependencies`.
 - Every file of the package's folder is in that tarball at the same place under P, with the same sha256, and the
-  folder holds no other file and no link. Files in the package's own `node_modules` are left to the check of
-  each package there.
+  folder holds no other file and no link.
+- Every file in the package's own `node_modules` is in that tarball at that path with the same sha256, or lies
+  under a nested package folder that is itself pinned or passes this same check. A loose file, a folder with no
+  `package.json`, or a link there fails.
 
 Anything else that `yarn.lock` does not pin is still refused. Separately, every entry in yarn's cache must be a
 `yarn.lock` package, by `resolved` URL and version (`src/ddra/sandbox/yarn_fetched.py`), so a package yarn
@@ -142,6 +144,10 @@ nothing is exported.
   `node_modules/P/node_modules/q`, keeping the bundled `package.json`. Three checks now refuse that install: the
   cache check (q 1.2.0 is not in `yarn.lock`), the per-file check (the folder holds files the tarball does not),
   and the `.yarn-integrity` check. `tests/sandbox/test_yarn_bundled_deps.py` runs that case with the real yarn.
+- **File modes are not compared.** Only paths and contents are. Install scripts are off, so nothing at install
+  time changes a mode.
+- **Known functional risk (fails closed).** When yarn nests a pinned copy of a declared dependency into a bundled
+  folder with another version, the file-by-file compare refuses the install. That costs a case, not safety.
 - **Where it applies.** Like legacy-peer-deps, this is the shared install path: the live service, shadow mode and
   the bench all use it.
 

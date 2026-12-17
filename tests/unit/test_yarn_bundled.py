@@ -257,12 +257,27 @@ def test_a_link_in_the_tarball_proves_nothing_for_its_folder() -> None:
     assert check(lock(sri(ball)), installed, [ball]) is not None
 
 
-def test_files_in_the_package_own_node_modules_are_checked_per_package() -> None:
-    """b's folder check leaves out b/node_modules; t is checked as its own package (and passes here)."""
-    on_disk = {**unpacked(TARBALL), "node_modules/b/node_modules/t/extra.js": sha(b"x")}
-    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], on_disk) is not None  # t's own folder now differs
-    only_b = {k: v for k, v in INSTALLED.items() if "/t/" not in k}
-    assert check(lock(sri(TARBALL)), only_b, [TARBALL], on_disk) is None  # b alone is unchanged
+def test_every_file_in_a_bundled_package_node_modules_is_accounted_for() -> None:
+    """Round 3: a file under b/node_modules must be in the tarball at that path, or under a nested package that is
+    itself pinned or proved bundled."""
+    on_disk = unpacked(TARBALL)
+    loose = {**on_disk, "node_modules/b/node_modules/r/evil.js": sha(b"pwn")}  # r has no package.json
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], loose) is not None
+    stray = {**on_disk, "node_modules/b/node_modules/evil.js": sha(b"pwn")}  # not in any package folder
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], stray) is not None
+    link = {**on_disk, "node_modules/b/node_modules/.bin/t": OTHER}
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], link) is not None
+    changed_t = {**on_disk, "node_modules/b/node_modules/t/extra.js": sha(b"x")}  # t unpinned, so t must match
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], changed_t) is not None
+
+
+def test_a_nested_package_the_lock_pins_need_not_match_the_tarball() -> None:
+    """yarn placed a pinned t of its own under b: t's files are not compared (as for every pinned package)."""
+    t_url = "https://registry.yarnpkg.com/t/-/t-1.0.0.tgz"
+    pinned_t = lock(sri(TARBALL)) + f'\nt@^1.0.0:\n  version "1.0.0"\n  resolved "{t_url}"\n'.encode()
+    on_disk = {**unpacked(TARBALL), "node_modules/b/node_modules/t/index.js": sha(b"t's own")}
+    assert check(pinned_t, INSTALLED, [TARBALL], on_disk) is None
+    assert check(lock(sri(TARBALL)), INSTALLED, [TARBALL], on_disk) is not None  # not pinned: refused
 
 
 def test_parents_read_back_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
