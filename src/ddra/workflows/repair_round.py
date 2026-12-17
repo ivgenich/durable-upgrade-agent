@@ -29,6 +29,7 @@ from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.workflows import durable_retry, turns
+from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.reserve_steps import reserve_call_step
 from ddra.workflows.round_rebuild import check_same_tree, ensure_snapshot, ensure_source
 from ddra.workflows.round_steps import (
@@ -78,7 +79,7 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
     )
 
 
-@DBOS.workflow()
+@DBOS.workflow(max_recovery_attempts=MAX_RECOVERY_ATTEMPTS)
 def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     spec = RoundSpec(**spec_data)
     bind_run(spec.run_id)  # recovered on its own, before its parent, it still traces into the run's file
