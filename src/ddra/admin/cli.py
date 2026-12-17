@@ -2,10 +2,12 @@
 
   ddra-admin [--database-url URL] migrate
       Apply pending schema migrations and print the applied versions. Stop the service before, start it after.
-  ddra-admin [--database-url URL] prune [--days N] [--apply]
-      Delete DBOS workflows, audit rows and evidence of runs that ended more than N days ago (default 90, at
-      least 7), plus old processed inbox rows. Prints the counts; deletes only with --apply. Never migrates:
-      it refuses a database with migrations pending or newer than this code.
+  ddra-admin [--database-url URL] prune [--days N] [--apply] [--export-audit FILE]
+      Delete DBOS workflows of runs that ended more than N days ago (default 90, at least 7), plus old processed
+      inbox rows. Audit rows and evidence are the audit trail: they are kept unless --export-audit FILE is given,
+      and then each batch is appended to FILE (JSON lines, mode 0600) and fsynced before it is deleted. Prints
+      the counts; deletes only with --apply. Never migrates: it refuses a database with migrations pending or
+      newer than this code.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.
@@ -16,11 +18,13 @@ import argparse
 import math
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import TextIO
 
 import psycopg
 
 from ddra.admin import prune_run
+from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.core.config import Settings
 from ddra.storage.db import connect
 from ddra.storage.migrate import MigrationError, applied, check, migrate
@@ -42,6 +46,13 @@ def _parser() -> argparse.ArgumentParser:
         "--days", type=float, default=DEFAULT_RETENTION_DAYS, help=f"retention, at least {MIN_RETENTION_DAYS:g}"
     )
     pr.add_argument("--apply", action="store_true", help="delete; without it nothing changes")
+    pr.add_argument(
+        "--export-audit",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="append old audit and evidence rows to FILE, then delete them (kept without this)",
+    )
     return p
 
 
@@ -72,15 +83,41 @@ def main(
                     " Run `ddra-admin migrate` (or start the service) before pruning.\n"
                 )
                 return 1
-            for line in prune_run.run(conn, url, days=args.days, apply=args.apply, dbos_client=dbos_client):
+            export = AuditExport(args.export_audit) if args.apply and args.export_audit is not None else None
+            # A dry run never deletes, so a planned export only changes what the counts say.
+            planned = export if export is not None else (_planned if args.export_audit is not None else None)
+            try:
+                lines = prune_run.run(
+                    conn, url, days=args.days, apply=args.apply, export=planned, dbos_client=dbos_client
+                )
+            finally:
+                if export is not None:
+                    export.close()
+            for line in lines:
                 write(line + "\n")
+            if export is not None:
+                write(f"exported to {export.path}\n")
     except (MigrationError, AdoptionError) as exc:
         write(f"ddra-admin: {exc}\n")
+        return 1
+    except ExportWriteError as exc:
+        write(f"ddra-admin: audit export failed: {exc}\n")
+        write(
+            "ddra-admin: the batch that failed was rolled back. Batches before it are deleted and are in the"
+            " export file; run prune again to finish.\n"
+        )
+        return 1
+    except ExportFileError as exc:
+        write(f"ddra-admin: audit export refused, nothing deleted: {exc}\n")
         return 1
     except psycopg.Error as exc:
         write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
         return 1
     return 0
+
+
+def _planned(table: str, rows: list[str]) -> None:
+    raise AssertionError("a dry run never deletes")
 
 
 def _one_line(exc: psycopg.Error) -> str:

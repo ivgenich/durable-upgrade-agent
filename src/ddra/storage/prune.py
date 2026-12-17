@@ -1,10 +1,12 @@
 """Which of our rows `ddra-admin prune` may delete, and the delete itself. DBOS's rows: admin/dbos_prune.py.
 
 Deleted, when older than the retention:
-- audit_events and evidence of a run that is terminal and last changed before the retention, and whose DBOS
-  workflow (with its children) is no longer active: the caller passes those run ids;
-- audit_events with no run (inbox_dead, reopen_refused);
-- webhook_inbox rows that were processed (the drainer's sweeper already deletes these after 14 days).
+- webhook_inbox rows that were processed (the drainer's sweeper already deletes these after 14 days);
+- only when the caller gives an `Export`: audit_events and evidence of a run that is terminal and last changed
+  before the retention, and whose DBOS workflow (with its children) is no longer active (the caller passes those
+  run ids), and audit_events with no run (inbox_dead, reopen_refused). Each deleted row is handed to the export
+  inside the deleting transaction, so a failed export rolls the delete back. Without an export they are kept:
+  they are the audit trail.
 
 Kept, always: repair_runs (its deterministic run id stops a second run for the same head), action_ledger (our
 commits, which the router must keep recognising), usage_records and call_intents (spend), spend_reservations and
@@ -12,6 +14,7 @@ service_heartbeat. A non-terminal run's rows are never selected.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from psycopg import sql
@@ -23,6 +26,10 @@ DEFAULT_RETENTION_DAYS = 90.0
 # room. A shorter retention is refused.
 MIN_RETENTION_DAYS = 7.0
 
+
+# Called with a table name and the deleted rows as JSON text, inside the deleting transaction. It must make them
+# durable before it returns; an exception rolls the delete back.
+Export = Callable[[str, list[str]], None]
 
 RUN_BATCH = 500  # runs per transaction (and per DBOS delete call, admin/prune_run.py)
 ROW_BATCH = 5000  # run-less rows per transaction
@@ -66,12 +73,14 @@ def count_runs(conn: Conn, run_ids: list[str], days: float) -> Counts:
     return Counts(audit_events=audit, evidence=evidence)
 
 
-def delete_runs(conn: Conn, run_ids: list[str], days: float) -> Counts:
+def delete_runs(conn: Conn, run_ids: list[str], days: float, export: Export | None) -> Counts:
     """One transaction for these runs (callers pass at most RUN_BATCH). The terminal and age tests are applied
-    again here, not only when the ids were chosen."""
+    again here, not only when the ids were chosen. Without an export nothing is deleted."""
+    if export is None or not run_ids:
+        return Counts()
     with conn.transaction():
         audit, evidence = (
-            max(conn.execute(_query("DELETE FROM", t, _OF_OLD_RUNS), (run_ids, _secs(days))).rowcount, 0)
+            _delete_exported(conn, _query("DELETE FROM", t, _OF_OLD_RUNS), t, (run_ids, _secs(days)), export)
             for t in _RUN_TABLES
         )
     return Counts(audit_events=audit, evidence=evidence)
@@ -84,10 +93,10 @@ def count_loose(conn: Conn, days: float) -> Counts:
     return Counts(audit_events_no_run=audit, webhook_inbox=inbox)
 
 
-def delete_loose(conn: Conn, days: float, *, batch: int | None = None) -> Counts:
-    """Run-less audit rows and processed inbox rows, `batch` rows per transaction."""
+def delete_loose(conn: Conn, days: float, *, export: Export | None, batch: int | None = None) -> Counts:
+    """Processed inbox rows, and (only with an export) run-less audit rows, `batch` rows per transaction."""
     secs, size = _secs(days), batch or ROW_BATCH
-    audit = _drain(conn, _DELETE_LOOSE_AUDIT, secs, size)
+    audit = 0 if export is None else _drain_exported(conn, secs, size, export)
     inbox = _drain(conn, _DELETE_LOOSE_INBOX, secs, size)
     return Counts(audit_events_no_run=audit, webhook_inbox=inbox)
 
@@ -117,6 +126,25 @@ def _drain(conn: Conn, statement: str, secs: float, batch: int) -> int:
         total += n
         if n < batch:
             return total
+
+
+def _drain_exported(conn: Conn, secs: float, batch: int, export: Export) -> int:
+    total = 0
+    while True:
+        with conn.transaction():
+            n = _delete_exported(conn, sql.SQL(_DELETE_LOOSE_AUDIT), "audit_events", (secs, batch), export)
+        total += n
+        if n < batch:
+            return total
+
+
+def _delete_exported(conn: Conn, delete: sql.Composable, table: str, args: tuple[object, ...], export: Export) -> int:
+    """Delete, hand the deleted rows to the export, all inside the caller's transaction."""
+    returning = sql.SQL(" RETURNING to_jsonb(") + sql.Identifier(table) + sql.SQL(")::text")
+    rows = [str(r[0]) for r in conn.execute(sql.Composed([delete, returning]), args).fetchall()]
+    if rows:
+        export(table, rows)
+    return len(rows)
 
 
 def _query(verb: str, table: str, where: str) -> sql.Composed:
