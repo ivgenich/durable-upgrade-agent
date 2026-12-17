@@ -5,7 +5,7 @@
   could not       repair records whose sandbox install failed (NOT_REPAIRABLE: install failed, and the older
     install       "ERROR: RuntimeError: <case>: install failed: ..." rows): counted apart from repaired cases
   labels          correct, incorrect, not_gradeable (with reasons), pending (repaired, no grade yet),
-                  could_not_install (no grade yet), not repaired
+                  could_not_install (never graded, out of every rate), not repaired
   gradeable n     correct + incorrect; correct k / n with a 95% Wilson interval (bench.stats)
   false accepts   accepted and incorrect, over accepted gradeable cases (docs/EVALUATION.md's metric), with its interval
   cost            what the repairs booked against the caps: model calls priced, or the case cap where a failure's
@@ -52,15 +52,18 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     labels: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
     for cid in cases:
-        if cid in grades:
+        if cid in repairs and install_failed(repairs[cid]):
+            labels["could_not_install"] += 1  # never graded (grade.ungraded); a grade line, if any, is not counted
+        elif cid in grades:
             labels[str(grades[cid].get("outcome"))] += 1
             if grades[cid].get("outcome") == "not_gradeable":
                 reasons[reason_key(str(grades[cid].get("reason") or ""))] += 1
         elif cid in repairs:
-            labels["could_not_install" if install_failed(repairs[cid]) else "pending"] += 1
+            labels["pending"] += 1
         else:
             labels["not_repaired"] += 1
-    gradeable = [cid for cid in cases if grades.get(cid, {}).get("outcome") in ("correct", "incorrect")]
+    gradeable = [cid for cid in cases if grades.get(cid, {}).get("outcome") in ("correct", "incorrect")
+                 and not (cid in repairs and install_failed(repairs[cid]))]  # fmt: skip
     correct = sum(grades[cid]["outcome"] == "correct" for cid in gradeable)
     accepted = [cid for cid in gradeable if repairs[cid].get("end_state") == ACCEPTED]
     false_accepts = sum(grades[cid]["outcome"] == "incorrect" for cid in accepted)

@@ -47,8 +47,9 @@ Python PRs are not included yet: the sandbox builds real Python cases only from 
 - Repository code runs only inside the offline sandbox, the same one the benchmark uses, under gVisor (`runsc`).
   The repair and grade jobs install gVisor the way [LINUX.md](LINUX.md) does and set
   `DDRA_SANDBOX_RUNTIME=runsc` and `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`: if Docker has no `runsc`, the step stops
-  instead of running repository code under plain `runc`. gVisor has not run on a GitHub-hosted runner yet; if it
-  cannot, the job fails rather than run without it.
+  instead of running repository code under plain `runc`. gVisor has run on a GitHub-hosted runner: run 49987789927
+  printed `sandbox runtime: runsc` with `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc` set. If it cannot run, the job fails
+  rather than run without it.
 - The API key is set only in the repair step's environment. The sandbox containers get no host environment
   variable (`src/ddra/sandbox/docker_runner.py`), so neither the key nor a GitHub token reaches repository code,
   and the grade job's sandbox step has no token at all.
@@ -124,9 +125,28 @@ more). A case whose run fails books:
 | Every started call came back | The sum of those calls' prices |
 | A call started and never came back (or could not be priced) | The case cap |
 
-The case cap stays only for the call whose usage is unknown. The agent's budget lets a call start only if its worst
-case fits under the case cap, so the cap bounds what the case can have cost. So no case books less than its priced
-calls, none books more than its cap, and the start rule above still keeps the night under the night cap.
+The case cap stays only for the call whose usage is unknown. Every exception from a case ends in a ledger row with
+that booking, so a same-day re-run counts it. The night goes on after a failure of one case; it stops, after the
+row, when the next case would fail the same way (a refused key or account, a model not found or not priced, an
+error the code does not expect).
+
+**What a call reserves.** Before each call the agent's budget reserves the call's worst case, and the call starts
+only if what the case has spent plus that worst case fits under the case cap. The benchmarks reserve a fixed $0.40.
+Shadow mode reserves what the service reserves (`src/ddra/shadow/reserve.py`, from
+`workflows/reserve_steps.worst_case_usd`): the API's input count for this request, counted once per attempt (the
+refusal fallback can bill the request twice), plus 5% and 1,000 tokens, all at the cache-write rate, plus 2 x 16,000
+output tokens. For claude-sonnet-5-5 at today's price table that is $0.33 for an empty request, $0.43 for a
+20,000-token request, and $0.50 at about 33,300 tokens. So with the default $0.50 case cap a case makes fewer calls
+than under the fixed $0.40, and a request above about 33,300 tokens does not start (the case ends
+`BUDGET_EXCEEDED`).
+
+The SDK makes no retries in shadow mode: a retry is a call nobody records. A call that times out comes back as a
+turn charged at the same worst case it reserved; any other API error ends the case with a row.
+
+How far a case can go over its cap: not at all while the API's token count is no more than 5% plus 1,000 tokens
+under what the call bills. The API calls its count an estimate, so this is not proven. If the count request fails,
+the reservation uses a local estimate (one token per 3 characters), which is not a bound. The night stays under the
+night cap as long as no case goes over its own cap. The service's spend cap has the same limits.
 
 **Cases that cannot install.** The sandbox install (through the registry-only proxy, with the lockfile pin check)
 runs before any test run and before the agent (`src/ddra/bench/run.py`). If it fails, the
@@ -135,10 +155,17 @@ case ends `NOT_REPAIRABLE: install failed: <npm output>`, booked at $0, and the 
 proxy are security checks. Discovery does not screen for this: it reads GitHub only, and only an install against
 the registry shows these failures.
 
-Why this changed: the paid run on GitHub Actions (run 49987789927, night cap $3.00, case cap $0.50) repaired
-11 of 16 cases and then stopped at the night cap with 5 left. 5 of the 11 had failed at the install (an npm peer
-conflict, a package the lockfile does not pin, an npm argument error, an npm internal error, an HTTP 403 from a
-package host) and were each booked at the $0.50 case cap. The ledger booked $2.7170; the model calls cost $0.2170.
+A case that could not install is never graded: the model never saw it. It stays "could not install" and out of
+every rate, the older `ERROR: ... install failed` rows included.
+
+Why this changed: the paid run on GitHub Actions (run 49987789927, night cap $3.00, case cap $0.50) attempted
+11 of 16 cases and then stopped at the night cap with 5 left: 6 repaired, 5 could not install. Each of the 5 was
+booked at the $0.50 case cap. The ledger booked $2.7170; the model calls cost $0.2170 as priced. The 5 install
+failures, as the install reported them: an npm peer conflict; a package under the `npm` package that our yarn pin
+check did not accept; `npm ci` refusing the lockfile as out of sync; an npm internal error; an HTTP 403 from a
+package host. At least two of these may come from our sandbox, not from the cases: the second (the pin check does
+not yet accept a dependency the `npm` package ships inside its own tarball) and the third (the sandbox's default
+node 20 image has npm 10, which reads an npm 11 lockfile as out of sync). Neither rule is relaxed here.
 Those rows stay in the ledger as written (`ERROR: RuntimeError: ...: install failed: ...` at $0.50; the ledger is
 append-only). The report reads them as "could not install", and its cost line is what the ledger booked.
 
@@ -156,6 +183,6 @@ $90 for 30 nights if every night hits the cap. Discovery, grading and the report
 - Hidden tests are the tests the human changed. They can test more than the bump needs, and a patch that passes
   them is not proven correct.
 - Only repaired cases are graded. With the paid repair off, cases are registered and counted as not repaired.
-- The paid repair has run once on GitHub Actions (run 49987789927): 11 of 16 cases repaired, 5 of them stopped at
-  the install. No case has a grade yet. The spend meter and the install screen above have not run in a paid run
-  yet. One discovery pass has run (read-only, 16 Dec 2026): 1,647 PRs seen, 60 screened, 17 registered.
+- The paid repair has run once on GitHub Actions (run 49987789927): 11 of 16 cases attempted, 6 repaired, 5 could
+  not install. No case has a grade yet. The spend meter, the derived reservation and the install screen above have
+  not run in a paid run yet. One discovery pass has run (read-only, 16 Dec 2026): 1,647 PRs seen, 60 screened, 17 registered.

@@ -11,6 +11,8 @@ bench.run.run_case before any test run and before the agent, so no model call ca
 rules (lockfile pin check, registry-only proxy) are not relaxed. Any other failure books what the model calls cost
 up to the error, as the SpendMeter recorded them (ddra.shadow.spend): $0 when no call started, the case cap only
 when a started call's usage is unknown. Without a meter the spend is not observable, so a failure books the case cap.
+Every Exception from an attempt ends in a row; after one that the next case would repeat (a refused key, an
+unpriced model, an error this code does not expect) the night stops (ddra.shadow.failure).
 
 The patch is kept as a unified diff against the frozen head under results/shadow/patches/ when it carries little
 upstream text (bench.fingerprint.keepable); that diff is what the grader applies later.
@@ -24,14 +26,12 @@ from pathlib import Path
 from ddra.bench import fingerprint
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
-from ddra.bench.real import git_fetch
-from ddra.bench.real.build import OutOfScopeError
 from ddra.bench.records import RunRecord
 from ddra.bench.run import Agent, InstallFailedError, run_case
 from ddra.core.paths import work_dir
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
-from ddra.shadow import build, ledger
+from ddra.shadow import build, failure, ledger
 from ddra.shadow.caps import Caps
 from ddra.shadow.ledger import CaseRecord, RepairRecord
 from ddra.shadow.spend import SpendMeter
@@ -96,15 +96,9 @@ def _patch_name(record: CaseRecord) -> str:
     return f"{build.folder_name(record)}.diff"
 
 
-def _detail(exc: Exception) -> str:
-    """The install output after "install failed:", without the case folder name in front of it."""
-    text = str(exc)
-    return text.split("install failed:", 1)[-1].strip()
-
-
 def _failed(record: CaseRecord, ran_at: str, model: str, end_state: str, cost: float) -> RepairRecord:
     return RepairRecord(case_id=record.case_id, ran_at=ran_at, model=model, patch_path=None, patch_sha256=None,
-                        gates={}, end_state=end_state[:300], cost_usd=cost)  # fmt: skip
+                        gates={}, end_state=end_state[: failure.MAX_STATE], cost_usd=cost)  # fmt: skip
 
 
 def _finished_cost(run: RunRecord, meter: SpendMeter | None) -> float:
@@ -115,6 +109,16 @@ def _finished_cost(run: RunRecord, meter: SpendMeter | None) -> float:
 def repair_one(record: CaseRecord, attempt: Attempt, *, patches: Path, model: str, caps: Caps,
                now: datetime, meter: SpendMeter | None = None) -> RepairRecord:  # fmt: skip
     """One case. `meter` must be the one the paid provider reports to; it is reset here before the attempt."""
+    return _repair(record, attempt, patches=patches, model=model, caps=caps, now=now, meter=meter)[0]
+
+
+def _booked(model: str, caps: Caps, meter: SpendMeter | None) -> float:
+    return 0.0 if model == "mock" else caps.case_usd if meter is None else meter.booking(caps.case_usd)
+
+
+def _repair(record: CaseRecord, attempt: Attempt, *, patches: Path, model: str, caps: Caps, now: datetime,
+            meter: SpendMeter | None) -> tuple[RepairRecord, bool]:  # fmt: skip
+    """(the row, whether the night must stop after it). Every Exception ends in a row (ddra.shadow.failure)."""
     ran_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     if meter is not None:
         meter.reset()
@@ -122,11 +126,11 @@ def repair_one(record: CaseRecord, attempt: Attempt, *, patches: Path, model: st
         run, base, patch = attempt(record)
     except InstallFailedError as exc:
         # The install runs before the agent: nothing was paid. A meter that saw a call says otherwise; trust it.
-        cost = 0.0 if meter is None or model == "mock" else meter.booking(caps.case_usd)
-        return _failed(record, ran_at, model, f"{ledger.NOT_INSTALLED}: {_detail(exc)}", cost)
-    except (OutOfScopeError, git_fetch.GitError, RuntimeError, OSError, ValueError) as exc:
-        cost = 0.0 if model == "mock" else caps.case_usd if meter is None else meter.booking(caps.case_usd)
-        return _failed(record, ran_at, model, f"ERROR: {type(exc).__name__}: {exc}", cost)
+        cost = 0.0 if meter is None else _booked(model, caps, meter)
+        return _failed(record, ran_at, model, failure.install_state(ledger.NOT_INSTALLED, exc), cost), False
+    except Exception as exc:  # every failure books its spend in a row; failure.stops_night decides what follows
+        row = _failed(record, ran_at, model, failure.error_state(exc), _booked(model, caps, meter))
+        return row, failure.stops_night(exc)
     end_state = run.outcome.value
     path = digest = None
     if patch:
@@ -138,8 +142,9 @@ def repair_one(record: CaseRecord, attempt: Attempt, *, patches: Path, model: st
             (patches / _patch_name(record)).write_text(diff, encoding="utf-8")
             path = (ledger.PATCHES / _patch_name(record)).as_posix()
             digest = hashlib.sha256(diff.encode("utf-8")).hexdigest()
-    return RepairRecord(case_id=record.case_id, ran_at=ran_at, model=model, patch_path=path, patch_sha256=digest,
-                        gates=gates_of(run), end_state=end_state, cost_usd=_finished_cost(run, meter))  # fmt: skip
+    row = RepairRecord(case_id=record.case_id, ran_at=ran_at, model=model, patch_path=path, patch_sha256=digest,
+                       gates=gates_of(run), end_state=end_state, cost_usd=_finished_cost(run, meter))  # fmt: skip
+    return row, False
 
 
 def repair_all(ledger_path: Path, attempt: Attempt, *, patches: Path, model: str, caps: Caps,
@@ -158,10 +163,13 @@ def repair_all(ledger_path: Path, attempt: Attempt, *, patches: Path, model: str
             log(f"stop: the next case could pass the ${caps.night_usd:.2f} night cap (spent ${spent:.4f}); "
                 f"{len(todo) - len(done)} left unrepaired")  # fmt: skip
             break
-        result = repair_one(record, attempt, patches=patches, model=model, caps=caps, now=now(), meter=meter)
+        result, stop = _repair(record, attempt, patches=patches, model=model, caps=caps, now=now(), meter=meter)
         ledger.append(ledger_path, [result])
         spent += result.cost_usd
         done.append(result)
         log(f"REPAIR {record.case_id} {result.end_state} ${result.cost_usd:.4f}")
+        if stop:
+            log(f"stop: the next case would fail the same way; {len(todo) - len(done)} left unrepaired")
+            break
     log(f"repaired {len(done)} of {len(todo)} eligible; spent ${spent:.4f}")
     return done

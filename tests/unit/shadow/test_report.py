@@ -103,3 +103,16 @@ def test_install_failures_count_apart_and_old_rows_read_as_written() -> None:
     md = report.markdown(s)
     assert "| Could not install in the sandbox (no model call) | 2 |" in md
     assert "| Cost booked against the caps | $0.5400 |" in md
+
+
+def test_an_install_failure_stays_out_of_every_rate_even_with_a_grade_line() -> None:
+    c = case_record(pr=1)
+    rows = [
+        c,
+        repair_record(c["case_id"], None, None, end_state="NOT_REPAIRABLE: install failed: x", cost=0.0),
+        _grade(c["case_id"], "incorrect"),  # a grade written before this rule: not counted
+    ]
+    s = report.summarize(rows)
+    assert s["labels"]["could_not_install"] == 1
+    assert s["labels"]["incorrect"] == 0
+    assert s["correct"]["n"] == 0

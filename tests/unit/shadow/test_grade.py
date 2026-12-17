@@ -248,3 +248,20 @@ def test_lookup_then_offline_grade_uses_no_token(tmp_path: Path) -> None:
     [(cid, label)] = _run(tmp_path, ledger, offline, FakeSandbox(tmp_path / "w"))  # type: ignore[arg-type]
     assert (cid, label.outcome) == (c["case_id"], "correct")
     assert offline.calls == 0
+
+
+@pytest.mark.parametrize(
+    "end_state",
+    [
+        "NOT_REPAIRABLE: install failed: npm error ERESOLVE",
+        "ERROR: RuntimeError: octo__widget__7__bbbbbbbbbbbb: install failed: npm error E403",  # an older row
+    ],
+)
+def test_an_install_failure_is_never_graded(tmp_path: Path, end_state: str) -> None:
+    c = case_record()
+    ledger = tmp_path / shadow_ledger.LEDGER
+    write_ledger(ledger, [c, repair_record(c["case_id"], None, None, end_state=end_state)])
+    gh = FakeGh(merged_with_fix())
+    assert _run(tmp_path, ledger, gh, FakeSandbox(tmp_path / "w")) == []
+    assert gh.paths == []  # not even looked up
+    assert grade.ungraded(shadow_ledger.read_dicts(ledger)) == []

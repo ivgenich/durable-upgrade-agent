@@ -84,9 +84,10 @@ hold-out cases whose human fix changed tests, so a wrong patch can be seen.
 - Mining round 2 found no new cases: 2,024 PRs screened, 6 picked, 1 with test changes, 0 valid.
 - Next evidence step: shadow mode on new public Dependabot PRs (run, record, never post or push). Discovery, the
   append-only ledger, the grader, the report and the nightly workflow are built ([SHADOW.md](SHADOW.md)). The
-  paid run of 17 Dec 2026 repaired 11 of 16 cases and stopped at the night cap: 5 install failures were each booked at the
-  $0.50 case cap ($2.7170 booked, $0.2170 in model calls). A failed case now books its priced calls, and an
-  install failure ends `NOT_REPAIRABLE` at $0, counted apart.
+  paid run of 17 Dec 2026 attempted 11 of 16 cases (6 repaired, 5 could not install) and stopped at the night cap:
+  the 5 install failures were each booked at the $0.50 case cap ($2.7170 booked, $0.2170 as priced). A failed case
+  now books its priced calls, an install failure ends `NOT_REPAIRABLE` at $0 and is never graded, and each call
+  reserves its derived worst case.
 - More real cases with hidden tests, so a rate can be stated beyond the 17 gradeable cases and one model.
 
 ### 0b. Checks still to run live

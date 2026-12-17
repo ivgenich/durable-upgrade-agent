@@ -76,15 +76,21 @@ def _repair(args: argparse.Namespace) -> int:
     from ddra.agent.anthropic_provider import AnthropicProvider, make_client
     from ddra.bench import agents
     from ddra.pricing import load_prices
+    from ddra.shadow import reserve
     from ddra.shadow.spend import MeteredProvider, SpendMeter
 
     prices = load_prices()
-    client = make_client(api_key=os.environ.get(caps.KEY_ENV), sdk_retries=2)
+    if args.agent not in prices.models:
+        raise SystemExit(f"{args.agent} has no price in {prices.version}: its calls could not be reserved or booked")
+    # No SDK retries: a retry is a call the meter and the reservation never see. A timed-out call comes back as a
+    # turn charged at its reservation (AnthropicProvider.complete); any other API error ends the case with a row.
+    client = make_client(api_key=os.environ.get(caps.KEY_ENV), sdk_retries=0)
+    inner = AnthropicProvider(client, model=args.agent, effort=args.effort)
     meter = SpendMeter()  # the same price as the agent's budget, kept outside the attempt so a failure can book it
-    provider = MeteredProvider(AnthropicProvider(client, model=args.agent, effort=args.effort), meter,
-                               lambda turn: prices.turn_cost(turn, requested=args.agent))  # fmt: skip
+    provider = MeteredProvider(inner, meter, lambda turn: prices.turn_cost(turn, requested=args.agent))
     real = functools.partial(agents.real, client=None, provider=provider, model=args.agent, effort=args.effort,
-                             prices=prices, max_usd=limits.case_usd)  # fmt: skip
+                             prices=prices, max_usd=limits.case_usd,
+                             reserve=reserve.derived(inner, prices))  # fmt: skip
     attempt = repair.sandbox_attempt(lambda c, t, chk, fail: real(c, t, chk, fail), provider="anthropic",
                                      model=args.agent, effort=args.effort, pricing_version=prices.version)  # fmt: skip
     print(f"paid repair on: night cap ${limits.night_usd:.2f}, case cap ${limits.case_usd:.2f}")

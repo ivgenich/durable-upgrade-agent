@@ -8,6 +8,7 @@ The two scripted agents cost $0 and prove the false-accept metric can see what i
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import anthropic
 
@@ -47,6 +48,9 @@ def scripted(case: Case, tree: CanonicalTree, which: str) -> AgentReport:
     return AgentReport("done")
 
 
+Reserve = Callable[[str, list[dict[str, Any]], list[dict[str, Any]]], float]
+
+
 def real(
     case: Case,
     tree: CanonicalTree,
@@ -60,8 +64,12 @@ def real(
     max_usd: float,
     run_round: Callable[..., loop.LoopResult] = loop.run_round,
     provider: Provider | None = None,
+    reserve: Reserve | None = None,
 ) -> AgentReport:
-    """The agent loop on `client` (Anthropic), or on `provider` when one is given (MockProvider: a $0 dry run)."""
+    """The agent loop on `client` (Anthropic), or on `provider` when one is given (MockProvider: a $0 dry run).
+
+    `reserve(system, tools, messages)` prices the next call's worst case (shadow mode derives it from the request,
+    ddra.shadow.reserve); None: the budget's fixed FIXED_CALL_USD reservation, as every benchmark run so far."""
     if provider is None:
         if client is None:
             raise ValueError("need a client or a provider")
@@ -93,6 +101,7 @@ def real(
         run_check=run_check,
         budget=budget,
         cost_of=lambda t: prices.turn_cost(t, requested=requested),
+        reserve_usd=None if reserve is None else lambda messages: reserve(system, tools, messages),
     )
     return AgentReport(
         outcome=result.outcome,

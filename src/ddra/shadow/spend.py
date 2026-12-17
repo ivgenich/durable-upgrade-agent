@@ -6,8 +6,10 @@ attempt books against the night:
 
   no call started                       $0 (the failure came before any paid work)
   every started call came back          the sum of those calls' prices
-  a call started and never came back    the case cap: its usage is unknown, and the agent's budget let it start
-                                        only if it fit under the case cap, so the cap bounds the whole case
+  a call started and never came back    the case cap: its usage is unknown. In shadow mode the agent's budget
+                                        lets a call start only if its derived worst case fits under the case cap
+                                        (ddra.shadow.reserve), so the cap bounds the case, within the limits
+                                        that module names (the API's token count is an estimate)
 
 The rule for the unknown call is the old rule (count the whole case cap), kept only for the case where a price
 really is missing. The meter is reset before each case.
@@ -38,7 +40,7 @@ class SpendMeter:
     def booking(self, case_usd: float) -> float:
         """What a failed attempt books: the known spend, or the case cap when a started call's usage is unknown."""
         if self.unknown:
-            return max(case_usd, self.known_usd)
+            return round(max(case_usd, self.known_usd), 6)
         return round(self.known_usd, 6)
 
 
