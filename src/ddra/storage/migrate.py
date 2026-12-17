@@ -1,23 +1,31 @@
 """Bring the database to the code's schema version: numbered migrations, recorded in schema_migrations.
 
-Every start (ddra-serve, ddra-live, `ddra-admin migrate`, the tests) calls migrate(). Under a Postgres advisory
-lock, so two starters cannot race (the second waits, then finds nothing to do):
+ddra-serve, ddra-live, `ddra-admin migrate` and the tests call migrate(). Under an advisory lock
+(storage/migration_lock.py), so two starters cannot race (the second waits, then finds nothing to do):
 
 1. schema_migrations is created if missing.
 2. A database built before migrations (our tables, no rows here) is adopted: storage/schema_adopt.py.
 3. Every recorded migration must still match its file (sha256), and none may be unknown to this code.
-4. Each pending migration runs in its own transaction, together with its schema_migrations row.
+4. Each pending migration runs in its own transaction, together with its schema_migrations row, with a short
+   lock_timeout: a migration that would queue behind the live service's locks fails instead of stalling it.
+
+check() does steps 3 and the pending list without changing anything (`ddra-admin prune` uses it).
 
 DBOS's own tables (schema `dbos`) are not ours: DBOS creates and migrates them itself at launch.
 """
 
+import contextlib
 from dataclasses import dataclass, field
 
-from ddra.storage import schema_adopt
+import psycopg
+
+from ddra.storage import migration_lock, schema_adopt
 from ddra.storage.db import Conn
 from ddra.storage.migration_files import Migration, load
 
-LOCK = "ddra:schema-migrations"  # hashtext() of this is the advisory lock key
+LOCK = migration_lock.KEY
+LOCK_TIMEOUT_MS = 10_000  # per migration transaction: how long one statement may wait for a table lock
+_COLUMNS = {"version", "name", "sha256", "applied_at"}
 
 
 class MigrationError(RuntimeError):
@@ -32,6 +40,14 @@ class DatabaseNewerError(MigrationError):
     pass
 
 
+class PrivilegeError(MigrationError):
+    pass
+
+
+class ForeignTableError(MigrationError):
+    pass
+
+
 @dataclass
 class Outcome:
     ran: list[int] = field(default_factory=list)  # versions whose SQL ran now
@@ -39,36 +55,59 @@ class Outcome:
     adopted_ran_baseline: bool = False  # adoption had to run the baseline (an older layout)
 
 
-def migrate(conn: Conn, migrations: list[Migration] | None = None) -> Outcome:
+def migrate(
+    conn: Conn,
+    migrations: list[Migration] | None = None,
+    *,
+    lock_wait_s: float = migration_lock.WAIT_S,
+    lock_timeout_ms: int = LOCK_TIMEOUT_MS,
+) -> Outcome:
     """Call with no transaction open. `migrations`: the shipped files unless a test passes its own."""
     todo = load() if migrations is None else migrations
     conn.commit()
-    conn.execute("SELECT pg_advisory_lock(hashtext(%s))", (LOCK,))
-    conn.commit()
     try:
-        return _migrate_locked(conn, todo)
+        migration_lock.acquire(conn, wait_s=lock_wait_s)
+    except migration_lock.LockTimeoutError as exc:
+        raise MigrationError(str(exc)) from None
+    try:
+        return _migrate_locked(conn, todo, lock_timeout_ms)
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise PrivilegeError(_privilege_message(conn, exc)) from exc
     finally:
-        conn.rollback()
-        conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (LOCK,))
-        conn.commit()
+        _release(conn)
+
+
+def check(conn: Conn, migrations: list[Migration] | None = None) -> list[int]:
+    """The versions still to apply; raises as migrate() would on a changed file or a newer database. Changes
+    nothing and takes no lock."""
+    todo = load() if migrations is None else migrations
+    with conn.transaction():
+        if not _table_exists(conn):
+            return [m.version for m in todo]
+        done = applied(conn)
+    _check(done, todo)
+    return [m.version for m in todo if m.version not in done]
 
 
 def applied(conn: Conn) -> dict[int, tuple[str, str]]:
     """version -> (name, sha256), from schema_migrations."""
+    _require_our_columns(conn)
     rows = conn.execute("SELECT version, name, sha256 FROM schema_migrations").fetchall()
     return {int(str(v)): (str(n), str(h)) for v, n, h in rows}
 
 
-def _migrate_locked(conn: Conn, todo: list[Migration]) -> Outcome:
+def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> Outcome:
     out = Outcome()
     with conn.transaction():
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, name text NOT NULL,"
-            " sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())"
-        )
+        if not _table_exists(conn):  # skipped when present: CREATE ... IF NOT EXISTS needs CREATE on the schema
+            conn.execute(
+                "CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL,"
+                " sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())"
+            )
     done = _read(conn)
     if not done and todo:
         with conn.transaction():  # one transaction: the check, any baseline run and its row
+            _set_lock_timeout(conn, lock_timeout_ms)
             if schema_adopt.has_our_tables(conn, todo[0]):
                 out.adopted_ran_baseline = schema_adopt.adopt(conn, todo[0])
                 _record(conn, todo[0])
@@ -79,10 +118,34 @@ def _migrate_locked(conn: Conn, todo: list[Migration]) -> Outcome:
         if mig.version in done:
             continue
         with conn.transaction():
+            _set_lock_timeout(conn, lock_timeout_ms)
             conn.execute(mig.sql)
             _record(conn, mig)
         out.ran.append(mig.version)
     return out
+
+
+def _table_exists(conn: Conn) -> bool:
+    row = conn.execute("SELECT to_regclass('schema_migrations')").fetchone()
+    return row is not None and row[0] is not None
+
+
+def _require_our_columns(conn: Conn) -> None:
+    rows = conn.execute(
+        "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass('schema_migrations')"
+        " AND attnum > 0 AND NOT attisdropped"
+    ).fetchall()
+    found = {str(r[0]) for r in rows}
+    if not found >= _COLUMNS:
+        raise ForeignTableError(
+            f"the table schema_migrations has columns {sorted(found)}, not ddra's {sorted(_COLUMNS)}. Another"
+            " migration tool (golang-migrate, for one) made it. Give ddra its own database, or its own schema"
+            " through the user's search_path."
+        )
+
+
+def _set_lock_timeout(conn: Conn, ms: int) -> None:
+    conn.execute(f"SET LOCAL lock_timeout = {int(ms)}")
 
 
 def _read(conn: Conn) -> dict[int, tuple[str, str]]:
@@ -93,6 +156,27 @@ def _read(conn: Conn) -> dict[int, tuple[str, str]]:
 def _record(conn: Conn, mig: Migration) -> None:
     conn.execute(
         "INSERT INTO schema_migrations (version, name, sha256) VALUES (%s, %s, %s)", (mig.version, mig.name, mig.sha256)
+    )
+
+
+def _release(conn: Conn) -> None:
+    """Never hide the real error: on a dead connection Postgres has dropped the lock already."""
+    if conn.closed or conn.broken:
+        return
+    with contextlib.suppress(psycopg.Error):
+        conn.rollback()
+        migration_lock.release(conn)
+
+
+def _privilege_message(conn: Conn, exc: psycopg.errors.InsufficientPrivilege) -> str:
+    who = conn.info.user
+    db = conn.info.dbname
+    return (
+        f"the database user {who!r} lacks a privilege the schema migrations need ({exc.diag.message_primary})."
+        f" A fresh install or an adoption builds tables and a scratch schema: use the database's owner, or"
+        f' GRANT CREATE ON DATABASE "{db}" TO "{who}" and GRANT CREATE ON SCHEMA public TO "{who}".'
+        " Once migrated, a user with only SELECT, INSERT, UPDATE and DELETE can start the service, until a"
+        " later release brings a new migration."
     )
 
 

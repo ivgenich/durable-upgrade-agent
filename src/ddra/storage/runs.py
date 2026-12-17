@@ -82,7 +82,8 @@ def seconds_since_update(conn: Conn, run_id: str) -> float | None:
 
 
 def instance_id(conn: Conn, run_id: str) -> str:
-    """The run row's random instance id (schema.sql): the same across a crash and resume, new for a new row."""
+    """The run row's random instance id (storage/migrations/0001_baseline.sql): the same across a crash and
+    resume, new for a new row."""
     row = conn.execute("SELECT instance_id FROM repair_runs WHERE run_id = %s", (run_id,)).fetchone()
     if row is None:
         raise KeyError(run_id)

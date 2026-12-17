@@ -7,12 +7,16 @@ test_workflow_health_dbos.py)."""
 import io
 from pathlib import Path
 
+import psycopg
 import pytest
-from dbos import DBOS, SetWorkflowID
+from dbos import DBOS, DBOSClient, SetWorkflowID
+from psycopg.conninfo import make_conninfo
 
+from ddra.admin import dbos_prune
 from ddra.admin.cli import main
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.storage import prune
 from ddra.storage.db import Conn
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
@@ -137,10 +141,69 @@ def test_apply_deletes_only_ended_runs_whose_workflows_are_done(staged: Conn, ur
     assert "deleted: DBOS workflows 0 (and 0 child workflows), audit_events 0, evidence 0," in again
 
 
-def test_a_retention_under_the_minimum_is_refused(conn: Conn, url: str) -> None:
+@pytest.mark.parametrize("days", ["3", "nan", "inf", "-inf"])
+def test_a_retention_that_is_not_a_number_of_days_from_7_up_is_refused(conn: Conn, url: str, days: str) -> None:
     out = io.StringIO()
-    assert main(["--database-url", url, "prune", "--days", "3"], out=out) == 2
+    assert main(["--database-url", url, "prune", f"--days={days}"], out=out) == 2
     assert "at least 7" in out.getvalue()
+
+
+def test_prune_never_migrates_and_refuses_pending_migrations(blank_db: str) -> None:
+    out = io.StringIO()
+    assert main(["--database-url", blank_db, "prune"], out=out) == 1
+    assert "migrations pending (0001)" in out.getvalue()
+    assert "ddra-admin migrate" in out.getvalue()
+    with psycopg.connect(blank_db) as c:
+        assert c.execute("SELECT to_regclass('schema_migrations'), to_regclass('repair_runs')").fetchone() == (
+            None,
+            None,
+        )
+
+
+def test_prune_refuses_a_database_newer_than_the_code(conn: Conn, url: str) -> None:
+    conn.execute("INSERT INTO schema_migrations (version, name, sha256) VALUES (99, 'later', 'x')")
+    conn.commit()
+    out = io.StringIO()
+    assert main(["--database-url", url, "prune", "--apply"], out=out) == 1
+    assert "newer than this code knows" in out.getvalue()
+
+
+def test_a_connection_error_is_one_line_without_the_url(blank_db: str) -> None:
+    bad = make_conninfo(blank_db, port="1", password="not-the-real-secret", connect_timeout="2")
+    out = io.StringIO()
+    assert main(["--database-url", bad, "prune"], out=out) == 1
+    text = out.getvalue()
+    assert text.startswith("ddra-admin: database error: OperationalError")
+    assert text.count("\n") == 1
+    assert "not-the-real-secret" not in text
+
+
+def test_a_workflow_resumed_after_the_plan_is_kept(staged: Conn, url: str) -> None:
+    client = DBOSClient(system_database_url=url)
+    try:
+        p = dbos_prune.plan(client, ["old-done"])
+        assert p.workflows == ["old-done"]
+        staged.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid = 'old-done'")
+        staged.commit()
+        assert dbos_prune.recheck(client, p.workflows) == []
+        staged.execute("UPDATE dbos.workflow_status SET status = 'SUCCESS' WHERE workflow_uuid = 'old-done'")
+        staged.execute("UPDATE dbos.workflow_status SET status = 'ENQUEUED' WHERE workflow_uuid = 'child-done'")
+        staged.commit()
+        assert dbos_prune.recheck(client, p.workflows) == []  # a descendant counts too
+    finally:
+        client.destroy()
+
+
+def test_batches_give_the_same_result(staged: Conn, url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(prune, "RUN_BATCH", 1)
+    monkeypatch.setattr(prune, "ROW_BATCH", 1)
+    staged.execute(
+        "INSERT INTO audit_events (run_id, kind, created_at) VALUES (NULL, 'x', now() - %s::interval)", (OLD,)
+    )
+    staged.commit()
+    text = _prune(url, "--apply")
+    assert "deleted: DBOS workflows 1 (and 1 child workflows), audit_events 2, evidence 2," in text
+    assert "audit_events with no run 2, processed webhook_inbox 1" in text
 
 
 def test_without_dbos_tables_only_our_rows_are_counted(conn: Conn, url: str) -> None:
@@ -149,3 +212,18 @@ def test_without_dbos_tables_only_our_rows_are_counted(conn: Conn, url: str) -> 
     text = _prune(url, "--apply")
     assert "audit_events 1, evidence 1," in text
     assert "no DBOS tables in this database" in text
+
+
+def test_the_dbos_tables_docs_name_are_the_ones_its_delete_reaches(staged: Conn) -> None:
+    """docs/OPERATIONS.md "Pruning" lists them: status, input, output and step outputs deleted by DBOS, and these
+    by foreign-key cascade. A DBOS upgrade that changes the cascade fails here, so the list is updated."""
+    rows = staged.execute(
+        "SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' AND confdeltype = 'c'"
+        " AND confrelid = 'dbos.workflow_status'::regclass"
+    ).fetchall()
+    assert sorted(str(r[0]) for r in rows) == [
+        "dbos.notifications",
+        "dbos.streams",
+        "dbos.workflow_events",
+        "dbos.workflow_events_history",
+    ]

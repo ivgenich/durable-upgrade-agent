@@ -3,8 +3,9 @@
 A run's workflow id is its run id (app/engine.py); its repair rounds are child workflows. A run's workflows are
 deleted only when the run's workflow and every descendant are in a terminal DBOS status. One that is still active
 (PENDING, ENQUEUED, DELAYED, SUSPENDED) holds the whole run back: its ddra rows are kept too. DBOS's delete removes
-the workflow's status row and the rows that hang off it (inputs, outputs, step outputs); which tables those are is
-DBOS's business, so no DBOS table is touched with our own SQL.
+the workflow's status, input, output and step-output rows; its notifications, events, event history and streams go
+by foreign-key cascade (tests/integration/test_prune.py pins that list). No DBOS table is touched with our own SQL.
+recheck() reads the workflows again right before the delete, so one resumed by hand meanwhile is kept.
 """
 
 from dataclasses import dataclass
@@ -19,12 +20,12 @@ class Plan:
     runs: list[str]  # runs whose DBOS rows (if any) may go, and so their ddra rows too
     held: list[str]  # runs kept: their workflow or a child is still active
     workflows: list[str]  # top-level workflow ids to delete (with their children)
-    descendants: int  # child workflows that go with them
+    descendants: dict[str, int]  # per workflow to delete: how many child workflows go with it
 
 
 def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
     if not run_ids:
-        return Plan([], [], [], 0)
+        return Plan([], [], [], {})
     found = {
         s.workflow_id: s.status
         for s in client.list_workflows(workflow_ids=run_ids, load_input=False, load_output=False)
@@ -39,12 +40,22 @@ def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
             descendants[root] = len(statuses)
     runs = [r for r in run_ids if r not in held]
     workflows = [r for r in runs if r in found]
-    return Plan(runs, sorted(held), workflows, sum(descendants.get(w, 0) for w in workflows))
+    return Plan(runs, sorted(held), workflows, {w: descendants.get(w, 0) for w in workflows})
 
 
-def delete(client: DBOSClient, p: Plan) -> None:
-    if p.workflows:
-        client.delete_workflows(p.workflows, delete_children=True)
+def recheck(client: DBOSClient, workflows: list[str]) -> list[str]:
+    """Read the workflows again right before the delete: those still terminal, with every descendant terminal too.
+    One resumed by hand since plan() drops out (its run is then kept whole)."""
+    if not workflows:
+        return []
+    listed = client.list_workflows(workflow_ids=workflows, status=sorted(TERMINAL), load_input=False, load_output=False)
+    still = {s.workflow_id for s in listed}
+    return [w for w in workflows if w in still and all(x in TERMINAL for x in _descendant_statuses(client, w))]
+
+
+def delete(client: DBOSClient, workflows: list[str]) -> None:
+    if workflows:
+        client.delete_workflows(workflows, delete_children=True)
 
 
 def _descendant_statuses(client: DBOSClient, root: str) -> list[str]:

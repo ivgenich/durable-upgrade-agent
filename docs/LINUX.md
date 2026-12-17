@@ -119,6 +119,15 @@ sudo install -m 0600 /opt/ddra/deploy/linux/env/db.env.example /etc/ddra/db.env
 sudo -e /etc/ddra/db.env      # set the RDS host, user and password in DDRA_DATABASE_URL
 ```
 
+**Which user goes in `DDRA_DATABASE_URL`.** Start-up applies the schema migrations
+([OPERATIONS.md](OPERATIONS.md#schema-migrations)). On a fresh database that creates tables and a scratch schema,
+so the user must own the database, or have `CREATE` on the database and on schema `public`. On RDS, do not use
+the master user: create a `ddra` user and a `ddra` database it owns (`CREATE DATABASE ddra OWNER ddra`). In the local
+compose Postgres, `ddra` is the superuser and owns the `ddra` database. Once migrated, a user with only `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
+the tables (and `USAGE` on their sequences) can run the service, but a release that adds a migration then needs
+the owner for its start, or a `ddra-admin migrate` run as the owner. DBOS also creates and migrates its own
+`dbos` schema at launch, which needs `CREATE` on the database; a DML-only user is not tested with DBOS.
+
 ## 5. Settings and secrets
 
 No secret is in a unit file. systemd reads these files as root before it starts the service as `ddra`.
@@ -245,6 +254,22 @@ sudo systemctl restart ddra-serve
 ```
 
 Upgrade gVisor and Docker with `apt-get upgrade`, then restart Docker and the service.
+
+## Database upkeep (ddra-admin)
+
+`ddra-admin migrate` and `ddra-admin prune` ([OPERATIONS.md](OPERATIONS.md#pruning)) need the database URL. It
+is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files as root and run the tool as
+`ddra`, as it does for the service:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
+  /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete
+```
+
+For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. Do not pass
+`--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
+tested on a VM.
 
 ## No service image
 
