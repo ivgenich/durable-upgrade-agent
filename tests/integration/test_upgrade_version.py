@@ -34,13 +34,13 @@ from tests.integration import upgrade_worker as w
 
 pytestmark = pytest.mark.integration
 OLD, NEW = "ddra-test-A", "ddra-test-B"
-# The real bump: a run parked by the ddra-8 service, then the ddra-9 code deployed (the old process's code is today's,
+# The real bumps: a run parked by the older service, then the newer code deployed (the old process's code is today's,
 # under the old version name: DBOS tells versions apart only by that name).
-BUMPS = [(OLD, NEW), ("ddra-8", "ddra-9")]
+BUMPS = [(OLD, NEW), ("ddra-8", "ddra-9"), ("ddra-9", "ddra-10")]
 
 
-def test_the_shipped_version_is_ddra_9() -> None:
-    assert dbos_setup.APPLICATION_VERSION == "ddra-9"
+def test_the_shipped_version_is_ddra_10() -> None:
+    assert dbos_setup.APPLICATION_VERSION == "ddra-10"
 
 
 def _writes(url: str) -> list[str]:

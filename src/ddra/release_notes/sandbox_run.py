@@ -28,7 +28,7 @@ def observe(
     """Observations by candidate id (`which` is "old" or "new"); an empty dict when the install fails or the probe
     prints nothing."""
     run_id = sandbox_id(run_id, which)
-    snapshot = work / run_id
+    snapshot = work / run_id.replace(":", "_").replace("/", "_")  # a run id holds the repo's owner/name
     try:
         installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=snapshot)
         if not installed.passed:

@@ -15,7 +15,9 @@ A run passes the rule only when all of these hold. Anything else is a reason cod
 4. its report is well formed, the runner guard saw no change (`intact`), and the canary is there once, `failed`;
 5. without the canary it has the same test ids as the base run, so no test was added or lost by any path (base,
    not head: on head a bump that breaks an import shows one collection error in place of the file's tests);
-6. compared with base and head (outcomes.compare, no declared removals) it breaks no rule.
+6. compared with base and head (outcomes.compare, no declared removals) it breaks no rule;
+7. the release-notes edge-input gate (release_notes/gate.py, recorded by workflows/edge_steps.py) is PASSED or
+   NOT RUN. Checked before the deciding run: a FAILED, INCONCLUSIVE or unknown state sends the run to a person.
 
 What it does not stop, by design of where it runs: code in the test process can still edit the report for
 chosen tests and leave the canary failing. The patch's source files run there. See the threat model.
@@ -47,6 +49,9 @@ RUNNER_TAMPERED = "auto_rule_runner_tampered"
 CANARY_MISSING = "auto_rule_canary_missing"
 CANARY_NOT_FAILED = "auto_rule_canary_not_failed"
 TESTS_DIFFER = "auto_rule_tests_differ"
+EDGE_FAILED = "auto_rule_edge_inputs_failed"
+EDGE_NOT_PASSED = "auto_rule_edge_inputs_not_passed"
+EDGE_ALLOWED = frozenset({"PASSED", "NOT RUN"})
 COMPARE_PREFIX = "auto_rule_"  # + an outcomes.compare code, e.g. auto_rule_test_outcome_regressed
 
 
@@ -77,6 +82,14 @@ def precheck(
     if collected.doctests(patch_b64):
         return PATCH_HAS_DOCTEST
     return None
+
+
+def edge_inputs(state: str) -> str | None:
+    """Rule 7, from the gate's recorded state: None for PASSED or NOT RUN, else a reason code (fails closed on any
+    other value)."""
+    if state in EDGE_ALLOWED:
+        return None
+    return EDGE_FAILED if state == "FAILED" else EDGE_NOT_PASSED
 
 
 def judge(base: Mapping[str, str] | None, head: Mapping[str, str] | None, deciding: Mapping[str, Any]) -> str:

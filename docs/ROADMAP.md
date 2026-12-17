@@ -28,6 +28,7 @@ down before it ships. Estimates are planning numbers, not commitments.
 | `auto` turned off for every ecosystem: an 8-line pytest test file forges the per-test report, pinned as a known bypass; every run waits for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_known_bypass_pytest_report.py` |
 | npm per-test check, step 5: the reporters wired into the sandbox runs; evidence for the approver, pass/fail unchanged (item 0, PR #21) | `src/ddra/ecosystems/npm/`, `tests/unit/npm/` |
 | An approval counts only for the run's own proposal: a random instance id in the proposal marker, and a review counts only if it is newer than the run's proposal (found live on 16 Dec, see 0b; PR #18) | [THREAT_MODEL.md](THREAT_MODEL.md) T30 |
+| Workflow version ddra-10: the release-notes edge-input gate called as a recorded step after verification; its state in the evidence card, evidence only (item 2) | `src/ddra/workflows/edge_steps.py`, `tests/unit/auto_rule/test_edge_inputs_route.py` |
 | Live checks of Issues read and the activity-log check, 16 Dec 2026, $0 (0b) | `scripts/live_checks_bc.sh`, `results/live/live-checks-bc-20261216T192747Z.json` |
 
 ## In progress
@@ -125,7 +126,7 @@ The README and the "Crash tests" table still quote the committed local run.
 Built: each proposal has a card of the checks that ran outside the model (`src/ddra/approval/evidence_card.py`).
 Each check has one state: PASSED, FAILED, NOT RUN or INCONCLUSIVE.
 - Repair verification (base, head and head + patch test runs, the per-test comparison, the test runner check, the
-  integrity, scope and risk rules) is shown apart from publishing safety (PR head unchanged, approval of the hash,
+  integrity, scope and risk rules, the release-notes edge inputs since ddra-10) is shown apart from publishing safety (PR head unchanged, approval of the hash,
   the approver's write access, the read again before the push).
 - Every state and number comes from the run's recorded step outputs, so a replay builds the same card. No
   repository text goes in.
@@ -155,9 +156,15 @@ Built (`src/ddra/release_notes/`, tests in `tests/unit/release_notes/`):
 - Each input is PASS, FAIL or INCONCLUSIVE, with its source, input, expected result and its source, actual result
   and reason. npm and yarn only.
 
+- Called by the workflow since ddra-10: one recorded step after verification (`src/ddra/workflows/edge_steps.py`).
+  Its state and reason are a row in the evidence card. It never changes the route under `approve_first`; under
+  `auto` with the rule on, FAILED or INCONCLUSIVE sends the run to a person. An error in it gives INCONCLUSIVE and
+  never ends the run. The new version writes the notes and prints the results, so a PASS never replaces the
+  approval ([THREAT_MODEL.md](THREAT_MODEL.md), known limitation 13).
+
 Still to do:
-- Call it from the workflow. That adds steps, so it needs workflow version ddra-10.
-- Run it in Docker on real cases, and the before and after comparison on the same cases.
+- Run it in Docker on real cases and on a live PR, and the before and after comparison on the same cases. The
+  wiring is tested with the sandbox stubbed only.
 - Inputs that go through the project's own functions. Today they call the dependency directly, so they test what
   the patch relies on, not the patch's code.
 - Python packages, and notes from GitHub releases (the reader for API text is built, nothing fetches it yet).

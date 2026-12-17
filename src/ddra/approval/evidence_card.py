@@ -1,9 +1,10 @@
 """The verification evidence card: which checks ran outside the model for this repair, each with one state.
 
-Built only from the run's recorded step outputs (the three test runs, the gates, the per-test comparison, the PR
-read before the proposal), so a replay builds the same card and no number in it is typed by hand. Repair
-verification (did the patch fix the tests without weakening them) is kept apart from publishing safety (may this
-patch be pushed). Publishing checks run after the proposal is posted, so on the proposal they are NOT RUN.
+Built only from the run's recorded step outputs (the three test runs, the gates, the per-test comparison, the
+release-notes edge inputs, the PR read before the proposal), so a replay builds the same card and no number in it is
+typed by hand. Repair verification (did the patch fix the tests without weakening them) is kept apart from
+publishing safety (may this patch be pushed). Publishing checks run after the proposal is posted, so on the proposal
+they are NOT RUN.
 
 No confidence figure: the benchmark is too small to calibrate one. The card describes executed checks; it is not a
 probability that the patch is correct.
@@ -109,6 +110,26 @@ def _gates(findings: Sequence[str], warned: Collection[str]) -> dict[str, str]:
     return _row(REPAIR, check, "FAILED", f"{len(set(findings))} findings: {_codes(findings, warned)}")
 
 
+_STATES: tuple[State, ...] = ("PASSED", "FAILED", "NOT RUN", "INCONCLUSIVE")
+EDGE_CHECK = "Release-notes edge inputs on the old and the new version"
+EDGE_CAVEAT = "the new version wrote these notes and ran them, so a PASS does not replace approval"
+
+
+def _edge(edge: Mapping[str, Any] | None) -> dict[str, str]:
+    """The release-notes gate's row, from edge_inputs_step's recorded output. Counts and our own reason text only:
+    no call from the notes goes in. An unknown state shows INCONCLUSIVE."""
+    if edge is None:
+        return _row(REPAIR, EDGE_CHECK, "NOT RUN", "not run for this run")
+    state: State = next((s for s in _STATES if s == edge.get("state")), "INCONCLUSIVE")
+    reason = " ".join(str(edge.get("reason", "")).split())[:200]
+    cases = edge.get("cases") or []
+    if state == "NOT RUN" or not cases:
+        return _row(REPAIR, EDGE_CHECK, state, reason or "no reason recorded")
+    found = [str(c.get("classification")) for c in cases]
+    counts = ", ".join(f"{found.count(k)} {k}" for k in ("FAIL", "INCONCLUSIVE", "PASS") if k in found)
+    return _row(REPAIR, EDGE_CHECK, state, f"{len(found)} inputs: {counts}; {EDGE_CAVEAT}")
+
+
 def build(
     *,
     base: Mapping[str, Any],
@@ -119,11 +140,13 @@ def build(
     outcome_codes: Sequence[str] | None,
     warned: Collection[str],
     pr_head: str,
+    edge: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """The card's rows, in order. `base`, `head`, `patched`: verify_check_step outputs. `gate_findings`:
     gates_step's codes. `outcome_status`: the run's per-test status (verification.outcomes, after the base run);
     `outcome_codes`: the per-test comparison's codes, None when it did not run. `warned`: the codes the proposal
-    shows as warnings. `pr_head`: the head pr_head_step read before the proposal. The workflow posts no proposal
+    shows as warnings. `pr_head`: the head pr_head_step read before the proposal. `edge`: edge_inputs_step's output
+    (the release-notes gate), None when the run has none. The workflow posts no proposal
     when that read finds the PR closed or its head moved, so on a proposal this row is always PASSED."""
     return [
         _test_run("Tests pass on the base branch", base, must_pass=True),
@@ -132,6 +155,7 @@ def build(
         _per_test(base, patched, outcome_status, outcome_codes, warned),
         _runner(base, patched),
         _gates(gate_findings, warned),
+        _edge(edge),
         _row(
             PUBLISHING,
             "PR open and its head unchanged since the run started",
