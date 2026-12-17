@@ -1,6 +1,7 @@
 """legacy-peer-deps: read from the root .npmrc or a CI workflow, passed to `npm ci`, and nothing else honoured."""
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -141,3 +142,50 @@ def test_the_flag_reaches_the_install_container_and_the_npmrc_does_not(
     script = seen["argv"][-1]
     assert f"({installers.NPM_CMD} --legacy-peer-deps) &&" in script
     assert ".npmrc" in filled["skip_names"]  # the file itself still stays out of the install volume
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"      - run: echo npm ci --legacy-peer-deps",
+        b"      - run: npx npm ci --legacy-peer-deps",
+        b"      - name: npm ci --legacy-peer-deps",
+        b"      - run: sudo npm ci --legacy-peer-deps",  # loose on purpose: missed, not wrongly honoured
+    ],
+)
+def test_only_a_command_that_is_npm_itself_counts(line: bytes) -> None:
+    assert not workflow_wants_legacy(line + b"\n")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b'      - run: "npm ci --legacy-peer-deps"',
+        b"      - run: npm run build; npm ci --legacy-peer-deps",
+        b"      - run: false || npm i --legacy-peer-deps",
+    ],
+)
+def test_a_later_command_on_the_line_counts(line: bytes) -> None:
+    assert workflow_wants_legacy(line + b"\n")
+
+
+def test_oversized_files_and_lines_are_not_read() -> None:
+    flag_line = b"  - run: npm ci --legacy-peer-deps\n"
+    assert not workflow_wants_legacy(b"#" * peer_deps.MAX_FILE_BYTES + b"\n" + flag_line)
+    long_line = b"  - run: npm ci --legacy-peer-deps " + b"x" * peer_deps.MAX_LINE_CHARS + b"\n"
+    assert not workflow_wants_legacy(long_line)
+    assert not npmrc_wants_legacy(b"legacy-peer-deps=true\n" + b"#" * peer_deps.MAX_FILE_BYTES)
+
+
+def test_a_hostile_line_is_scanned_in_linear_time() -> None:
+    """S2: the old lazy regex took 58 s on a 224 KB line. Every file size and shape here stays far under 1 s."""
+    shapes = [
+        b"npm ci " * 150_000,  # 1 MB on one line: skipped by length
+        (b"npm ci " * 580 + b"\n") * 60,  # many lines just under the line cap, within the file cap
+        (b"npm ci --legacy-peer-deps-x " * 140 + b"\n") * 60,
+    ]
+    for data in shapes:
+        start = time.perf_counter()
+        assert not workflow_wants_legacy(data[: peer_deps.MAX_FILE_BYTES])
+        assert not workflow_wants_legacy(data)
+        assert time.perf_counter() - start < 1.0

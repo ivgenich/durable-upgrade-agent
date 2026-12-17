@@ -8,8 +8,13 @@ Two places are read, both from the base tree, and nothing else in them is used:
 - the root .npmrc: a top-level `legacy-peer-deps = true`, read the way npm's ini parser reads it: spaces, quotes,
   the value's case and a trailing `# comment` or `; comment` do not matter, a bare `legacy-peer-deps` means true,
   the last assignment wins, and a key under a `[section]` does not count. The file itself stays out of the install.
-- `.github/workflows/*.yml|*.yaml`: a line that runs `npm ci`, `npm install` or `npm i` with `--legacy-peer-deps`
-  (or `--legacy-peer-deps=true`). Comment lines do not count.
+- `.github/workflows/*.yml|*.yaml`: a command on one line whose own words are `npm ci`, `npm install` or `npm i`
+  with `--legacy-peer-deps` (or `=true`). Comment lines, and npm named by another command (`echo npm ci ...`,
+  `npx npm ...`), do not count. This is a heuristic that errs towards missing the flag: `sudo npm`, `CI=1 npm`
+  or a command continued on the next line are not seen. Files over 256 KB and lines over 4 KB are skipped, so the
+  scan stays linear.
+
+"Base tree" means the PR head as checked out, before any agent edit (CanonicalTree.base_bytes).
 
 The flag only changes how npm treats peer dependencies when it checks the lockfile against package.json. It adds
 no registry, host, credential or script. What npm installs still comes from package-lock.json, and
@@ -25,16 +30,20 @@ NPMRC = ".npmrc"
 WORKFLOWS_DIR = ".github/workflows/"
 _KEY = "legacy-peer-deps"
 _QUOTES = "\"'"
-# `npm ci`, `npm install` or `npm i` (not pnpm, not an npm-something tool), then the flag later on the same line.
-_CI_LINE = re.compile(
-    r"(?<![\w./-])npm\s+(?:ci|install|i)(?![\w-])[^\n]*?(?<![\w-])--legacy-peer-deps(?:=true)?(?![\w=-])",
-    re.IGNORECASE,
-)
+MAX_FILE_BYTES = 256 * 1024  # a larger .npmrc or workflow file is not read
+MAX_LINE_CHARS = 4096  # a longer workflow line is skipped
+_FLAGS = frozenset({FLAG, f"{FLAG}=true"})
+_NPM_INSTALLS = frozenset({"ci", "install", "i"})
+_YAML_PREFIX = frozenset({"-", "run:"})
+# Shell separators between commands on one line; a plain alternation, so the split is linear in the line.
+_SEPARATORS = re.compile(r"&&|\|\||[;|&]")
 
 
 def npmrc_wants_legacy(data: bytes) -> bool:
     """True when the .npmrc's last top-level `legacy-peer-deps` assignment is true."""
     wanted = False
+    if len(data) > MAX_FILE_BYTES:
+        return False
     for raw in data.decode("utf-8", "replace").lstrip("﻿").splitlines():
         line = raw.strip()
         if not line or line[0] in "#;":
@@ -56,13 +65,25 @@ def _ini_value(raw: str) -> str:
     return re.split(r"[#;]", value, maxsplit=1)[0].strip()
 
 
+def runs_npm_with_flag(command: str) -> bool:
+    """True when the command's own words are `npm ci|install|i ... --legacy-peer-deps` (a YAML `- run:` in front
+    is allowed). `echo npm ci ...`, `npx npm ...`, `sudo npm ...` or `CI=1 npm ...` do not count."""
+    words = [w.strip("\"'") for w in command.split()]
+    while words and words[0] in _YAML_PREFIX:
+        words = words[1:]
+    return len(words) >= 2 and words[0] == "npm" and words[1] in _NPM_INSTALLS and not _FLAGS.isdisjoint(words[2:])
+
+
 def workflow_wants_legacy(data: bytes) -> bool:
-    """True when a non-comment line of the workflow runs npm ci/install with --legacy-peer-deps."""
+    """True when a command on a non-comment workflow line runs npm ci/install with --legacy-peer-deps. Linear in
+    the file: a file over MAX_FILE_BYTES is not read and a line over MAX_LINE_CHARS is skipped."""
+    if len(data) > MAX_FILE_BYTES:
+        return False
     for raw in data.decode("utf-8", "replace").splitlines():
         line = raw.strip()
-        if line.startswith("#"):
+        if line.startswith("#") or len(line) > MAX_LINE_CHARS:
             continue
-        if _CI_LINE.search(line.split(" #", 1)[0]):
+        if any(runs_npm_with_flag(part) for part in _SEPARATORS.split(line.split(" #", 1)[0])):
             return True
     return False
 
