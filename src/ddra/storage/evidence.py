@@ -3,6 +3,8 @@
   check_output / base | head | patched   exit code, timeout, install failure, duration and the output tail's sha256
   patch        / patch                   the patch sha256 and each file's path, size and sha256
   gate_findings / gates                  the integrity, risk and partial-migration finding codes
+  edge_inputs  / release_notes           the release-notes gate's state, reason and per-case verdicts (each call
+                                         from the notes as its sha256, never its text)
 
 Written from the verification steps' bodies. A step body that runs again after a crash rewrites its row (the latest
 execution is the one DBOS records and the verdict uses), and the run's audit gets an `evidence` event naming the row

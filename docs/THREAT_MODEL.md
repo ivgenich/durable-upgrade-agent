@@ -398,6 +398,12 @@ What it does (`src/ddra/verification/auto_rule.py`, wired in `src/ddra/workflows
    report once and failed, the test ids are the ones base had, and, compared with base and head, every test that
    passed still passes and every target passes. Anything else is a reason code. It is recorded in the audit row
    (`policy_route`) and shown in the proposal.
+5. The release-notes edge-input gate's recorded state is PASSED or NOT RUN (known limitation 13). FAILED,
+   INCONCLUSIVE or any other value is a reason code, checked before the deciding run. This check has no effect
+   today. An npm run always fails item 1 (`auto_rule_no_canary_for_runner`) before it, and a Python run's gate is
+   always NOT RUN, because the gate runs for npm and yarn only. It takes effect only if item 1 widens to npm. Even
+   then it catches honest breakage only: a hostile package can force NOT RUN (ship no notes, or no call to a name
+   the patch adds) or PASSED (its code prints the results), so this check never stops a hostile package.
 
 Attacks tried against it. Each one runs for real with pytest under our guard, on this machine
 (`tests/unit/auto_rule/test_attacks_stopped.py`, `test_known_limits.py`), and the canary path also in Docker
@@ -518,10 +524,20 @@ itself. Approve-before-push covers only our own push. It does not replace limits
     (`src/ddra/storage/spend.py`), so parallel runs cannot both take the last room. A call killed before its usage
     row stays counted through its call intent (T15), but an open intent with no call in flight stops counting
     toward the daily cap after an hour.
-13. **The release-notes edge-input gate is evidence, not a guard.** It is built (`src/ddra/release_notes/gate.py`)
-    but not yet called by the workflow. When it runs, calls are taken from the new version's own notes, and the new
-    version's code runs in the same check that prints the results, so a hostile package can choose the calls, the
-    documented results and the printed results. A PASS from it never stands in for the human approval.
+13. **The release-notes edge-input gate is evidence, not a guard.** Since workflow version ddra-10 every run that
+    reaches verification calls it as one recorded step (`src/ddra/workflows/edge_steps.py`). It reads the bumped
+    package's notes from the round's installed copy, runs the calls in the sandbox on the old and on the new version
+    (same installer, limits and runtime as the other checks, no network), and its state goes in the proposal's
+    evidence card as PASSED, FAILED, INCONCLUSIVE or NOT RUN with the reason. Under `approve_first` it never changes
+    the route. Under `auto` with the rule on, a state other than PASSED or NOT RUN sends the run to a person
+    (`auto_rule_edge_inputs_failed`, `auto_rule_edge_inputs_not_passed`; no effect today, see "The auto rule (off)"
+    item 5). A missing snapshot, a package missing from it, or an error in the gate gives INCONCLUSIVE and never
+    ends the run; Docker being down is waited out like the other checks. A run that already goes to a person (the
+    patched check failed, or a gates finding blocks under every policy) records NOT RUN and installs nothing. In a
+    grouped PR only the bump the run repairs is checked; the card says how many others were not. The calls are taken from the new version's own notes, and the new version's code runs
+    in the same check that prints the results, so a hostile package can choose the calls, the documented results
+    and the printed results. A PASS from it never stands in for the human approval. Not yet run in Docker on a real
+    PR.
 
 ### Operator guidance
 

@@ -4,6 +4,7 @@ from ddra.workflows.checkout_steps import checkout_step as checkout_step
 from ddra.workflows.checkout_steps import ensure_checkout as ensure_checkout
 from ddra.workflows.checkout_steps import load_pr_step as load_pr_step
 from ddra.workflows.checkout_steps import preflight_step as preflight_step
+from ddra.workflows.edge_steps import edge_inputs_step as edge_inputs_step
 from ddra.workflows.github_steps import ci_step as ci_step
 from ddra.workflows.github_steps import decision_step as decision_step
 from ddra.workflows.github_steps import post_proposal_step as post_proposal_step
