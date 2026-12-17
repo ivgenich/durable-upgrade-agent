@@ -83,9 +83,11 @@ Live evidence:
   No live run has repeated that case since. e2e run 2 (17 Dec 2026) did not include it: no matrix scenario resets
   the head after an approval. Still to do: a scenario that does, and checks that no push follows without a new
   approval.
-- **The 16 Dec EC2 run is not recorded.** Three bot commits with green CI are on GitHub (ddra-scratch#2 0162937,
-  ddra-scratch#5 aa5bafd, ddra-scratch-python#1 7c4d7cf, 16:20 to 16:24 UTC), but nothing in `results/` records that
-  it ran on EC2 under gVisor. Commit what evidence exists, or stop citing the run.
+- **The 16 Dec EC2 run is not recorded.** Done (17 Dec 2026): what evidence exists is in
+  [ec2-real-app-2026-12-16.json](../results/live/ec2-real-app-2026-12-16.json) and in [LINUX.md](LINUX.md#what-was-tested).
+  It is weaker than a planned run: the VM and its databases are gone, the runs were started by hand with
+  `ddra-live`, and no container was inspected for `runsc` during them. Two of the three pushes or ends used an old
+  approval or review (the bug PR #18 fixed). It does not count as the run in the setup others would use.
 
 Step 5 branch, before it merges: an approver list that an edited comment can bypass; a GitHub outage at push time
 that ends a publish after about 28 minutes, where main reconciles for 24 hours; successor runs that skip the
@@ -173,10 +175,12 @@ catch-up after a lost delivery. Issues read and the activity-log check are now d
 live.
 - Every crash and approval test so far ran against the fake GitHub. A small scripted run against a scratch repo
   covers the findings that depend on real API behaviour.
-- Done on 16 Dec 2026: the service ran on AWS EC2, with the sandbox under gVisor, against the real App. It made 3
-  real pushes with green CI and one correct hand-over for merge conflicts, for about $0.07 in model cost. This run
-  found the approval-reuse bug (a new run counted an approval given to an earlier run); it is fixed (PR #18). No
-  record of this run is committed under `results/`, so it does not count as shown (see "Now").
+- Done on 16 Dec 2026, recorded on 17 Dec
+  ([ec2-real-app-2026-12-16.json](../results/live/ec2-real-app-2026-12-16.json)): on AWS EC2, with the real App and
+  `DDRA_SANDBOX_RUNTIME=runsc`, four runs started by hand with `ddra-live`. Two pushes on a same-day approval with green
+  CI, one push on an approval from 13 Dec (the approval-reuse bug, fixed by PR #18), and one hand-over for merge
+  conflicts. 13 model calls, $0.066. The VM and its databases were deleted, so the record rests on GitHub and the
+  session log.
 - Done on 16 Dec 2026, $0 in model cost
   ([webhook-catchup-2026-12-16.json](../results/live/webhook-catchup-2026-12-16.json)): `ddra-serve` in webhook
   mode with the catch-up every 60 s, the real App, deliveries through a smee relay. A comment posted while the relay
