@@ -6,6 +6,7 @@ attempt books against the night:
 
   no call started                       $0 (the failure came before any paid work)
   every started call came back          the sum of those calls' prices
+  a call the API refused with a status  $0 for that call (a 4xx other than 408, or 529: `not_billed`)
   a call started and never came back    the case cap: its usage is unknown. In shadow mode the agent's budget
                                         lets a call start only if its derived worst case fits under the case cap
                                         (ddra.shadow.reserve), so the cap bounds the case, within the limits
@@ -19,7 +20,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import anthropic
+
 from ddra.agent.provider import Provider, Turn
+
+
+def not_billed(exc: BaseException) -> bool:
+    """The API refused the request with a status before any model work: a 4xx other than 408 (request timeout),
+    or 529 (overloaded). Such a call is not charged, so it is not an unknown spend."""
+    if not isinstance(exc, anthropic.APIStatusError):
+        return False
+    status = exc.status_code
+    return (400 <= status < 500 and status != 408) or status == 529
 
 
 @dataclass(slots=True)
@@ -54,7 +66,12 @@ class MeteredProvider:
 
     def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
         self.meter.started += 1
-        turn = self.inner.complete(system=system, tools=tools, messages=messages)
+        try:
+            turn = self.inner.complete(system=system, tools=tools, messages=messages)
+        except Exception as exc:
+            if not_billed(exc):
+                self.meter.priced += 1  # refused before any model work: known, at $0
+            raise
         cost = self.cost_of(turn)
         self.meter.known_usd += cost
         self.meter.priced += 1

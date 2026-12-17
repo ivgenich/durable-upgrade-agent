@@ -72,7 +72,9 @@ def test_a_failure_the_next_case_would_repeat_writes_its_row_and_stops_the_night
     done, logs = _night(tmp_path, lambda: Raises(exc))
     assert len(done) == 1
     assert done[0].end_state.startswith(f"ERROR: {type(exc).__name__}")
-    assert done[0].cost_usd == 0.5  # a call started and never came back
+    # A status refusal (401, 403, 404, 402) is not billed: the earlier priced call's $0.05 only. Others: unknown.
+    refused = isinstance(exc, anthropic.APIStatusError)
+    assert done[0].cost_usd == (0.05 if refused else 0.5)
     assert any("would fail the same way; 2 left unrepaired" in line for line in logs)
 
 

@@ -49,3 +49,38 @@ def test_reset_clears_the_last_case() -> None:
     meter = SpendMeter(started=2, priced=1, known_usd=0.2)
     meter.reset()
     assert meter.booking(0.5) == 0.0
+
+
+def _status_error(status: int) -> Exception:
+    import anthropic
+    import httpx2 as httpx
+
+    request = httpx.Request("POST", "https://api.anthropic.invalid/v1/messages")
+    response = httpx.Response(status, request=request)
+    return anthropic.APIStatusError("refused", response=response, body=None)
+
+
+class Refused:
+    def __init__(self, status: int) -> None:
+        self.status = status
+
+    def complete(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        raise _status_error(self.status)
+
+
+@pytest.mark.parametrize("status", [400, 413, 429, 529])
+def test_a_call_the_api_refused_costs_nothing(status: int) -> None:
+    meter = SpendMeter()
+    with pytest.raises(Exception, match="refused"):
+        MeteredProvider(Refused(status), meter, lambda _t: 0.03).complete(system="s", tools=[], messages=[])
+    assert not meter.unknown
+    assert meter.booking(0.5) == 0.0
+
+
+@pytest.mark.parametrize("status", [408, 500, 503])
+def test_a_timeout_or_server_error_stays_unknown(status: int) -> None:
+    meter = SpendMeter()
+    with pytest.raises(Exception, match="refused"):
+        MeteredProvider(Refused(status), meter, lambda _t: 0.03).complete(system="s", tools=[], messages=[])
+    assert meter.unknown
+    assert meter.booking(0.5) == 0.5

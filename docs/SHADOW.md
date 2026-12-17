@@ -123,6 +123,7 @@ more). A case whose run fails books:
 | --- | --- |
 | No call started | $0 |
 | Every started call came back | The sum of those calls' prices |
+| A call the API refused with a status (a 4xx other than 408, or 529) | $0 for that call: a refused request is not charged |
 | A call started and never came back (or could not be priced) | The case cap |
 
 The case cap stays only for the call whose usage is unknown. Every exception from a case ends in a ledger row with
