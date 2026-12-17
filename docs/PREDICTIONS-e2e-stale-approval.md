@@ -107,7 +107,7 @@ proposal count is judged there.
 
 ## Frozen code
 
-- Frozen commit: (filled in by a separate commit before the run; nothing else in this file changes)
+- Frozen commit: `f1eb078` (main after PRs #52 and #53). The evidence records the merge that only filled in this line.
 
 ## The command
 
