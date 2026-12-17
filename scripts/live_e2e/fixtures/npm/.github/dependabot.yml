@@ -1,0 +1,11 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: js-yaml
+    # The matrix resets the PR with `@dependabot recreate`; Dependabot must not rebase it on its own.
+    rebase-strategy: disabled
+    open-pull-requests-limit: 2
