@@ -13,8 +13,10 @@ else; this is a second check on the result, so a gap in the preflight fails the 
 - verify_installed() does not trust those records (code that runs during the install can rewrite them): it reads
   the package.json of every package in the install tree (`node_modules/<name>`, nested `node_modules` included)
   and requires each (name, version) to be a yarn.lock entry for that name, or for npm the package-lock.json entry
-  at that path. A bundled dependency gets no pass: yarn v1 fetches one its parent declares but does not ship, and
-  npm's lockfile lists bundled packages (`inBundle`) with their versions.
+  at that path. npm's lockfile lists bundled packages (`inBundle`) with their versions, so npm needs no exception.
+  yarn.lock does not list them; for yarn, a package yarn.lock does not pin passes only when it is byte for byte
+  in a pinned parent's own tarball, proved by that tarball's hash (sandbox.yarn_bundled). A declared bundled
+  package the tarball does not ship (yarn v1 fetches it live) gets no pass.
 
 Code that runs during the install can still rewrite a package's files and keep its package.json, so none of this
 is the primary control: with install scripts off, only a dependency that runs code at install time (a git
@@ -31,6 +33,7 @@ from typing import Any
 from ddra.sandbox.bounded_capture import capture
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import HELPER_IMAGE, REPO_DIR, SANDBOX_USER, labels, remove_quietly, resource_name
+from ddra.sandbox.yarn_bundled import Bundled, BundleReader
 from ddra.security.yarn_lock import YarnLockError, parse
 
 EXIT_LINK = 97
@@ -59,7 +62,7 @@ LINK_CHECK = (
 READ_MANIFESTS_TIMEOUT_S = 600
 
 
-def _helper_argv(volume: str, run_id: str | None, name: str | None = None) -> list[str]:
+def helper_argv(volume: str, run_id: str | None, name: str | None = None) -> list[str]:
     """`docker run` of the helper image on the deps volume, read-only, with no daemon-side copy of the output."""
     args = ["docker", "run", "--rm", "--log-driver", "none", *(["--name", name] if name else [])]
     args += ["--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
@@ -79,7 +82,7 @@ def _helper_argv(volume: str, run_id: str | None, name: str | None = None) -> li
 def read_record(volume: str, path: str, *, run_id: str | None = None) -> bytes | None:
     """The file at repo/`path` in the deps volume, or None if there is none (`head -c` bounds what it prints)."""
     script = f'f=/deps/repo/{path}; if [ -f "$f" ]; then head -c {MAX_RECORD_BYTES} "$f"; else exit 3; fi'
-    args = _helper_argv(volume, run_id)
+    args = helper_argv(volume, run_id)
     proc = subprocess.run([*args, "sh", "-c", script], capture_output=True, timeout=300, check=False)  # noqa: S603
     if proc.returncode == 3:
         return None
@@ -99,7 +102,7 @@ def read_installed(volume: str, *, run_id: str | None = None) -> dict[str, bytes
     # crafted install tree cannot make the host hold more than about that.
     name = resource_name(run_id or volume, f"manifests-{uuid.uuid4().hex[:8]}")
     got = capture(
-        [*_helper_argv(volume, run_id, name), "sh", "-c", script],
+        [*helper_argv(volume, run_id, name), "sh", "-c", script],
         timeout_s=READ_MANIFESTS_TIMEOUT_S,
         keep_bytes=MAX_MANIFESTS_BYTES,
         max_bytes=MAX_MANIFESTS_BYTES,
@@ -118,8 +121,12 @@ def read_installed(volume: str, *, run_id: str | None = None) -> dict[str, bytes
     return {parts[i].decode("utf-8", "surrogateescape"): parts[i + 1] for i in range(0, len(parts) - 1, 2)}
 
 
-def verify_installed(kind: str, tree: CanonicalTree, manifests: dict[str, bytes]) -> str | None:
-    """None when every installed package's (name, version) is one the base lockfile pins; else what is wrong."""
+def verify_installed(
+    kind: str, tree: CanonicalTree, manifests: dict[str, bytes], reader: BundleReader | None = None
+) -> str | None:
+    """None when every installed package's (name, version) is one the base lockfile pins; else what is wrong.
+    yarn: `reader` (the run's yarn cache and installed files) lets a package shipped in a pinned parent's tarball
+    pass; without it none does."""
     lock = tree.base_bytes("yarn.lock" if kind == "yarn" else "package-lock.json") or b""
     committed = set(tree.list_files())
     if kind == "yarn":
@@ -128,7 +135,12 @@ def verify_installed(kind: str, tree: CanonicalTree, manifests: dict[str, bytes]
         except YarnLockError as exc:
             return f"yarn.lock: {exc}"
         pinned = {(name, e.version) for e in entries.values() for name in e.names()}
-        return _check_installed(manifests, committed, lambda _key, name, version: (name, version) in pinned)
+        bundled = Bundled(entries, manifests, reader) if reader is not None else None
+
+        def yarn_locked(key: str, name: str, version: str) -> bool:
+            return (name, version) in pinned or (bundled is not None and bundled.accepts(key))
+
+        return _check_installed(manifests, committed, yarn_locked)
     doc = _json(lock)
     packages = doc.get("packages") if doc else None
     if not isinstance(packages, dict):

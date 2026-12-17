@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from ddra.sandbox import checks, egress_proxy, install_record, installers, volumes
+from ddra.sandbox import checks, egress_proxy, install_record, installers, volumes, yarn_cache
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.docker_runner import Completed, RunSpec, run_argv
 from ddra.sandbox.egress_proxy import Egress, EgressNames
@@ -128,6 +128,7 @@ def _fake_install(
     monkeypatch.setattr(Egress, "records", lambda self: ())
     monkeypatch.setattr(install_record, "read_record", lambda volume, path, run_id=None: record)
     monkeypatch.setattr(install_record, "read_installed", lambda volume, run_id=None: installed or {})
+    monkeypatch.setattr(yarn_cache.CacheReader, "metadata", lambda self: [])  # an empty yarn cache
 
 
 def test_every_install_ends_with_the_link_check(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

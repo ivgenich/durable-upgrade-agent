@@ -233,6 +233,11 @@ $90 for 30 nights if every night hits the cap. Discovery, grading and the report
 ## Limits
 
 - The selection rules are the miner's, so the same bias applies: small npm projects, fixes in source, no pnpm.
+- Two install fixes came from the 2026-12-17 install-failure diagnosis: `--legacy-peer-deps` when the repo asks
+  for it, and yarn bundled dependencies proved by the parent tarball ([THREAT_MODEL.md](THREAT_MODEL.md#repo-install-settings-we-honour)).
+  Neither is shown fixed on the real repos yet (prompt-war#9, Abstractify#166, web-threeds#46). One known risk:
+  when yarn nests a pinned copy of a declared dependency into a bundled folder with another version, the
+  file-by-file compare refuses the install. It fails closed, so such a case stays "could not install".
 - Many failing bot PRs are never fixed by a human, or are fixed in a later PR. Only a fix pushed to the same PR is
   read; a fix in a follow-up PR is not found yet, and such a case is labelled, not graded.
 - When Dependabot rebases a PR, its head changes, and the frozen head is no longer the one humans fix. Such cases
