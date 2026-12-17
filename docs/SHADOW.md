@@ -40,21 +40,29 @@ files, nothing else. The `test` script looks like it runs offline. Apart from th
 miner's rules ([EVALUATION.md](EVALUATION.md#the-mined-real-cases)), applied to open PRs. At most one case per
 repository: a repository that already has a case in the ledger is skipped on every later night, whatever the PR.
 
-**Test-job rule (since 2026-12-17).** Discovery reads the head's check runs before any other REST call. It keeps
+**When the new rules start.** The test-job rule and the repository rule below came in with commit 9041fd0, and the
+lockfile host check with commit c2d37db. A pass uses them when the `code_version` it records in
+`results/shadow/passes.jsonl` includes 9041fd0 (`git merge-base --is-ancestor 9041fd0 <its commit>`): from the
+nightly run after the merge on. Earlier passes used the old rules. All 20 cases registered on 2026-12-17 (three
+passes) are among them.
+
+**Test-job rule.** Discovery reads the head's check runs before any other REST call. It keeps
 a PR only when a check run that failed (failure, timed out, startup failure) has a test-like name: a word such as
 test, spec, jest, vitest, unit or e2e (`src/ddra/shadow/failed_tests.py`). A PR with no failed check run is
 dropped, and so is one whose failed checks have names that do not say. The drop reason is
-`no failed check is a test job`. The rule misses a test job whose name is only "build" or "CI".
+`no failed check is a test job`. The rule misses a test job whose name is only "build" or "CI". Only one
+page of check runs (100) is read; when GitHub says there are more and none read is a failed test job, the PR is
+kept, since an unread one could be.
 
-Before 2026-12-17 the rule was the miner's: a PR was dropped only when every failed check was a lint, format or
-typecheck job, so unclear names and an empty list were kept. Cases registered before that date used the old rule
-and stay in the ledger as registered. Of the 20 cases registered on 2026-12-17, 4 had a failed check with a
-test-like name.
+Before, the rule was the miner's: a PR was dropped only when every failed check was a lint, format or typecheck
+job, so unclear names and an empty list were kept. Cases registered under the old rule stay in the ledger as
+registered. Of the 20 cases registered on 2026-12-17, 4 had a failed check with a test-like name.
 
-**Repository rule (since 2026-12-17).** Before, the one-per-repository rule held within one night only, so a
-repository could get a second case on a later night. Now discovery skips any repository with a case in the
-ledger. The drop reason is `repository already has a case in the ledger`. Two such second cases were registered
-on 2026-12-17; they stay in the ledger.
+**Repository rule.** Before, the one-per-repository rule held within one night only, so a repository could get a
+second case on a later night. Now discovery skips any repository with a case in the ledger. The drop reason is
+`repository already has a case in the ledger`. This is for good: a repository stays skipped even when its only case
+never reached the model (install failed, host blocked, never repaired). We chose this so one repository cannot
+weigh more in the sample. Two such second cases were registered on 2026-12-17; they stay in the ledger.
 
 Python PRs are not included yet: the sandbox builds real Python cases only from DepBench, not from a live PR.
 
@@ -179,19 +187,25 @@ the registry shows these failures.
 A case that could not install is never graded: the model never saw it. It stays "could not install" and out of
 every rate, the older `ERROR: ... install failed` rows included.
 
-**Lockfiles that need a blocked host (since 2026-12-17).** The proxy lets the install reach only the hosts in
+**Lockfiles that need a blocked host.** The proxy lets the install reach only the hosts in
 `ALLOWED_HOSTS` (`src/ddra/sandbox/egress/proxy_program.py`). Before the install, the build reads the lockfile on
 disk (`src/ddra/shadow/lock_hosts.py`). If any package resolves from another host, the case ends
 `NOT_REPAIRABLE: lockfile host blocked: <hosts>`, booked at $0. It is not an install failure: the report counts it
 on its own line, and it is never graded. What counts:
 
-- `package-lock.json` and `npm-shrinkwrap.json`: every `resolved` (under `packages`, and nested `dependencies`
-  in old lockfiles). yarn v1 `yarn.lock`: every `resolved` line. Yarn Berry is refused earlier by the build.
+- `npm-shrinkwrap.json` if there is one (npm reads it in place of `package-lock.json`), else `package-lock.json`:
+  every `resolved` (under `packages`, and nested `dependencies` in old lockfiles). yarn v1 `yarn.lock`: every
+  `resolved` line. Yarn Berry is refused earlier by the build.
 - `https://` on an allowed host: fine. `http://`, or any other host or port: blocked.
+- npm only: any `http://` or `https://` URL on `registry.npmjs.org`, any port, is fine. npm's
+  `replace-registry-host` setting (default `npmjs`) makes npm fetch its path from the configured registry
+  (npm 10, `@npmcli/arborist` `reify.js`). Yarn v1 stays strict: we have not checked that it does the same.
 - git URLs (`git+ssh:`, `git+https:`, `github:` and the like) and any other scheme: blocked. The proxy carries no
   git.
 - `file:` and `link:` specs, and paths with no scheme (npm workspace links): local, so fine.
 - An entry with no `resolved`: fetched from the registry, so fine.
+- A lockfile over 64 MiB, or one too deep to parse, ends the case as an error row (no model call). The night goes
+  on.
 
 It does not read `.npmrc` or `.yarnrc` registry settings. The case that showed the problem: willsshan/kaze#2 on
 2026-12-17. Its lockfile resolves a tarball from `cdn.sheetjs.com`, and the install failed with a 403 from the

@@ -48,3 +48,11 @@ def test_a_cancelled_test_job_is_not_a_failure() -> None:
 def test_the_reason_lists_at_most_four_names() -> None:
     reason = failed_tests.no_failed_test_job(_runs(*((f"deploy {n}", "failure") for n in range(9))))
     assert reason.count("deploy") == 4
+
+
+def test_more_check_runs_than_one_page_keeps_the_pr() -> None:
+    runs = _runs(("deploy", "failure")) | {"total_count": 150}
+    assert failed_tests.no_failed_test_job(runs) == ""
+    assert failed_tests.no_failed_test_job(_runs(("deploy", "failure")) | {"total_count": 1}).startswith(
+        NO_FAILED_TEST_JOB
+    )

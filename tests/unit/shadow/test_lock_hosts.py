@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from ddra.bench.real.build import OutOfScopeError
 from ddra.sandbox.egress.proxy_program import ALLOWED_HOSTS
-from ddra.shadow import lock_hosts
+from ddra.shadow import failure, lock_hosts
 
 REG = "https://registry.npmjs.org/ky/-/ky-2.0.0.tgz"
 YARN_REG = "https://registry.yarnpkg.com/ky/-/ky-2.0.0.tgz#abc"
@@ -19,8 +20,14 @@ YARN_REG = "https://registry.yarnpkg.com/ky/-/ky-2.0.0.tgz#abc"
         (YARN_REG, None),
         ("https://registry.npmjs.org:443/ky/-/ky-2.0.0.tgz", None),
         ("https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", "cdn.sheetjs.com"),
-        ("https://registry.npmjs.org:8443/ky/-/ky-2.0.0.tgz", "registry.npmjs.org:8443"),
-        ("http://registry.npmjs.org/ky/-/ky-2.0.0.tgz", "http://registry.npmjs.org"),
+        ("https://registry.npmjs.org:8443/ky/-/ky-2.0.0.tgz", None),  # npm: replace-registry-host
+        ("http://registry.npmjs.org/ky/-/ky-2.0.0.tgz", None),  # npm: replace-registry-host
+        ("http://registry.yarnpkg.com/ky/-/ky-2.0.0.tgz", "http://registry.yarnpkg.com"),
+        ("https://registry.yarnpkg.com:8443/ky/-/ky-2.0.0.tgz", "registry.yarnpkg.com:8443"),
+        ("https:cdn.example.com/x.tgz", "cdn.example.com"),
+        ("https:/cdn.example.com/x.tgz", "cdn.example.com"),
+        ("https:registry.npmjs.org/ky/-/ky-2.0.0.tgz", None),
+        ("https:///x.tgz", "https:(no host)"),
         ("git+ssh://git@github.com/o/r.git#0123abc", "git+ssh://github.com"),
         ("git+https://github.com/o/r.git#0123abc", "git+https://github.com"),
         ("github:o/r#0123abc", "github:"),
@@ -32,6 +39,19 @@ YARN_REG = "https://registry.yarnpkg.com/ky/-/ky-2.0.0.tgz#abc"
 )
 def test_each_resolved_value(resolved: str, host: str | None) -> None:
     assert lock_hosts.blocked(resolved) == host
+
+
+@pytest.mark.parametrize(
+    ("resolved", "host"),
+    [
+        ("http://registry.npmjs.org/ky/-/ky-2.0.0.tgz", "http://registry.npmjs.org"),
+        ("https://registry.npmjs.org:8443/ky/-/ky-2.0.0.tgz", "registry.npmjs.org:8443"),
+        (REG, None),
+        (YARN_REG, None),
+    ],
+)
+def test_yarn_is_kept_strict(resolved: str, host: str | None) -> None:
+    assert lock_hosts.blocked(resolved, "yarn") == host
 
 
 def test_the_allow_list_is_the_proxy_one() -> None:
@@ -65,10 +85,27 @@ def test_npm_lockfile_v1_nested_dependencies(tmp_path: Path) -> None:
     assert lock_hosts.blocked_hosts(repo, "npm") == ["git+ssh://github.com"]
 
 
-def test_npm_shrinkwrap_is_read_too(tmp_path: Path) -> None:
+def test_npm_shrinkwrap_is_read_in_place_of_package_lock(tmp_path: Path) -> None:
     repo = _npm(tmp_path, {"packages": {"node_modules/x": {"resolved": "https://example.com/x.tgz"}}},
                 name="npm-shrinkwrap.json")  # fmt: skip
     assert lock_hosts.blocked_hosts(repo, "npm") == ["example.com"]
+    _npm(tmp_path, {"packages": {"node_modules/y": {"resolved": "https://other.example/y.tgz"}}})
+    assert lock_hosts.blocked_hosts(repo, "npm") == ["example.com"]  # package-lock.json is not read
+
+
+def test_an_oversized_lockfile_ends_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _npm(tmp_path, {"packages": {"node_modules/ky": {"resolved": REG}}})
+    monkeypatch.setattr(lock_hosts, "MAX_LOCK_BYTES", 10)
+    with pytest.raises(OutOfScopeError, match="over 10"):
+        lock_hosts.check(repo, "npm")
+
+
+def test_a_lockfile_too_deep_to_parse_ends_the_case(tmp_path: Path) -> None:
+    (tmp_path / "package-lock.json").write_text("[" * 200_000 + "]" * 200_000)
+    with pytest.raises(OutOfScopeError, match="RecursionError") as caught:
+        lock_hosts.check(tmp_path, "npm")
+    assert not isinstance(caught.value, lock_hosts.BlockedHostError)
+    assert not failure.stops_night(caught.value)
 
 
 def test_registry_only_npm_lockfile_passes(tmp_path: Path) -> None:
