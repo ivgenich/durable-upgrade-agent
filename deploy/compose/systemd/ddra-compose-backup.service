@@ -1,0 +1,14 @@
+# One backup of the compose stack's database into the ddra-backups volume: pg_dump -Fc from the server's own image,
+# newest 14 kept. ddra-alert (DDRA_BACKUP_DIR) alerts when the newest backup is older than 30 hours. Copying the
+# files off this host is yours to set up (deploy/compose/README.md, Backups).
+[Unit]
+Description=durable-upgrade-agent backup for the compose stack
+Documentation=file:///opt/ddra/deploy/compose/README.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/ddra/compose.env
+ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps backup
+TimeoutStartSec=3600

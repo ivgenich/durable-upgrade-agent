@@ -8,7 +8,10 @@ a crashed process left behind; the next session for the same run also clears its
 
 The proxy (egress/proxy_program.py, standard library only) runs in a pinned Python image under the same
 hardening as `docker_runner.run_argv`: non-root, no capabilities, read-only root, no-new-privileges, memory and
-pids limits, a lifetime cap. It starts on Docker's default bridge (its way out) and is then attached to the run's
+pids limits, a lifetime cap. It stays on runc even when DDRA_SANDBOX_RUNTIME=runsc: it is attached to the
+internal network after it starts (`docker network connect`), and that step is not tested under gVisor. It runs
+only our program, but install code talks to it (docs/REMOTE-SANDBOX.md, known gaps). It starts on Docker's
+default bridge (its way out) and is then attached to the run's
 internal network; the install container joins only the internal network and is given the proxy's IP address,
 so it needs no DNS (the embedded resolver of an internal network answers no outside names).
 

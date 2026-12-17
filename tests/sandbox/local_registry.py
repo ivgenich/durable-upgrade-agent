@@ -58,34 +58,28 @@ def publish(www: Path, name: str, version: str, files: dict[str, str]) -> tuple[
     return url, sri(data)
 
 
-def _readable(src: Path) -> None:
-    """Let the container's user (10001) read the bind-mounted tree. pytest's tmp folders are 0700 for the runner
-    user; Docker Desktop ignores that, a Linux engine (CI) does not."""
-    for path in [src, *src.rglob("*")]:
-        if not path.is_symlink():
-            path.chmod(path.stat().st_mode | (0o555 if path.is_dir() else 0o444))
-
-
 def run_in_node(
     src: Path, image: str, script: str, env: tuple[tuple[str, str], ...] = (), volume: str | None = None
 ) -> tuple[int, str]:
     """Run `script` in /sandbox/repo with the registry up; returns (its exit code, output). /sandbox is a tmpfs
     holding a copy of src/repo, or `volume` (a deps volume already filled, as sandbox.volumes.fill does)."""
     (src / "server.js").write_text(SERVER)
-    _readable(src)
     copy = "" if volume else "cp -a /src/repo /sandbox/repo && "
+    unpack = "tar -xf - -C /src && "  # no bind mount: the same on a local and a remote engine (docs/REMOTE-SANDBOX.md)
     full = (
-        f"{copy}cd /sandbox/repo && (node /src/server.js &) &&"
+        f"{unpack}{copy}cd /sandbox/repo && (node /src/server.js &) &&"
         " for i in $(seq 50); do [ -f /tmp/up ] && break; sleep 0.1; done;"
         f" ( {script} ); rc=$?; echo ddra-rc=$rc"
     )
     flags = ["--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     sandbox = ["-v", f"{volume}:/sandbox"] if volume else ["--tmpfs", "/sandbox:exec,uid=10001"]
     flags += ["--user", "10001:10001", *sandbox, "--tmpfs", "/tmp:exec,uid=10001"]  # noqa: S108 (the container's own tmpfs)
-    flags += ["--name", f"ddra-test-localreg-{uuid.uuid4().hex[:8]}", "-v", f"{src}:/src:ro", "-e", "HOME=/sandbox"]
+    flags += ["--name", f"ddra-test-localreg-{uuid.uuid4().hex[:8]}", "-e", "HOME=/sandbox"]
+    flags += ["-i", "--tmpfs", "/src:exec,uid=10001"]  # src arrives as a tar on stdin
     for key, value in env:
         flags += ["-e", f"{key}={value}"]
-    proc = subprocess.run(["docker", "run", *flags, image, "sh", "-c", full], capture_output=True, timeout=300)
+    argv = ["docker", "run", *flags, image, "sh", "-c", full]
+    proc = subprocess.run(argv, input=_tar(src), capture_output=True, timeout=300)
     out = proc.stdout.decode(errors="replace") + proc.stderr.decode(errors="replace")
     rc = int(out.rsplit("ddra-rc=", 1)[1].split()[0]) if "ddra-rc=" in out else -1
     return rc, out
@@ -109,3 +103,11 @@ def dump_installed(after: str = "") -> str:
 def installed_from(out: str) -> dict[str, bytes]:
     line = out.split("ddra-json=", 1)[1].split("\n", 1)[0]
     return {k: v.encode() for k, v in json.loads(line).items()}
+
+
+def _tar(src: Path) -> bytes:
+    """`src` as a tar for the container's own /src, sent on stdin."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        tar.add(src, arcname=".")
+    return buf.getvalue()

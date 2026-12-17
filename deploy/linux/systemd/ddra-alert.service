@@ -1,0 +1,37 @@
+# One alert pass (ddra-alert.timer, every 5 minutes): the Mac alert agent's checks plus /healthz, sent through
+# DDRA_ALERT_WEBHOOK_URL and/or DDRA_ALERT_COMMAND from /etc/ddra/alert.env (root 0600). The same alert is sent at
+# most every 6 hours; one that could not be sent is tried again at the next pass. Exits 1 when a send failed or
+# no channel is set, so `systemctl --failed` shows it. See docs/LINUX.md, Alerts.
+[Unit]
+Description=durable-upgrade-agent alerts (stuck run, spend, service down, database, /healthz)
+Documentation=file:///opt/ddra/docs/LINUX.md
+
+[Service]
+Type=oneshot
+User=ddra
+Group=ddra
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+EnvironmentFile=/etc/ddra/alert.env
+Environment=DDRA_ALERT_STATE=/var/lib/ddra/alerts-sent.json
+# No dump newer than 30 hours: an alert (ddra-backup.timer writes one nightly). Free space under 10%: an alert.
+Environment="DDRA_BACKUP_DIR=/var/lib/ddra/Library/Application Support/ddra/backups"
+Environment=DDRA_ALERT_DISK_PATHS=/var/lib/ddra:/var/lib/docker
+ExecStart=/opt/ddra/.venv/bin/ddra-alert check
+TimeoutStartSec=120
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

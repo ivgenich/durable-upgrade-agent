@@ -44,7 +44,8 @@ class Host:
 
 
 @pytest.fixture(autouse=True)
-def _fresh() -> Iterator[None]:
+def _fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.delenv("DOCKER_HOST", raising=False)  # a remote-engine test run must not change these
     docker_host.forget()
     docker_host.configure()
     yield

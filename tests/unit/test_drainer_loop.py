@@ -37,3 +37,139 @@ def test_failing_drains_still_count_as_passes(monkeypatch: pytest.MonkeyPatch) -
 
     asyncio.run(run())
     assert resumed
+
+
+def test_a_held_loop_starts_no_run_but_keeps_reaping(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(drainer_module, "RESUME_EVERY_PASSES", 2)
+    held = [True]
+    d = Drainer(
+        "postgresql://unused",
+        cast(Engine, object()),
+        interval_s=0.001,
+        workflows=cast(Workflows, object()),
+        held=lambda: held[0],
+    )
+    drained: list[int] = []
+    resumed: list[int] = []
+
+    def drain() -> list[Any]:
+        drained.append(1)
+        return []
+
+    def resume() -> int:
+        resumed.append(1)
+        return 0
+
+    monkeypatch.setattr(d, "run_once", drain)
+    monkeypatch.setattr(d, "resume_active", resume)
+    monkeypatch.setattr(d, "sweep_inbox", lambda: None)
+
+    async def run() -> None:
+        task = asyncio.create_task(d._run())
+        for _ in range(200):
+            await asyncio.sleep(0.005)
+            if resumed:
+                break
+        assert drained == []  # deliveries wait in the inbox
+        held[0] = False
+        for _ in range(200):
+            await asyncio.sleep(0.005)
+            if drained:
+                break
+        task.cancel()
+
+    asyncio.run(run())
+    assert resumed
+    assert drained
+
+
+def test_a_held_check_that_raises_does_not_stop_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> bool:
+        raise RuntimeError("can't start new thread")
+
+    d = Drainer(
+        "postgresql://unused",
+        cast(Engine, object()),
+        interval_s=0.001,
+        workflows=cast(Workflows, object()),
+        held=broken,
+    )
+    drained: list[int] = []
+
+    def drain() -> list[Any]:
+        drained.append(1)
+        return []
+
+    monkeypatch.setattr(d, "run_once", drain)
+
+    async def run() -> None:
+        task = asyncio.create_task(d._run())
+        for _ in range(200):
+            await asyncio.sleep(0.005)
+            if len(drained) >= 2:
+                break
+        assert not task.done()  # the loop is still alive
+        task.cancel()
+
+    asyncio.run(run())
+    assert len(drained) >= 2  # the last answer (not held) was kept
+
+
+class _Conn:
+    def execute(self, _sql: str) -> _Conn:
+        return self
+
+    def fetchall(self) -> list[tuple[str]]:
+        return [("never-started",), ("running",)]
+
+    def commit(self) -> None: ...
+
+    def rollback(self) -> None: ...
+
+    def __enter__(self) -> _Conn:
+        return self
+
+    def __exit__(self, *_exc: object) -> None: ...
+
+
+class _Workflows:
+    def recover_dead_executors(self) -> list[str]:
+        return []
+
+    def info(self, run_id: str, idle_after_s: float) -> object:
+        return None if run_id == "never-started" else object()
+
+
+class _Engine:
+    def __init__(self) -> None:
+        self.started: list[str] = []
+
+    def start(self, run_id: str) -> None:
+        self.started.append(run_id)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_while_held_no_new_run_or_successor_starts(monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
+    engine = _Engine()
+    d = Drainer(
+        "postgresql://unused",
+        cast(Engine, engine),
+        workflows=cast(Workflows, _Workflows()),
+        held=lambda: held,
+    )
+    monkeypatch.setattr(drainer_module, "connect", lambda _url: _Conn())
+    monkeypatch.setattr(d, "_unhealthy", lambda _info: None)
+    settled: list[int] = []
+
+    def settle(_conn: object) -> int:
+        settled.append(1)
+        return 0
+
+    monkeypatch.setattr(d, "_settle_successors", settle)
+    d.resume_active()
+    if held:
+        assert engine.started == ["running"]  # an already started run is attached to; the other waits
+        assert settled == []
+    else:
+        assert engine.started == ["never-started", "running"]
+        assert settled == [1]

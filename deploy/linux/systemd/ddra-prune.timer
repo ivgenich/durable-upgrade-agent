@@ -1,0 +1,9 @@
+[Unit]
+Description=durable-upgrade-agent prune, weekly (off until enabled)
+
+[Timer]
+OnCalendar=Sun *-*-* 04:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

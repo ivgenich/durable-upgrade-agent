@@ -20,6 +20,11 @@ Start with the [README](../README.md). Each file here, in one line:
 
 - [OPERATIONS.md](OPERATIONS.md): running it on one Mac, settings, and test and benchmark runs
 - [LINUX.md](LINUX.md): running it on a Linux server with systemd and gVisor
+- [deploy/compose/README.md](../deploy/compose/README.md): the service image and the compose stack (service,
+  Postgres, backups, alerts)
+- [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md): the sandbox on a second Docker host over mutual TLS, and what that does
+  and does not protect
+- [PLAN-step4-ec2.md](PLAN-step4-ec2.md): the plan, not yet run, to check that on two EC2 VMs
 - [RUNBOOK.md](RUNBOOK.md): what to do when something breaks
 - [DEMO.md](DEMO.md): a two-minute demo script on one real Dependabot PR
 

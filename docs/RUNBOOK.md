@@ -1,6 +1,8 @@
 # Runbook
 
-One page. For the setup itself, see [OPERATIONS.md](OPERATIONS.md). `uv run` commands run in the repo folder.
+For the setup itself, see [OPERATIONS.md](OPERATIONS.md). `uv run` commands run in the repo folder. The sections
+up to "Docker won't start" are for the Mac. [Linux and the compose stack](#linux-and-the-compose-stack) is for a
+server.
 
 First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 
@@ -116,3 +118,151 @@ A run needing a check opens Docker Desktop and waits 120 s. Then it waits about 
 4. Still broken: restart the Mac, or "Reset to factory defaults" in Docker Desktop. The database is not in
    Docker, so nothing is lost.
 5. Then restart the failed PRs with `uv run ddra-live owner/repo <pr>`.
+
+## Linux and the compose stack
+
+On a server, `$c` below is
+`sudo docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml --profile remote`
+and the service is `ddra-remote`. With the `local` profile, use `--profile local` and `ddra-local`. Every command
+names the profile: without one, `up` starts only Postgres. For the host install from [LINUX.md](LINUX.md), use
+`systemctl stop|start ddra-serve` instead of `$c stop|start`. Start with
+`curl -s http://127.0.0.1:8000/healthz` and `$c ps`.
+
+Secret files live in `/etc/ddra/credentials/`, owned by root, group 10100, mode 0640 (host install: root 0600).
+Write a new one with `sudo install -o root -g 10100 -m 0640 <new file> /etc/ddra/credentials/<name>`. That is a new
+file on disk, and a file mounted into a container keeps the old one, so recreate the service after it:
+`$c up -d --wait --force-recreate ddra-remote`. A plain restart keeps the old value.
+
+### Pause all pushes
+
+Under `approve_first` (the only policy in use) nothing is pushed until a person approves a patch hash, so not
+approving is already a pause. To stop everything at once:
+
+1. Stop the service: `$c stop ddra-remote`. Runs in flight stop and resume when it starts again; nothing is lost.
+2. If a host may be compromised, also suspend the App's installation on GitHub (the account or organisation's
+   Settings, "GitHub Apps", the App, "Suspend"). That stops every GitHub write made with the App, wherever the key
+   is. Lift the suspension only at the last step of the section that sent you here.
+
+### The sandbox engine is down
+
+`/healthz` names it in `sandbox_runtime` ("sandbox engine not reachable", "TLS handshake failed" for an expired
+or untrusted certificate, or "TLS files not readable" if the client files went missing or unreadable while the
+service ran), and `ddra-alert` sends it. No new run starts meanwhile: no run for a new delivery, no
+successor for a superseded run, and no start of a run whose workflow never began. Every delivery waits in the
+inbox, the events for runs already going too (a `/ddra reject` comment, a closed PR, a CI result), and none is
+lost: they are handled within about a minute of the engine answering. A run that had already started waits about
+half an hour, then ends `FAILED docker_unavailable`; give its PR a new run once the engine is back (`uv run
+ddra-live owner/repo <pr>`, or a new head). Bring the engine back: on the sandbox host, `sudo systemctl status
+docker`; for TLS, Rotate the sandbox TLS certificates (below). A PR superseded more than 24 hours before the
+engine answers again gets no successor run: push a new commit, or start one with `ddra-live`.
+
+### Rotate the GitHub App key
+
+1. On the App's GitHub settings page, "Generate a private key".
+2. Install it as `/etc/ddra/credentials/github-app.pem` (above; host install: `sudo install -m 0600 ...`), then
+   delete the downloaded file.
+3. `$c up -d --wait --force-recreate ddra-remote`, or `systemctl restart ddra-serve`. Check `/healthz`.
+4. Delete the old key on the App's page.
+
+### Rotate the Anthropic API key, the webhook secret or the alert URLs
+
+1. Make the new value: a new key in the Anthropic console; for the webhook secret, a new random value
+   (`openssl rand -hex 32`) set on the App's settings page; for the alert webhook or dead-man URL, a new URL from
+   that service.
+2. Compose: install it as `/etc/ddra/credentials/anthropic-api-key` or `webhook-secret` (above), then
+   `$c up -d --wait --force-recreate ddra-remote`. The alert URLs: `sudo -e /etc/ddra/alert.env`; the next alert
+   pass reads it. Host install: `sudo -e /etc/ddra/secrets.env` or `alert.env`, then `systemctl restart ddra-serve`.
+3. Disable the old API key or URL. Webhook deliveries signed with the old secret during the switch get 401; the
+   catch-up poll picks them up.
+
+### Rotate the Postgres password
+
+1. `pw=$(openssl rand -hex 24)`, then send the statement on stdin, so the password is on no command line (`ps`
+   shows command lines; `printf` is a shell builtin and starts no process):
+   `printf "ALTER ROLE ddra PASSWORD '%s';\n" "$pw" | $c exec -T postgres psql -q -U ddra -d ddra`.
+2. Write it to `credentials/postgres-password`, and the URL `postgresql://ddra:$pw@postgres:5432/ddra` to
+   `credentials/database-url` (above, both). `unset pw`.
+3. `$c up -d --wait --force-recreate ddra-remote`. The alert, backup and admin jobs read the files on each run.
+   Postgres reads `postgres-password` only when it creates its data folder, so it needs no restart.
+
+### Rotate the sandbox TLS certificates
+
+`ddra-alert` (the `alert-remote` job) warns 21 days before `cert.pem` or `ca.pem` expires. `make-certs.sh` makes
+certificates valid for 90 days. Docker has no revocation list for these certificates: the only way to make an old
+client certificate useless is a new CA.
+
+1. On a trusted machine: `deploy/remote-sandbox/make-certs.sh ./docker-tls-new DNS:<sandbox host> IP:<address>`
+   (a new CA every time).
+2. Sandbox host: replace `ca.pem`, `server-cert.pem` and `server-key.pem` in `/etc/docker/tls/` and
+   `sudo systemctl restart docker`. From now on the old client certificate is refused. Runs that need the sandbox
+   wait (durable sleeps, about half an hour).
+3. Service host: replace the files inside `/etc/ddra/docker-tls/`, not the folder:
+   `sudo install -o root -g 10100 -m 0640 docker-tls-new/client/{ca,cert,key}.pem /etc/ddra/docker-tls/`.
+   The folder is mounted into the container; a new folder moved into its place would not be seen, the files in it
+   are. The docker CLI reads them on each call. Check `/healthz` (`sandbox_runtime`).
+4. Delete the old files and keep the new CA key offline.
+
+### The sandbox host may be compromised
+
+Signs: `deploy/remote-sandbox/audit-containers.sh` finds a container with a setting the sandbox never uses
+(privileged, host namespaces, bind mounts, not gVisor); containers or images you do not expect; test results that
+make no sense. The audit asks that host's own engine, so a host an attacker controls can hide containers from it;
+a clean audit does not clear the host.
+
+What it can do: forge test results and the `node_modules` and `site-packages` it sends back, and use its own
+network. It has read the source of every repo checked there, private ones included. What it cannot do: read the
+App key, the API key or the database ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-this-does-not-buy)).
+
+1. Pause all pushes (above), with the App suspended. Do not approve any proposal made since the suspected time.
+2. Cut it off: on the sandbox host's firewall (or security group), remove the rule that lets the service host in.
+3. Throw away what it sent back: the exports cached on the service host.
+   `$c run --rm --no-deps --entrypoint sh ddra-remote -c 'rm -rf /var/lib/ddra/work/runs'` (host install:
+   `sudo rm -rf /var/lib/ddra/work/runs`).
+4. Make a new CA and certificates (above) before any new sandbox host is used: the old CA is no longer trusted.
+5. Do not repair the host: build a new one from the image (Docker, gVisor, `daemon.json`, the new server files).
+   Keep the old disk for analysis if you need it.
+6. Read the proposals and pushes since the suspected time: every push named its commit in the proposal comment.
+   Revert any you doubt ("A bad patch was pushed after approval"). Tell the owners of the private repos checked
+   there that their source was exposed.
+7. Point `DDRA_SANDBOX_DOCKER_HOST` at the new host and `$c up -d --wait`. Check that `/healthz` is 200 and the
+   audit on the new host is clean. Then, on GitHub, lift the App's suspension (the same page, "Unsuspend").
+
+### The service host may be compromised
+
+The service host holds every secret. Treat all of them as leaked, and make each new one from a trusted machine.
+
+1. Suspend the App's installation on GitHub (Pause all pushes, above). Stop the service if you still can.
+2. Cut the host off: remove its inbound rules and its rule into the sandbox host.
+3. Build a new service host; do not repair the old one. Keep its disk for analysis if you need it.
+4. Rotate, onto the new host only:
+   - the GitHub App key (generate a new one, delete every old one on the App's page);
+   - the Anthropic API key (disable the old one; check the console's usage page);
+   - the Postgres password, and with it `database-url` (and on a managed database, its admin password);
+   - the webhook secret, on the App's settings page;
+   - the alert webhook and dead-man URLs (`alert.env`);
+   - the sandbox TLS client key and the CA: a new CA (Rotate the sandbox TLS certificates), since the old client
+     key opens the sandbox engine.
+5. Restore the database from a backup taken before the suspected time, if you doubt the database (Backups and
+   restore, below).
+6. Read the App's recent activity, the proposals and the pushes since the suspected time, and revert any you doubt.
+7. Start the new host, check `/healthz`, then lift the App's suspension.
+
+### Backups and restore (compose)
+
+The nightly `ddra-compose-backup.timer` writes `pg_dump -Fc` files to the `ddra-backups` volume (newest 14), with
+`pg_dump` from the same Postgres 19 image as the server. `ddra-alert` sends "no backup" or "newest backup is N h
+old" when the newest file is over 30 hours old. To restore into a new database:
+
+```sh
+$c stop ddra-remote
+$c exec -T postgres createdb -U ddra ddra_restored
+$c run --rm --no-deps --entrypoint sh backup -c \
+  'PGPASSWORD=$(cat /run/secrets/postgres-password) pg_restore -h postgres -U ddra -d ddra_restored /backups/<file>.dump'
+sudo -e /etc/ddra/credentials/database-url     # the database name at the end: ddra_restored
+$c up -d --wait --force-recreate ddra-remote
+```
+
+A dump moves to another Postgres major with the `pg_restore` of the target's version: a newer `pg_restore` reads
+an older dump, not the other way. The Mac setup in [OPERATIONS.md](OPERATIONS.md) uses Homebrew's
+`postgresql@17`; this stack uses 19. So a Mac dump restores here; a dump from here needs Postgres 19 tools on the
+Mac (`--pg-docker` with a `postgres:19` container).

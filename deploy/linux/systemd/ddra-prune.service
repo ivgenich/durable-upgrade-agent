@@ -1,0 +1,36 @@
+# ddra-admin prune --apply, 90-day retention (docs/OPERATIONS.md, Pruning). Without --export-audit FILE, which
+# this unit does not pass, it deletes only processed webhook_inbox rows the service did not sweep; DBOS
+# workflows, audit rows and evidence stay. It frees space only if you add an export. Off by default:
+# enable ddra-prune.timer yourself, after one dry run (docs/LINUX.md, Database upkeep).
+# A fresh backup comes before every prune: starting this unit starts ddra-backup.service and waits for it; if the
+# backup fails, the prune does not run.
+[Unit]
+Description=durable-upgrade-agent prune
+Documentation=file:///opt/ddra/docs/LINUX.md
+Requires=ddra-backup.service
+After=ddra-backup.service
+
+[Service]
+Type=oneshot
+User=ddra
+Group=ddra
+WorkingDirectory=/var/lib/ddra
+Environment=HOME=/var/lib/ddra
+EnvironmentFile=/etc/ddra/ddra.env
+EnvironmentFile=/etc/ddra/db.env
+ExecStart=/opt/ddra/.venv/bin/ddra-admin prune --apply
+TimeoutStartSec=3600
+StateDirectory=ddra
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

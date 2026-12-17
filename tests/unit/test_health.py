@@ -73,7 +73,7 @@ def test_a_failing_reason_carries_no_exception_text() -> None:
 
 def test_sandbox_not_required_makes_no_docker_call() -> None:
     calls: list[str] = []
-    cache = SandboxCache(check=lambda configured, required: calls.append(configured))
+    cache = SandboxCache(check=lambda configured, required: calls.append(configured), spawn=lambda work: work())
     assert cache.result("runc", None, now=0.0) == "off"
     assert calls == []
 
@@ -88,9 +88,61 @@ def test_sandbox_result_is_kept_for_the_ttl_then_asked_again() -> None:
         if answer is not None:
             raise answer
 
-    cache = SandboxCache(check=check, ttl_s=60.0)
+    cache = SandboxCache(check=check, ttl_s=60.0, spawn=lambda work: work())
     assert cache.result("runsc", "runsc", now=0.0) == "ok"
     assert cache.result("runsc", "runsc", now=59.0) == "ok"
     assert len(calls) == 1
     assert cache.result("runsc", "runsc", now=60.0) == "runtime runsc not available"
     assert len(calls) == 2
+
+
+def test_a_stale_sandbox_answer_is_refreshed_off_the_request_path() -> None:
+    pending: list[object] = []
+    cache = SandboxCache(check=lambda configured, required: None, ttl_s=60.0, spawn=pending.append)
+    assert cache.result("runsc", "runsc", now=0.0) == "not checked yet"  # the probe has not run: no wait
+    assert cache.result("runsc", "runsc", now=1.0) == "not checked yet"
+    assert len(pending) == 1  # one probe at a time
+    pending.pop()()  # type: ignore[operator]
+    assert cache.result("runsc", "runsc", now=2.0) == "ok"
+
+
+def test_a_spawn_that_fails_keeps_the_last_answer_and_tries_again() -> None:
+    calls: list[int] = []
+
+    def spawn(_work: object) -> None:
+        calls.append(1)
+        raise RuntimeError("can't start new thread")
+
+    cache = SandboxCache(check=lambda configured, required: None, spawn=spawn)
+    cache.seed("ok", now=-100.0)  # stale: the next call starts a probe
+    assert cache.result("runsc", "runsc", now=0.0) == "ok"
+    assert cache.result("runsc", "runsc", now=0.0) == "ok"
+    assert len(calls) == 2
+
+
+def test_the_start_answer_is_seeded_and_engine_down_follows_it() -> None:
+    pending: list[object] = []
+    cache = SandboxCache(check=lambda configured, required: None, spawn=pending.append)
+    cache.seed("sandbox engine not reachable", now=0.0)
+    assert cache.engine_down("runsc", "runsc", now=1.0)
+    assert pending == []  # no second docker info right after the start check
+    cache.seed("ok", now=2.0)
+    assert not cache.engine_down("runsc", "runsc", now=3.0)
+    assert not cache.engine_down("runc", None, now=3.0)  # nothing required: never held
+
+
+@pytest.mark.parametrize(
+    ("answer", "down"),
+    [
+        ("sandbox engine not reachable", True),
+        ("sandbox engine TLS handshake failed", True),
+        ("TLS files not readable", True),  # e.g. key.pem made unreadable while the service runs
+        ("no access to the Docker socket", True),
+        ("ok", False),
+        ("not checked yet", False),
+    ],
+)
+def test_engine_down_holds_on_every_failure(answer: str, down: bool) -> None:
+    cache = SandboxCache(check=lambda configured, required: None, spawn=lambda work: None)
+    cache.seed(answer, now=0.0)
+    assert cache.engine_down("runsc", "runsc", now=1.0) is down

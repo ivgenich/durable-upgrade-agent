@@ -32,7 +32,8 @@ Measurements cited here are from [`spike/RESULTS.md`](../spike/RESULTS.md) and t
    permissions and secrets the workflows grant.
 
 The control plane (webhook handler, DBOS workflows, ledger, publisher) is trusted. It holds the tokens. The sandbox
-and the model never see them.
+and the model never see them. The sandbox can also run on a second host, reached over mutual TLS: what that moves
+and what stays trusted (that host decides the test results) is in [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md).
 
 ## Threats and controls
 

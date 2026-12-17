@@ -4,6 +4,10 @@ This guide runs the service on one Ubuntu 24.04 VM, for example an AWS EC2 insta
 launchd agents with systemd units, the Keychain with root-only files, and Docker Desktop's VM with gVisor. The
 files are in [deploy/linux/](../deploy/linux/).
 
+Two other ways to run it: the service image and compose stack ([deploy/compose/README.md](../deploy/compose/README.md)),
+and the same stack with the sandbox on a second host, so the host with the keys holds no Docker socket for repo
+code ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)).
+
 **It has run on one cloud host.** Steps 2 to 7 were followed, with stand-in App values, on an AWS EC2 `t4g.medium`
 (arm64) and in a local Ubuntu 24.04 VM. On the EC2 VM, four real runs (GitHub plus the model) were then started by
 hand with `ddra-live`; the service has not yet started a real run on Linux by itself. What ran there and what did
@@ -16,8 +20,8 @@ not is in [What was tested](#what-was-tested).
   power with less to see.
 - Docker runs every container that holds repo code under gVisor (`runsc`).
 - Postgres 19 runs in one container bound to 127.0.0.1, or on RDS.
-- Two timers: a nightly backup and a daily summary in the journal. There is no alert timer yet (see
-  [Alerts](#alerts)).
+- Three timers: a nightly backup, a daily summary in the journal, and alerts every 5 minutes through a webhook or a
+  command ([Alerts](#alerts)). A fourth, a weekly prune, is shipped off.
 - Poll mode by default. Nothing on the internet has to reach the VM.
 
 ## Why a dedicated VM
@@ -137,6 +141,7 @@ Create them from the examples first, so each one has the right owner and mode be
 ```sh
 sudo install -m 0644 /opt/ddra/deploy/linux/env/ddra.env.example /etc/ddra/ddra.env
 sudo install -m 0600 /opt/ddra/deploy/linux/env/secrets.env.example /etc/ddra/secrets.env
+sudo install -m 0600 /opt/ddra/deploy/compose/env/alert.env.example /etc/ddra/alert.env
 sudo -e /etc/ddra/ddra.env    # set DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG and DDRA_REPOS (yours, not the examples)
 ```
 
@@ -146,12 +151,17 @@ sudo -e /etc/ddra/ddra.env    # set DDRA_GITHUB_APP_ID, DDRA_GITHUB_APP_SLUG and
 | `/etc/ddra/db.env` | root 0600 | `DDRA_DATABASE_URL` with its password |
 | `/etc/ddra/secrets.env` | root 0600 | `ANTHROPIC_API_KEY`; `DDRA_WEBHOOK_SECRET` in webhook mode ([example](../deploy/linux/env/secrets.env.example)) |
 | `/etc/ddra/credentials/github-app.pem` | root 0600 | the App private key |
+| `/etc/ddra/alert.env` | root 0600 | where alerts go: `DDRA_ALERT_WEBHOOK_URL` and/or `DDRA_ALERT_COMMAND` ([example](../deploy/compose/env/alert.env.example)) |
 
 The App key goes in with `LoadCredential`. systemd copies it into a private directory that only this service
 sees, and the unit sets `DDRA_GITHUB_PRIVATE_KEY_PATH` to it. The code reads a key file
-(`src/ddra/app/runtime_factory.py`), so nothing else changes. The API key and webhook secret are read from the
-environment only, so they come from `secrets.env`. They are in the service's environment while it runs, as on
-the Mac.
+(`src/ddra/app/runtime_factory.py`), so nothing else changes. The API key, the webhook secret and the database
+URL come from `secrets.env` and `db.env` here. They are in the service's environment while it runs, as on the
+Mac: root and the `ddra` user can read them from `/proc/<pid>/environ`, and a crash tool that dumps the
+environment would show them. The service also takes each of them as a file (`ANTHROPIC_API_KEY_FILE`,
+`DDRA_WEBHOOK_SECRET_FILE`, `DDRA_DATABASE_URL_FILE`; `src/ddra/core/secret_files.py`), which the compose stack
+uses. It reads the file at start and puts the value in its own environment, so on this host install it changes
+where the value rests on disk, not what `/proc` shows while it runs.
 
 Do not set `DDRA_GITHUB_PRIVATE_KEY_PATH` in an env file: in systemd an `EnvironmentFile` value wins over the
 unit's `Environment=` line. `DDRA_SECRETS` stays `env`; the Keychain is macOS only.
@@ -178,7 +188,7 @@ Then put the API key in `secrets.env`, which already exists with mode 0600, with
 sudo cp /opt/ddra/deploy/linux/systemd/* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemd-analyze verify /etc/systemd/system/ddra-*.service /etc/systemd/system/ddra-*.timer
-sudo systemctl enable --now ddra-serve.service ddra-backup.timer ddra-report.timer
+sudo systemctl enable --now ddra-serve.service ddra-backup.timer ddra-report.timer ddra-alert.timer
 ```
 
 `ddra-serve` restarts after a crash at most once a minute. After 5 failed starts in 10 minutes it stays stopped.
@@ -238,20 +248,53 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 
 ## Alerts
 
-TODO. On the Mac, `ddra-mac alert` (every 5 minutes) and `ddra-mac notify` (daily) send macOS notifications
-through `osascript`. The code has no other channel, so on Linux:
+`ddra-alert.timer` runs `ddra-alert check` every 5 minutes (`src/ddra/alert/`). It sends the Mac alert agent's
+alerts and one more:
 
-- `ddra-report.timer` runs `ddra-mac report` at 09:00 and writes the summary to the journal
-  (`journalctl -u ddra-report`). It exits 1, and the unit shows as failed, when the database cannot be read.
-- There is no alert timer. `ddra-mac alert` would fail here when it has something to send. A Linux alert needs a
-  notification channel in the code (for example a command or a webhook URL), which does not exist yet.
-- Until then, look at `systemctl --failed`, the daily report, and `curl -s http://127.0.0.1:8000/healthz`.
+- a stuck run (not finished, no step for 2 hours);
+- spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours;
+- the service down: no heartbeat for over 30 minutes, or none ever;
+- the database not reachable, or refusing our settings;
+- `/healthz` not answering 200 (`DDRA_HEALTHZ_URL`, default `http://127.0.0.1:8000/healthz`). The alert names the
+  failing checks, for example `failing: drain_loop`;
+- no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit);
+- less than 10% free on `/var/lib/ddra` or `/var/lib/docker` (`DDRA_ALERT_DISK_PATHS`, set by the unit);
+- with a remote sandbox engine (`DOCKER_CERT_PATH`), a TLS certificate that expires within 21 days.
 
-The unit does not use `/healthz`. systemd cannot act on an HTTP answer by itself, and a restart on 503 would be
-wrong for the common cases: a database outage is already waited out by the service, and a stalled loop needs a
-person to read the log. The service already exits by itself when it loses the instance lock or its executor slot,
-and `Restart=on-failure` starts it again. A second `ddra-serve` on the same database (a copy of the unit under
-another name, or a manual start) exits with code 3, so systemd counts it as a failed start.
+**Dead-man ping.** An alert job on this host says nothing when the host itself is down. Set
+`DDRA_ALERT_HEARTBEAT_URL` in `alert.env` to a URL outside this host that you choose, which alerts you when its
+pings stop. Every pass ends with a GET to it.
+
+Where they go is set in `/etc/ddra/alert.env` (root 0600), read by systemd as root:
+
+- `DDRA_ALERT_WEBHOOK_URL`: a POST of `{"text": "ddra alert: ..."}`, the shape Slack and Mattermost incoming
+  webhooks take. The URL is never printed.
+- `DDRA_ALERT_COMMAND`: a command, split like a shell line but run without a shell, with the text on stdin and
+  `DDRA_ALERT_TITLE` in its environment. A `mail` through a local Postfix does not work under the unit: Postfix
+  hands mail over through a setgid helper (`NoNewPrivileges=yes` stops it) into `/var/spool/postfix`, which
+  `ProtectSystem=strict` makes read-only. Use the webhook, or a command that sends over the network (an SMTP client
+  such as `msmtp`), not a local mail queue.
+
+The same alert goes out at most every 6 hours (the sent log is `/var/lib/ddra/alerts-sent.json`). One that could
+not be sent is tried again at the next pass. The unit exits 1, and shows in `systemctl --failed`, when a send
+failed or no channel is set. Test the channel with:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/alert.env \
+  /opt/ddra/.venv/bin/ddra-alert test
+```
+
+`ddra-report.timer` still runs `ddra-mac report` at 09:00 into the journal (`journalctl -u ddra-report`).
+
+The tests use a stub command and a stub webhook on a local port (`tests/unit/test_linux_alert.py`); the units pass
+`systemd-analyze verify` (`deploy/linux/verify-units.sh`). The timer has not run on a Linux host yet.
+
+The service unit does not act on `/healthz` itself. systemd cannot act on an HTTP answer by itself, and a restart
+on 503 would be wrong for the common cases: a database outage is already waited out by the service, and a stalled
+loop needs a person to read the log. The service already exits by itself when it loses the instance lock or its
+executor slot, and `Restart=on-failure` starts it again. A second `ddra-serve` on the same database (a copy of the
+unit under another name, or a manual start) exits with code 3, so systemd counts it as a failed start.
 After a network break to a remote database (RDS), a restart may wait up to 5 minutes for Postgres to drop the old
 process's lock; [OPERATIONS.md](OPERATIONS.md) "One instance per database" has the details and the manual recovery.
 
@@ -284,14 +327,20 @@ To export the DBOS workflows and audit rows and then delete them too, add
 `--apply --export-audit /var/lib/ddra/audit-export.jsonl`: an absolute path in a directory `ddra` can write (its
 home under systemd-run). Copy the file off the host afterwards if it must survive the host.
 
-For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. Do not pass
+For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and start it after. A weekly
+`prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
+`sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
+not prune if the backup fails. It passes no `--export-audit`, so it deletes only processed webhook_inbox rows the
+service did not sweep: DBOS workflows, audit rows and evidence stay, and no space is freed. Do not pass
 `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
 tested on a VM.
 
-## No service image
+## Service image
 
-There is no Dockerfile for the service. In a container it would need the host's Docker socket to start the
-sandbox containers, which is root on the host, so it would add a layer without taking that power away.
+This page runs the service on the host, not in a container: in a container on this host it would need the Docker
+socket, which is root here, so it would add a layer without taking that power away. The image and the compose
+stack are in [deploy/compose/README.md](../deploy/compose/README.md). Their `remote` profile moves the sandbox to a
+second host, and then the service container holds no socket at all ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)).
 
 ## What was tested
 
@@ -307,6 +356,9 @@ the catch-up off, so the service made no GitHub or model call.
   work volumes (`sandbox/volumes.py`, some as root with CHOWN, DAC_OVERRIDE and FOWNER) and the install record
   (`sandbox/install_record.py`). None of them runs repo code, but some read files that repo install code
   wrote.
+  Since step 4 (17 December 2026) those helpers get `--runtime=runsc` too; only the egress proxy stays on
+  `runc`. That ran in a second Lima VM (gVisor `release-20261214.0`): `tests/sandbox` 243 passed, and every
+  helper, install and check container was on `runsc` ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)).
 - `systemd-analyze verify` on all five units: no warnings (also in an `ubuntu:24.04` container:
   `deploy/linux/verify-units.sh`).
 - `ddra-serve` under its unit, with the local Postgres from compose: started, applied its schema, wrote its

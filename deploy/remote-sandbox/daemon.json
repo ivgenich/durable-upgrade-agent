@@ -1,0 +1,9 @@
+{
+  "hosts": ["unix:///var/run/docker.sock", "tcp://SANDBOX_PRIVATE_IP:2376"],
+  "tlsverify": true,
+  "tlscacert": "/etc/docker/tls/ca.pem",
+  "tlscert": "/etc/docker/tls/server-cert.pem",
+  "tlskey": "/etc/docker/tls/server-key.pem",
+  "no-new-privileges": true,
+  "icc": false
+}

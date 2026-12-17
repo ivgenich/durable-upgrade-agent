@@ -19,7 +19,7 @@ import uvicorn
 
 from ddra.app import crash_guard, instance_lock
 from ddra.app.logs import rotating_config
-from ddra.core import hard_exit
+from ddra.core import hard_exit, secret_files
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     p.add_argument("--crash-record", type=Path, default=None)
     p.add_argument("--launchd-log", type=Path, default=None)
     args = p.parse_args(argv)
+    secret_files.load()  # <NAME>_FILE secrets (the compose stack), before the app reads its settings
     if args.launchd_log is not None:
         crash_guard.rotate(args.launchd_log.expanduser())
     extra: dict[str, Any] = {}

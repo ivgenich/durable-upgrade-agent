@@ -1,0 +1,14 @@
+# One alert pass for the compose stack (deploy/compose): `ddra-alert check` in a throwaway container of the
+# service image, on the stack's network. Runs as root because the docker CLI needs the socket on this host.
+# /etc/ddra/alert.env (root 0600) holds the channel. See deploy/compose/README.md, Alerts.
+[Unit]
+Description=durable-upgrade-agent alerts for the compose stack
+Documentation=file:///opt/ddra/deploy/compose/README.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/ddra/compose.env
+ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps alert-${DDRA_PROFILE}
+TimeoutStartSec=180

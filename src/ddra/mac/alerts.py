@@ -48,19 +48,19 @@ def check(s: Summary, *, now: datetime | None = None) -> list[Alert]:
     return out
 
 
-def database_down(why: str, *, lost: bool) -> Alert:
+def database_down(why: str, *, lost: bool, restart: str = "run ddra-mac install") -> Alert:
     """The one alert that needs no database. `why` is the error's type name, never its text (it may hold the URL).
     `lost`: Postgres is down or unreachable (storage/db_errors.py); otherwise it answered and refused our settings
-    (a wrong password, database or role) or another database error."""
+    (a wrong password, database or role) or another database error. `restart`: how to start the service again on
+    this platform (the Linux alert job passes its own)."""
     if lost:
         return Alert(
             "db:unreachable",
-            f"ddra: database not reachable ({why}). Start Postgres; if the service gave up, run ddra-mac install.",
+            f"ddra: database not reachable ({why}). Start Postgres; if the service gave up, {restart}.",
         )
     return Alert(
         "db:error",
-        f"ddra: database error ({why}): check DDRA_DATABASE_URL (password, database name, role), then run "
-        "ddra-mac install.",
+        f"ddra: database error ({why}): check DDRA_DATABASE_URL (password, database name, role), then {restart}.",
     )
 
 

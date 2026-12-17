@@ -1,0 +1,9 @@
+# Fallback for a builder that ignores deploy/image/Dockerfile.dockerignore: the same whitelist. Only the service
+# image (deploy/image/Dockerfile) builds from the repository root; keep the two files equal.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/
+src/**/__pycache__
