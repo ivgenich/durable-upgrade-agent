@@ -6,6 +6,7 @@ service on it would resume that run. DDRA_DATABASE_URL_BASE is read from the env
 """
 
 import os
+import socket
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +68,9 @@ class Service:
             self.proc = subprocess.Popen(argv, env=env, stdout=out, stderr=subprocess.STDOUT, cwd=ROOT)
         return self.proc.pid
 
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
     def wait_exit(self, timeout: float) -> int | None:
         if self.proc is None:
             return None
@@ -87,6 +91,12 @@ class Service:
             self.proc.kill()
             self.proc.wait(timeout=30)
         self.proc = None
+
+
+def listening(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(2)
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def start_forwarder(smee_url: str, target: str, env: dict[str, str], log: Path) -> subprocess.Popen[bytes]:

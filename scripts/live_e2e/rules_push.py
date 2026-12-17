@@ -62,7 +62,7 @@ def killed_twice(record: f.Record, bot: str) -> Checks:
     return {
         "phase 1 stopped at its failpoint (137)": f.event(record, "kill1").get("exit") == 137,
         "phase 2 stopped at its failpoint (137)": f.event(record, "kill2").get("exit") == 137,
-        "one proposal comment on the PR": len(f.proposals(snap, bot)) == 1,
+        "one proposal comment from this run": len(f.proposals(snap, bot, f.run_id(record))) == 1,
         "one comment post in the request log": len(f.comment_posts(requests, pr)) == 1,
         **_pushed_once(snap, requests, bot),
         "the commit was written in phase 2": f.commit_mutations(requests, "10:2") == 1,
@@ -71,26 +71,20 @@ def killed_twice(record: f.Record, bot: str) -> Checks:
     }
 
 
-def _run_of(snap: dict[str, Any]) -> str | None:
-    found = f.runs(snap)
-    return str(found[-1]["run_id"]) if found else None
-
-
 def auto_rule(record: f.Record, bot: str) -> Checks:
     """11: part b (patch edits a test file) goes to a person; part a (safe patch) is pushed with no approval."""
     parts = record.get("parts") or {}
     b, a = parts.get("b") or {}, parts.get("a") or {}
     snap_b, snap_a = f.last(b), f.last(a)
-    run_a = _run_of(snap_a)
+    run_a = f.run_id(a)
     route_b = (f.reached(snap_b, "AWAITING_APPROVAL") or {}).get("policy_route")
-    a_proposals = [c for c in f.proposals(snap_a, bot) if run_a and f"run={run_a} " in str(c.get("first_line"))]
     return {
         "b: run is AWAITING_APPROVAL": f.run_state(snap_b)[0] == "AWAITING_APPROVAL",
         "b: policy_route is auto_rule_patch_edits_tests": route_b == "auto_rule_patch_edits_tests",
         "b: no App commit": f.app_commits(snap_b, bot) == 0,
         "b: no commit mutation": f.commit_mutations(b.get("requests") or []) == 0,
         "a: no approve line was posted": not f.event(a, "approve"),
-        "a: no proposal from its run": run_a is not None and not a_proposals,
+        "a: no proposal from its run": run_a is not None and not f.proposals(snap_a, bot, run_a),
         "a: never AWAITING_APPROVAL": run_a is not None and f.reached(snap_a, "AWAITING_APPROVAL", run_a) is None,
         "a: reached PUBLISHING": run_a is not None and f.reached(snap_a, "PUBLISHING", run_a) is not None,
         **{f"a: {k}": v for k, v in _pushed_once(snap_a, a.get("requests") or [], bot).items()},

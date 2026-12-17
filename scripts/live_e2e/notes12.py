@@ -30,6 +30,7 @@ from ddra.approval import evidence_card
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.check_result import CheckResult
 from scripts.live_e2e.lanes import FIXTURES
+from scripts.live_e2e.toolenv import tool_env
 
 NAME, MODULE, VERSION = "ddra-e2e-notes", "ddra_e2e_notes", "2.0.0"
 NOTES_PATH = f"site-packages/{MODULE}/CHANGELOG.md"
@@ -101,8 +102,9 @@ def serve(root: Path) -> tuple[ThreadingHTTPServer, list[str]]:
 
 def install(index_url: str, snapshot: Path) -> None:
     argv = ["uv", "pip", "install", "--no-deps", "--no-cache", "--python", sys.executable]
-    argv += ["--index-url", index_url, "--target", str(snapshot / "site-packages"), f"{NAME}=={VERSION}"]
-    subprocess.run(argv, check=True, capture_output=True, timeout=120)
+    argv += ["--no-config", "--index-url", index_url, "--target", str(snapshot / "site-packages"), f"{NAME}=={VERSION}"]
+    # No uv.toml, no UV_* or PIP_* setting of the shell (an extra index there would bypass the local one).
+    subprocess.run(argv, check=True, capture_output=True, timeout=120, env=tool_env())
 
 
 def _no_check() -> CheckResult:
@@ -160,14 +162,24 @@ def run(work: Path) -> dict[str, Any]:
         install(f"http://127.0.0.1:{server.server_address[1]}/simple", snapshot)
     finally:
         server.shutdown()
+        server.server_close()
     raw = (snapshot / NOTES_PATH).read_text(encoding="utf-8")
     view = model_view(snapshot)
     checks = judge(raw, view, served)
     failed = [k for k, ok in checks.items() if not ok]
+    card = card_part()
     return {
-        "result": "FAIL" if failed else "PASS",
+        "result": result(failed, card),
         "checks": checks,
         "failed": failed,
         "header": view["read_file"].split("\n", 1)[0],
-        "card": card_part(),
+        "halves": {"model view": "FAIL" if failed else "PASS", "evidence card": card["result"]},
+        "card": card,
     }
+
+
+def result(failed: list[str], card: dict[str, Any]) -> str:
+    """FAIL when a model-view check fails; PASS only when the card half passed too; else PASS-PARTIAL."""
+    if failed:
+        return "FAIL"
+    return "PASS" if card.get("result") == "PASS" else "PASS-PARTIAL"

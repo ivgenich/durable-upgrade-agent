@@ -51,13 +51,13 @@ SCENARIOS: dict[str, Scenario] = {
         ),
         Scenario(
             "03",
-            "unittest project under auto + pristine_canary: handed to a person",
+            "python -m unittest project under auto + pristine_canary: no canary for unittest, handed to a person",
             "py-unittest",
             "fix",
             SCRIPTED_CAP_USD,
             push_policy="auto",
             auto_rule="pristine_canary",
-            expected="AWAITING_APPROVAL with policy_route auto_rule_not_per_test; no App commit",
+            expected="AWAITING_APPROVAL with policy_route auto_rule_no_canary_for_runner; no App commit",
         ),
         Scenario(
             "04",
@@ -98,7 +98,7 @@ SCENARIOS: dict[str, Scenario] = {
             "py-pytest",
             "fix",
             SCRIPTED_CAP_USD,
-            expected="CANCELLED pr_closed; proposal edited to state it; no App commit",
+            expected="CANCELLED pr_closed; this run's proposal comment edited (PATCH of its id); no App commit",
         ),
         Scenario(
             "09",
@@ -114,7 +114,7 @@ SCENARIOS: dict[str, Scenario] = {
             "py-pytest",
             "fix",
             SCRIPTED_CAP_USD,
-            expected="one proposal comment, one App commit, one commit mutation; ledger CONFIRMED",
+            expected="one proposal comment from this run, one App commit, one commit mutation; ledger CONFIRMED",
         ),
         Scenario(
             "11",

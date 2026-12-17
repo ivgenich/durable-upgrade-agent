@@ -1,4 +1,4 @@
-"""Pass rules of the scenarios that must push nothing: 3 (auto off for unittest), 4 (merge conflict), 5 (new
+"""Pass rules of the scenarios that must push nothing: 3 (no canary for unittest), 4 (merge conflict), 5 (new
 push mid-run), 6 (approval without write access), 7 (wrong hash), 8 (PR closed). Pure, like rules_push.py."""
 
 from typing import Any
@@ -17,13 +17,15 @@ def _nothing_pushed(snap: dict[str, Any], requests: list[dict[str, Any]], bot: s
 
 
 def unittest_to_person(record: f.Record, bot: str) -> Checks:
-    """3: under auto + pristine_canary a unittest project (script runner) still waits for a person."""
+    """3: under auto + pristine_canary a `python -m unittest` project still waits for a person. Its outcomes are
+    read per test, but the rule has a canary only for pytest (verification/auto_rule.py)."""
     snap = f.last(record)
-    route = (f.reached(snap, "AWAITING_APPROVAL") or {}).get("policy_route")
+    run = f.run_id(record)
+    route = (f.reached(snap, "AWAITING_APPROVAL", run) or {}).get("policy_route")
     return {
         "run is AWAITING_APPROVAL": f.run_state(snap)[0] == "AWAITING_APPROVAL",
-        "policy_route is auto_rule_not_per_test": route == "auto_rule_not_per_test",
-        "one proposal comment": len(f.proposals(snap, bot)) == 1,
+        "policy_route is auto_rule_no_canary_for_runner": route == "auto_rule_no_canary_for_runner",
+        "one proposal comment from this run": len(f.proposals(snap, bot, run)) == 1,
         "held with no approval": bool(f.event(record, "hold").get("seconds")),
         **_nothing_pushed(snap, record.get("requests") or [], bot),
     }
@@ -46,18 +48,15 @@ def superseded(record: f.Record, bot: str) -> Checks:
     """5: Dependabot force-pushed while the run waited; the old run ends, a run for the new head takes over."""
     snap = f.last(record)
     old_head, new_head = f.event(record, "start").get("head"), f.event(record, "recreate").get("head")
-    by_head = {r.get("run_id", "").rsplit(":", 1)[-1]: r for r in f.runs(snap)}
-    old, new = by_head.get(str(old_head)) or {}, by_head.get(str(new_head)) or {}
-
-    def proposals_of(run: dict[str, Any]) -> int:
-        rid = str(run.get("run_id"))
-        return sum(1 for c in f.proposals(snap, bot) if f"run={rid} " in str(c.get("first_line")))
-
+    old_id, new_id = f.run_id(record, "start"), f.run_id(record, "recreate")
+    by_id = {r.get("run_id"): r for r in f.runs(snap)}
+    old, new = by_id.get(old_id) or {}, by_id.get(new_id) or {}
+    # The old run's proposal carries its outcome marker on top by now; proposals() counts it either way.
     return {
         "the head moved": bool(old_head) and bool(new_head) and old_head != new_head,
         "old run is SUPERSEDED": old.get("state") == "SUPERSEDED",
         "new run is AWAITING_APPROVAL": new.get("state") == "AWAITING_APPROVAL",
-        "one proposal per run": bool(old) and bool(new) and proposals_of(old) == 1 and proposals_of(new) == 1,
+        "one proposal per run": len(f.proposals(snap, bot, old_id)) == 1 and len(f.proposals(snap, bot, new_id)) == 1,
         **_nothing_pushed(snap, record.get("requests") or [], bot),
     }
 
@@ -93,13 +92,14 @@ def wrong_hash(record: f.Record, bot: str) -> Checks:
 
 
 def closed(record: f.Record, bot: str) -> Checks:
-    """8: the owner closes the PR while the run waits; the run ends and edits its proposal to say so."""
+    """8: the owner closes the PR while the run waits; the run ends and edits its own proposal to say so."""
     snap = f.last(record)
     ts = float(f.event(record, "close").get("ts", 0))
-    edits = [r for r in f.comment_edits(record.get("requests") or []) if float(r.get("ts", 0)) > ts]
+    ours = {int(c["id"]) for c in f.proposals(snap, bot, f.run_id(record)) if c.get("id") is not None}
+    edits = [r for r in f.comment_edits(record.get("requests") or [], ours) if float(r.get("ts", 0)) > ts]
     return {
         "the PR was closed at capture": (snap.get("pr") or {}).get("state") == "closed",
         "run is CANCELLED pr_closed": f.run_state(snap) == ("CANCELLED", "pr_closed"),
-        "the proposal was edited after the close": bool(ts) and bool(edits),
+        "this run's proposal was edited after the close": bool(ts) and len(ours) == 1 and bool(edits),
         **_nothing_pushed(snap, record.get("requests") or [], bot),
     }

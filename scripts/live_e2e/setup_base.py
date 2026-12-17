@@ -1,7 +1,8 @@
-"""`driver setup-base --lane py-pytest`: push the lane's base files to its new repo's main, as one commit.
+"""`driver setup-base --lane <lane>`: push the lane's base files to its new repo's main, as one commit.
 
 For a repo the owner has just created (empty, or with only a README). The commands run with the owner's own git
-credentials; `--dry-run` prints them and runs nothing. After the push, Dependabot reads .github/dependabot.yml and
+credentials, in an allowlisted environment (toolenv); `--dry-run` prints them and runs nothing. Only the
+matrix's scratch repos can be set up. After the push, Dependabot reads .github/dependabot.yml and
 opens the lane's PR (usually within minutes; `driver run` waits for it).
 """
 
@@ -9,21 +10,29 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from scripts.live_e2e.lanes import LANES
+from scripts.live_e2e.lanes import LANES, repo_refusal
+from scripts.live_e2e.toolenv import tool_env
 
-MESSAGE = "e2e matrix base: click 7.1.2 pinned, pytest tests that break on click 8.1+"
+MESSAGES = {
+    "py-pytest": "e2e matrix base: click 7.1.2 pinned, pytest tests that break on click 8.1+",
+    "py-unittest": "e2e matrix base: click 7.1.2 pinned, unittest tests that break on click 8.1+",
+    "npm": "e2e matrix base: js-yaml 3.14.1 pinned, node --test tests that break on js-yaml 4+",
+}
 
 
 def commands(lane_name: str, work: Path) -> list[list[str]]:
     lane = LANES[lane_name]
     if lane.base is None:
-        raise SystemExit(f"lane {lane_name} uses an existing repo with its own base; nothing to set up")
+        raise SystemExit(f"lane {lane_name} has no base files to set up")
+    refused = repo_refusal(lane.repo)
+    if refused:
+        raise SystemExit(refused)
     clone = work / lane.repo.replace("/", "_")
     return [
         ["git", "clone", f"https://github.com/{lane.repo}.git", str(clone)],
         ["cp", "-R", f"{lane.base}/.", str(clone)],
         ["git", "-C", str(clone), "add", "."],
-        ["git", "-C", str(clone), "commit", "-m", MESSAGE],
+        ["git", "-C", str(clone), "commit", "-m", MESSAGES[lane_name]],
         ["git", "-C", str(clone), "push", "origin", "HEAD:main"],
     ]
 
@@ -39,5 +48,5 @@ def run(lane_name: str, work: Path, dry_run: bool) -> int:
         shutil.rmtree(clone)
     work.mkdir(parents=True, exist_ok=True)
     for argv in argvs:
-        subprocess.run(argv, check=True)
+        subprocess.run(argv, check=True, env=tool_env(git=True))
     return 0

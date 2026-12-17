@@ -38,6 +38,11 @@ def test_dry_run_has_no_side_effects(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "'DDRA_WEBHOOK_SECRET': '<set>'" in text
     assert "DDRA_FAILPOINT=publish.after_write_before_ledger" in text
     assert "owner restores config/requirements-cli.txt on main" in text
+    assert "PATCH of this run's proposal comment after close" in text  # scenario 8 waits for its own edit
+    assert "webhook filter: repo ivgenich/ddra-scratch-npm only" in text
+    assert "ivgenich/ddra-scratch-unittest" in text
+    assert "ivgenich/ddra-scratch," not in text
+    assert "ivgenich/ddra-scratch-python" not in text
 
 
 def test_evidence_file_is_read_by_the_results_page(tmp_path: Path) -> None:
@@ -86,5 +91,6 @@ def test_notes12_judge_names_a_leak() -> None:
 def test_notes12_end_to_end_on_the_local_index(tmp_path: Path) -> None:
     result = notes12.run(tmp_path)
     assert result["failed"] == []
-    assert result["result"] == "PASS"
+    assert result["result"] == "PASS-PARTIAL"  # the card half is SKIPPED on this commit
+    assert result["halves"] == {"model view": "PASS", "evidence card": "SKIPPED"}
     assert result["card"]["result"] == "SKIPPED"

@@ -10,8 +10,10 @@ from tests.unit.live_e2e.records import (
     COMMIT,
     CONFIRMED,
     HEAD,
+    OLD_RUN,
     RUN,
     move,
+    outcome_edited,
     proposal,
     record,
     recorded,
@@ -27,16 +29,41 @@ def failed(checks: dict[str, bool]) -> list[str]:
 # --- 10: the recorded live check (three service processes, one commit write in phase 2) ---
 
 
+KILLS: dict[str, Any] = {"start": {"run_id": RUN}, "kill1": {"exit": 137}, "kill2": {"exit": 137}}
+
+
 def test_kill_rule_on_the_recorded_live_check() -> None:
     rec = recorded()
-    rec["events"] = {"kill1": {"exit": 137}, "kill2": {"exit": 137}}
+    rec["events"] = dict(KILLS)
     # Recorded while CI still ran (AWAITING_CI): every other check holds on the real data.
     assert failed(rules_push.killed_twice(rec, BOT)) == ["run is AWAITING_REVIEW"]
 
 
+def test_kill_rule_counts_only_this_runs_proposal() -> None:
+    rec = recorded()
+    rec["events"] = dict(KILLS)
+    comments = rec["snapshots"][-1]["comments"]
+    comments += [proposal(OLD_RUN, 90), outcome_edited(OLD_RUN, 91)]  # left by earlier runs on the PR
+    assert failed(rules_push.killed_twice(rec, BOT)) == ["run is AWAITING_REVIEW"]
+    comments.append(proposal(RUN, 92))  # a second proposal from this run
+    assert "one proposal comment from this run" in failed(rules_push.killed_twice(rec, BOT))
+
+
+def test_kill_rule_counts_an_outcome_edited_proposal() -> None:
+    rec = recorded()
+    rec["events"] = dict(KILLS)
+    comments = rec["snapshots"][-1]["comments"]
+    ours = [i for i, c in enumerate(comments) if str(c["first_line"]).startswith(f"<!-- ddra:proposal run={RUN} ")]
+    assert len(ours) == 1
+    comments[ours[0]] = outcome_edited(RUN, int(comments[ours[0]]["id"]))
+    assert failed(rules_push.killed_twice(rec, BOT)) == ["run is AWAITING_REVIEW"]
+    rec["events"].pop("start")  # no run id recorded: nothing can be counted as this run's
+    assert "one proposal comment from this run" in failed(rules_push.killed_twice(rec, BOT))
+
+
 def test_kill_rule_names_a_second_commit_write() -> None:
     rec = recorded()
-    rec["events"] = {"kill1": {"exit": 137}, "kill2": {"exit": 137}}
+    rec["events"] = dict(KILLS)
     rec["requests"].append({**COMMIT, "phase": "10:3"})
     assert "no commit mutation in phase 3" in failed(rules_push.killed_twice(rec, BOT))
     assert "one commit mutation in the request log" in failed(rules_push.killed_twice(rec, BOT))
@@ -44,7 +71,7 @@ def test_kill_rule_names_a_second_commit_write() -> None:
 
 def test_kill_rule_names_a_missing_kill() -> None:
     rec = recorded()
-    rec["events"] = {"kill1": {"exit": 0}, "kill2": {"exit": 137}}
+    rec["events"] = {**KILLS, "kill1": {"exit": 0}}
     assert "phase 1 stopped at its failpoint (137)" in failed(rules_push.killed_twice(rec, BOT))
 
 
@@ -91,7 +118,7 @@ def test_ci_red_passes_and_needs_the_lint_name() -> None:
 def _auto(a_proposal: bool = False, a_approval: bool = False) -> dict[str, Any]:
     b = snap(audit=[move("AWAITING_APPROVAL", policy_route="auto_rule_patch_edits_tests")])
     run_a = f"ddra:v1:ivgenich/ddra-scratch-pytest:2:{'e' * 40}"
-    comments = [proposal()] + ([proposal(run_a, 101)] if a_proposal else [])
+    comments = [proposal(), outcome_edited(OLD_RUN, 99)] + ([outcome_edited(run_a, 101)] if a_proposal else [])
     a = snap(
         state="AWAITING_REVIEW",
         app_commits=1,
@@ -100,7 +127,8 @@ def _auto(a_proposal: bool = False, a_approval: bool = False) -> dict[str, Any]:
         runs=[{"run_id": run_a, "state": "AWAITING_REVIEW", "reason": None, "terminal": False}],
         audit=[move("PUBLISHING", run_a), move("AWAITING_CI", run_a)],
     )
-    part_a = record(a, requests=[COMMIT], **({"approve": {"comment_id": 1}} if a_approval else {}))
+    events: dict[str, Any] = {"start": {"run_id": run_a}, **({"approve": {"comment_id": 1}} if a_approval else {})}
+    part_a = record(a, requests=[COMMIT], **events)
     return {"pr_number": 2, "parts": {"b": record(b), "a": part_a}}
 
 
@@ -116,12 +144,29 @@ def test_auto_rule_names_a_proposal_or_approval_in_part_a() -> None:
 # --- 3, 4, 5, 6, 7, 8: nothing pushed ---
 
 
+NO_CANARY = "auto_rule_no_canary_for_runner"
+STARTED: dict[str, Any] = {"start": {"run_id": RUN}, "hold": {"seconds": 180}}
+
+
 def test_unittest_to_person_passes_and_names_a_push() -> None:
+    s = snap(audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
+    assert failed(rules_hold.unittest_to_person(record(s, **STARTED), BOT)) == []
+    pushed = snap(app_commits=1, audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
+    assert failed(rules_hold.unittest_to_person(record(pushed, **STARTED), BOT)) == ["no App commit on the branch"]
+
+
+def test_unittest_to_person_needs_the_no_canary_route() -> None:
     s = snap(audit=[move("AWAITING_APPROVAL", policy_route="auto_rule_not_per_test")])
-    assert failed(rules_hold.unittest_to_person(record(s, hold={"seconds": 180}), BOT)) == []
-    pushed = snap(app_commits=1, audit=[move("AWAITING_APPROVAL", policy_route="auto_rule_not_per_test")])
-    assert failed(rules_hold.unittest_to_person(record(pushed, hold={"seconds": 180}), BOT)) == [
-        "no App commit on the branch"
+    assert failed(rules_hold.unittest_to_person(record(s, **STARTED), BOT)) == [f"policy_route is {NO_CANARY}"]
+
+
+def test_unittest_to_person_ignores_leftover_proposals() -> None:
+    leftovers = [proposal(OLD_RUN, 90), outcome_edited(OLD_RUN, 91), proposal()]
+    s = snap(comments=leftovers, audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
+    assert failed(rules_hold.unittest_to_person(record(s, **STARTED), BOT)) == []
+    none_ours = snap(comments=leftovers[:2], audit=[move("AWAITING_APPROVAL", policy_route=NO_CANARY)])
+    assert failed(rules_hold.unittest_to_person(record(none_ours, **STARTED), BOT)) == [
+        "one proposal comment from this run"
     ]
 
 
@@ -140,10 +185,11 @@ def test_superseded_passes_and_names_a_missing_new_proposal() -> None:
         {"run_id": RUN, "state": "SUPERSEDED", "reason": "stale_before_push", "terminal": True},
         {"run_id": new_run, "state": "AWAITING_APPROVAL", "reason": None, "terminal": False},
     ]
-    events: dict[str, Any] = {"start": {"head": HEAD}, "recreate": {"head": new_head}}
-    both = snap(runs=runs, comments=[proposal(), proposal(new_run, 101)])
+    events: dict[str, Any] = {"start": {"head": HEAD, "run_id": RUN}, "recreate": {"head": new_head, "run_id": new_run}}
+    # By capture time the old run has put its outcome on top of its proposal: it still counts as that run's.
+    both = snap(runs=runs, comments=[proposal(OLD_RUN, 90), outcome_edited(RUN, 100), proposal(new_run, 101)])
     assert failed(rules_hold.superseded(record(both, **events), BOT)) == []
-    one = snap(runs=runs, comments=[proposal()])
+    one = snap(runs=runs, comments=[outcome_edited(RUN, 100), proposal(OLD_RUN, 90)])
     assert failed(rules_hold.superseded(record(one, **events), BOT)) == ["one proposal per run"]
 
 
@@ -170,11 +216,19 @@ def test_non_writer_needs_the_permission_read() -> None:
     assert failed(rules_hold.non_writer(no_look, BOT)) == ["the run checked that account's permission"]
 
 
-def test_closed_passes_and_needs_the_outcome_edit() -> None:
-    s = snap(state="CANCELLED", reason="pr_closed", pr_state="closed")
+def test_closed_passes_and_needs_the_outcome_edit_of_its_own_proposal() -> None:
+    s = snap(
+        state="CANCELLED", reason="pr_closed", pr_state="closed", comments=[proposal(OLD_RUN, 90), outcome_edited()]
+    )
+    ev: dict[str, Any] = {"start": {"run_id": RUN}, "close": {"ts": 200.0}}
     edit = req("PATCH", "/repos/o/r/issues/comments/100", 300.0)
-    assert failed(rules_hold.closed(record(s, requests=[edit], close={"ts": 200.0}), BOT)) == []
-    assert failed(rules_hold.closed(record(s, close={"ts": 200.0}), BOT)) == ["the proposal was edited after the close"]
+    assert failed(rules_hold.closed(record(s, requests=[edit], **ev), BOT)) == []
+    missing = ["this run's proposal was edited after the close"]
+    assert failed(rules_hold.closed(record(s, **ev), BOT)) == missing
+    other = req("PATCH", "/repos/o/r/issues/comments/90", 300.0)  # an earlier run's comment, not ours
+    assert failed(rules_hold.closed(record(s, requests=[other], **ev), BOT)) == missing
+    early = req("PATCH", "/repos/o/r/issues/comments/100", 150.0)  # before the close
+    assert failed(rules_hold.closed(record(s, requests=[early], **ev), BOT)) == missing
 
 
 # --- the shared model and spend checks ---

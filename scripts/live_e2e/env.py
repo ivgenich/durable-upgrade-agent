@@ -12,12 +12,17 @@ import platform
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.live_e2e import toolenv
 from scripts.live_e2e.scenarios import Scenario
 
 CFG = Path.home() / ".config" / "ddra"
 SECRET_KEYS = frozenset({"DDRA_WEBHOOK_SECRET", "DDRA_DATABASE_URL", "ANTHROPIC_API_KEY"})
 FROM_CONFIG = frozenset({"DDRA_GITHUB_APP_ID", "DDRA_GITHUB_APP_SLUG"})  # read from app.json: never printed either
-_DROP = ("ANTHROPIC_API_KEY", "DDRA_SECRETS", "DDRA_FAILPOINT", "DDRA_DATABASE_URL_BASE", "DDRA_WEBHOOK_SECRET")
+# Never inherited by the service. GH_TOKEN and GITHUB_TOKEN: the service acts as the App only.
+_DROP = frozenset(
+    {"ANTHROPIC_API_KEY", "DDRA_SECRETS", "DDRA_FAILPOINT", "DDRA_DATABASE_URL_BASE", "DDRA_WEBHOOK_SECRET"}
+    | {"GH_TOKEN", "GITHUB_TOKEN"}
+)
 
 
 def host() -> str:
@@ -97,10 +102,8 @@ def service_env(
 
 
 def forwarder_env() -> dict[str, str]:
-    """The smee forwarder needs no secret, no database URL and no key."""
-    return {
-        k: v for k, v in os.environ.items() if k not in SECRET_KEYS and k not in _DROP and not k.startswith("DDRA_")
-    }
+    """The smee forwarder needs no secret, no database URL and no key: PATH, HOME and npm/node variables only."""
+    return toolenv.forwarder_env()
 
 
 def shown(env: dict[str, str]) -> dict[str, str]:

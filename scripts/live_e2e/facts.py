@@ -9,6 +9,8 @@ A record is a dict:
 
 from typing import Any
 
+from ddra.approval import outcome
+
 Record = dict[str, Any]
 PROPOSAL = "<!-- ddra:proposal "
 COMMIT_MUTATION = "createCommitOnBranch"
@@ -23,11 +25,21 @@ def app_commits(snap: dict[str, Any], bot: str) -> int:
     return sum(1 for c in snap.get("commits", []) if c.get("author") == bot)
 
 
-def proposals(snap: dict[str, Any], bot: str) -> list[dict[str, Any]]:
+def run_id(record: Record, name: str = "start") -> str | None:
+    """The run id the driver saw start after the event `name` (live_actions.wait_run writes it)."""
+    rid = event(record, name).get("run_id")
+    return str(rid) if rid else None
+
+
+def proposals(snap: dict[str, Any], bot: str, run: str | None) -> list[dict[str, Any]]:
+    """The App's proposal comments of this one run: as posted (the proposal marker names the run) or after the
+    outcome edit (approval/outcome.py puts its own marker on top). Comments left by earlier runs on the same PR
+    name other run ids and are not counted. No run id: none."""
+    if not run:
+        return []
+    heads = (f"{PROPOSAL}run={run} ", *outcome.markers(run))
     return [
-        c
-        for c in snap.get("comments", [])
-        if c.get("user") == bot and str(c.get("first_line", "")).startswith(PROPOSAL)
+        c for c in snap.get("comments", []) if c.get("user") == bot and str(c.get("first_line", "")).startswith(heads)
     ]
 
 
@@ -77,8 +89,12 @@ def comment_posts(requests: list[dict[str, Any]], pr: int) -> list[dict[str, Any
     ]
 
 
-def comment_edits(requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [r for r in requests if r.get("method") == "PATCH" and "/issues/comments/" in str(r.get("path", ""))]
+def comment_edits(requests: list[dict[str, Any]], comment_ids: set[int] | None = None) -> list[dict[str, Any]]:
+    """PATCHes of an issue comment; with `comment_ids`, only of those comments."""
+    found = [r for r in requests if r.get("method") == "PATCH" and "/issues/comments/" in str(r.get("path", ""))]
+    if comment_ids is None:
+        return found
+    return [r for r in found if str(r.get("path", "")).rstrip("/").rsplit("/", 1)[-1] in {str(i) for i in comment_ids}]
 
 
 def reads_after(requests: list[dict[str, Any]], path_end: str, ts: float) -> list[dict[str, Any]]:

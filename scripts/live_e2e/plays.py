@@ -14,6 +14,8 @@ APPROVAL = "AWAITING_APPROVAL"
 HOLD_S = 180.0  # how long a "nothing is pushed" scenario watches after its trigger
 APPROVAL_WAIT_S = 3600.0  # install, repair and three checks; a real model takes longer than a scripted one
 CI_WAIT_S = 3600.0
+KILL1_WAIT_S = 1800.0  # install and repair (scripted) up to the proposal post
+KILL2_WAIT_S = 900.0  # the approval read and the commit write
 
 
 def wrong_hash(line: str) -> str:
@@ -86,6 +88,7 @@ def close_pr(a: Actions, sc: Scenario) -> None:  # 8
     a.wait_state(APPROVAL, timeout=APPROVAL_WAIT_S)
     a.set_pr_state("closed", "close")
     a.wait_state("CANCELLED", timeout=900)
+    a.wait_outcome_edit("close")
     a.capture("final")
 
 
@@ -100,12 +103,12 @@ def ci_red(a: Actions, sc: Scenario) -> None:  # 9
 
 def kills(a: Actions, sc: Scenario) -> None:  # 10
     _start(a, sc, failpoint="pr.after_proposal_post")
-    a.expect_kill("kill1")
+    a.expect_kill("kill1", KILL1_WAIT_S)
     a.capture("phase 1: killed after the proposal post")
     a.service(sc.model, f"{sc.id}:2", "publish.after_write_before_ledger")
     a.wait_state(APPROVAL, timeout=900)
     a.approve()
-    a.expect_kill("kill2")
+    a.expect_kill("kill2", KILL2_WAIT_S)
     a.capture("phase 2: killed after the commit write, before the ledger")
     a.service(sc.model, f"{sc.id}:3")
     a.wait_ledger("CONFIRMED")

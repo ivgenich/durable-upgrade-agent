@@ -17,16 +17,50 @@ from scripts.live_e2e.lanes import FIXTURES
 # --- webhook filter ---
 
 
+REPO = {"repository": {"full_name": "ivgenich/ddra-scratch-pytest"}}
+ELSEWHERE = {"repository": {"full_name": "ivgenich/ddra-scratch-python"}}
+
+
+def _allow() -> hook_filter.Allow:
+    return hook_filter.Allow(repo="ivgenich/ddra-scratch-pytest", branch_has="dependabot/pip/config/click-", prs={2})
+
+
 def test_filter_passes_only_the_lane_branch_and_pr() -> None:
-    allow = hook_filter.Allow(branch_has="dependabot/pip/config/click-", prs={2})
-    ours = {"pull_request": {"head": {"ref": "dependabot/pip/config/click-8.5.1"}}}
-    other = {"pull_request": {"head": {"ref": "dependabot/pip/config/packaging-26.4"}}}
+    allow = _allow()
+    ours = {**REPO, "pull_request": {"head": {"ref": "dependabot/pip/config/click-8.5.1"}}}
+    other = {**REPO, "pull_request": {"head": {"ref": "dependabot/pip/config/packaging-26.4"}}}
     assert hook_filter.passes("pull_request", ours, allow)[0]
     assert not hook_filter.passes("pull_request", other, allow)[0]
-    assert hook_filter.passes("issue_comment", {"issue": {"number": 2}}, allow)[0]
-    assert not hook_filter.passes("issue_comment", {"issue": {"number": 1}}, allow)[0]
-    assert hook_filter.passes("check_suite", {}, allow)[0]
+    assert hook_filter.passes("issue_comment", {**REPO, "issue": {"number": 2}}, allow)[0]
+    assert not hook_filter.passes("issue_comment", {**REPO, "issue": {"number": 1}}, allow)[0]
+    assert hook_filter.passes("check_suite", REPO, allow)[0]
     assert not hook_filter.passes("pull_request", ours, hook_filter.Allow())[0]
+
+
+@pytest.mark.parametrize(
+    ("event", "body"),
+    [
+        ("pull_request", {"pull_request": {"head": {"ref": "dependabot/pip/config/click-8.5.1"}}}),
+        ("issue_comment", {"issue": {"number": 2}}),
+        ("check_suite", {"check_suite": {"head_sha": "a" * 40}}),
+        ("check_run", {}),
+        ("status", {"sha": "a" * 40}),
+        ("ping", {}),
+    ],
+)
+def test_filter_drops_every_event_of_another_repo(event: str, body: dict[str, Any]) -> None:
+    allow = _allow()
+    assert not hook_filter.passes(event, {**ELSEWHERE, **body}, allow)[0]
+    assert not hook_filter.passes(event, body, allow)[0]  # no repository at all
+
+
+def test_only_the_scratch_repos_are_lanes() -> None:
+    assert {lane.repo for lane in lanes.LANES.values()} == lanes.ALLOWED_REPOS
+    assert lanes.ALLOWED_REPOS.isdisjoint(lanes.FORBIDDEN_REPOS)
+    for repo in lanes.ALLOWED_REPOS:
+        assert lanes.repo_refusal(repo) is None
+    for repo in ("ivgenich/coach-mcp-for-garmin", "ivgenich/ddra-scratch", "ivgenich/ddra-scratch-python", "x/y"):
+        assert lanes.repo_refusal(repo)
 
 
 def test_filter_forwards_body_and_signature_unchanged(tmp_path: Path) -> None:
@@ -45,13 +79,13 @@ def test_filter_forwards_body_and_signature_unchanged(tmp_path: Path) -> None:
     target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
     threading.Thread(target=target.serve_forever, daemon=True).start()
     server = hook_filter.start(0, f"http://127.0.0.1:{target.server_address[1]}/webhooks/github", tmp_path / "h.jsonl")
-    server.allow = hook_filter.Allow(branch_has="click-", prs={2})
+    server.allow = hook_filter.Allow(repo="ivgenich/ddra-scratch-pytest", branch_has="click-", prs={2})
     url = f"http://127.0.0.1:{server.server_address[1]}/webhooks/github"
     try:
-        body = json.dumps({"pull_request": {"head": {"ref": "dependabot/pip/config/click-8"}}}).encode()
+        body = json.dumps({**REPO, "pull_request": {"head": {"ref": "dependabot/pip/config/click-8"}}}).encode()
         sig = {"X-GitHub-Event": "pull_request", "X-GitHub-Delivery": "d1", "X-Hub-Signature-256": "sha256=ab"}
         assert httpx.post(url, content=body, headers=sig).status_code == 202
-        other = json.dumps({"issue": {"number": 9}}).encode()
+        other = json.dumps({**REPO, "issue": {"number": 9}}).encode()
         assert httpx.post(url, content=other, headers={**sig, "X-GitHub-Event": "issue_comment"}).status_code == 202
     finally:
         server.shutdown()
@@ -146,8 +180,8 @@ def test_scripted_service_gets_no_key_and_forwarder_no_secret(tmp_path: Path, mo
 # --- lanes, fixtures and scripted patches ---
 
 
-def _apply(script: str) -> dict[str, str]:
-    """Apply a script's edit_file calls to the py-pytest fixture, as the agent's tools would (each old_string must
+def _apply(script: str, fixture: str = "py-pytest") -> dict[str, str]:
+    """Apply a script's edit_file calls to a lane's fixture, as the agent's tools would (each old_string must
     occur once)."""
     files: dict[str, str] = {}
     for turn in turns.SCRIPTS[script]:
@@ -155,7 +189,7 @@ def _apply(script: str) -> dict[str, str]:
             if call.name != "edit_file":
                 continue
             path = call.input["path"]
-            text = files.get(path) or (FIXTURES / "py-pytest" / path).read_text()
+            text = files.get(path) or (FIXTURES / fixture / path).read_text()
             assert text.count(call.input["old_string"]) == 1, (script, path)
             files[path] = text.replace(call.input["old_string"], call.input["new_string"])
     return files
@@ -168,6 +202,42 @@ def test_scripted_patches_apply_to_the_fixture() -> None:
     assert "click" not in fixed["ext/width.py"]
     assert "print(" in _apply("fix_with_print")["ext/width.py"]  # what the CI lint rejects (scenario 9)
     assert set(_apply("fix_and_test_edit")) == {"ext/width.py", turns.TEST_FILE}  # a test path (scenario 11b)
+
+
+def test_scenario_3_fixture_runs_unittest_per_test_and_the_rule_has_no_canary_for_it() -> None:
+    """S1, from the code: `python -m unittest` is read per test (outcomes.runner), and auto_rule.precheck then
+    routes the patch to a person with auto_rule_no_canary_for_runner (a canary exists for pytest only)."""
+    from ddra.sandbox.canonical_tree import CanonicalTree
+    from ddra.verification import auto_rule, outcomes
+
+    tree = CanonicalTree.from_dir(FIXTURES / "py-unittest")
+    assert tree.test_cmd.startswith("python -B -m unittest")
+    status = outcomes.status(tree.test_cmd, tree.ecosystem, tree.npm_runner)
+    assert status == "per_test"
+    patch = set(_apply("fix", "py-unittest"))
+    assert patch == {"ext/width.py"}
+    # `dropped` (test files the patch edits) is empty: the scripted fix touches ext/width.py only.
+    route = auto_rule.precheck(status, tree.ecosystem, tree.test_cmd, [], {}, {"t": "passed"})
+    assert route == "auto_rule_no_canary_for_runner"
+    pytest_tree = CanonicalTree.from_dir(FIXTURES / "py-pytest")  # the pytest lane goes on to the deciding run
+    assert auto_rule.precheck("per_test", "pip", pytest_tree.test_cmd, [], {}, {"t": "passed"}) is None
+
+
+@pytest.mark.parametrize(("fixture", "package"), [("py-unittest", "click"), ("npm", "js-yaml")])
+def test_new_lane_fixtures_let_dependabot_bump_one_package_and_never_rebase(fixture: str, package: str) -> None:
+    text = (FIXTURES / fixture / ".github" / "dependabot.yml").read_text()
+    assert f"dependency-name: {package}" in text
+    assert text.count("dependency-name:") == 1
+    assert "rebase-strategy: disabled" in text
+
+
+def test_npm_fixture_pins_js_yaml_3_and_calls_safe_load() -> None:
+    data = json.loads((FIXTURES / "npm" / "package.json").read_text())
+    assert data["dependencies"] == {"js-yaml": "3.14.1"}
+    assert data["scripts"]["test"] == "node --test"
+    lock = json.loads((FIXTURES / "npm" / "package-lock.json").read_text())
+    assert lock["packages"]["node_modules/js-yaml"]["version"] == "3.14.1"
+    assert "yaml.safeLoad(" in (FIXTURES / "npm" / "src" / "config.js").read_text()  # gone in js-yaml 4
 
 
 def test_the_conflict_keeps_the_pin_and_restores_cleanly() -> None:

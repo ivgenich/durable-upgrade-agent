@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts.live_e2e.toolenv import gh_as, tool_env
+
 SECOND_TOKEN_ENV = "DDRA_E2E_SECOND_TOKEN_FILE"  # noqa: S105  # the variable's name, not a token
 
 
@@ -68,9 +70,9 @@ class Gh:
     token_file: Path | None = None  # None: gh's own login (the owner)
 
     def run(self, argv: list[str]) -> str:
-        env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-        if self.token_file is not None:
-            env["GH_TOKEN"] = self.token_file.read_text().strip()
+        # An allowlisted environment: no database URL, no key, no token of the shell's. GH_TOKEN only for the
+        # second account, from its file.
+        env = tool_env() if self.token_file is None else gh_as(self.token_file.read_text().strip())
         done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, check=False)
         if done.returncode != 0:  # gh's error text names the API error; it never holds the token
             raise RuntimeError(f"{' '.join(argv[:5])}: exit {done.returncode}: {done.stderr.strip()[:300]}")

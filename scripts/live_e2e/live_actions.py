@@ -12,15 +12,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from ddra.core.config import Settings
 from scripts.live_bc.evidence import poll, status
-from scripts.live_e2e import dbreads, env, lanes, procs, snapshot, waits
+from scripts.live_e2e import cited, dbreads, env, lanes, leftovers, procs, snapshot, waits
 from scripts.live_e2e.actions import Stop
-from scripts.live_e2e.hook_filter import FilterServer
+from scripts.live_e2e.hook_filter import Allow, FilterServer
 from scripts.live_e2e.owner import Gh
 from scripts.live_e2e.scenarios import Scenario
+from scripts.live_e2e.scrub import scrub
 
 
 def _jsonl(path: Path) -> list[dict[str, Any]]:
@@ -54,11 +53,15 @@ class LiveActions:
     def __post_init__(self) -> None:
         self.record.update(events={}, snapshots=[])
         self._rec = self.record
-        self.hooks.allow.branch_has, self.hooks.allow.prs = self.lane.branch_has, set()
+        self.hooks.allow = Allow()  # nothing passes until begin() checked the repo
 
     # --- databases and parts ---
 
     def begin(self) -> None:
+        refused = lanes.repo_refusal(self.lane.repo)
+        if refused:
+            raise Stop(refused)
+        self.hooks.allow = Allow(repo=self.lane.repo, branch_has=self.lane.branch_has, prs=set())
         self._new_db("main")
 
     def _new_db(self, part: str) -> None:
@@ -71,10 +74,17 @@ class LiveActions:
             return
         try:
             self._rec["spend_final"] = dbreads.spend(self._url)
-        finally:
-            procs.drop_db(self._db)
-            status(f"s{self.scenario.id}: database {self._db} dropped")
-            self._db = self._url = ""
+        except Exception as e:  # recorded; the matrix treats the spend as unknown and stops after this scenario
+            self._rec["spend_error"] = scrub(f"{type(e).__name__}: {e}")[:300]
+            status(f"s{self.scenario.id}: could not read the spend: {self._rec['spend_error']}")
+        name, self._db, self._url = self._db, "", ""
+        try:
+            procs.drop_db(name)
+            status(f"s{self.scenario.id}: database {name} dropped")
+        except Exception:
+            note = leftovers.database(name)
+            self.record.setdefault("not_cleaned", []).append(note)
+            leftovers.say(note)
 
     def part(self, name: str) -> None:
         self.stop_service()
@@ -123,23 +133,28 @@ class LiveActions:
             api_key=self.api_key,
             on_host=self.on_host,
         )
+        if procs.listening(self.svc.port):  # it would answer the up-check below in our service's place
+            raise Stop(f"port {self.svc.port} is in use by another process before the service started")
         pid = self.svc.start(model, environ, phase)
         fp = f", failpoint {failpoint}" if failpoint else ""
         status(f"s{self.scenario.id}: service pid {pid}, model {model}, phase {phase}{fp}")
 
         def up() -> bool | None:
-            try:
-                httpx.get(f"http://127.0.0.1:{self.svc.port}/", timeout=2)
-            except httpx.HTTPError:
-                return None
-            return True
+            if not self.svc.alive():
+                raise Stop(f"the service (pid {pid}) exited before it listened; see its log in .cache/live-e2e")
+            return True if procs.listening(self.svc.port) else None
 
         if poll(up, timeout=180, interval=2, waiting="service not listening yet") is None:
             raise Stop("the service did not start listening within 180 s")
+        if not self.svc.alive():  # the port was free before; the listener must be our child, still running
+            raise Stop(f"the service (pid {pid}) exited right after it listened")
 
-    def expect_kill(self, event: str) -> None:
-        rc = self.svc.wait_exit(timeout=3600)
+    def expect_kill(self, event: str, timeout: float) -> None:
+        rc = self.svc.wait_exit(timeout=timeout)
         self._event(event, exit=rc)
+        if rc is None:
+            self.svc.stop()
+            raise Stop(f"the service did not stop at its failpoint within {timeout:g} s; it was stopped")
         if rc != procs.KILLED:
             raise Stop(f"expected the failpoint's SIGKILL (137), got {rc}")
 
@@ -152,6 +167,9 @@ class LiveActions:
         found = waits.find_pr(self.cfg, self.lane.repo, self.lane.title_has, timeout=7200)
         if found is None:
             raise Stop(f"no open Dependabot PR with {self.lane.title_has!r} on {self.lane.repo}")
+        refused = cited.refusal(self.lane.repo, found)
+        if refused:
+            raise Stop(refused)
         self._pr = found
         self.hooks.allow.prs.add(found)
         self.record.update(pr_number=found, pr=f"https://github.com/{self.lane.repo}/pull/{found}")
@@ -224,6 +242,25 @@ class LiveActions:
 
         if poll(read_after, timeout=600, interval=10, waiting="the run has not read the comments yet") is None:
             raise Stop("the run did not read the comments after the comment")
+
+    def wait_outcome_edit(self, event: str) -> None:
+        """Wait until the request log shows the PATCH of this run's own proposal comment, after `event`."""
+        cid = waits.proposal_id(self.cfg, self.lane.repo, self._pr, self.app.bot, self._run, timeout=300)
+        if cid is None:
+            raise Stop("no single proposal comment from this run")
+        after = float(self._rec["events"][event]["ts"])
+        end = f"/issues/comments/{cid}"
+
+        def patched() -> float | None:
+            for r in _jsonl(self.svc.request_log):
+                if r.get("method") == "PATCH" and str(r.get("path", "")).endswith(end) and float(r["ts"]) > after:
+                    return float(r["ts"])
+            return None
+
+        ts = poll(patched, timeout=600, interval=10, waiting=f"no PATCH of comment {cid} in the request log yet")
+        self._event("outcome_edit", proposal_comment_id=cid, patch_ts=ts)
+        if ts is None:
+            raise Stop(f"the run did not edit its proposal comment {cid} within 600 s")
 
     def set_pr_state(self, state: str, event: str) -> None:
         self.owner.set_state(self.lane.repo, self._pr, state)

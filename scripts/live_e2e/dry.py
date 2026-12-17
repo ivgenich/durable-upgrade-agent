@@ -35,7 +35,9 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, out: Callable[
             continue
         lane = LANES[sc.lane]
         budget = caps.service_budget(sc, ledger.remaining)
-        say(f"lane {lane.name}: {lane.repo}, PR '{lane.title_has}...', webhook filter on '{lane.branch_has}'")
+        say(f"lane {lane.name}: {lane.repo}, PR '{lane.title_has}...'")
+        say(f"webhook filter: repo {lane.repo} only; PR events on '{lane.branch_has}'; comments on the lane's PR")
+        say("refuse the repo unless it is a scratch repo; refuse a PR that README, docs/ or results/live/ cite")
         say(f"model {sc.model}; cap ${sc.cap_usd:g}; service budget per run and per day ${budget:g}")
         environ = env.service_env(
             app,

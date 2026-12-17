@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ddra.approval import outcome
+
 ROOT = Path(__file__).resolve().parents[3]
 LIVE = ROOT / "results" / "live" / "live-checks-bc-20261216T192747Z"
 BOT = "ddra-scratch-6ac64e[bot]"
@@ -34,6 +36,14 @@ def proposal(run_id: str = RUN, cid: int = 100) -> dict[str, Any]:
         "created_at": "2026-12-17T10:00:00Z",
         "first_line": f"<!-- ddra:proposal run={run_id} sha=ab instance=x -->",
     }
+
+
+def outcome_edited(run_id: str = RUN, cid: int = 100) -> dict[str, Any]:
+    """A proposal after the run's outcome edit: approval/outcome.py's marker is its opening line now."""
+    return {**proposal(run_id, cid), "first_line": outcome.marker(run_id)}
+
+
+OLD_RUN = f"ddra:v1:ivgenich/ddra-scratch-python:2:{'0' * 40}"  # a run of an earlier scenario on the same PR
 
 
 def snap(

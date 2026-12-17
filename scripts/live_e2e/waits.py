@@ -8,6 +8,7 @@ from ddra.core.config import Settings
 from ddra.storage.db import connect
 from scripts.live_bc import reads
 from scripts.live_bc.evidence import APPROVE, poll
+from scripts.live_e2e import facts
 
 BOTS = frozenset({"dependabot[bot]"})
 ENDED = frozenset({"NEEDS_HUMAN", "FAILED", "CANCELLED", "SUPERSEDED", "APPROVED_AWAITING_HUMAN_MERGE"})
@@ -77,6 +78,17 @@ def approve_line(cfg: Settings, repo: str, pr: int, bot: str, run_id: str, timeo
         return found.group(0) if found else None
 
     return poll(step, timeout=timeout, interval=15, waiting=f"no proposal from the App for {run_id[-12:]} yet")
+
+
+def proposal_id(cfg: Settings, repo: str, pr: int, bot: str, run_id: str, timeout: float) -> int | None:
+    """The id of this run's proposal comment (as posted or after its outcome edit; facts.proposals)."""
+    gh = reads.client(cfg, repo)
+
+    def step() -> int | None:
+        found = facts.proposals({"comments": reads.comments(gh, repo, pr)}, bot, run_id)
+        return int(found[0]["id"]) if len(found) == 1 else None
+
+    return poll(step, timeout=timeout, interval=15, waiting=f"no single proposal comment for {run_id[-12:]} yet")
 
 
 def mergeable_state(cfg: Settings, repo: str, pr: int, wanted: str, timeout: float) -> str | None:

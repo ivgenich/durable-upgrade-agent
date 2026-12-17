@@ -1,9 +1,11 @@
 """A local webhook filter between the smee forwarder and the service: only the lane's PR gets through.
 
 Every Dependabot PR on a scratch repo would start a run in the scenario's service (and, with the real model, spend
-money), so pull-request events pass only for a head branch with the lane's prefix, and comment events only for
-the lane's PR number. CI events pass: they never start a run, they only wake one by its head sha. The body and the
-GitHub headers are forwarded unchanged, so the service still checks the signature; the filter holds no secret.
+money), so an event passes only when it comes from the lane's repo. Then pull-request events pass only for a head
+branch with the lane's prefix, and comment events only for the lane's PR number. CI events of the lane's repo
+pass: they never start a run, they only wake one by its head sha. An event with no repo (ping) is dropped. The
+body and the GitHub headers are forwarded unchanged, so the service still checks the signature; the filter holds
+no secret.
 Dropped deliveries are logged (event, delivery id, why), never their payload.
 """
 
@@ -22,12 +24,16 @@ FORWARDED = ("Content-Type", "User-Agent", "X-GitHub-Event", "X-GitHub-Delivery"
 
 @dataclass
 class Allow:
+    repo: str = ""  # owner/name; empty lets nothing through
     branch_has: str = ""
     prs: set[int] = field(default_factory=set)
 
 
 def passes(event: str, payload: dict[str, Any], allow: Allow) -> tuple[bool, str]:
     """(forward it, why). Pure."""
+    repo = str((payload.get("repository") or {}).get("full_name", ""))
+    if not allow.repo or repo != allow.repo:
+        return False, f"repo {repo or '(none)'}"
     if event in PR_EVENTS:
         ref = str(((payload.get("pull_request") or {}).get("head") or {}).get("ref", ""))
         ok = bool(allow.branch_has) and allow.branch_has in ref
