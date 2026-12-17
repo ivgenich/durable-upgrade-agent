@@ -55,3 +55,18 @@ def test_a_run_that_exists_is_still_woken_after_its_repo_leaves_the_list(conn: C
     woken: list[str] = []
     drain(conn, lambda _r: None, woken.append, allowed=_allowed)
     assert woken == [run.run_id]  # it can still read an approval or end; only new runs are refused
+
+
+def test_a_new_head_on_an_unlisted_repo_wakes_its_active_run_and_starts_none(conn: Conn) -> None:
+    """The repo left the list while a run waits on its PR; a push moves the head. The run is woken, so it reads the
+    new head and ends; no new run starts."""
+    run = runs.create(conn, repo="old/repo", pr_number=3, head_sha="h1", base_sha="b1")
+    assert run is not None
+    conn.commit()
+    inbox.store(conn, delivery_id="p-2", event="pull_request", payload=_opened("old/repo", head="h2"))
+    started: list[str] = []
+    woken: list[str] = []
+    done = drain(conn, started.append, woken.append, allowed=_allowed)
+    assert [d.action for d in done] == ["wake_run"]
+    assert (started, woken) == ([], [run.run_id])
+    assert conn.execute("SELECT count(*) FROM repair_runs").fetchone() == (1,)

@@ -10,9 +10,12 @@ recorded step (pristine_steps.deciding_check_step, passed in as `deciding`, so t
 the other checks when Docker is down. Its recorded output is judged by auto_rule.judge. A replay reads the same
 recorded values and takes the same route.
 
-Changing DDRA_AUTO_RULE or DDRA_PUSH_POLICY while a run is in flight changes which steps a resumed run calls, and
-DBOS stops such a replay with an error before any push (tests/integration/test_auto_rule_replay.py). Change them
-only with no run in flight.
+Whether the rule runs is read from the settings in workflow code, not from a step: DDRA_AUTO_RULE,
+DDRA_PUSH_POLICY and the repo's own `push_policy` (settings file, core/repo_settings.py). Changing any of them while
+a run is in flight can change which steps a resumed run calls, and DBOS then stops the replay with an error before
+any push (tests/integration/test_auto_rule_replay.py): the run ends `workflow_error`, nothing pushed. That is kept on
+purpose: a run that recorded `auto` is stopped, not pushed, when the rule is turned off under it. Change them only
+with no run in flight. With DDRA_AUTO_RULE off (the default) no setting changes the steps.
 """
 
 from collections.abc import Callable

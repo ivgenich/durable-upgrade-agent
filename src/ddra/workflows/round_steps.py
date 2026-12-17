@@ -35,17 +35,20 @@ def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dic
     """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
     the runtime's budget limits, what the run had already spent when this round began, and its account."""
     rt = runtime.current()
-    run, spent = with_db(rt.database_url, lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id)))
+    run, spent, recorded = with_db(
+        rt.database_url,
+        lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id), runs.recorded_account(conn, run_id)),
+    )
     if repo is None and run is not None:
         repo = run.repo
     if head_sha is None and run is not None:
         head_sha = run.initial_head_sha
-    # The account whose installation holds the repo now, kept on the run row once (an account's cap counts by it).
-    # A lookup that fails raises: the round does not start without knowing whose cap it spends.
-    found = rt.account_of(repo) if repo is not None else None
-    account_id = found
-    if found is not None and run is not None:
-        account_id = with_db(rt.database_url, lambda conn: runs.record_account(conn, run_id, found))
+    # The account whose installation holds the repo, kept on the run row once (an account's cap counts by it). A
+    # later round uses the recorded one and asks GitHub nothing. A lookup that fails raises: the round does not
+    # start without knowing whose cap it spends.
+    account_id = recorded
+    if account_id is None and repo is not None and (found := rt.account_of(repo)) is not None:
+        account_id = found if run is None else with_db(rt.database_url, lambda c: runs.record_account(c, run_id, found))
     return {
         "account_id": account_id,
         "repo": repo,

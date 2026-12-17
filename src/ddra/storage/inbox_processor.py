@@ -133,7 +133,9 @@ def _route(conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | 
     action: str = decision.action
     if decision.action == "start_run" and allowed is not None and not allowed(decision.repo):
         log.info("not starting a run for %s#%s: the repo is not on the allowlist", decision.repo, decision.pr_number)
-        return NOT_ALLOWED, []
+        # A run still active on the PR is woken, so it reads the new head (or the reopen) and ends; no new run.
+        active = _active_runs(conn, decision.repo, decision.pr_number) if decision.pr_number is not None else []
+        return ("wake_run", active) if active else (NOT_ALLOWED, [])
     if decision.action == "start_run" and decision.pr_number is not None and decision.head_sha:
         action, run_ids = _start(conn, decision.repo, decision.pr_number, decision.head_sha, payload)
     elif decision.action == "wake_run" and event in CI_EVENTS:

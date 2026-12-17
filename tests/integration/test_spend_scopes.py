@@ -133,7 +133,7 @@ def test_the_round_records_the_account_github_names_once(conn: Conn, tmp_path: P
     begin = round_steps.begin_round_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
     assert begin(run, None, None)["account_id"] == ACME
     assert begin(run, None, None)["account_id"] == ACME  # a later round of the same run keeps it
-    assert asked == ["acme/widget", "acme/widget"]
+    assert asked == ["acme/widget"]  # and does not ask GitHub again: a failed lookup cannot end the run then
     conn.rollback()
     row = conn.execute("SELECT account_id FROM repair_runs WHERE run_id = %s", (run,)).fetchone()
     assert row == (ACME,)

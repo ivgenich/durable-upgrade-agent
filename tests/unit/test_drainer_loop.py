@@ -1,6 +1,7 @@
 """The drain loop keeps reaping while inbox drains fail (F8)."""
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from ddra.app import drainer as drainer_module
 from ddra.app.drainer import Drainer
 from ddra.app.engine import Engine
+from ddra.storage import runs as runs_module
 from ddra.workflows.workflow_health import Workflows
 
 
@@ -218,3 +220,24 @@ def test_the_allowlist_reaches_every_drain_and_a_hold_comes_before_it(monkeypatc
     asyncio.run(run())
     assert gates
     assert all(g is gate for g in gates)
+
+
+def test_a_never_started_run_of_a_repo_off_the_list_is_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run row committed before its repo left the list: no workflow starts for it. A running one is still
+    attached to, so it can read a reject or end."""
+    engine = _Engine()
+    d = Drainer(
+        "postgresql://unused",
+        cast(Engine, engine),
+        workflows=cast(Workflows, _Workflows()),
+        allowed=lambda repo: repo == "acme/widget",
+    )
+    monkeypatch.setattr(drainer_module, "connect", lambda _url: _Conn())
+    monkeypatch.setattr(d, "_unhealthy", lambda _info: None)
+    monkeypatch.setattr(d, "_settle_successors", lambda _conn: 0)
+    monkeypatch.setattr(runs_module, "get", lambda _conn, run_id: SimpleNamespace(run_id=run_id, repo="old/repo"))
+    d.resume_active()
+    assert engine.started == ["running"]
+    monkeypatch.setattr(runs_module, "get", lambda _conn, run_id: SimpleNamespace(run_id=run_id, repo="acme/widget"))
+    d.resume_active()
+    assert engine.started == ["running", "never-started", "running"]

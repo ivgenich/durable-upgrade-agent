@@ -168,6 +168,8 @@ def require_service(settings: Settings) -> None:
     """Raise one clear error naming every missing setting. Called at service start, never at import."""
     if missing := missing_for_service(settings):
         raise RuntimeError(
-            "missing settings: " + ", ".join(missing) + ". Set them in the environment, in .env, or run "
-            "ddra-setup-app (it writes ~/.config/ddra/ddra.env). See README 'Running it'."
+            "missing settings: " + ", ".join(missing) + ". Set them in the environment, or in .env or "
+            "~/.config/ddra/ddra.env (not read with DDRA_ENV_FILES=none). ddra-setup-app writes the App's settings to "
+            "~/.config/ddra/ddra.env; the repo list and DDRA_BUDGET_USD_PER_DAY are yours to add. See README "
+            "'Running it'."
         )

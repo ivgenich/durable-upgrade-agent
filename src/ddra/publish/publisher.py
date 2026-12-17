@@ -73,6 +73,10 @@ def _autocommit(conn: Conn) -> Iterator[None]:
             conn.autocommit = False
 
 
+# write=False and the branch read in full: on the expected head, no commit of ours on it or removed from it.
+NOT_READ_AGAIN = "not_read_again"
+
+
 def publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest, *, write: bool = True) -> PublishResult:
     """`write=False` reconciles only: it recognises a commit that already landed and never sends a write."""
     with _autocommit(conn):
@@ -112,7 +116,7 @@ def _publish(conn: Conn, gh: GitHubClient, run_id: str, req: CommitRequest, writ
             ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=f"our commit {removed} was force-pushed away")
             return PublishResult(Status.NEEDS_HUMAN, None, "commit_removed")
     if not write:
-        return PublishResult(Status.UNKNOWN, None, "not_read_again")  # the ledger keeps its status: nothing was sent
+        return PublishResult(Status.UNKNOWN, None, NOT_READ_AGAIN)  # the ledger keeps its status: nothing was sent
     if ledger.count_attempt(conn, req.op_key) > MAX_ATTEMPTS:
         ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error="attempts exhausted")
         return PublishResult(Status.NEEDS_HUMAN, None, "attempts_exhausted")

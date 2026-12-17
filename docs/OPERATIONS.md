@@ -665,7 +665,7 @@ DepBench; a missing DepBench dataset names `ddra-bench cases fetch`. The benchma
 
 `ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): the environment
 variables, then `.env` in the working directory, then `~/.config/ddra/ddra.env`. With `DDRA_ENV_FILES=none`
-(set by the Linux units) only the environment is read: the service's user owns both files there. Every setting, with its
+(set by the Linux units and the compose file) only the environment is read: the service's user owns both files there. Every setting, with its
 default, is listed in `.env.example`; a blank value means the default. `ANTHROPIC_API_KEY` may sit in `.env`: it is
 read as a secret and passed to the SDK, never logged. `ddra-serve` refuses to start, with one error naming each
 missing setting, until it has the App id, slug, key path, webhook secret and API key.

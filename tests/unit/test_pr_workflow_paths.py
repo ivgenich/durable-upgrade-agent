@@ -455,22 +455,42 @@ def test_an_unread_reject_and_an_unlanded_write_never_write_again(monkeypatch: p
     assert not any(modes[1:])
 
 
-@pytest.mark.parametrize("reason", ["PR is closed", "proposal comment missing or no longer names this patch"])
-def test_a_pr_closed_or_a_proposal_deleted_during_the_retries_stops_them(
-    monkeypatch: pytest.MonkeyPatch, reason: str
-) -> None:
+GONE = ["PR is closed", "proposal comment missing or no longer names this patch"]
+UNCLEAR: dict[str, object] = {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
+NOT_THERE: dict[str, object] = {"status": "UNKNOWN", "sha": None, "reason": "not_read_again"}
+
+
+def _gone_run(
+    monkeypatch: pytest.MonkeyPatch, reason: str, answers: list[dict[str, object]], hours: bool = False
+) -> tuple[dict[str, object], list[bool], list[int]]:
+    """_publish with a re-read that says the PR or the proposal is gone. Returns its result, the write flag of each
+    publish call, and how often the approval was read."""
     modes: list[bool] = []
+    reads: list[int] = []
 
     def publish(*a: object) -> dict[str, object]:
         modes.append(bool(a[6]) if len(a) > 6 else True)
-        return {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
+        return answers.pop(0) if answers else UNCLEAR
 
+    def recheck() -> dict[str, object]:
+        reads.append(1)
+        return {"kind": "stale", "by": None, "reason": reason}
+
+    clock = iter(float(t) for t in range(0, 10**7, 3600))
     monkeypatch.setattr(s, "publish_step", publish)
-    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(s, "now_step", (lambda: next(clock)) if hours else (lambda: 0.0))
     monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
-    pub = wf._publish("run", "o/r", "b", PRE, {}, "Fix", lambda: {"kind": "stale", "by": None, "reason": reason})
+    return wf._publish("run", "o/r", "b", PRE, {}, "Fix", recheck), modes, reads
+
+
+@pytest.mark.parametrize("reason", GONE)
+def test_a_pr_closed_or_a_proposal_deleted_during_the_retries_stops_them(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    """The branch is read in full without our commit (not_read_again): ended as before the push."""
+    pub, modes, _ = _gone_run(monkeypatch, reason, [UNCLEAR, NOT_THERE])
     assert pub == {"status": "STALE", "sha": None, "reason": reason}
-    assert modes == [True, False]  # the initial write, then one last reconcile that cannot write
+    assert modes == [True, False]  # the initial write, then a reconcile that cannot write
     ended: list[tuple[object, ...]] = []
 
     def end(*a: object, **_k: object) -> dict[str, object]:
@@ -480,6 +500,36 @@ def test_a_pr_closed_or_a_proposal_deleted_during_the_retries_stops_them(
     monkeypatch.setattr(wf, "_end", end)
     wf._stale("run", "o/r", 1, reason)
     assert ended[0][2] == ("pr_closed" if reason.startswith("PR is") else "proposal_missing")
+
+
+@pytest.mark.parametrize("reason", GONE)
+def test_a_gone_pr_with_an_unclear_reconcile_keeps_reconciling_and_says_a_commit_may_have_landed(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    """The write's answer was lost, the PR closes, and GitHub does not answer the reconcile either: not STALE (that
+    would say nothing was pushed). It reconciles, never writes and never reads the approval again, until the
+    24-hour cap ends it publish_unknown, naming why it stopped writing."""
+    pub, modes, reads = _gone_run(monkeypatch, reason, [UNCLEAR], hours=True)
+    assert pub["status"] == "UNKNOWN"
+    assert str(pub["reason"]).endswith(f"then {reason}")
+    assert modes[0]
+    assert not any(modes[1:])
+    assert len(modes) > 3
+    assert reads == [1]
+
+
+@pytest.mark.parametrize("reason", GONE)
+def test_a_gone_pr_whose_commit_shows_up_later_is_confirmed(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    landed: dict[str, object] = {"status": "CONFIRMED", "sha": OURS, "reason": "reconciled"}
+    pub, modes, _ = _gone_run(monkeypatch, reason, [UNCLEAR, UNCLEAR, UNCLEAR, landed])
+    assert pub == landed
+    assert modes == [True, False, False, False]
+
+
+def test_a_gone_pr_does_not_hide_a_removed_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    removed: dict[str, object] = {"status": "NEEDS_HUMAN", "sha": None, "reason": "commit_removed"}
+    pub, _, _ = _gone_run(monkeypatch, "PR is closed", [UNCLEAR, removed])
+    assert pub == removed
 
 
 def test_a_moved_head_during_the_retries_keeps_the_publishers_own_check(monkeypatch: pytest.MonkeyPatch) -> None:

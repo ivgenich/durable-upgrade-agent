@@ -179,6 +179,12 @@ def unsettled_superseded(conn: Conn, *, min_age_s: float, max_age_s: float) -> l
     return [run for (raw,) in rows if (run := get(conn, str(raw))) is not None]
 
 
+def recorded_account(conn: Conn, run_id: str) -> int | None:
+    """The account recorded for the run by an earlier round, or None."""
+    row = conn.execute("SELECT account_id FROM repair_runs WHERE run_id = %s", (run_id,)).fetchone()
+    return int(str(row[0])) if row and row[0] is not None else None
+
+
 def record_account(conn: Conn, run_id: str, account_id: int) -> int | None:
     """Keep the account whose installation held the run's repo when its repair began; never move it once set.
     Returns the id the run has now (an earlier round's, if one was set)."""

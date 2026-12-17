@@ -15,12 +15,14 @@ from typing import Any
 from dbos import DBOS, SetWorkflowID
 
 from ddra.approval import evidence_card
+from ddra.approval.decision import STALE_HEAD_MOVED, STALE_NOT_OPEN, STALE_PROPOSAL
 from ddra.core import failpoints
 from ddra.core.states import State
 from ddra.ecosystems import dispatch
 from ddra.ecosystems.npm import runner_record
 from ddra.ecosystems.npm.test_runner import Runner as NpmRunner
 from ddra.github.retry import TRANSIENT
+from ddra.publish.publisher import NOT_READ_AGAIN
 from ddra.sandbox.checks import CheckResult
 from ddra.security.risk_rules import Bump
 from ddra.storage.db_errors import is_connection_loss
@@ -492,9 +494,9 @@ def _mergeable_known(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 
 def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
     """Why the proposal went stale decides the ending (reason strings from approval/decision.py)."""
-    if detail.startswith("PR is "):
+    if detail.startswith(STALE_NOT_OPEN):
         return _end(run_id, State.CANCELLED, "pr_closed", detail=detail)
-    if detail.startswith("proposal comment"):
+    if detail.startswith(STALE_PROPOSAL):
         return _end(run_id, State.NEEDS_HUMAN, "proposal_missing", detail=detail)
     return _superseded(run_id, repo, number, "stale_before_push", detail=detail)
 
@@ -512,8 +514,10 @@ def _publish(
 
     `recheck` reads the approval again (the approver's write access and list included) before each retry:
     - a reject, or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"};
-    - a closed PR or a missing proposal stops them too, after one last reconcile-only call: our commit found there
-      goes the CONFIRMED way; else {"status": "STALE"}, ended as before the push (_stale);
+    - a closed PR or a missing proposal stops the writes. Every later retry only reconciles (write=False) and reads
+      the approval no more (_after_gone): our commit found goes the CONFIRMED way; a branch read in full without
+      it is {"status": "STALE"}, ended as before the push (_stale); a reconcile GitHub did not answer goes on,
+      until the 24-hour cap ends the run `publish_unknown`, which says a commit may have landed;
     - a moved head does not stop them: the earlier write may have moved it. That retry only reconciles
       (write=False), since the read stopped before the comments: the publisher confirms our commit, refuses a
       branch someone else moved, or, if the branch is back on the expected head, the next retry reads again;
@@ -523,29 +527,43 @@ def _publish(
     pub = s.publish_step(run_id, repo, branch, head, patch, headline)
     started: float | None = None
     tries = 0
+    gone: str | None = None  # why the PR or the proposal is gone, once a read said so: no write after that
     while pub["status"] == "UNKNOWN":
         now = s.now_step()
         started = now if started is None else started
         if now - started >= PUBLISH_UNKNOWN_DEADLINE_S:
-            return pub
+            return pub if gone is None else {**pub, "reason": f"{pub.get('reason')}; then {gone}"}
         DBOS.sleep(max(PUBLISH_BACKOFF_S[min(tries, len(PUBLISH_BACKOFF_S) - 1)], pub.get("retry_after_s") or 0.0))
         tries += 1
         write = True
-        if recheck is not None:
+        if gone is None and recheck is not None:
             again = _read_again(recheck)
             if again is not None and again["kind"] in ("rejected", "pending"):
                 return {"status": "WITHDRAWN", "sha": None, "reason": f"{again['kind']}: {again['reason']}"}
-            if again is not None and again["kind"] == "stale" and not again["reason"].startswith("PR head moved"):
-                # One last reconcile: our unclear write may have landed before the PR was closed. If so, it goes the
-                # CONFIRMED way, and the CI wait then ends the run pr_closed with our commit recorded.
-                last = s.publish_step(run_id, repo, branch, head, patch, headline, False)
-                if last["status"] == "CONFIRMED":
-                    return last
-                return {"status": "STALE", "sha": None, "reason": again["reason"]}
+            if again is not None and again["kind"] == "stale" and not again["reason"].startswith(STALE_HEAD_MOVED):
+                gone = str(again["reason"])  # our unclear write may have landed before: reconcile only, from now on
             # Write only after a read that shows the approval. A moved head (the read stops before the comments) or
             # no answer: reconcile only.
             write = again is not None and again["kind"] == "approved"
+        if gone is not None:
+            pub = s.publish_step(run_id, repo, branch, head, patch, headline, False)
+            if (done := _after_gone(pub, gone)) is not None:
+                return done
+            continue
         pub = s.publish_step(run_id, repo, branch, head, patch, headline, write)
+    return pub
+
+
+def _after_gone(pub: dict[str, Any], gone: str) -> dict[str, Any] | None:
+    """A reconcile-only answer after the PR closed or the proposal went: None to reconcile again (GitHub did not
+    answer, so a commit may have landed); STALE when the branch was read in full without our commit (on the
+    expected head, or moved by someone else); else the answer itself (CONFIRMED, or a NEEDS_HUMAN such as
+    `commit_removed`, which must not be hidden behind the PR's state)."""
+    status = pub["status"]
+    if status == "UNKNOWN":
+        return {"status": "STALE", "sha": None, "reason": gone} if pub.get("reason") == NOT_READ_AGAIN else None
+    if status == "REJECTED":
+        return {"status": "STALE", "sha": None, "reason": gone}
     return pub
 
 

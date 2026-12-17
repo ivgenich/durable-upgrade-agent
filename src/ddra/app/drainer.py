@@ -116,16 +116,27 @@ class Drainer:
         return started
 
     def _resume_one(self, conn: Conn, run_id: str, held: bool = False) -> int:
-        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or, while `held`, left a
-        never-started one for a later pass."""
+        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or left a never-started one
+        for a later pass: while `held`, or while its repo is off the allowlist (a never-started run is a new run;
+        it starts if the repo is listed again)."""
         info = self._workflows.info(run_id, idle_after_s=STALL_S)
         if info is not None and (why := self._unhealthy(info)) is not None:
             self._end_dead(conn, run_id, why, info)
             return 0
-        if info is None and held:
+        if info is None and (held or not self._listed(conn, run_id)):
             return 0
         self._engine.start(run_id)
         return 1
+
+    def _listed(self, conn: Conn, run_id: str) -> bool:
+        if self._allowed is None:
+            return True
+        run = runs.get(conn, run_id)
+        conn.commit()
+        if run is None or self._allowed(run.repo):
+            return True
+        log.info("run %s: not started, its repo %s is not on the allowlist", run_id, run.repo)
+        return False
 
     def _unhealthy(self, info: WorkflowInfo) -> str | None:
         if info.status in DEAD_WORKFLOW:

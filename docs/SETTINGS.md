@@ -26,8 +26,9 @@ same inbox processor (`src/ddra/storage/inbox_processor.py`). Poll mode and the 
 repos.
 
 A run that already exists keeps going when its repo leaves the list, but it can no longer be approved: nobody is
-an approver for a repo that is not listed. It still gets wake-ups, so it can read a reject, time out or end some
-other way. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
+an approver for a repo that is not listed. It still gets wake-ups, a new head on its PR included, so it can read
+a reject, see that it is superseded, time out or end some other way. A run that was recorded but whose workflow
+never started (a crash between the two) is not started while its repo is off the list. No new run starts for the repo from any path: a webhook, the poller, the webhook catch-up, or a
 successor run for a new head on the same PR (`create_successor` in `src/ddra/workflows/run_steps.py`). A successor
 refused this way is settled for good: it does not come back when the repo is listed again. A later push to the PR
 starts a run as usual.
@@ -103,9 +104,9 @@ accepts a file and folders that user owns and can write. It logs a warning at ev
 The service holds the GitHub App key. A service that is fully taken over can push, comment and spend with that key
 no matter what the file says. The root-owned file guards against something smaller: a change to the service's
 settings by someone who can write as the service's user (its working folder, its home, its database) but cannot
-run code as it, and against a partial compromise outliving a restart. The Linux units set `DDRA_ENV_FILES=none`, so the service reads its
-settings only from the environment the unit sets (`/etc/ddra/*.env`); a `.env` in its working folder or a
-`~/.config/ddra/ddra.env` in its home is ignored, since the service's user owns both (`src/ddra/core/config.py`).
+run code as it, and against a partial compromise outliving a restart. The Linux units and the compose file set
+`DDRA_ENV_FILES=none`, so the service reads its settings only from the environment the unit or compose sets
+(`/etc/ddra/*.env`); a `.env` in its working folder or a `~/.config/ddra/ddra.env` in its home is ignored, since the service's user owns both (`src/ddra/core/config.py`).
 Run `ddra-admin` the same way (`systemd-run -p Environment=DDRA_ENV_FILES=none`, [LINUX.md](LINUX.md)).
 
 On a Linux server, make it root's and readable by the service:
@@ -121,8 +122,12 @@ On one Mac, put the file in `~/.config/ddra/` (mode 0600 or 0644) and set `DDRA_
 
 A repo's `push_policy` can only narrow the service's. `auto` holds for a repo only when `DDRA_PUSH_POLICY=auto` too.
 `auto` is turned off for every ecosystem today, so every run waits for an approval either way
-([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). The run records its policy once (`policy_step`), so editing the file
-and restarting does not change the route of a run in progress.
+([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)). The run records its policy once (`policy_step`). With
+`DDRA_AUTO_RULE` off (the default), editing the file and restarting does not change the route of a run in
+progress. With `DDRA_AUTO_RULE=pristine_canary` and `DDRA_PUSH_POLICY=auto`, a repo's `push_policy` also decides
+whether the rule's checks run, read in workflow code (`src/ddra/workflows/auto_route.py`). Changing it while a run of
+that repo is in flight can stop the resumed run with a replay error: it ends `workflow_error` and pushes nothing.
+Change it with no run of the repo in flight.
 
 ## Approvers
 

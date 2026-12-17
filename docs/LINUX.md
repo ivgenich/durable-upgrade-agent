@@ -319,8 +319,9 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 `ddra`, as it does for the service:
 
 Any ddra tool run by hand as the `ddra` user needs `DDRA_ENV_FILES=none`, set in its environment or passed with
-`systemd-run` as below. Without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
-`ddra` user owns ([SETTINGS.md](SETTINGS.md)).
+`systemd-run` as below. `ddra-admin` without `--database-url` builds the same settings as the service to find
+`DDRA_DATABASE_URL`, so without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
+`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)).
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \

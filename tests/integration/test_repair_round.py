@@ -20,11 +20,13 @@ from ddra.agent.anthropic_provider import AnthropicProvider
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.pricing import PriceTable
 from ddra.agent.provider import Turn, Usage
+from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.storage.db import Conn
 from ddra.workflows import durable_retry, model_retry, round_rebuild, runtime
+from ddra.workflows import repair_round as round_module
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.usage import record_usage
@@ -307,6 +309,54 @@ def test_the_spend_cap_across_runs_stops_a_round_before_the_call(env: Env) -> No
     result = _run(env.spec(), "round-capped")
     assert result["outcome"] == "budget"
     assert "spend cap of all runs" in result["final_text"]
+    assert counting.inner.calls == []
+
+
+ACCOUNT = 4242
+ACCOUNT_CAP = RepoPolicy(repos={"o/r": RepoEntry()}, accounts={str(ACCOUNT): AccountEntry(daily_budget_usd=1.0)})
+
+
+def _account_spent(env: Env, usd: float) -> Counting:
+    """The run's account has spent `usd` today; the account's lookup names it, and only its cap is tight."""
+    record_usage(
+        env.conn,
+        call_key="earlier:1:1",
+        request_id="req_earlier",
+        run_id=RUN_ID,
+        turn=_priced(SCRIPT[0], usd),
+        usd=usd,
+        pricing_version=PRICES.version,
+    )
+    counting = Counting(MockProvider([_priced(t, 0.01) for t in SCRIPT]), max_tokens=16_000)
+    env.configure(
+        counting,
+        budget_usd_per_run=5.0,
+        budget_usd_per_day=100.0,
+        repo_policy=ACCOUNT_CAP,
+        account_of=lambda _repo: ACCOUNT,
+    )
+    return counting
+
+
+def test_the_accounts_cap_stops_the_round_at_the_reservation(env: Env) -> None:
+    """The account recorded by begin_round_step reaches the reservation step."""
+    counting = _account_spent(env, 0.95)
+    result = _run(env.spec(), "round-account")
+    assert result["outcome"] == "budget"
+    assert f"spend cap of account {ACCOUNT}" in result["final_text"]
+    assert "replay check" not in result["final_text"]  # refused by the reservation, not later by the model step
+    assert counting.inner.calls == []
+
+
+def test_the_accounts_cap_stops_a_replayed_call_in_the_model_step(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reservation recorded before the account spent its cap (a replay): the model step reads the account's cap
+    again and calls nothing."""
+    counting = _account_spent(env, 0.995)  # this call's $0.01 would pass the account's $1
+    allowed = {"usd": 0.01, "allowed": True, "day_spent": None, "day_cap": None, "cap_label": None}
+    monkeypatch.setattr(round_module, "reserve_call_step", lambda *_a: allowed)
+    result = _run(env.spec(), "round-account-replay")
+    assert result["outcome"] == "budget"
+    assert f"account {ACCOUNT} in 24 hours (replay check)" in result["final_text"]
     assert counting.inner.calls == []
 
 

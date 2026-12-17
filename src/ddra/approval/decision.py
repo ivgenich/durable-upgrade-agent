@@ -35,6 +35,10 @@ __all__ = ["WRITE_ROLES", "Decision", "can_write", "find_decision"]
 Kind = Literal["approved", "rejected", "pending", "stale"]
 _APPROVE_RE = re.compile(rf"/ddra approve ([0-9a-fA-F]{{{HASH_PREFIX_MIN},64}})")
 _REJECT_RE = re.compile(r"/ddra reject(?:\s.*)?", re.DOTALL)
+# How a "stale" reason starts: the workflow picks its ending by these (workflows/pr_workflow.py), never by other text.
+STALE_HEAD_MOVED = "PR head moved to "
+STALE_NOT_OPEN = "PR is "
+STALE_PROPOSAL = "proposal comment missing"
 
 
 @dataclass(frozen=True)
@@ -105,16 +109,16 @@ def find_decision(
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
-        return Decision("stale", reason=f"PR head moved to {head}")
+        return Decision("stale", reason=f"{STALE_HEAD_MOVED}{head}")
     if pull.get("state", "open") != "open":
-        return Decision("stale", reason=f"PR is {pull.get('state')}")
+        return Decision("stale", reason=f"{STALE_NOT_OPEN}{pull.get('state')}")
     path = f"/repos/{repo}/issues/{pr}/comments"
     comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
     first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
     names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line
     if proposal is None or not names_patch:
-        return Decision("stale", reason="proposal comment missing or no longer names this patch")
+        return Decision("stale", reason=f"{STALE_PROPOSAL} or no longer names this patch")
     ignored: list[str] = []
     writers: dict[str, bool] = {}
     decided: Decision | None = None
