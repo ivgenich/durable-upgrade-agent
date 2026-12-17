@@ -242,7 +242,9 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
      the PR, to get a new run. A run with no proposal yet gets one hand-over comment with the same lines, if it
      had started the repair and had not started a push. Nothing is posted twice. If GitHub is down, the edit or
      post is tried again for about half an hour, then by a new notice workflow, up to 12 of them within 7 days.
-     A locked PR or a deleted comment is skipped, with a warning
+     So a GitHub outage longer than about 5.4 hours (12 tries of about 27 minutes) uses them all up: the
+     notice's ledger row ends `NEEDS_HUMAN`, the log has an error line, and the PR gets nothing. A notice not
+     settled after 7 days ends the same way. A locked PR or a deleted comment is skipped, with a warning
      in the log. The same notice follows every run the drainer ends: a dead, cancelled or stalled workflow.
 3. `git pull && uv sync`.
 4. `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.

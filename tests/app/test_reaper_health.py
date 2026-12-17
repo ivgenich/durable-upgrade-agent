@@ -29,6 +29,7 @@ class FakeWorkflows:
     recover_calls: int = 0
     notices: list[str] = field(default_factory=list)  # notice workflow ids started; a second start attaches (DBOS)
     notice_calls: int = 0
+    cancel_failures: int = 0
     notice_failures: int = 0  # the next n starts raise, as DBOS unreachable or a crash before the start would
 
     def notice(self, run_id: str, attempt: int) -> None:
@@ -43,7 +44,12 @@ class FakeWorkflows:
         return self.infos.get(run_id)
 
     def cancel(self, run_id: str) -> None:
+        if self.cancel_failures:
+            self.cancel_failures -= 1
+            raise RuntimeError("DBOS unreachable")
         self.cancelled.append(run_id)
+        if run_id in self.infos and self.infos[run_id].status in ("PENDING", "ENQUEUED"):
+            self.infos[run_id] = WorkflowInfo("CANCELLED")  # as DBOS would show it after
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return executor_id in self.alive
@@ -204,6 +210,7 @@ def test_an_old_pending_notice_is_not_started_again(conn: Conn) -> None:
     conn.commit()
     drainer.resume_active()
     assert wf.notices == []
+    assert _notice_row(conn, run.run_id) is Status.NEEDS_HUMAN  # said so in the log, never tried again
 
 
 def test_a_healthy_or_unended_run_gets_no_notice(conn: Conn) -> None:
@@ -292,3 +299,57 @@ def test_the_notice_gives_up_after_its_cap(conn: Conn) -> None:
     calls = wf.notice_calls
     drainer.resume_active()
     assert wf.notice_calls == calls  # settled: never started again
+
+
+def test_a_second_advance_of_the_same_number_does_nothing(conn: Conn) -> None:
+    """Two passes (or processes) that both read notice 0 as dead: only one moves the row on and starts number 1."""
+    run_id, wf, drainer = _ended_with_notice(conn, 44, "d1")
+    wf.infos[notice_id(run_id, 0)] = WorkflowInfo("ERROR")
+    assert ledger.advance_unsettled(conn, op_key(run_id), 0) == 1
+    assert ledger.advance_unsettled(conn, op_key(run_id), 0) is None
+    conn.commit()
+    drainer._resume_notice(conn, run_id, 0)  # a pass that read the row before the advance
+    assert wf.notices == [notice_id(run_id, 0)]  # number 1 is left to the pass that advanced it
+    entry = ledger.get(conn, op_key(run_id))
+    conn.commit()
+    assert entry is not None
+    assert entry.attempts == 1
+
+
+def test_a_notice_that_settled_after_the_row_was_read_is_left_alone(conn: Conn) -> None:
+    """The row read INTENT, then notice 0 settled CONFIRMED and ended SUCCESS: no number 1 for a settled row."""
+    run_id, wf, drainer = _ended_with_notice(conn, 45, "s1")
+    ledger.set_status(conn, op_key(run_id), Status.CONFIRMED)
+    conn.commit()
+    wf.infos[notice_id(run_id, 0)] = WorkflowInfo("SUCCESS")
+    drainer._resume_notice(conn, run_id, 0)
+    assert wf.notices == [notice_id(run_id, 0)]
+    assert _notice_row(conn, run_id) is Status.CONFIRMED
+
+
+def test_the_cap_cancels_an_active_notice_before_giving_up(conn: Conn) -> None:
+    run_id, wf, drainer = _ended_with_notice(conn, 46, "k1")
+    last = MAX_NOTICES - 1
+    conn.execute("UPDATE action_ledger SET attempts = %s WHERE op_key = %s", (last, op_key(run_id)))
+    conn.commit()
+    wf.infos[notice_id(run_id, last)] = WorkflowInfo("PENDING", "ddra-2", "ddra-old-0", 60.0)
+    drainer.resume_active()
+    assert notice_id(run_id, last) in wf.cancelled
+    assert _notice_row(conn, run_id) is Status.NEEDS_HUMAN
+
+
+@pytest.mark.parametrize("kind", ["version_retired", "stalled"])
+def test_a_cancel_that_failed_after_the_ending_is_tried_again(conn: Conn, kind: str) -> None:
+    """Retired and stalled runs are cancelled after the ending commits. A failed cancel (or a crash) would leave the
+    workflow and its repair round PENDING, holding the run back from prune: the next pass cancels it."""
+    info, ending = ENDINGS[kind]
+    run = _run(conn, 47, f"x-{kind}")
+    wf = FakeWorkflows(infos={run.run_id: info}, cancel_failures=1)
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    assert _ending(conn, run.run_id) == ending
+    assert wf.cancelled == []
+    drainer.resume_active()
+    assert wf.cancelled == [run.run_id]
+    drainer.resume_active()  # now CANCELLED: not again
+    assert wf.cancelled == [run.run_id]

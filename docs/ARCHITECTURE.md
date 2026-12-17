@@ -480,8 +480,12 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    same steps and op keys. Every pass looks at each notice row not yet settled (INTENT or UNKNOWN, under 7 days
    old) and its current workflow `<run>:notice:<n>`: none yet (a crash between the ending and the start, or
    pruned) or running, it starts it or attaches; dead, cancelled, left under a retired version, or ended UNKNOWN,
-   it cancels it if needed and starts number n + 1, at most 12 in all. A later number never writes twice: the
-   comment steps' ledger rows and marker checks see what an earlier one wrote. An error on
+   it cancels it if needed and starts number n + 1, at most 12 in all. The row moves on by compare and set (only
+   while it is still unsettled with that number), so a settled notice or a second process never starts another
+   one. At the cap, or after 7 days, the row is marked `NEEDS_HUMAN` with an error in the log. A later number never
+   writes twice: the comment steps' ledger rows and marker checks see what an earlier one wrote. The same pass
+   cancels the workflow of any run it ended in those 7 days that is still active (a retired or stalled run whose
+   cancel after the ending failed), so prune is not held back by it. An error on
    one run is logged and the pass goes on to the next. It also gives a PR whose last run ended `SUPERSEDED` its successor run, if the workflow died before
    creating it (5 minutes to 24 hours after the supersede).
 6. **Start-up:** wait for Postgres while it is only down (logging "waiting for Postgres"; a configuration error
