@@ -18,6 +18,7 @@ import json
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -128,9 +129,40 @@ JSONL_FILES = [p for p in FILES if p.suffix == ".jsonl"]
 OTHER_FILES = [p for p in FILES if p.suffix not in (".json", ".jsonl")]
 
 
+def matrix_units(doc: dict[str, Any]) -> Iterator[object]:
+    """An e2e matrix file (results/live/e2e-matrix-*.json) holds one capture per scenario and part: each snapshot,
+    request-log line and model-log line is one record, held to the rules like a .jsonl line; the rest of each
+    scenario, and the file's own fields, are one record each."""
+    yield {k: v for k, v in doc.items() if k != "scenarios"}
+    for entry in doc.get("scenarios") or []:
+        if not isinstance(entry, dict):
+            yield entry
+            continue
+        yield {k: v for k, v in entry.items() if k != "record"}
+        rec = entry.get("record") or {}
+        for part in [rec, *((rec.get("parts") or {}).values())]:
+            for key in ("snapshots", "requests", "model_calls"):
+                yield from part.get(key) or []
+            yield {k: v for k, v in part.items() if k not in ("snapshots", "requests", "model_calls", "parts")}
+
+
 @pytest.mark.parametrize("path", JSON_FILES, ids=[p.relative_to(RESULTS).as_posix() for p in JSON_FILES])
 def test_committed_results_hold_no_third_party_content(path: Path) -> None:
-    assert problems(json.loads(path.read_text(encoding="utf-8"))) == []
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if path.name.startswith("e2e-matrix-") and isinstance(doc, dict):
+        assert [p for unit in matrix_units(doc) for p in problems(unit)] == []
+        return
+    assert problems(doc) == []
+
+
+def test_a_matrix_file_is_judged_capture_by_capture() -> None:
+    big = {"comments": [{"first_line": "y" * (MAX_STRING - 1)} for _ in range(3)]}  # 24 KB in one capture
+    small = {"comments": [{"first_line": "y" * 4000}]}
+    record = {"snapshots": [small, small, small, small, small]}
+    doc: dict[str, Any] = {"cases": [], "scenarios": [{"id": "01", "record": record}]}
+    assert [p for unit in matrix_units(doc) for p in problems(unit)] == []  # 20 KB, spread over five captures
+    doc["scenarios"][0]["record"]["parts"] = {"a": {"snapshots": [big]}}
+    assert [p for unit in matrix_units(doc) for p in problems(unit)]
 
 
 @pytest.mark.parametrize("path", JSONL_FILES, ids=[p.relative_to(RESULTS).as_posix() for p in JSONL_FILES])
