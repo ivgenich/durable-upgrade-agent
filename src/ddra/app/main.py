@@ -1,5 +1,7 @@
 """The service as one process: intake (webhooks, or polling with DDRA_INGEST=poll), the inbox drain loop, the DBOS
 workflows and a heartbeat row. In webhook mode a slower catch-up poll over DDRA_REPOS runs too (_poll_interval).
+One instance per database: start-up takes the instance lock (app/instance_lock.py) before any work. /healthz and
+/metrics (app/ops_routes.py) are served in both modes.
 
 `uv run ddra-serve`, or `uvicorn --factory ddra.app.main:create_app`. Importing this module reads no settings:
 the app is built by the factory when the server starts, and a missing setting fails there with one clear error.
@@ -15,14 +17,15 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import webhooks
+from ddra.app import instance_lock, ops_routes, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.heartbeat import Heartbeat
+from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
 from ddra.app.runtime_factory import app_key, build_runtime
-from ddra.core import keychain
+from ddra.core import hard_exit, keychain
 from ddra.core.config import Settings, require_service
 from ddra.github.app_clients import repo_clients
 from ddra.sandbox import check_limits, docker_host, runtime_check
@@ -79,6 +82,8 @@ def create_app(
     drain_interval_s: float = 5.0,
     sweeper: Callable[[Conn], object] = sweep,
     poll_clients: Callable[[Settings], Clients] = app_github_clients,
+    on_lock_lost: Callable[[str], None] = hard_exit.die,
+    lock_watch_s: float = instance_lock.WATCH_S,
 ) -> FastAPI:
     cfg = keychain.apply(settings or Settings())  # DDRA_SECRETS=keychain: the secrets from the macOS Keychain
     check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
@@ -100,10 +105,35 @@ def create_app(
             start_max_age_h=cfg.poll_start_max_age_h,
         )
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
+    ops = OpsState(
+        cfg.database_url,
+        drainer,
+        drain_interval_s,
+        poller=poller,
+        poll_interval_s=interval_s,
+        sandbox_runtime=cfg.sandbox_runtime,
+        require_sandbox_runtime=cfg.require_sandbox_runtime,
+        daily_cap_usd=cfg.budget_usd_per_day,
+    )
+
+    @asynccontextmanager
+    async def single_instance(app: FastAPI) -> AsyncIterator[None]:
+        """Take the instance lock before any work (app/instance_lock.py); a second instance fails here."""
+        await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
+        try:
+            ops.lock = await asyncio.to_thread(instance_lock.acquire, cfg.database_url)
+        except instance_lock.InstanceLockHeldError as exc:
+            log.error("%s", exc)
+            raise
+        ops.lock.watch(interval_s=lock_watch_s, on_lost=on_lock_lost)
+        try:
+            async with lifespan(app):
+                yield
+        finally:
+            ops.lock.release()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
         with connect(cfg.database_url) as conn:
             apply_schema(conn)
             try:
@@ -131,14 +161,18 @@ def create_app(
             await drainer.stop()
             eng.shutdown()
 
-    app = FastAPI(title="durable-upgrade-agent", lifespan=lifespan)
+    app = FastAPI(title="durable-upgrade-agent", lifespan=single_instance)
+    app.include_router(ops_routes.router)  # /healthz and /metrics, in both ingest modes
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach
         app.include_router(webhooks.router)
     app.dependency_overrides[webhooks.get_settings] = lambda: cfg
     store = _inbox_store(cfg.database_url)
     app.dependency_overrides[webhooks.get_store] = lambda: store
     app.dependency_overrides[webhooks.get_nudge] = lambda: drainer.nudge
+    served = ops_routes.Ops(ops)
+    app.dependency_overrides[ops_routes.get_ops] = lambda: served
     app.state.drainer = drainer
+    app.state.ops = ops
     app.state.poller = poller
     return app
 

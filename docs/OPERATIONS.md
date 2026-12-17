@@ -275,9 +275,109 @@ and a service run on a restored database.
 
   The same alert is repeated at most every 6 hours.
 - The service writes its heartbeat every minute to the `service_heartbeat` table.
+- `GET /healthz` and `GET /metrics` on 127.0.0.1:8000: see "Health and metrics" below. The launchd alert agent
+  does not read them yet; it still reads the database.
 - Logs: `~/Library/Logs/ddra/serve.log` (rotates at 10 MB, 5 kept). Start-up errors go to
   `serve.launchd.log` in the same folder (rotated at 5 MB when the service starts, one old copy kept). The
   backup, notify and alert jobs each log one small file there.
+
+## One instance per database
+
+`ddra-serve` refuses to start when another `ddra-serve` already runs against the same database. At start it takes a
+Postgres session advisory lock (key `hashtext('ddra:serve')`) on a connection of its own, kept open for the life of
+the process (`src/ddra/app/instance_lock.py`). It takes the lock before any work: no schema step, no Docker sweep,
+no DBOS launch, no drain loop, no poller, and no HTTP listener. A second start logs
+
+```
+another ddra-serve already holds the instance lock on this database; refusing to start a second one (its
+heartbeat: pid <pid>, last beat <n> s ago). Stop that one before starting another.
+```
+
+and exits with code 3 (uvicorn's start-up failure code). Under launchd this counts as a fast failure, so a second
+agent pointed at the same database stops after 5 tries in 30 minutes.
+
+When the process ends, Postgres drops the lock with its connection, so the next start takes it. If the lock is lost
+while the service runs (the connection drops, Postgres restarts, or someone ends that backend), the service exits at
+once through the same hard exit as a lost executor slot, and the supervisor restarts it. It does not only stop
+taking new work: with the lock gone, a second instance could start, and this process's workflows, reaper and
+poller would still run next to it. The watch checks every 15 s; until then `/healthz` reports `instance_lock: not
+held`. The lock connection uses TCP keepalives, so a dead network path is noticed in about a minute.
+
+What the lock covers, and what it does not:
+
+- It covers `ddra-serve`, and `uvicorn --factory ddra.app.main:create_app`: both start through the same start-up.
+- It does not cover `ddra-live`. A `ddra-live` run on the same database still runs next to the service, as before:
+  it takes its own DBOS executor slot (`src/ddra/workflows/dbos_setup.py`), and the service's reaper recovers that
+  slot's workflows if the run dies. `ddra-bench` uses no database.
+- It is per database. Two services on two databases of one Postgres server do not block each other.
+- The executor slots stay. They keep a second DBOS process (a `ddra-live` run, or a service restarted while the
+  old one is still shutting down) from running the same workflows. The lock makes slot 0 the service's normal slot.
+- The inbox drain still claims rows with `SKIP LOCKED`, and a run id is still its workflow id. Those protections do
+  not depend on the lock.
+
+## Health and metrics
+
+The service serves two read-only endpoints on its own HTTP server, on the same address as the webhook endpoint:
+127.0.0.1:8000 by default (`--host`, `--port`). They are there in both ingest modes. Neither needs the webhook
+secret. Neither returns secrets, settings, repository names, run ids or error texts: only check names with short
+fixed reasons, counts, ages and money totals. Anyone with a shell on the host can read them, so they say nothing a
+local user could not learn from `ddra-mac report`. The Linux Caddy file forwards only `/webhooks/github`, so they are
+not reachable from the internet there. Keep `--host 127.0.0.1`.
+
+```sh
+curl -s http://127.0.0.1:8000/healthz
+curl -s http://127.0.0.1:8000/metrics
+```
+
+### GET /healthz
+
+200 when every check passes, 503 otherwise. The body is the same JSON in both cases:
+
+```json
+{"status": "ok", "failing": [], "checks": {"database": "ok", "instance_lock": "ok", "drain_loop": "ok",
+ "poll_loop": "off", "sandbox_runtime": "off"}}
+```
+
+| Check | Passes when | `off` when |
+|---|---|---|
+| `database` | a new connection answers `SELECT 1` within 5 s | never |
+| `instance_lock` | `pg_locks` shows the lock still held by this process's lock connection | never |
+| `drain_loop` | the inbox drain loop ended a pass within 5 minutes (or 3 drain intervals, if longer) | never |
+| `poll_loop` | the poller ended a pass (failed or not) within 2 poll intervals plus 5 minutes | no poller: webhook mode with the catch-up off |
+| `sandbox_runtime` | `DDRA_REQUIRE_SANDBOX_RUNTIME` is set and Docker lists that runtime (asked at most once a minute) | the setting is unset (the Mac default) |
+
+The limits are design choices, not measured pass times: a drain pass that also runs the reaper touches every active
+run, and a poll pass lists every repo. A failing check names a short reason, for example `"drain_loop": "last pass
+412 s ago (limit 300 s)"` or `"database": "no answer"`.
+
+### GET /metrics
+
+Prometheus text format (0.0.4). The output is kept for 5 s, so a caller in a tight loop costs the database one set
+of reads per 5 s. A value that is not known yet (no heartbeat, no delivery) is left out, not shown as 0.
+
+| Metric | Type | What it is |
+|---|---|---|
+| `ddra_runs_active{state}` | gauge | runs not finished, by state (every non-end state, 0 included) |
+| `ddra_runs_ended_24h{state}` | gauge | runs that ended in the last 24 h, by end state |
+| `ddra_runs_started_total` | counter | runs created since this process started (from the database; `ddra-live` runs count too) |
+| `ddra_runs_ended_total` | counter | runs that reached an end state since this process started |
+| `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
+| `ddra_spend_usd_24h` | gauge | model spend in the last 24 h, USD: the daily cap's window |
+| `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
+| `ddra_inbox_unprocessed` | gauge | inbox rows stored and not processed yet |
+| `ddra_last_delivery_age_seconds` | gauge | seconds since the newest inbox row (a webhook, or a poll pass's event) |
+| `ddra_poll_pass_age_seconds` | gauge | seconds since the poller's last pass (absent without a poller) |
+| `ddra_drain_pass_age_seconds` | gauge | seconds since the drain loop's last pass |
+| `ddra_heartbeat_age_seconds` | gauge | seconds since the last `service_heartbeat` beat |
+| `ddra_sandbox_slots_in_use` | gauge | check containers holding a sandbox slot now |
+| `ddra_sandbox_slots` | gauge | `DDRA_MAX_CONCURRENT_CHECKS` |
+| `ddra_database_up` | gauge | 1 if this scrape read the database, 0 if not (the process's own metrics are still served) |
+| `process_start_time_seconds` | gauge | when the process started, Unix time |
+
+The only label is `state`, a run state from `src/ddra/core/states.py` (13 fixed values). There are no repository,
+PR or run labels: they grow with every PR, and they would put repository names on a localhost endpoint. Per-repo
+detail stays in `ddra-mac report` and the database. Spend is the last 24 hours, not the calendar day, to match the
+daily cap.
 
 ## Settings, the GitHub App and run behaviour (any host)
 

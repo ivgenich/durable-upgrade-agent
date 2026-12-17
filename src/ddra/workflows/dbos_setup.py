@@ -13,10 +13,11 @@ gets the freed slot, the same executor id, and DBOS recovers that dead executor'
 process waits up to TAKEOVER_GRACE_S for slot 0 before taking a higher one, since Postgres may take a moment
 to drop a killed process's lock.)
 
-The service is meant to run as ONE instance (slot 0). A dead executor whose slot is never reclaimed (e.g. a
-crashed second instance, slot 1) keeps its workflows PENDING until a process takes slot 1 again or someone
-calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that for every executor whose slot it finds
-free (dead_executors below). An explicit DBOS__VMID in the environment overrides all of this.
+The service runs as one instance per database (slot 0): app/instance_lock.py refuses a second ddra-serve. A dead
+executor whose slot is never reclaimed (e.g. a crashed ddra-live run, slot 1) keeps its workflows PENDING until a
+process takes slot 1 again or someone calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that
+for every executor whose slot it finds free (dead_executors below). An explicit DBOS__VMID in the environment
+overrides all of this.
 
 Holding the slot. The lock connection uses TCP keepalives, so a dead network path is noticed in about a minute
 instead of hours. The service also runs a watch (start_slot_watch, from the drainer): every SLOT_WATCH_S it checks
