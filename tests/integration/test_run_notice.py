@@ -49,6 +49,17 @@ def left_behind(run_id: str) -> None:
     return
 
 
+@DBOS.workflow()
+def round_child(run_id: str) -> None:
+    """Stands in for a repair round."""
+
+
+@DBOS.workflow()
+def run_with_child(run_id: str) -> None:
+    """Stands in for a run's workflow with its repair round as a child."""
+    round_child(run_id)
+
+
 @dataclass
 class Reaped(DBOSWorkflows):
     """DBOS for the notice, but the run's workflow health is given: the drainer ends the run as it would."""
@@ -270,3 +281,22 @@ def test_a_notice_lost_across_versions_or_to_an_error_is_followed_by_the_next(co
     _pass(env)
     assert len(env.fake.journal.writes_of("comment")) == 1
     assert _row(conn, run_id) is Status.CONFIRMED
+
+
+def test_a_child_still_pending_under_a_cancelled_parent_is_cancelled(conn: Conn, env: Env) -> None:
+    """A cancel cascade cut between levels: the parent CANCELLED, its repair round still PENDING. The pass cancels
+    again, the cascade reaches the child, and prune is no longer held back."""
+    run_id = _ended_by_drainer(conn, "k1")
+    with SetWorkflowID(run_id):
+        DBOS.start_workflow(run_with_child, run_id).get_result()
+    [child] = [w.workflow_id for w in DBOS.list_workflows(parent_workflow_id=run_id, load_input=False)]
+    conn.execute("UPDATE dbos.workflow_status SET status = 'CANCELLED' WHERE workflow_uuid = %s", (run_id,))
+    conn.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid = %s", (child,))
+    conn.commit()
+    workflows = DBOSWorkflows(env.url, NAME)
+    assert workflows.active_descendant(run_id)
+    Drainer(env.url, StubEngine(), workflows=workflows)._cancel_leftovers(conn)
+    child_status = DBOS.get_workflow_status(child)
+    assert child_status is not None
+    assert child_status.status == "CANCELLED"
+    assert not workflows.active_descendant(run_id)

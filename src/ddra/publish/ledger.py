@@ -163,3 +163,15 @@ def advance_unsettled(conn: Conn, op_key: str, attempts: int, *, give_up: str | 
                 (give_up, op_key, attempts),
             ).fetchone()
     return None if row is None else int(str(row[0]))
+
+
+def settle_comment(conn: Conn, op_key: str, status: Status, *, error: str) -> None:
+    """The notice's own end. CONFIRMED or REJECTED is written whatever the row says (it is what happened on GitHub).
+    UNKNOWN is written only over an unsettled row: a notice that ends unclear after the drainer gave up on it
+    (NEEDS_HUMAN, expired or capped) leaves that, so the row is not reopened and its end is not logged again."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE action_ledger SET status = %s, last_error = %s, updated_at = now() WHERE op_key = %s"
+            " AND (%s <> 'UNKNOWN' OR status IN ('INTENT', 'UNKNOWN'))",
+            (status.value, error, op_key, status.value),
+        )

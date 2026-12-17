@@ -34,6 +34,7 @@ class WorkflowInfo:
 class Workflows(Protocol):
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None: ...
     def cancel(self, run_id: str) -> None: ...
+    def active_descendant(self, workflow_id: str) -> bool: ...
     def executor_alive(self, executor_id: str | None) -> bool: ...
     def recover_dead_executors(self) -> list[str]: ...
     def watch_slot(self) -> threading.Event | None: ...
@@ -55,6 +56,9 @@ class EngineWorkflows:
 
     def cancel(self, run_id: str) -> None:
         return None
+
+    def active_descendant(self, workflow_id: str) -> bool:
+        return False
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return True
@@ -94,7 +98,21 @@ class DBOSWorkflows:
         return WorkflowInfo(str(found.status), found.app_version, found.executor_id, idle_s, error)
 
     def cancel(self, run_id: str) -> None:
+        """Also cancels every descendant. Called again on a cancelled parent, it still reaches the children: DBOS
+        cascades level by level in separate transactions, so a lost connection can stop it between two levels."""
         DBOS.cancel_workflow(run_id, cancel_children=True)
+
+    def active_descendant(self, workflow_id: str) -> bool:
+        """Whether any child workflow, at any depth, is still PENDING or ENQUEUED (a repair round)."""
+        seen, level = {workflow_id}, [workflow_id]
+        while level:
+            listed = DBOS.list_workflows(parent_workflow_id=level, load_input=False, load_output=False)
+            children = [w for w in listed if w.workflow_id not in seen]
+            if any(str(w.status) in ACTIVE for w in children):
+                return True
+            seen.update(w.workflow_id for w in children)
+            level = [w.workflow_id for w in children]
+        return False
 
     def executor_alive(self, executor_id: str | None) -> bool:
         return dbos_setup.executor_alive(self.database_url, self.name, executor_id)

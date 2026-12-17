@@ -30,6 +30,11 @@ class FakeWorkflows:
     notices: list[str] = field(default_factory=list)  # notice workflow ids started; a second start attaches (DBOS)
     notice_calls: int = 0
     cancel_failures: int = 0
+    active_children: set[str] = field(default_factory=set)  # workflows with a child still PENDING (a repair round)
+
+    def active_descendant(self, workflow_id: str) -> bool:
+        return workflow_id in self.active_children
+
     notice_failures: int = 0  # the next n starts raise, as DBOS unreachable or a crash before the start would
 
     def notice(self, run_id: str, attempt: int) -> None:
@@ -48,6 +53,7 @@ class FakeWorkflows:
             self.cancel_failures -= 1
             raise RuntimeError("DBOS unreachable")
         self.cancelled.append(run_id)
+        self.active_children.discard(run_id)
         if run_id in self.infos and self.infos[run_id].status in ("PENDING", "ENQUEUED"):
             self.infos[run_id] = WorkflowInfo("CANCELLED")  # as DBOS would show it after
 
@@ -353,3 +359,33 @@ def test_a_cancel_that_failed_after_the_ending_is_tried_again(conn: Conn, kind: 
     assert wf.cancelled == [run.run_id]
     drainer.resume_active()  # now CANCELLED: not again
     assert wf.cancelled == [run.run_id]
+
+
+def test_a_child_left_active_by_a_cancel_cut_between_levels_is_cancelled(conn: Conn) -> None:
+    """DBOS cancels level by level in separate transactions: the parent may show CANCELLED with its repair round
+    still PENDING. The next pass cancels again (which reaches the children), once."""
+    info, _ = ENDINGS["version_retired"]
+    run = _run(conn, 48, "c-child")
+    wf = FakeWorkflows(infos={run.run_id: info})
+    drainer = Drainer(_db_url(conn), StubEngine(), cleanup=lambda _r: None, workflows=wf)
+    drainer.resume_active()
+    assert wf.cancelled == [run.run_id]
+    assert wf.infos[run.run_id].status == "CANCELLED"
+    wf.active_children.add(run.run_id)  # the cascade stopped before the child
+    drainer.resume_active()
+    assert wf.cancelled == [run.run_id, run.run_id]
+    drainer.resume_active()
+    assert wf.cancelled == [run.run_id, run.run_id]
+
+
+def test_an_unclear_end_after_expiry_does_not_reopen_the_row(conn: Conn) -> None:
+    """A notice that ends UNKNOWN after the drainer gave up leaves NEEDS_HUMAN (no second expiry log); a real end
+    on GitHub (CONFIRMED) is still written."""
+    run_id, _wf, _drainer = _ended_with_notice(conn, 49, "e2")
+    ledger.set_status(conn, op_key(run_id), Status.NEEDS_HUMAN, error="notice not settled within 7 days")
+    ledger.settle_comment(conn, op_key(run_id), Status.UNKNOWN, error="none: UNKNOWN")
+    conn.commit()
+    assert _notice_row(conn, run_id) is Status.NEEDS_HUMAN
+    ledger.settle_comment(conn, op_key(run_id), Status.CONFIRMED, error="handover: CONFIRMED")
+    conn.commit()
+    assert _notice_row(conn, run_id) is Status.CONFIRMED

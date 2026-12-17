@@ -30,7 +30,7 @@ PROPOSAL_STEP = "post_proposal_step"
 
 def record_due(conn: Conn, run_id: str, repo: str) -> None:
     """The notice's ledger row, INTENT. The drainer writes it in the transaction that ends the run, so a crash
-    before the notice workflow starts leaves a row the next pass finds (ledger.open_comment_intents)."""
+    before the notice workflow starts leaves a row the next pass finds (ledger.unsettled_comments)."""
     ledger.record_comment_intent(conn, op_key=op_key(run_id), run_id=run_id, repo=repo)
 
 
@@ -105,7 +105,7 @@ def settle_notice_step(run_id: str, kind: str, status: str) -> str:
     final = {"CONFIRMED": Status.CONFIRMED, "REJECTED": Status.REJECTED}.get(status, Status.UNKNOWN)
     with_db(
         runtime.current().database_url,
-        lambda conn: ledger.set_status(conn, op_key(run_id), final, error=f"{kind}: {status}"),
+        lambda conn: ledger.settle_comment(conn, op_key(run_id), final, error=f"{kind}: {status}"),
     )
     annotate(kind=kind, status=final.value)
     return final.value

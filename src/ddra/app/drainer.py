@@ -225,9 +225,10 @@ class Drainer:
 
     def _cancel_leftovers(self, conn: Conn) -> None:
         """Cancel the workflow (and its repair round) of every run ended here, under NOTICE_WINDOW_S ago, that is
-        still active: a retired or stalled run whose cancel after the ending failed or never ran (a crash). Left
-        PENDING, it would hold the run back from prune for good. Only runs the drainer ended have a notice row, and
-        their workflows must not run again."""
+        still active, or whose child is: a retired or stalled run whose cancel after the ending failed or never ran
+        (a crash), or a cancel that stopped between two levels (DBOS cascades level by level, in separate
+        transactions). Left PENDING, it would hold the run back from prune for good. Only runs the drainer ended have
+        a notice row, and their workflows must not run again."""
         try:
             ended = ledger.comment_runs(conn, notice_ids.SUFFIX, max_age_s=NOTICE_WINDOW_S)
             conn.commit()
@@ -238,9 +239,15 @@ class Drainer:
         for run_id in ended:
             try:
                 info = self._workflows.info(run_id, idle_after_s=float("inf"))
-                if info is not None and info.status in ACTIVE:
+                if info is None:
+                    continue
+                if info.status in ACTIVE or self._workflows.active_descendant(run_id):
                     self._workflows.cancel(run_id)
-                    log.warning("run %s: cancelled its workflow, still %s after the run ended", run_id, info.status)
+                    log.warning(
+                        "run %s: cancelled its workflow (%s) or a child still active after the run ended",
+                        run_id,
+                        info.status,
+                    )
             except Exception:
                 log.exception("run %s: could not cancel its workflow; the next pass retries", run_id)
 
