@@ -153,7 +153,7 @@ safe while the service runs; migrate is not. Prune keeps DBOS workflows (the mod
 
 A weekly `prune --apply` timer is shipped but off. Its unit starts a backup and waits for it, and does not prune
 if the backup fails. It passes no export, so it deletes only processed webhook_inbox rows the service did not
-sweep; the database does not shrink. Enable it after one dry run:
+sweep; no space is freed. Enable it after one dry run:
 `sudo cp deploy/compose/systemd/ddra-compose-prune.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo
 systemctl enable --now ddra-compose-prune.timer` (it needs `ddra-compose-backup.service` installed, below).
 

@@ -331,7 +331,7 @@ For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and st
 `prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
 `sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
 not prune if the backup fails. It passes no `--export-audit`, so it deletes only processed webhook_inbox rows the
-service did not sweep: DBOS workflows, audit rows and evidence stay, and the database does not shrink. Do not pass
+service did not sweep: DBOS workflows, audit rows and evidence stay, and no space is freed. Do not pass
 `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
 tested on a VM.
 

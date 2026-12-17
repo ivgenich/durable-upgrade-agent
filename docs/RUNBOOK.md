@@ -153,8 +153,8 @@ inbox, the events for runs already going too (a `/ddra reject` comment, a closed
 lost: they are handled within about a minute of the engine answering. A run that had already started waits about
 half an hour, then ends `FAILED docker_unavailable`; give its PR a new run once the engine is back (`uv run
 ddra-live owner/repo <pr>`, or a new head). Bring the engine back: on the sandbox host, `sudo systemctl status
-docker`; for TLS, Rotate the sandbox TLS certificates (below). After an outage longer than 24 hours, a superseded PR gets no
-successor run: push a new commit, or start one with `ddra-live`.
+docker`; for TLS, Rotate the sandbox TLS certificates (below). A PR superseded more than 24 hours before the
+engine answers again gets no successor run: push a new commit, or start one with `ddra-live`.
 
 ### Rotate the GitHub App key
 
