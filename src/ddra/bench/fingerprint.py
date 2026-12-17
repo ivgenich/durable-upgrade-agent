@@ -13,6 +13,7 @@ import hashlib
 from collections.abc import Mapping
 
 from ddra.bench.records import FileFingerprint, ThirdParty
+from ddra.core import text_lines
 
 DIFF_CONTEXT = 3
 # A model diff is kept only while the upstream text it carries stays small (tests/unit/test_results_no_third_party.py):
@@ -40,8 +41,8 @@ def unified(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> str:
     out: list[str] = []
     for path in sorted(patch):
         before = base.get(path)
-        a = before.decode("utf-8", "replace").splitlines(keepends=True) if before is not None else []
-        b = patch[path].decode("utf-8", "replace").splitlines(keepends=True)
+        a = text_lines.keepends(before.decode("utf-8", "replace")) if before is not None else []
+        b = text_lines.keepends(patch[path].decode("utf-8", "replace"))
         old = f"a/{path}" if before is not None else "/dev/null"
         out.extend(difflib.unified_diff(a, b, old, f"b/{path}", n=DIFF_CONTEXT))
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in out)

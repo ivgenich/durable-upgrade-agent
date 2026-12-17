@@ -1,7 +1,7 @@
 # Shadow mode
 
-Shadow mode runs the repair on new, real Dependabot PRs in public repositories, keeps the result to itself, and
-later grades it against what the repository's own people did. It never posts, pushes or opens anything there.
+Shadow mode runs the repair on new, real Dependabot PRs in public repositories, does not send the result to them,
+and later grades it against what the repository's own people did. It never posts, pushes or opens anything there.
 
 ## Why
 
@@ -26,7 +26,7 @@ PRs has run dry (round 2: 2,024 PRs screened, 0 new valid cases). Shadow mode ad
 - **Nothing runs again after the fix is seen.** The grade uses the patch stored at repair time.
 
 We never post our patch to the PR, comment on it or contact its authors. The patches are public, though: each
-night's repair results, patches included, go to the public `shadow-results` branch before the case is graded. A
+night's repair results, with every patch that is kept, go to the public `shadow-results` branch before the case is graded. A
 maintainer who found that branch could in principle see a patch before fixing their PR; nothing suggests one has,
 but the grade cannot rule it out.
 

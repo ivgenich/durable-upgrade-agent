@@ -3,8 +3,9 @@ name: shadow publish
 # Called by nightly-shadow.yml. Adds one artifact's shadow files to the `shadow-results` branch, append-only.
 # It never checks out or runs main's code with write access: it downloads the artifact, checks with shell tools that
 # every published ledger line is still there unchanged and in place (the new file must start with the old one,
-# byte for byte), that every added line is a printable-ASCII JSON object (jq), refuses to overwrite a published patch or grade file, replaces the summary (derived from the
-# ledger), and pushes one commit.
+# byte for byte), that every added line is one printable-ASCII JSON object and the whole ledger keeps its order
+# (jq), refuses to overwrite a published patch or grade file, replaces the summary (derived from the ledger), and
+# pushes one commit. Any failed check stops before the push.
 # `contents: write` is repository-wide (GitHub has no per-branch token scope); main's branch protection keeps this
 # token from pushing to main.
 on:
@@ -57,16 +58,27 @@ jobs:
             else
               size=0
             fi
-            # The lines added must be ASCII JSON objects, one per "\n"-ended line (ledger.dumps writes nothing
-            # else). A line that main's reader would reject never reaches this append-only branch.
+            # The bytes added must be printable-ASCII JSON objects, exactly one per "\n"-ended line (ledger.dumps
+            # writes nothing else). This checks bytes and shape, not the record schema; the order check is below.
             added=$(mktemp)
             tail -c "+$((size + 1))" "$new" > "$added"
             if [ -s "$added" ]; then
               [ "$(tail -c 1 "$added" | od -An -c | tr -d ' ')" = '\n' ] || { echo "$name: last line is not complete"; exit 1; }
-              if LC_ALL=C grep -q '[^ -~]' "$added"; then echo "$name: a new line has a byte outside printable ASCII"; exit 1; fi
-              while IFS= read -r line; do
-                printf '%s' "$line" | jq -e 'type == "object"' > /dev/null || { echo "$name: a new line is not a JSON object"; exit 1; }
-              done < "$added"
+              if LC_ALL=C grep -qa '[^ -~]' "$added"; then echo "$name: a new line has a byte outside printable ASCII"; exit 1; fi
+              objects=$(jq -c 'if type == "object" then 1 else error("not an object") end' "$added" | wc -l) \
+                || { echo "$name: a new line is not JSON"; exit 1; }
+              [ "$objects" -eq "$(wc -l < "$added")" ] || { echo "$name: not one JSON object per line"; exit 1; }
+            fi
+            # The ledger's order rules (ledger.check_order), checked over the whole file: a case is registered once,
+            # repaired at most once and not after its grade, graded at most once, and nothing comes before its case.
+            if [ "$name" = ledger.jsonl ]; then
+              jq -s -e 'reduce .[] as $r ({ok: true, c: {}, rp: {}, g: {}}; ($r.case_id | tostring) as $id
+                | if ($r | type) != "object" then .ok = false
+                  elif $r.kind == "case" then (if .c[$id] then .ok = false else .c[$id] = true end)
+                  elif (.c[$id] | not) then .ok = false
+                  elif $r.kind == "repair" then (if .rp[$id] or .g[$id] then .ok = false else .rp[$id] = true end)
+                  elif $r.kind == "grade" then (if .g[$id] then .ok = false else .g[$id] = true end)
+                  else .ok = false end) | .ok' "$new" > /dev/null || { echo "ledger.jsonl: order check failed"; exit 1; }
             fi
             cp "$new" "$old"
           done

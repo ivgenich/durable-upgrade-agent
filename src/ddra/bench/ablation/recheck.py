@@ -28,6 +28,7 @@ from ddra.bench.real.case import RealCase
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.suite import load_entry
 from ddra.bench.records import RunRecord
+from ddra.core import text_lines
 from ddra.core.paths import work_dir
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
@@ -44,13 +45,13 @@ def apply_unified(base: dict[str, bytes], diff: str) -> dict[str, bytes]:
     """Apply a diff written by bench.fingerprint.unified (difflib, `a/` and `b/` prefixes) to the base files.
     Each hunk is read by its line counts, so a removed line that itself starts with "-- " is not a file header."""
     out: dict[str, bytes] = {}
-    lines = diff.splitlines(keepends=True)
+    lines = text_lines.keepends(diff)
     i = 0
     while i < len(lines):
         if not lines[i].startswith("--- ") or i + 1 >= len(lines) or not lines[i + 1].startswith("+++ "):
             raise NotEvaluableError(f"unexpected diff line {lines[i][:60]!r}")
         old_name, path = lines[i][4:].strip(), lines[i + 1][4:].strip().removeprefix("b/")
-        src = [] if old_name == "/dev/null" else base[path].decode("utf-8", "replace").splitlines(keepends=True)
+        src = [] if old_name == "/dev/null" else text_lines.keepends(base[path].decode("utf-8", "replace"))
         result: list[str] = []
         pos = 0
         i += 2
