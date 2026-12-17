@@ -147,6 +147,8 @@ class _Engine:
     def start(self, run_id: str) -> None:
         self.started.append(run_id)
 
+    def wake(self, run_id: str) -> None: ...
+
 
 @pytest.mark.parametrize("held", [True, False])
 def test_while_held_no_new_run_or_successor_starts(monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
@@ -173,3 +175,46 @@ def test_while_held_no_new_run_or_successor_starts(monkeypatch: pytest.MonkeyPat
     else:
         assert engine.started == ["never-started", "running"]
         assert settled == [1]
+
+
+def test_the_allowlist_reaches_every_drain_and_a_hold_comes_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Step 5's allowlist is checked inside the inbox drain, and step 4's hold skips the drain: while the sandbox
+    engine is down no delivery is read, so none is refused or started; once it is back, each drain gets the gate."""
+    held = [True]
+
+    def gate(repo: str) -> bool:
+        return repo == "acme/widget"
+
+    d = Drainer(
+        "postgresql://unused",
+        cast(Engine, _Engine()),
+        interval_s=0.001,
+        workflows=cast(Workflows, object()),
+        held=lambda: held[0],
+        allowed=gate,
+    )
+    gates: list[object] = []
+
+    def drain(_conn: object, _start: object, _wake: object, *, allowed: object = None) -> list[Any]:
+        gates.append(allowed)
+        return []
+
+    monkeypatch.setattr(drainer_module, "connect", lambda _url: _Conn())
+    monkeypatch.setattr(drainer_module, "drain", drain)
+    monkeypatch.setattr(d, "resume_active", lambda: 0)
+    monkeypatch.setattr(d, "sweep_inbox", lambda: None)
+
+    async def run() -> None:
+        task = asyncio.create_task(d._run())
+        await asyncio.sleep(0.05)
+        assert gates == []  # held: the inbox is not read at all
+        held[0] = False
+        for _ in range(200):
+            await asyncio.sleep(0.005)
+            if gates:
+                break
+        task.cancel()
+
+    asyncio.run(run())
+    assert gates
+    assert all(g is gate for g in gates)

@@ -237,7 +237,8 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 - [ ] A repo list is set: `DDRA_REPOS`, or `DDRA_REPO_SETTINGS` (a file, owned as SETTINGS.md says; on one Mac,
       with `DDRA_REPO_SETTINGS_SELF_OWNED=true`). The service does not start without one, in webhook mode too.
 - [ ] No run is waiting on a push you want to keep. `ddra-11` is a new workflow version: every run still in flight
-      under `ddra-10` ends `FAILED workflow_version_retired`, including runs waiting for your approval.
+      under `ddra-10` ends `FAILED workflow_version_retired`, including runs waiting for your approval. Each
+      such PR gets the drainer's notice (step 2 below): its proposal is edited to say so, or it gets a hand-over.
 - [ ] Approval comments: an edited or hidden approval no longer counts. Post a new one.
 - [ ] If you list approvers in the settings file, each is `{ login = "...", id = ... }` (the numeric user id:
       `gh api users/<login> --jq .id`).

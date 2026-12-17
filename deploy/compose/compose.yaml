@@ -59,8 +59,8 @@ x-env: &env
   DDRA_WEBHOOK_SECRET_FILE: /run/secrets/webhook-secret
   DDRA_WORK_DIR: /var/lib/ddra/work
 
-# The per-repository settings file (step 5: allowlist, push policy, budgets). Optional: unset, an empty /dev/null
-# is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
+# The per-repository settings file (allowlist, push policy, approvers, budgets). Optional (DDRA_REPOS is the other
+# allowlist): unset, an empty /dev/null is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
 # group 10100, mode 0640, and DDRA_REPO_SETTINGS=/etc/ddra/repos.toml in ddra.env (README, Repo settings).
 x-repo-settings: &repo-settings ${DDRA_REPO_SETTINGS_FILE:-/dev/null}:/etc/ddra/repos.toml:ro
 
