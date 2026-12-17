@@ -38,6 +38,7 @@ Each file was written before its run and is not edited after it. The results are
 - [PREDICTIONS-ablation.md](PREDICTIONS-ablation.md): the gate ablation
 - [PREDICTIONS-holdout.md](PREDICTIONS-holdout.md): the hold-out run
 - [PREDICTIONS-holdout-2.md](PREDICTIONS-holdout-2.md): the second hold-out run (a skeleton, filled in before that run)
+- [PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md): the live end-to-end matrix on real GitHub (12 scenarios)
 
 ## Reviews and history
 

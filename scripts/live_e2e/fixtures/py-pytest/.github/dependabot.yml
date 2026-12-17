@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /config
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: click
+    # A push to main must not make Dependabot rebase the PR on its own (the merge-conflict scenario needs the PR to
+    # stay in conflict). `@dependabot recreate` still works: the matrix uses it to reset the PR between scenarios.
+    rebase-strategy: disabled
+    open-pull-requests-limit: 2

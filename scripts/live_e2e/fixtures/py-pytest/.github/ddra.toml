@@ -1,0 +1,7 @@
+# How CI installs and runs the tests (read by ddra from the base branch only).
+[install]
+python = "3.14"
+requirements = ["config/requirements-core.txt", "config/requirements-cli.txt"]
+
+[test]
+command = ["python", "-B", "-m", "pytest", "-q", "tests"]
