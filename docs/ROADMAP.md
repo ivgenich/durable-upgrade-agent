@@ -78,7 +78,7 @@ On main:
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
   under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
   flag; it has not run on real gVisor.
-- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both: an
+- **Webhook mode has no repository allowlist and the daily cap defaults to none.** The step 5 branch fixes both: an
   allowlist in every mode, and `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`.
 
 Live evidence:
