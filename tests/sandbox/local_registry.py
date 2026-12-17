@@ -58,16 +58,21 @@ def publish(www: Path, name: str, version: str, files: dict[str, str]) -> tuple[
     return url, sri(data)
 
 
-def run_in_node(src: Path, image: str, script: str, env: tuple[tuple[str, str], ...] = ()) -> tuple[int, str]:
-    """Run `script` in /sandbox/repo (a copy of src/repo) with the registry up; returns (its exit code, output)."""
+def run_in_node(
+    src: Path, image: str, script: str, env: tuple[tuple[str, str], ...] = (), volume: str | None = None
+) -> tuple[int, str]:
+    """Run `script` in /sandbox/repo with the registry up; returns (its exit code, output). /sandbox is a tmpfs
+    holding a copy of src/repo, or `volume` (a deps volume already filled, as sandbox.volumes.fill does)."""
     (src / "server.js").write_text(SERVER)
+    copy = "" if volume else "cp -a /src/repo /sandbox/repo && "
     full = (
-        "cp -a /src/repo /sandbox/repo && cd /sandbox/repo && (node /src/server.js &) &&"
+        f"{copy}cd /sandbox/repo && (node /src/server.js &) &&"
         " for i in $(seq 50); do [ -f /tmp/up ] && break; sleep 0.1; done;"
         f" ( {script} ); rc=$?; echo ddra-rc=$rc"
     )
     flags = ["--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
-    flags += ["--user", "10001:10001", "--tmpfs", "/sandbox:exec,uid=10001", "--tmpfs", "/tmp:exec,uid=10001"]  # noqa: S108 (the container's own tmpfs)
+    sandbox = ["-v", f"{volume}:/sandbox"] if volume else ["--tmpfs", "/sandbox:exec,uid=10001"]
+    flags += ["--user", "10001:10001", *sandbox, "--tmpfs", "/tmp:exec,uid=10001"]  # noqa: S108 (the container's own tmpfs)
     flags += ["--name", f"ddra-test-localreg-{uuid.uuid4().hex[:8]}", "-v", f"{src}:/src:ro", "-e", "HOME=/sandbox"]
     for key, value in env:
         flags += ["-e", f"{key}={value}"]

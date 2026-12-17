@@ -5,7 +5,8 @@ install: deps volume <- canonical base tree without any .npmrc, .yarnrc, .yarnrc
 which one, and how each is kept to the registry's defaults). The install container sits on the run's internal
 network; its only way out is the allowlisting proxy (sandbox.egress_proxy), which tunnels to the npm registry on 443
 and nothing else, and whose log comes back as `CheckResult.egress`. After it, sandbox.install_record fails the
-install on a node_modules symlink out of the volume, or on anything installed that the lockfile does not hold.
+install on a node_modules symlink out of the volume, or on anything installed that the lockfile does not hold (for
+yarn, a package inside a pinned parent's own tarball counts as held: sandbox.yarn_bundled).
 node_modules exported to a host snapshot the agent can read. run_check: a fresh size-capped tmpfs work area <- tree
 + edits (a tar on stdin) + node_modules (copied from the deps volume, mounted read-only); `--network none`. Nothing
 a check writes reaches the Docker disk: the work area, like /tmp, is memory, capped in size and counted against
@@ -34,6 +35,7 @@ from ddra.sandbox import (
     installers,
     npm_check_script,
     volumes,
+    yarn_cache,
 )
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import (
@@ -138,7 +140,10 @@ def _install(
     if result.passed:
         record = install_record.read_record(volume, install_record.record_path(installer.kind), run_id=run_id)
         problem = install_record.verify(installer.kind, tree, record) or install_record.verify_installed(
-            installer.kind, tree, install_record.read_installed(volume, run_id=run_id)
+            installer.kind,
+            tree,
+            install_record.read_installed(volume, run_id=run_id),
+            lambda name: yarn_cache.read_tarballs(volume, name, run_id=run_id),
         )
         if problem:
             return CheckResult(install_record.EXIT_RECORD, f"ddra: {problem}", done.duration_s, False, egress=log)
