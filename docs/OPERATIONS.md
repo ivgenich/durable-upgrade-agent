@@ -355,7 +355,8 @@ migrates: with migrations pending, or a database newer than the code, it refuses
 ```
 uv run ddra-admin prune                # dry run, retention 90 days
 uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
-uv run ddra-admin prune --apply        # delete
+uv run ddra-admin prune --apply        # delete; audit rows and evidence are kept
+uv run ddra-admin prune --apply --export-audit ~/ddra-audit-2026.jsonl   # export them, then delete them too
 ```
 
 On the Linux VM, see [LINUX.md](LINUX.md#database-upkeep-ddra-admin).
@@ -375,13 +376,23 @@ What goes, with `--apply`:
   `operation_outputs`, and Postgres removes its rows in `notifications`, `workflow_events`,
   `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.7.0; `tests/integration/test_prune.py`
   checks that list);
-- `audit_events` and `evidence` rows of those runs;
-- `audit_events` rows with no run (`inbox_dead`, `reopen_refused`) older than the retention;
+- only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with no
+  run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before its
+  delete commits. One JSON object per line, `{"table": ..., "row": {...}}`; split lines on `\n` only, because row text
+  can hold other line-break characters. FILE must be a regular file of the user running prune with mode 0600 or
+  tighter (a new one is created that way); a symlink, a directory, or a file others can read (by its mode bits; a
+  macOS ACL does not show there) is refused before anything is deleted, and so is a file another prune has open (an
+  exclusive lock). A write that fails, for example on a full disk, is cut back and its batch rolls back; batches
+  before it stay deleted and in the file. A crash between the write and the commit can leave a row in the file that is
+  still in the database, and the next prune writes it again: `(table, row.id)` identifies a row; a line that is not
+  valid JSON can only be such a copy, so a reader may skip it. A dry run does not open FILE;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0.
 
 What is kept, always:
 
+- without `--export-audit`, every `audit_events` and `evidence` row. They are the audit trail. Move the export
+  file off the host if you need it to survive the host;
 - every `repair_runs` row: the run id is built from the PR's head, so the row stops a second run for the same head;
 - `action_ledger`: the crash-safety ledger of GitHub writes. The router uses it to recognise our own commits;
 - `usage_records`, `call_intents` and `spend_reservations`: spend;
