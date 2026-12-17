@@ -8,7 +8,7 @@ separate file, against the table below.
 
 The run uses one commit of this repository, named here before the paid command runs:
 
-- Frozen commit: `________` (filled in by a separate commit before the run; nothing else in this file changes)
+- Frozen commit: `b16a897` (main after PR #30) (filled in by a separate commit before the run; nothing else in this file changes)
 - Workflow version: as on that commit (`ddra-9` on the commit that adds this file).
 
 The driver records the commit it ran on (`code`) and whether the tree had local changes
