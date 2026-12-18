@@ -132,7 +132,7 @@ def test_a_recorded_auto_still_pushes_on_replay(monkeypatch: pytest.MonkeyPatch,
     """Replay: a run that recorded `auto` before auto was turned off follows its recorded route and pushes."""
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
-    monkeypatch.setattr(s, "policy_step", lambda *a: "auto")
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: "auto")
     assert _run()["reason"] == "publish_unknown"  # it pushed
     assert [c for c in auto if c[0] == "publish"]
     assert not [c for c in auto if c[0] == "proposal"]
@@ -167,7 +167,7 @@ def test_a_recorded_approve_first_is_followed_whatever_the_settings(
     """Replay: the recorded route decides, even for a pytest run whose settings now say `auto`."""
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
-    monkeypatch.setattr(s, "policy_step", lambda *a: "approve_first")
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: "approve_first")
     assert _run()["reason"] == "approval_timeout"  # proposed
     assert [c for c in auto if c[0] == "proposal"]
     assert not [c for c in auto if c[0] == "publish"]
@@ -242,9 +242,9 @@ def test_the_policy_step_gets_the_status_after_the_base_check(
     monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
     monkeypatch.setattr(s, "verify_check_step", _pytest_check)
 
-    def policy(*a: Any) -> str:
+    def policy(*a: Any, **k: Any) -> str:
         got.append(a)
-        return run_steps.policy_step(*a)
+        return run_steps.policy_step(*a, **k)
 
     monkeypatch.setattr(s, "policy_step", policy)
     assert _run()["reason"] == "approval_timeout"

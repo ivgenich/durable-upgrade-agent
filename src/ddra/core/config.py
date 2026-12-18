@@ -1,11 +1,18 @@
 """Service settings, read from the environment (prefix DDRA_), then `.env`, then ~/.config/ddra/ddra.env.
 
+With DDRA_ENV_FILES=none (set by the Linux units, deploy/linux/systemd) only the environment counts: the unit's
+EnvironmentFile lines in /etc/ddra. The service's own user owns its working folder and home, so a `.env` or
+`~/.config/ddra/ddra.env` there could otherwise add settings /etc leaves out, such as DDRA_REPO_SETTINGS_SELF_OWNED.
+Unset, both files are read, as before.
+
 A blank value (`DDRA_MODEL=` in a copied `.env.example`) counts as unset, so the default applies. Reading the
 settings never fails for a missing secret: `missing_for_service()` names what the service needs, and the service
 checks it when it starts, not when a module is imported. Secrets are paths or env vars, never defaults, and the
 API key and webhook secret are `SecretStr`, so they never show in a repr or a log line.
 """
 
+import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -22,11 +29,17 @@ CONFIG_DIR = Path.home() / ".config" / "ddra"
 SETUP_ENV_FILE = CONFIG_DIR / "ddra.env"
 
 
+def env_files(environ: Mapping[str, str] = os.environ) -> tuple[Path | str, ...]:
+    """The env files read after the environment: none with DDRA_ENV_FILES=none, else the two above. An explicit
+    marker, not systemd's INVOCATION_ID, which every child of any systemd service inherits."""
+    return () if environ.get("DDRA_ENV_FILES") == "none" else (SETUP_ENV_FILE, ".env")
+
+
 class Settings(BaseSettings):
     # pydantic-settings: later env files win, real environment variables win over all of them.
     model_config = SettingsConfigDict(
         env_prefix="DDRA_",
-        env_file=(SETUP_ENV_FILE, ".env"),
+        env_file=env_files(),
         env_ignore_empty=True,
         extra="ignore",
         frozen=True,
@@ -53,7 +66,8 @@ class Settings(BaseSettings):
     budget_usd_per_run: float = Field(default=2.0, gt=0)
     max_llm_calls: int = Field(default=25, gt=0)
     max_tool_calls: int = Field(default=60, gt=0)
-    # Spend of all runs together over the last 24 hours, from usage_records. None: no such cap.
+    # Spend of all runs together over the last 24 hours, from usage_records. ddra-serve refuses to start without it
+    # (missing_for_service); None is left for tests, benchmarks and ddra-live.
     budget_usd_per_day: float | None = Field(default=None, gt=0)
     work_dir: Path = Path(".cache")  # snapshots and run folders; never inside site-packages
     # Each check's work area is a tmpfs (memory): size it for the largest node_modules (sandbox.check_limits).
@@ -61,13 +75,19 @@ class Settings(BaseSettings):
     max_concurrent_checks: int = Field(default=1, gt=0)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
-    # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists DDRA_REPOS itself every
-    # DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
+    # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself
+    # every DDRA_POLL_S seconds and needs no public endpoint (app/poller.py).
     ingest: Ingest = "webhook"
-    repos: str = ""  # comma list of owner/name, read in poll mode, and in webhook mode for the catch-up below
-    # Webhook mode: every this many seconds (and once at start), list DDRA_REPOS as poll mode does, so a
-    # run-starting delivery that was lost (service, tunnel or database down) still starts its run. 0: off. Needs
-    # DDRA_REPOS; without it there is no catch-up (app/main.py logs it at start).
+    repos: str = ""  # comma list of owner/name: the allowlist when there is no DDRA_REPO_SETTINGS file
+    # The per-repository settings file (TOML, core/repo_settings_file.py): the allowlist, push policy and daily
+    # budgets per repository and per GitHub account. Set this or DDRA_REPOS, not both. A repo not listed is ignored.
+    repo_settings: Path | None = None
+    # Who besides root may own that file (a user name or uid). The service's own user is refused unless
+    # DDRA_REPO_SETTINGS_SELF_OWNED=true, the documented override for one Mac (docs/SETTINGS.md).
+    repo_settings_owner: str | None = None
+    repo_settings_self_owned: bool = False
+    # Webhook mode: every this many seconds (and once at start), list the allowed repos as poll mode does, so a
+    # run-starting delivery that was lost (service, tunnel or database down) still starts its run. 0: off.
     webhook_catch_up_s: float = Field(default=900.0, ge=0)
     poll_s: float = Field(default=180.0, ge=10)
     # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
@@ -112,6 +132,8 @@ class Settings(BaseSettings):
         "webhook_secret",
         "anthropic_api_key",
         "github_private_key",
+        "repo_settings",
+        "repo_settings_owner",
         mode="before",
     )
     @classmethod
@@ -131,8 +153,10 @@ def missing_for_service(settings: Settings) -> list[str]:
     ]
     if settings.ingest == "webhook":  # poll mode has no endpoint, so nothing to sign
         needed.insert(3, ("DDRA_WEBHOOK_SECRET", settings.webhook_secret))
-    else:
-        needed.append(("DDRA_REPOS", settings.repo_list or None))
+    # The allowlist, in both modes: a repo not listed is ignored, so with none the service would do nothing.
+    needed.append(("DDRA_REPOS or DDRA_REPO_SETTINGS", settings.repo_list or settings.repo_settings))
+    # A daily cap over all runs, always: there is no default amount, so the operator states one.
+    needed.append(("DDRA_BUDGET_USD_PER_DAY", settings.budget_usd_per_day))
     missing = [name for name, value in needed if value is None]
     key = settings.github_private_key_path
     if settings.github_private_key is None and key is not None and not key.is_file():
@@ -144,6 +168,8 @@ def require_service(settings: Settings) -> None:
     """Raise one clear error naming every missing setting. Called at service start, never at import."""
     if missing := missing_for_service(settings):
         raise RuntimeError(
-            "missing settings: " + ", ".join(missing) + ". Set them in the environment, in .env, or run "
-            "ddra-setup-app (it writes ~/.config/ddra/ddra.env). See README 'Running it'."
+            "missing settings: " + ", ".join(missing) + ". Set them in the environment, or in .env or "
+            "~/.config/ddra/ddra.env (not read with DDRA_ENV_FILES=none). ddra-setup-app writes the App's settings to "
+            "~/.config/ddra/ddra.env; ANTHROPIC_API_KEY, the repo list and DDRA_BUDGET_USD_PER_DAY are yours to "
+            "add. See README 'Running it'."
         )

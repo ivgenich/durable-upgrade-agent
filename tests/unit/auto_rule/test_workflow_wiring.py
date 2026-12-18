@@ -68,9 +68,9 @@ def test_off_auto_never_runs_the_rule_and_waits(
 ) -> None:
     got: list[Any] = []
 
-    def policy(*a: Any) -> str:
+    def policy(*a: Any, **k: Any) -> str:
         got.append(a)
-        return run_steps.policy_step(*a)
+        return run_steps.policy_step(*a, **k)
 
     monkeypatch.setattr(s, "policy_step", policy)
     assert _run()["reason"] == "approval_timeout"

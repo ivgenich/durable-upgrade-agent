@@ -52,15 +52,19 @@ x-ddra: &ddra
     start_period: 60s
     retries: 3
 
+# No env file is read inside the containers: the image's HOME and work folder are on the ddra-state volume, which
+# uid 10100 can write, so a .env or ~/.config/ddra/ddra.env there could change settings at the next restart
+# (src/ddra/core/config.py). Settings come from ddra.env through env_file, which compose reads on the host.
 x-env: &env
+  DDRA_ENV_FILES: none
   DDRA_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
   DDRA_DATABASE_URL_FILE: /run/secrets/database-url
   ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic-api-key
   DDRA_WEBHOOK_SECRET_FILE: /run/secrets/webhook-secret
   DDRA_WORK_DIR: /var/lib/ddra/work
 
-# The per-repository settings file (step 5: allowlist, push policy, budgets). Optional: unset, an empty /dev/null
-# is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
+# The per-repository settings file (allowlist, push policy, approvers, budgets). Optional (DDRA_REPOS is the other
+# allowlist): unset, an empty /dev/null is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
 # group 10100, mode 0640, and DDRA_REPO_SETTINGS=/etc/ddra/repos.toml in ddra.env (README, Repo settings).
 x-repo-settings: &repo-settings ${DDRA_REPO_SETTINGS_FILE:-/dev/null}:/etc/ddra/repos.toml:ro
 
@@ -127,6 +131,7 @@ services:
     secrets:
       - database-url
     environment: &alert-env
+      DDRA_ENV_FILES: none
       DDRA_DATABASE_URL_FILE: /run/secrets/database-url
       DDRA_HEALTHZ_URL: http://ddra:8000/healthz
       DDRA_ALERT_STATE: /var/lib/ddra/alerts-sent.json
@@ -184,6 +189,7 @@ services:
     secrets:
       - database-url
     environment:
+      DDRA_ENV_FILES: none
       DDRA_DATABASE_URL_FILE: /run/secrets/database-url
     volumes:
       - ddra-exports:/exports

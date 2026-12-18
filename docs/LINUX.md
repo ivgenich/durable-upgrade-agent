@@ -217,7 +217,8 @@ the Prometheus metrics. Both are listed in [OPERATIONS.md](OPERATIONS.md) "Healt
 Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`
 every `DDRA_POLL_S` seconds. Use it unless you need faster starts.
 
-For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` for the catch-up poll,
+For webhook mode, set `DDRA_INGEST=webhook` and `DDRA_WEBHOOK_SECRET`, keep `DDRA_REPOS` (the allowlist, also
+read by the catch-up poll; or a root-owned settings file, [SETTINGS.md](SETTINGS.md)),
 and put HTTPS in front with Caddy ([deploy/linux/caddy/Caddyfile](../deploy/linux/caddy/Caddyfile)). It passes
 only `/webhooks/github` to 127.0.0.1:8000 and gets its own certificate. Install Caddy from its apt repository
 (caddyserver.com/docs/install, "Debian, Ubuntu"), copy the file to `/etc/caddy/Caddyfile` with your host name,
@@ -317,8 +318,13 @@ Upgrade gVisor and Docker with `apt-get upgrade`, then restart Docker and the se
 is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files as root and run the tool as
 `ddra`, as it does for the service:
 
+Any ddra tool run by hand as the `ddra` user needs `DDRA_ENV_FILES=none`, set in its environment or passed with
+`systemd-run` as below. `ddra-admin` without `--database-url` builds the same settings as the service to find
+`DDRA_DATABASE_URL`, so without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
+`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)).
+
 ```sh
-sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
   /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; DBOS workflows and audit rows are kept
 ```

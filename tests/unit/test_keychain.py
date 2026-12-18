@@ -147,10 +147,12 @@ def test_unknown_names_are_refused() -> None:
 
 def test_keychain_mode_fills_the_settings_and_env_mode_leaves_them() -> None:
     sec = FakeSecurity({"github-private-key": PEM, "anthropic-api-key": API_KEY, "webhook-secret": "whsec-k"})
-    plain = _settings(github_app_id=1, github_app_slug="x")
+    plain = _settings(github_app_id=1, github_app_slug="x", repos="me/a")
     assert keychain.apply(plain, sec) is plain
     assert sec.calls == []
-    filled = keychain.apply(_settings(github_app_id=1, github_app_slug="x", secrets="keychain"), sec)
+    filled = keychain.apply(
+        _settings(github_app_id=1, github_app_slug="x", secrets="keychain", repos="me/a", budget_usd_per_day=5.0), sec
+    )
     assert filled.anthropic_api_key is not None
     assert filled.anthropic_api_key.get_secret_value() == API_KEY
     assert filled.github_private_key is not None
@@ -166,6 +168,8 @@ def test_a_secret_missing_from_the_keychain_is_still_named_as_missing() -> None:
         "DDRA_GITHUB_PRIVATE_KEY_PATH",
         "DDRA_WEBHOOK_SECRET",
         "ANTHROPIC_API_KEY",
+        "DDRA_REPOS or DDRA_REPO_SETTINGS",  # the allowlist, in webhook mode too
+        "DDRA_BUDGET_USD_PER_DAY",  # a daily cap, with no default amount
     }
 
 
@@ -224,8 +228,8 @@ def test_poll_mode_needs_repos_and_no_webhook_secret() -> None:
         anthropic_api_key=SecretStr(API_KEY),
         ingest="poll",
     )
-    assert missing_for_service(s) == ["DDRA_REPOS"]
-    ready = s.model_copy(update={"repos": "me/a, me/b,me/a"})
+    assert missing_for_service(s) == ["DDRA_REPOS or DDRA_REPO_SETTINGS", "DDRA_BUDGET_USD_PER_DAY"]
+    ready = s.model_copy(update={"repos": "me/a, me/b,me/a", "budget_usd_per_day": 5.0})
     assert missing_for_service(ready) == []
     assert ready.repo_list == ("me/a", "me/b")
     with pytest.raises(ValueError, match="owner/name"):

@@ -1,5 +1,6 @@
 """The budget reservation for one model call, as a recorded step: what the call can cost at most, and whether the
-spend cap across all runs still has room for it (taken atomically, storage/spend.py).
+spend caps across runs still have room for it (taken atomically, storage/spend.py). Recorded, so a replay does not
+ask again: the model step itself checks the caps on every attempt (storage/replay_check.py).
 
 The worst case is derived, not assumed: the request's input tokens as the API counts them (plus a margin, since
 the API calls its count an estimate; if the count fails, a local estimate of one token per 3 characters), every
@@ -60,12 +61,20 @@ def _count(provider: TokenCounter, messages: list[dict[str, Any]]) -> tuple[int,
 @DBOS.step()
 @traced
 def reserve_call_step(
-    messages: list[dict[str, Any]], run_id: str, call_key: str, run_room_usd: float
+    messages: list[dict[str, Any]],
+    run_id: str,
+    call_key: str,
+    run_room_usd: float,
+    repo: str | None = None,
+    account_id: int | None = None,
 ) -> dict[str, Any]:
-    """This call's worst case, and whether the spend cap across runs has room for it. `run_room_usd` is what the
-    run's own cap has left: a call that does not fit there reserves nothing across runs (the round stops anyway).
+    """This call's worst case, and whether the spend caps across runs still have room for it: the service's daily
+    cap, and the daily caps of the run's account (`account_id`) and repo (`repo`). `run_room_usd`
+    is what the run's own cap has left: a call that does not fit there reserves nothing across runs (the round stops
+    anyway).
 
-    {"usd", "allowed", "day_spent" (paid in 24 h + other open reservations, or None), "day_cap" (or None)}."""
+    {"usd", "allowed", "day_spent" (what the refusing cap's scope committed, or None), "day_cap" (or None),
+    "cap_label" (whose cap: "all runs", "account <id>", "repo <owner/name>")}."""
     rt = runtime.current()
     provider = rt.provider
     if isinstance(provider, TokenCounter):
@@ -74,11 +83,15 @@ def reserve_call_step(
     else:  # the scripted test model: free, nothing to count
         counted, source = local_estimate(messages), "local"
         usd = worst_case_usd(rt.prices, getattr(provider, "model", None), counted_input=counted, max_tokens=0)
-    cap, day_spent, allowed = rt.budget_usd_per_day, None, True
-    if cap is not None and usd <= run_room_usd:
-        # Safe to repeat: the reservation is an upsert on call_key, under the cap's lock.
-        allowed, day_spent = with_db(
-            rt.database_url, lambda conn: spend.reserve(conn, call_key=call_key, run_id=run_id, usd=usd, cap=cap)
+    caps = rt.spend_caps_for(repo, account_id)
+    day_spent, allowed, cap_usd, label = None, True, caps[0].usd if caps else None, caps[0].label if caps else None
+    if caps and usd <= run_room_usd:
+        # Safe to repeat: the reservation is an upsert on call_key, under the caps' lock.
+        got = with_db(
+            rt.database_url, lambda conn: spend.reserve(conn, call_key=call_key, run_id=run_id, usd=usd, caps=caps)
         )
+        allowed, day_spent = got.allowed, got.seen
+        if got.cap is not None:
+            cap_usd, label = got.cap.usd, got.cap.label
     annotate(input_tokens=counted, count_source=source, reserve_usd=round(usd, 6), day_spent=day_spent)
-    return {"usd": usd, "allowed": allowed, "day_spent": day_spent, "day_cap": cap}
+    return {"usd": usd, "allowed": allowed, "day_spent": day_spent, "day_cap": cap_usd, "cap_label": label}

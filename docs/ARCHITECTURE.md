@@ -189,11 +189,11 @@ the work-folder rebuilds in replay rule 3:
 | `load_pr_step`, `pr_head_step`, `ci_step`, `review_step`, `decision_step` | GitHub answers change over time. Replay must see the answer the run acted on. |
 | `checkout_step`, `preflight_step`, `gates_step` | Results are saved, so replay never re-reads the work folder. |
 | `begin_round_step`, `pin_tree_step` | The round's source, prompt nonce and budget limits, and the digest of the tree it first saw. |
-| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with a daily cap, its reservation under that cap. |
+| `reserve_call_step` | The next model call's worst-case cost (from the API's input token count, or a local estimate if the count fails) and, with any daily cap (all runs, the run's account, its repo), its reservation under those caps. |
 | `intent_step` | The call intent: the reserved worst case held on the books from before the paid call until its usage row (`storage/call_intents.py`). |
 | `install_step`, `check_step`, `verify_check_step` | Docker runs are slow and not repeatable byte for byte. |
 | `edge_inputs_step` | The release-notes gate reads the round's installed package and runs the probe in Docker on the old and the new version. The proposal's card and the `auto` rule read its saved result, so a replay runs nothing again. |
-| `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. |
+| `model_turn_step`, `spent_step` | A model call costs money and gives a different answer each time. The run's spend is read from its usage rows. The model step reads the caps again on every attempt before it calls (`storage/replay_check.py`); a refusal is its recorded output (`{"refused": why}`). |
 | `post_proposal_step`, `publish_step`, `outcome_comment_step` | GitHub writes. A step killed after its write runs again on replay, so each also has its own protection (below): at most one write per op key, reconciled against GitHub's state; measured: 0 duplicate commits or comments observed in 60 kills (70 runs with 10 no-kill controls). |
 | `transition_step`, `fail_step`, `cleanup_step`, `successor_step` | Database and Docker side effects. |
 | `now_step`, `policy_step` | The clock and the config. A resumed wait keeps its original deadline. |
@@ -216,6 +216,10 @@ the work-folder rebuilds in replay rule 3:
    replay pays again and the first call stays counted at its reservation on both the run and the daily cap
    (`tests/faults/test_round_kill.py`, `test_a_call_killed_before_its_usage_row_stays_on_both_caps`). A kill after
    the intent is marked and before the request leaves counts a call that was never sent: an accepted over-count.
+   The reservation step is recorded, so a replay does not ask it again. The model step itself reads the run's cap
+   and every daily cap again on every attempt, in the transaction that marks the attempt (`storage/replay_check.py`).
+   A crash loop (killed after each call, before its usage row) therefore pays until the counted calls reach a cap,
+   then the step returns a refusal and the round ends `budget` (`tests/faults/test_crash_loop.py`).
 5. An outage is waited out, not turned into an ending: a model or GitHub-read step that still fails transiently
    after its short in-step retries (6 tries over about a minute for the model; 2, 6, 18, 54 s for GitHub) is called
    again after a recorded `DBOS.sleep` (30 s, 60 s, 2, 4 and then 5-minute waits, 27.5 minutes in all;
@@ -253,10 +257,16 @@ never less than the top-level figure. A model call the client gives up on (300 s
 the round reserves again and retries once, and a second timeout ends the round for a human (`agent_error`). If
 the cap has no room for the retry, the round ends `budget`. Not bounded: a reply that the API's server-side fallback
 answers with a different, dearer model is priced at that model's rates. A model with no entry in the price file reserves and is
-charged a fixed $0.40 and stops the round. With `DDRA_BUDGET_USD_PER_DAY` set, the same step also takes the call's room under that cap
-atomically (`storage/spend.py`): under a Postgres advisory lock it adds all runs' usage rows of the last 24 hours,
-the open reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits.
-So parallel runs cannot both take the last room. The `intent_step` turns the reservation into the call's intent,
+charged a fixed $0.40 and stops the round. With a daily cap set, the same step also takes the call's room under it
+atomically (`storage/spend.py`): under a Postgres advisory lock it adds the usage rows of the last 24 hours, the open
+reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits. So
+parallel runs cannot both take the last room. There can be three daily caps, each over its own runs
+(`storage/spend_scope.py`): `DDRA_BUDGET_USD_PER_DAY` over all runs, and from the settings file
+([SETTINGS.md](SETTINGS.md)) one per GitHub account (the runs recorded with its id; a reinstall of the App keeps
+it) and one per repo. The call must
+fit all of them. Right before the call, the model step checks the run's cap and the daily caps again
+(`storage/replay_check.py`), now counting this call as in flight. On a step's normal attempt this passes whenever
+the reservation passed; on a replay after a kill it also counts the killed calls, so a crash loop stops at the cap. The `intent_step` turns the reservation into the call's intent,
 so the room is held once, and the model step settles the intent with the call's usage row. An open intent or
 reservation with no call in flight stops counting after an hour; an intent whose call was made stays counted. A call that does not fit is not made (the
 round ends `budget`). If `count_tokens` fails for any reason, the step reserves from a local estimate (one token
@@ -334,8 +344,11 @@ hash (12+ hex characters), comes from a human with write, maintain or admin acce
 (this run's own comment, so a reply to an earlier run's proposal is older), and the PR head has not moved. A review
 counts only if GitHub dated it after the proposal (a run with no proposal counts no review). Right before the first write it is read again (`decision_step`, the latest
 decision wins): the same hash, the commenter's write access now, and the same head. A reject ends the run
-`rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. Publish retries
-after the first write are not re-checked, and a crash between this read and the write replays the recorded read.
+`rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. 
+Since ddra-11 each retry after an unclear write reads it again too, before it writes: a reject, or an approval that
+no longer counts, stops the retries and ends the run `NEEDS_HUMAN approval_withdrawn_during_publish` (the earlier
+write may have landed, so check the PR's commits); a moved head does not stop them, since the publisher reconciles
+it and never writes on a moved branch. A crash between a read and the write replays the recorded read.
 
 ## The LangGraph loop (comparison only)
 
@@ -456,7 +469,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    first) or sends a `wake` message. A push of our own commit (its SHA is in the ledger) only wakes.
 4. A waiting run sleeps on `wake` (synchronous `DBOS.recv`) with a timeout of at most 15 minutes, then re-reads
    GitHub. A lost webhook only delays a run that already waits. A lost delivery that would start a run is caught
-   up when `DDRA_REPOS` is set: the poll mode's poller lists those repos' open PRs at start and every
+   up: the poll mode's poller lists the allowed repos' open PRs ([SETTINGS.md](SETTINGS.md)) at start and every
    `DDRA_WEBHOOK_CATCH_UP_S` seconds (default 900; 0 turns it off; `app/main.py`, `app/poller.py`). A head
    delivered both ways starts one run, because the run id comes from the repo, PR, head and generation. A lost
    comment caught up this way, and one head delivered both ways, were checked against the real App
@@ -508,7 +521,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 
 ## The app version pin
 
-`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-10"` (ddra-4: durable outage retries, the
+`src/ddra/workflows/dbos_setup.py` sets `APPLICATION_VERSION = "ddra-11"` (ddra-4: durable outage retries, the
 per-call reservation step, the outcome comment, the CI settle read; ddra-5: the reservation under the daily cap, the
 settle read for "no checks", the auto-merge read in the waits, the outcome edit retried; ddra-6: PR re-reads while
 GitHub still computes `mergeable`, before the push and before ending `no_ci`; ddra-7: the Python per-test outcomes
@@ -527,6 +540,11 @@ run's saved steps against code that calls steps in a different order.
 The release-notes gate (later within ddra-9) changes what `read_file` and `search_code` return for a changelog
 file, and adds no step. A run resumed after that deploy keeps its saved model turns; its later model calls see the
 cleaned text.
+
+ddra-11 ([SETTINGS.md](SETTINGS.md)): every retry of an unclear publish reads the approval again before it writes
+(a `decision_step` before each later `publish_step`), which changes the step order. In the same version,
+`begin_round_step` records the run's account id (the owner of the App installation), and the model step reads the caps again on every attempt and
+may record `{"refused": why}` in place of a turn (the round then ends `budget`).
 
 **What a bump does to runs in flight.** DBOS resumes only workflows saved under the running version, so the new
 process does not resume runs started under the old one. The reaper ends them: at start-up and then every minute,

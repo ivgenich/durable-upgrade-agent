@@ -58,10 +58,21 @@ def ci_status(gh: GitHubClient, repo: str, sha: str) -> CIStatus:
     return {"state": state, "failing": sorted(failing)}
 
 
-def review_state(gh: GitHubClient, repo: str, pr: int, head_sha: str, *, since: str | None = None) -> ReviewState:
+def review_state(
+    gh: GitHubClient,
+    repo: str,
+    pr: int,
+    head_sha: str,
+    *,
+    since: str | None = None,
+    approvers: frozenset[int] | None = None,
+) -> ReviewState:
     """Latest deciding review per user, counting only reviews of `head_sha`; a COMMENTED review changes nothing.
 
-    An approval counts only from a user with write access: anyone can leave an APPROVED review on a public repo.
+    An approval counts only from a user with write access: anyone can leave an APPROVED review on a public repo. A
+    bot's approval never counts, even with write access (another App installed on the repo); a bot's request for
+    changes still stops the run. With `approvers` (user ids from the repo's list), only a listed writer's approval
+    counts.
     With `since` (a GitHub time), a review counts only if GitHub dated it later: a review left for an earlier run's
     commit can carry the same commit id as ours (live 2026-12-16, ddra-scratch#2). A review with no readable date
     does not count then.
@@ -76,15 +87,20 @@ def review_state(gh: GitHubClient, repo: str, pr: int, head_sha: str, *, since: 
         if after is not None and not ((at := parse_time(review.get("submitted_at"))) and at > after):
             continue
         state = str(review.get("state", "")).upper()
-        login = str((review.get("user") or {}).get("login", ""))
+        author = review.get("user") or {}
+        login = str(author.get("login", ""))
+        if state == "APPROVED" and (author.get("type") == "Bot" or login.endswith("[bot]")):
+            continue  # a bot cannot approve, as for the approval comment (approval/decision.py); it may still block
+        if state == "APPROVED" and approvers is not None and author.get("id") not in approvers:
+            continue  # the repo's approver list narrows who may approve (core/repo_settings.py)
         if state in ("APPROVED", "CHANGES_REQUESTED"):
             latest[login] = state
         elif state == "DISMISSED":
             latest.pop(login, None)
     if "CHANGES_REQUESTED" in latest.values():
         return "changes_requested"
-    approvers = (login for login, state in latest.items() if state == "APPROVED")
-    return "approved" if any(can_write(gh, repo, login) for login in approvers) else "none"
+    approving = (login for login, state in latest.items() if state == "APPROVED")
+    return "approved" if any(can_write(gh, repo, login) for login in approving) else "none"
 
 
 def parse_time(value: object) -> datetime | None:

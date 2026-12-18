@@ -6,6 +6,7 @@ from ddra.agent.provider import Turn, Usage
 from ddra.storage import call_intents as ci
 from ddra.storage import spend
 from ddra.storage.db import Conn
+from ddra.storage.spend_scope import Cap
 from ddra.workflows.usage import record_usage, run_spent_usd, spent_since
 
 pytestmark = pytest.mark.integration
@@ -48,9 +49,9 @@ def test_a_killed_attempt_stays_on_both_caps(run: Conn) -> None:
     assert ci.orphaned_calls(run, "run-1") == 1
     assert run_spent_usd(run, "run-1") == pytest.approx(0.6)
     assert spent_since(run, 3600) == pytest.approx(0.6)
-    allowed, seen = spend.reserve(run, call_key="run-1:1:2", run_id="run-1", usd=0.5, cap=1.0)
-    assert not allowed  # the daily cap sees it too
-    assert seen == pytest.approx(0.6)
+    got = spend.reserve(run, call_key="run-1:1:2", run_id="run-1", usd=0.5, caps=(Cap("all", 1.0),))
+    assert not got.allowed  # the daily cap sees it too
+    assert got.seen == pytest.approx(0.6)
 
 
 def test_a_replay_after_the_row_was_written_is_not_an_orphan(run: Conn) -> None:
@@ -64,7 +65,7 @@ def test_a_replay_after_the_row_was_written_is_not_an_orphan(run: Conn) -> None:
 
 
 def test_a_failed_call_is_released_and_the_intent_takes_over_the_reservation(run: Conn) -> None:
-    spend.reserve(run, call_key=KEY, run_id="run-1", usd=0.5, cap=10.0)
+    spend.reserve(run, call_key=KEY, run_id="run-1", usd=0.5, caps=(Cap("all", 10.0),))
     ci.open_intent(run, call_key=KEY, run_id="run-1", usd=0.5)
     assert run.execute("SELECT count(*) FROM spend_reservations").fetchone() == (0,)  # held once, by the intent
     assert spent_since(run, 3600) == pytest.approx(0.5)  # an open intent holds room

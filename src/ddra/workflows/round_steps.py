@@ -15,9 +15,10 @@ from dbos import DBOS
 from ddra.agent.pricing import UnpricedModelError
 from ddra.core.failpoints import failpoint
 from ddra.ecosystems import dispatch
+from ddra.github.retry import transient_retry
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.storage import call_intents, runs, spend
+from ddra.storage import call_intents, replay_check, runs, spend
 from ddra.storage.db import Conn
 from ddra.workflows import runtime, turns
 from ddra.workflows.db_retry import with_db
@@ -29,16 +30,27 @@ from ddra.workflows.usage import record_usage, run_spent_usd
 
 @DBOS.step()
 @traced
+@transient_retry
 def begin_round_step(run_id: str, repo: str | None, head_sha: str | None) -> dict[str, Any]:
     """Recorded once, so a replay sees the same values: where the source comes from, the prompt nonce,
-    the runtime's budget limits, and what the run had already spent when this round began."""
+    the runtime's budget limits, what the run had already spent when this round began, and its account."""
     rt = runtime.current()
-    run, spent = with_db(rt.database_url, lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id)))
+    run, spent, recorded = with_db(
+        rt.database_url,
+        lambda conn: (runs.get(conn, run_id), run_spent_usd(conn, run_id), runs.recorded_account(conn, run_id)),
+    )
     if repo is None and run is not None:
         repo = run.repo
     if head_sha is None and run is not None:
         head_sha = run.initial_head_sha
+    # The account whose installation holds the repo, kept on the run row once (an account's cap counts by it). A
+    # later round uses the recorded one and asks GitHub nothing. A lookup that fails raises: the round does not
+    # start without knowing whose cap it spends.
+    account_id = recorded
+    if account_id is None and repo is not None and (found := rt.account_of(repo)) is not None:
+        account_id = found if run is None else with_db(rt.database_url, lambda c: runs.record_account(c, run_id, found))
     return {
+        "account_id": account_id,
         "repo": repo,
         "head_sha": head_sha,
         "nonce": secrets.token_hex(16),
@@ -91,21 +103,40 @@ def model_turn_step(
     messages: list[dict[str, Any]],
     unpriced_usd: float,
     ecosystem: str = "npm",
+    run_cap_usd: float | None = None,
+    repo: str | None = None,
+    account_id: int | None = None,
 ) -> dict[str, Any]:
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
     `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending. `ecosystem` picks the
-    system prompt and tool texts (dispatch.agent_text; npm's are SYSTEM and TOOLS, unchanged)."""
+    system prompt and tool texts (dispatch.agent_text; npm's are SYSTEM and TOOLS, unchanged).
+
+    Every attempt, a replay or a recovery included, reads the caps again before the call: the run's own
+    (`run_cap_usd`) and the daily caps of all runs, the run's account (`account_id`) and its repo
+    (`repo`). Over any of them, the step returns {"refused": why} and calls nothing (storage/replay_check.py)."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
     call_key = f"{run_id}:{round_no}:{turn_no}"
     # This attempt's token: a replay after a kill gets a new one, and the unsettled earlier attempt is then counted
     # as an orphaned call at its worst case (storage/call_intents.py).
     attempt = uuid.uuid4().hex
+    caps = rt.spend_caps_for(repo, account_id)
 
-    def begin(conn: Conn) -> None:
-        call_intents.begin_attempt(conn, call_key=call_key, run_id=run_id, attempt=attempt, usd=unpriced_usd)
+    def begin(conn: Conn) -> str | None:
+        return replay_check.begin_checked(
+            conn,
+            call_key=call_key,
+            run_id=run_id,
+            attempt=attempt,
+            usd=unpriced_usd,
+            run_cap=run_cap_usd,
+            caps=caps,
+        )
 
-    with_db(rt.database_url, begin)  # before the call: an exit here replays without paying
+    refused = with_db(rt.database_url, begin)  # before the call: an exit here replays without paying
+    if refused is not None:
+        annotate(refused=refused)
+        return {"refused": refused}
     try:
         turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
     except Exception as exc:

@@ -78,8 +78,9 @@ def decision_step(
 ) -> dict[str, Any]:
     """`last_wins`: the re-check right before the push. `deadline_s`: an approval GitHub dated later than the proposal
     plus this does not count (approval.decision). The verdict is this step's recorded output, so replay keeps it."""
+    rt = runtime.current()
     d = decision.find_decision(
-        runtime.current().github(repo),
+        rt.github(repo),
         repo,
         pr,
         proposal_comment_id=comment_id,
@@ -87,6 +88,7 @@ def decision_step(
         expected_head=head,
         last_wins=last_wins,
         deadline_s=deadline_s,
+        approvers=rt.approvers_for(repo),
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}
@@ -95,9 +97,11 @@ def decision_step(
 @DBOS.step()
 @traced
 def publish_step(
-    run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str
+    run_id: str, repo: str, branch: str, head: str, patch_b64: dict[str, str], headline: str, write: bool = True
 ) -> dict[str, Any]:
-    """Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
+    """`write=False` reconciles only and never writes (the approval could not be read again before this retry).
+
+    Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
     workflow sleeps durably and calls this again. Safe, because every call reconciles against the ledger and the
     branch first. No in-step retry: the backoff is the workflow's, so it survives a restart. A rate limit adds
     `retry_after_s`, which the workflow waits at least."""
@@ -112,7 +116,7 @@ def publish_step(
         author=rt.bot_login,
     )
     try:
-        result = _publish(run_id, req)
+        result = _publish(run_id, req, write)
     except RateLimitedError as exc:
         annotate(status="UNKNOWN")
         return {"status": "UNKNOWN", "sha": None, "reason": "rate_limited", "retry_after_s": exc.retry_after_s}
@@ -123,10 +127,10 @@ def publish_step(
     return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
 
 
-def _publish(run_id: str, req: CommitRequest) -> PublishResult:
+def _publish(run_id: str, req: CommitRequest, write: bool) -> PublishResult:
     rt = runtime.current()
     with connect(rt.database_url) as conn:
-        return publish(conn, rt.github(req.repo), run_id, req)
+        return publish(conn, rt.github(req.repo), run_id, req, write=write)
 
 
 @DBOS.step()
@@ -152,7 +156,12 @@ def review_step(repo: str, pr: int, sha: str, proposal_comment_id: int | None = 
     gh = runtime.current().github(repo)
     start = _comment_time(gh, repo, proposal_comment_id) if proposal_comment_id is not None else None
     # No proposal, a deleted one, or an unreadable date: no review can be shown to be newer.
-    state = "none" if start is None else observe.review_state(gh, repo, pr, sha, since=start.isoformat())
+    approvers = runtime.current().approvers_for(repo)
+    state = (
+        "none"
+        if start is None
+        else observe.review_state(gh, repo, pr, sha, since=start.isoformat(), approvers=approvers)
+    )
     annotate(state=state)
     return state
 

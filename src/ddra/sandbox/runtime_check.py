@@ -16,7 +16,9 @@ TIMEOUT_S = 20.0
 # argv -> (exit code, stdout on success, stderr on failure); never through a shell. 127: no docker CLI.
 Output = Callable[[list[str]], tuple[int, str]]
 NO_CLI = 127
-NO_SERVER = -2  # docker info exited 0 but printed no server section: the engine did not answer
+# docker info exited 0 but printed no server section: the engine did not answer. Far below any exit status or
+# signal (a process killed by signal N returns -N), so no real exit reads as this.
+NO_SERVER = -1000
 TLS_WORDS = ("x509", "tls", "certificate")
 
 
@@ -104,10 +106,10 @@ def failure(code: int, err: str) -> SandboxRuntimeError:
             "DOCKER_SOCKET_GID to the socket's group (deploy/compose/README.md).",
             "no access to the Docker socket",
         )
+    how = "no server answer" if code == NO_SERVER else f"docker info exit {code}"
     if any(word in low for word in TLS_WORDS):
         return SandboxEngineTLSError(
-            f"the sandbox engine refused the TLS handshake (docker info exit {code}): check that the client "
+            f"the sandbox engine refused the TLS handshake ({how}): check that the client "
             "certificate has not expired and was signed by the engine's CA (docs/RUNBOOK.md)"
         )
-    how = "no server answer" if code == NO_SERVER else f"docker info exit {code}"
     return SandboxEngineUnreachableError(f"cannot ask Docker for its runtimes ({how}); is the Docker daemon running?")

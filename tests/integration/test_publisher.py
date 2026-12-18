@@ -355,3 +355,25 @@ def test_a_gone_commit_does_not_hide_ours(conn: Conn, fake: FakeGitHub) -> None:
     result = publish(conn, gh, "run-1", req)
     assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "commit_removed")
     assert _commits(fake) == 1
+
+
+def test_reconcile_only_never_writes_and_still_confirms_a_landed_commit(conn: Conn, fake: FakeGitHub) -> None:
+    """write=False: the approval could not be read again before this retry (pr_workflow._publish)."""
+    gh, req = _setup(conn, fake)
+    fake.faults.fail_before_apply("graphql.*")  # the write did not land; its answer was unclear
+    assert publish(conn, gh, "run-1", req).reason == "write_unclear"
+    for _ in range(3):
+        unread = publish(conn, gh, "run-1", req, write=False)
+        assert (unread.status, unread.reason) == (Status.UNKNOWN, "not_read_again")
+    assert _commits(fake) == 0  # never written unread
+    assert publish(conn, gh, "run-1", req).status is Status.CONFIRMED  # read again: the write goes out
+    assert _commits(fake) == 1
+
+
+def test_reconcile_only_recognises_a_write_that_landed(conn: Conn, fake: FakeGitHub) -> None:
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    landed = publish(conn, gh, "run-1", req, write=False)
+    assert (landed.status, landed.reason) == (Status.CONFIRMED, "reconciled")
+    assert _commits(fake) == 1

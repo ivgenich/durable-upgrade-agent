@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.core.config import Settings, missing_for_service, require_service
+from ddra.core.config import SETUP_ENV_FILE, Settings, env_files, missing_for_service, require_service
 
 ROOT = Path(__file__).parents[2]
 NO_FILES = (ROOT / "does-not-exist.env",)
@@ -62,6 +62,7 @@ def test_service_check_names_every_missing_setting(tmp_path: Path) -> None:
     assert "DDRA_GITHUB_APP_ID" in missing
     assert "ANTHROPIC_API_KEY" in missing
     assert "DDRA_WEBHOOK_SECRET" in missing
+    assert "DDRA_BUDGET_USD_PER_DAY" in missing  # required, with no default amount
     assert any("no file at" in m for m in missing)
     with pytest.raises(RuntimeError, match="DDRA_GITHUB_APP_SLUG"):
         require_service(s)
@@ -74,3 +75,36 @@ def test_importing_the_app_module_reads_no_settings(tmp_path: Path) -> None:
     code = "import ddra.app.main as m; assert callable(m.create_app)"
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_the_settings_file_owner_and_the_mac_override_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_OWNER", "")
+    assert Settings(_env_file=NO_FILES).repo_settings_owner is None  # type: ignore[call-arg]
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_OWNER", "ddra-admin")
+    monkeypatch.setenv("DDRA_REPO_SETTINGS_SELF_OWNED", "true")
+    s = Settings(_env_file=NO_FILES)  # type: ignore[call-arg]
+    assert (s.repo_settings_owner, s.repo_settings_self_owned) == ("ddra-admin", True)
+
+
+def test_the_explicit_marker_turns_the_env_files_off() -> None:
+    assert env_files({"DDRA_ENV_FILES": "none"}) == ()
+    assert env_files({}) == (SETUP_ENV_FILE, ".env")  # unset: as before
+    assert env_files({"INVOCATION_ID": "abc"}) == (SETUP_ENV_FILE, ".env")  # inherited by any systemd child
+
+
+@pytest.mark.parametrize(("marker", "seen"), [("", "True"), ("none", "False")])
+def test_a_dot_env_in_the_working_folder_cannot_turn_on_the_override_with_the_marker(
+    tmp_path: Path, marker: str, seen: str
+) -> None:
+    """The service's user owns its working folder: with the units' marker only /etc/ddra (the environment) counts."""
+    (tmp_path / ".env").write_text("DDRA_REPO_SETTINGS_SELF_OWNED=true\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DDRA_")}
+    env["HOME"] = str(tmp_path)  # no ~/.config/ddra/ddra.env of the real user
+    if marker:
+        env["DDRA_ENV_FILES"] = marker
+    code = "from ddra.core.config import Settings; print(Settings().repo_settings_self_owned)"
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip() == seen

@@ -35,8 +35,9 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 - v0.2.0 is out (17 Dec 2026): the fixes from the 17 Dec review on main, e2e run 2 and scenario 13 passed.
 - Step 4 (packaged deployment, remote sandbox) is merged (PR #43), after a rebase onto v0.2.0 and two more reviews.
-  Step 5 (isolation between repositories and installations, draft PR #42) is built and reviewed on a branch, not
-  merged. Next: rebase it onto main, check it again, and merge it. See "Then" below.
+  Step 5 (isolation between repositories and installations, PR #42) is rebased onto main (steps 4, #44, v0.2.0)
+  and its four pre-merge items are done (below). Not merged yet. Next: review the rebase, then merge. See "Then"
+  below.
 - e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
   account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 
@@ -61,8 +62,8 @@ On main:
   upgrade is a larger item (about one to two weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
   counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
-  Step 5 fixes it (a cap check on every attempt). Done meanwhile (PR #41): both workflows now stop after 20 recoveries
-  (21 runs at most, `workflows/recovery_limit.py`), and the drainer cancels the repair round with its run.
+  PR #42 (step 5) fixes it: a cap check on every attempt. Done meanwhile (PR #41): both workflows now stop after 20
+  recoveries (21 runs at most, `workflows/recovery_limit.py`), and the drainer cancels the repair round with its run.
 - **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
   docs, or hold patches off the public branch until grading. Done (PR #40): SHADOW.md now says the patches are
   public before grading, and the ledger fix above is in the same PR.
@@ -78,7 +79,8 @@ On main:
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
   under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
   flag; it has not run on real gVisor.
-- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Step 5 fixes both.
+- **Webhook mode has no repository allowlist and the daily cap defaults to none.** PR #42 (step 5) fixes both: an
+  allowlist in every mode, and `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`.
 
 Live evidence:
 
@@ -96,15 +98,30 @@ Live evidence:
   `ddra-live`, and no container was inspected for `runsc` during them. Two of the three pushes or ends used an old
   approval or review (the bug PR #18 fixed). It does not count as the run in the setup others would use.
 
-Step 5 branch, before it merges: an approver list that an edited comment can bypass; a GitHub outage at push time
-that ends a publish after about 28 minutes, where main reconciles for 24 hours; successor runs that skip the
-allowlist; caps keyed by installation id, so a reinstall (a new id) starts with a fresh cap, and the id is cached
-for the life of the process.
+Step 5 branch (PR #42), before it merges. All four items are done on the branch:
+- An approver list that an edited comment could bypass. An edited or hidden approval comment never counts, and
+  approvers are matched by user id (`approval/decision.py`; `test_an_approval_edited_by_anyone_does_not_count`,
+  `test_an_old_comment_edited_into_an_approval_later_does_not_count`).
+- A GitHub outage at push time that ended a publish after about 28 minutes. The retries now reconcile for 24 hours,
+  as main does, and never write without a fresh read of the approval (`workflows/pr_workflow.py`, `_publish`;
+  `test_a_github_outage_during_the_publish_recheck_only_reconciles`,
+  `test_an_unread_reject_and_an_unlanded_write_never_write_again`).
+- Successor runs that skipped the allowlist. `create_successor` checks it, and the drainer starts no successor
+  while the sandbox engine is down (`test_a_repo_taken_off_the_list_gets_no_successor`,
+  `test_while_held_no_new_run_or_successor_starts`).
+- Caps keyed by installation id, so a reinstall started a fresh cap, and the id cached for the life of the process.
+  Caps are now keyed by the GitHub account that installed the App, which a reinstall keeps; the installation id is
+  looked up again with each new token and after a 401 ([SETTINGS.md](SETTINGS.md#budgets);
+  `test_a_reinstall_under_the_same_account_keeps_its_cap`,
+  `test_a_reinstalled_app_gets_its_new_installation_when_the_token_is_renewed`).
+
+The `ddra-10` to `ddra-11` bump retires in-flight runs with #44's notice on each PR
+(`test_new_version_retires_the_run_and_frees_the_pr[ddra-10-ddra-11]`).
 
 Step 4 branch, before it merges: the service crash-loops when the sandbox engine is down at start; the runbook's
 recovery command starts only Postgres; the certificate-expiry alert is off by default with 90-day certificates;
-helper containers have never run on real gVisor; compose mounts no repo-settings file (needed once step 5
-merges).
+helper containers have never run on real gVisor. Compose now mounts the repo-settings file (PR #43); the
+loader accepted it in the service image as compose mounts it (root, group 10100, 0640, read-only), on 18 Dec 2026.
 
 ## What still stands between this and other operators
 
@@ -315,10 +332,35 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   `deploy/linux/systemd/ddra-alert.*`, [LINUX.md](LINUX.md#alerts), [RUNBOOK.md](RUNBOOK.md#linux-and-the-compose-stack).
 
 ### 5. Isolation between repositories and installations (about a week)
-- Per-repository settings: push policy, budget, and an allowlist that also applies in webhook mode.
-- Per-installation budgets and credentials, so one installation cannot spend another's cap.
-- A cap that is read on replay, so a crash loop cannot keep paying for the same call.
-- A second approver account in testing: a non-writer and a reviewer who is not the owner (e2e scenario 06).
+- Done: per-repository settings: push policy, daily budget, and an allowlist that applies in webhook mode and poll
+  mode alike. A root-owned TOML file (`DDRA_REPO_SETTINGS`), validated strictly at start, unknown keys refused,
+  refused too if the service's own user can write it (one override for a Mac); or `DDRA_REPOS` as before. A repo
+  not listed is ignored, and the service refuses to start with no list or no daily cap. Where to
+  check: [SETTINGS.md](SETTINGS.md), `src/ddra/core/repo_settings.py`, `src/ddra/core/repo_settings_file.py`,
+  `tests/unit/test_repo_settings.py`, `tests/integration/test_inbox_allowlist.py`.
+- Done: per-installation budgets and credentials. A budget is keyed by the id of the GitHub account that installed
+  the App (one installation per account), recorded on each run when its repair begins (migration 0002), so a
+  renamed or moved repo moves no spend and a reinstall does not start a fresh cap. Its daily cap counts only its
+  own runs, under the service-wide cap. Each repo's token comes from its own installation, scoped to that repo.
+  Where to check: `src/ddra/storage/spend_scope.py`, `tests/integration/test_spend_scopes.py`,
+  `tests/unit/test_installation_isolation.py`.
+- Done: a cap that is read on replay. The model step reads the run's cap and the daily caps again on every attempt,
+  so a crash loop stops paying at the cap. Shipped as workflow version `ddra-11` (with the publish re-check below). Where
+  to check: `src/ddra/storage/replay_check.py`, `tests/integration/test_replay_cap.py`,
+  `tests/faults/test_crash_loop.py` (real kills and DBOS recovery, in the nightly kill matrix).
+- Done in tests: the approval rules with fixture users (non-writers, a writer who is not the owner, the owner, a bot
+  with write access, users whose access changed after the proposal), for the approval comment and the PR review.
+  A bot's review no longer counts as an approval. A repo may list its approvers; a machine user follows the same
+  rules as a person. Approvers are matched by user id; an edited approval comment never counts. The approval is
+  read again before every publish retry (`ddra-11`); an outage during that read keeps reconciling. Where to check:
+  `tests/unit/approval/test_approver_roles.py`, `tests/unit/test_pr_workflow_paths.py`.
+- Open: fairness between installations. One installation with many PRs can hold the check slot others wait for;
+  their spend stays apart, their waiting does not ([SETTINGS.md](SETTINGS.md#fairness-between-installations)).
+- Open: e2e scenario 06 on real GitHub. It needs, from the owner, a second real GitHub account that has read access
+  (or none) on `ivgenich/ddra-scratch-pytest`, and a token of that account in a file named by
+  `DDRA_E2E_SECOND_TOKEN_FILE`, used for the one comment it posts. Until then scenario 06 is SKIPPED
+  ([PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md), scenario 6). A reviewer who is not the owner, live,
+  would need the same account given write access (not admin) and a play of its own; the matrix has none yet.
 
 ### 6. A measured repair rate (weeks to months of nightly runs)
 - Shadow mode collects new cases every night, within the owner's caps, and grades them as upstream fixes merge.

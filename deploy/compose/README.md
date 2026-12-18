@@ -97,11 +97,12 @@ sudo docker volume create ddra-backups            # once: the backups volume is 
 sudo -e /etc/ddra/ddra.env /etc/ddra/compose.env
 ```
 
-**Repo settings (step 5).** Another branch adds a per-repository settings file (`DDRA_REPO_SETTINGS`: allowlist,
-push policy, daily budgets), which must be owned by root. To use it here, install it as root, group 10100, 0640
-(for example `/etc/ddra/repos.toml`), set `DDRA_REPO_SETTINGS_FILE` to that path in `compose.env`, and
-`DDRA_REPO_SETTINGS=/etc/ddra/repos.toml` in `ddra.env`. Compose mounts it read-only at `/etc/ddra/repos.toml`
-in the service container. Unset, `/dev/null` is mounted there and nothing reads it.
+**Repo settings.** The service needs an allowlist and a daily cap: `DDRA_REPOS` and `DDRA_BUDGET_USD_PER_DAY` in
+`ddra.env`. For a push policy, approvers or budgets per repo, use a settings file instead (`DDRA_REPO_SETTINGS`,
+[SETTINGS.md](../../docs/SETTINGS.md)). It must be owned by root. Install it as root, group 10100, 0640 (for
+example `/etc/ddra/repos.toml`), set `DDRA_REPO_SETTINGS_FILE` to that path in `compose.env`, set
+`DDRA_REPO_SETTINGS=/etc/ddra/repos.toml` in `ddra.env`, and leave `DDRA_REPOS` out. Compose mounts it read-only
+at `/etc/ddra/repos.toml` in the service container. Unset, `/dev/null` is mounted there and nothing reads it.
 
 ## Start, check, stop
 

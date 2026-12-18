@@ -7,7 +7,9 @@ import pytest
 from pydantic import SecretStr
 
 from ddra.app import runtime_factory
+from ddra.core import repo_settings_file
 from ddra.core.config import Settings
+from ddra.core.repo_settings import RepoPolicy
 from ddra.live import run_pr
 from ddra.sandbox import check_limits
 
@@ -26,7 +28,7 @@ def _settings(tmp_path: Path, **extra: Any) -> Settings:
         webhook_secret=SecretStr("whsec"),
         database_url="postgresql://unused",
         work_dir=tmp_path,
-        **extra,
+        **({"repos": "acme/widget", "budget_usd_per_day": 5.0} | extra),  # type: ignore[arg-type]
     )
 
 
@@ -40,7 +42,7 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
 
     monkeypatch.setattr(runtime_factory, "make_client", client)
     monkeypatch.setattr(run_pr, "make_client", client)
-    monkeypatch.setattr(runtime_factory, "repo_clients", lambda *a: lambda _r: None)
+    monkeypatch.setattr(runtime_factory, "app_access", lambda *a: (lambda _r: None, lambda _r: 7))
     monkeypatch.setattr("ddra.live.github_app.repo_clients", lambda *a: lambda _r: None)
     return seen
 
@@ -69,3 +71,19 @@ def test_the_live_runtime_applies_the_check_limits(tmp_path: Path, monkeypatch: 
     settings = _settings(tmp_path, check_work_bytes=512 * 1024**2, max_concurrent_checks=2)
     run_pr.live_runtime(settings, model="claude-sonnet-5-5", database_url="postgresql://unused", poll_s=1.0)
     assert seen == {"work_bytes": 512 * 1024**2, "max_concurrent": 2}
+
+
+def test_the_service_runtime_carries_the_allowlist(tmp_path: Path, keys: list[str | None]) -> None:
+    rt = runtime_factory.build_runtime(_settings(tmp_path, repos="acme/widget"))
+    assert rt.repo_policy is not None
+    assert rt.repo_policy.allows("acme/widget")
+    assert not rt.repo_policy.allows("acme/other")
+
+
+def test_the_service_runtime_takes_the_settings_read_at_start(
+    tmp_path: Path, keys: list[str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """app/main.py reads the settings file once and passes it on: the runtime does not read it again."""
+    policy = RepoPolicy.from_repo_list(("acme/widget",), "approve_first")
+    monkeypatch.setattr(repo_settings_file, "from_settings", lambda _s: pytest.fail("read twice"))
+    assert runtime_factory.build_runtime(_settings(tmp_path), policy).repo_policy is policy

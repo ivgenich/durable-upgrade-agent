@@ -11,7 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30  # the live npm reporter tests add a few minutes
+    timeout-minutes: 40  # the live npm reporter tests add a few minutes; a run took 29m39s on 17 Dec 2026
     services:
       postgres:
         # Docker Hub's official image via Google's mirror (same digest): Docker Hub refused runner pulls on 16 Dec 2026.

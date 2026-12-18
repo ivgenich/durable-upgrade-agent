@@ -79,8 +79,9 @@ def test_a_comment_edited_into_an_approval_after_the_deadline_does_not_count(wor
     assert "after the approval deadline" in decision.ignored[0]
 
 
-def test_a_comment_edited_into_an_approval_in_time_counts(world: World) -> None:
+def test_a_comment_edited_into_an_approval_in_time_still_does_not_count(world: World) -> None:
+    """Any edited approval is refused: REST does not say who edited it (approval/decision.py)."""
     pid = world.propose()
     cid = world.fake.add_comment(1, "looks fine, will approve later", user="alice").id
     world.fake.edit_external_comment(1, cid, f"/ddra approve {PATCH_SHA[:12]}")
-    assert decide(world, pid, WEEK).kind == "approved"
+    assert decide(world, pid, WEEK).kind == "pending"

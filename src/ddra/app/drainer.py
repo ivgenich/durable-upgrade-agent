@@ -17,7 +17,7 @@ from ddra.core.states import TERMINAL, IllegalTransitionError, State
 from ddra.publish import ledger
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
-from ddra.storage.inbox_processor import Processed, drain
+from ddra.storage.inbox_processor import Processed, RepoGate, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
 from ddra.workflows import notice_ids, notice_steps, run_endings
 from ddra.workflows.dbos_setup import APPLICATION_VERSION
@@ -49,10 +49,12 @@ class Drainer:
         workflows: Workflows | None = None,
         inbox_retention_days: float = RETENTION_DAYS,
         held: Callable[[], bool] = lambda: False,
+        allowed: RepoGate | None = None,
     ) -> None:
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
         self._was_held = False
         self._hold_failed = False
+        self._allowed = allowed  # the allowlist; the service always sets it (app/main.py)
         self._retention_days = inbox_retention_days
         self._url = database_url
         if workflows is None:
@@ -71,7 +73,7 @@ class Drainer:
 
     def run_once(self) -> list[Processed]:
         with connect(self._url) as conn:
-            return drain(conn, self._engine.start, self._engine.wake)
+            return drain(conn, self._engine.start, self._engine.wake, allowed=self._allowed)
 
     def sweep_inbox(self) -> Swept:
         """Mark deliveries that used up their attempts dead (audited) and delete processed rows past retention."""
@@ -114,16 +116,27 @@ class Drainer:
         return started
 
     def _resume_one(self, conn: Conn, run_id: str, held: bool = False) -> int:
-        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or, while `held`, left a
-        never-started one for a later pass."""
+        """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or left a never-started one
+        for a later pass: while `held`, or while its repo is off the allowlist (a never-started run is a new run;
+        it starts if the repo is listed again)."""
         info = self._workflows.info(run_id, idle_after_s=STALL_S)
         if info is not None and (why := self._unhealthy(info)) is not None:
             self._end_dead(conn, run_id, why, info)
             return 0
-        if info is None and held:
+        if info is None and (held or not self._listed(conn, run_id)):
             return 0
         self._engine.start(run_id)
         return 1
+
+    def _listed(self, conn: Conn, run_id: str) -> bool:
+        if self._allowed is None:
+            return True
+        run = runs.get(conn, run_id)
+        conn.commit()
+        if run is None or self._allowed(run.repo):
+            return True
+        log.info("run %s: not started, its repo %s is not on the allowlist", run_id, run.repo)
+        return False
 
     def _unhealthy(self, info: WorkflowInfo) -> str | None:
         if info.status in DEAD_WORKFLOW:

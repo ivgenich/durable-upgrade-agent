@@ -31,13 +31,14 @@ def now_step() -> float:
 
 @DBOS.step()
 @traced
-def policy_step(test_outcomes: str | None = None, rule: str | None = None) -> str:
+def policy_step(test_outcomes: str | None = None, rule: str | None = None, repo: str | None = None) -> str:
     """The run's push route, recorded once, so a config change between a crash and the restart cannot change a
     run's path. `auto` records `approve_first` for every run: auto is turned off (workflows/push_route.py). The one
-    way past that is `rule`, the off-by-default auto rule's result; it counts only while DDRA_AUTO_RULE names it."""
+    way past that is `rule`, the off-by-default auto rule's result; it counts only while DDRA_AUTO_RULE names it.
+    The policy is the repo's own (`repo`, core/repo_settings.py), which can only narrow DDRA_PUSH_POLICY."""
     rt = runtime.current()
     counted = rule if rt.auto_rule == auto_rule.PRISTINE_CANARY else None
-    return push_route.decide(rt.push_policy, test_outcomes, counted)
+    return push_route.decide(rt.push_policy_for(repo), test_outcomes, counted)
 
 
 @DBOS.step()
@@ -118,13 +119,19 @@ def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
 
 def create_successor(repo: str, pr: int, ended_run_id: str) -> str | None:
     """Shared by successor_step and the reaper. Returns the new run id, or None (PR closed, a run already exists, or
-    not decided yet). The question is recorded as settled whenever it has an answer, so the reaper stops polling.
+    not decided yet, or the repo is no longer on the allowlist). The question is recorded as settled whenever it has
+    an answer, so the reaper stops polling.
 
     GitHub still showing the ended run's own first head means one of two things: its head update has not shown yet
     (right after the supersede: leave it unsettled, the reaper looks again), or the branch was force-pushed back to
     that head. Once SUCCESSOR_GRACE_S has passed since the run ended, it is the latter: a real head, so it gets a new
     generation of run. A head that is our own commit needs no run: settled with none."""
     rt = runtime.current()
+    if not rt.allows(repo):  # the repo left the list: no new run, like the inbox (storage/inbox_processor.py)
+        with connect(rt.database_url) as conn:
+            runs.record_successor(conn, ended_run_id, None)
+            conn.commit()
+        return None
     pull = rt.github(repo).get(f"/repos/{repo}/pulls/{pr}")
     head = str(pull["head"]["sha"])
     with connect(rt.database_url) as conn:

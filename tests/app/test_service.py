@@ -59,7 +59,9 @@ def _db_url(conn: Conn) -> str:
 @pytest.fixture
 def service(conn: Conn) -> Iterator[Service]:
     engine = StubEngine()
-    settings = Settings(database_url=_db_url(conn), webhook_secret=SecretStr(SECRET))
+    settings = Settings(
+        database_url=_db_url(conn), webhook_secret=SecretStr(SECRET), repos="acme/widget", webhook_catch_up_s=0
+    )
     app = create_app(settings, engine=engine, drain_interval_s=60.0, sweeper=lambda _conn: None)
     with TestClient(app) as client:
         assert engine.launched
@@ -99,6 +101,17 @@ def test_a_dependabot_pr_opened_makes_one_run_and_one_start(service: Service, co
     head = opened.payload()["pull_request"]["head"]["sha"]
     assert _started(service) == [f"ddra:v1:acme/widget:7:{head}"]
     assert _count(conn, "repair_runs") == 1
+
+
+def test_a_webhook_for_a_repo_not_on_the_allowlist_starts_nothing(service: Service, conn: Conn) -> None:
+    gh = FakeGitHub(webhook_secret=SECRET)
+    pr = gh.seed_pr("acme/secret", number=7)
+    assert _post(service, gh.webhooks.pull_request(gh.repo("acme/secret"), pr, "opened")) == 202  # stored ...
+    assert _started(service) == []  # ... and refused when processed (by this pass or the nudged one)
+    processed = conn.execute("SELECT count(*) FROM webhook_inbox WHERE processed_at IS NOT NULL").fetchone()
+    conn.commit()
+    assert processed == (1,)
+    assert _count(conn, "repair_runs") == 0
 
 
 def test_the_same_delivery_twice_is_one_run(service: Service, conn: Conn, opened: Delivery) -> None:

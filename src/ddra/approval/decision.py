@@ -1,19 +1,22 @@
 """Read the human decision on a proposal back from GitHub (never from a webhook payload, threat T1).
 
 An approval counts only if it names the current patch hash (12+ hex prefix), comes from a human with
-admin/maintain/write access, is posted after the proposal comment, and the PR head is still the head
-the patch was built on. The proposal comment is the one this run instance posted (its marker names the run row's
-instance id, approval/proposal.py), so "after the proposal" means after this run's own proposal: a reply to a
-proposal an earlier run posted, even under the same run id and hash, is older and does not count. GitHub keeps
-created_at on an edit, so an old comment edited into a command later is still older. The same holds for
-`/ddra reject`, and for the re-check right before the push (it reads the same comment).
-The first valid command after the proposal decides. With `last_wins` (the re-check just
-before the push, R1-03) the last valid command decides instead, so a `/ddra reject` after an approval stops the push,
-and an approval whose comment was deleted, or whose writer lost write access, no longer counts.
+admin/maintain/write access (and, when the repo has an approver list, one on that list), is posted after the
+proposal comment, and the PR head is still the head the patch was built on. The proposal comment is the one this run
+instance posted (its marker names the run row's instance id, approval/proposal.py), so "after the proposal" means
+after this run's own proposal: a reply to a proposal an earlier run posted, even under the same run id and hash, is
+older and does not count. GitHub keeps created_at on an edit, so an old comment edited into a command later is still
+older. The same holds for `/ddra reject`, and for the re-check right before the push (it reads the same comment).
+The first valid command after the proposal decides. With `last_wins` (the re-check just before the push, R1-03) the
+last valid command decides instead, so a `/ddra reject` after an approval stops the push, and an approval whose
+comment was deleted, or whose writer lost write access, no longer counts.
 
 With `deadline_s`, an approval counts only if GitHub dated it at or before the proposal comment's created_at plus
 `deadline_s` (both timestamps from GitHub's clock). An approval posted while the service was down, after the
 deadline, is ignored, so the wait ends as a timeout instead of pushing on restart. A late reject still counts.
+
+An approval comment edited or hidden after it was posted never counts: any writer can edit another user's comment,
+and GitHub's REST API does not say who did. An edited reject still counts: it only stops a push.
 """
 
 import re
@@ -32,6 +35,10 @@ __all__ = ["WRITE_ROLES", "Decision", "can_write", "find_decision"]
 Kind = Literal["approved", "rejected", "pending", "stale"]
 _APPROVE_RE = re.compile(rf"/ddra approve ([0-9a-fA-F]{{{HASH_PREFIX_MIN},64}})")
 _REJECT_RE = re.compile(r"/ddra reject(?:\s.*)?", re.DOTALL)
+# How a "stale" reason starts: the workflow picks its ending by these (workflows/pr_workflow.py), never by other text.
+STALE_HEAD_MOVED = "PR head moved to "
+STALE_NOT_OPEN = "PR is "
+STALE_PROPOSAL = "proposal comment missing"
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,21 @@ class Decision:
 
 def _login(comment: dict[str, Any]) -> str:
     return str((comment.get("user") or {}).get("login", ""))
+
+
+def _user_id(comment: dict[str, Any]) -> int | None:
+    found = (comment.get("user") or {}).get("id")
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
+def _edited(comment: dict[str, Any]) -> bool:
+    """True if GitHub's updated_at is not its created_at. Any writer can edit another user's comment, and REST does
+    not say who edited it, so an edited approval could be someone else's words under the approver's name. Hiding
+    (minimizing) a comment moves updated_at too, so a hidden approval is refused as well: that fails safe. An edit
+    within the same second as the post keeps the two equal and is not caught; GraphQL lastEditedAt would close
+    that. A missing updated_at counts as not edited; GitHub always sends it."""
+    updated = comment.get("updated_at")
+    return updated is not None and updated != comment.get("created_at")
 
 
 def _is_bot(comment: dict[str, Any]) -> bool:
@@ -79,20 +101,24 @@ def find_decision(
     expected_head: str,
     last_wins: bool = False,
     deadline_s: float | None = None,
+    approvers: frozenset[int] | None = None,
 ) -> Decision:
+    """`approvers`: the user ids on the repo's approver list (core/repo_settings.py), or None for any writer. It
+    narrows who may approve; an empty set means nobody may (the repo is no longer listed). A reject from any writer
+    still counts, since it only stops a push."""
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
-        return Decision("stale", reason=f"PR head moved to {head}")
+        return Decision("stale", reason=f"{STALE_HEAD_MOVED}{head}")
     if pull.get("state", "open") != "open":
-        return Decision("stale", reason=f"PR is {pull.get('state')}")
+        return Decision("stale", reason=f"{STALE_NOT_OPEN}{pull.get('state')}")
     path = f"/repos/{repo}/issues/{pr}/comments"
     comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
     first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
     names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line
     if proposal is None or not names_patch:
-        return Decision("stale", reason="proposal comment missing or no longer names this patch")
+        return Decision("stale", reason=f"{STALE_PROPOSAL} or no longer names this patch")
     ignored: list[str] = []
     writers: dict[str, bool] = {}
     decided: Decision | None = None
@@ -107,6 +133,10 @@ def find_decision(
             why = "posted before the proposal"
         elif kind == "approved" and deadline_s is not None and _late(comment, proposal, deadline_s):
             why = "posted after the approval deadline"
+        elif kind == "approved" and _edited(comment):
+            why = "edited or hidden after it was posted (post a new comment to approve)"
+        elif kind == "approved" and approvers is not None and _user_id(comment) not in approvers:
+            why = "not on the repo's approver list" if approvers else "the repo is no longer listed: nobody may approve"
         elif kind != "pending" and not _writer(writers, gh, repo, who):
             why = "no write access"
         if kind == "pending" or why:

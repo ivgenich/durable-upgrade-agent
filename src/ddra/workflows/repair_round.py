@@ -8,10 +8,13 @@ that was paid but killed before its usage row was written stays counted through 
 worst case (intent_step, storage/call_intents.py): both the run's cap and the daily cap see it.
 
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
-spend cap across runs. A model outage is waited out durably (durable_retry.py); an error the API request itself
-raised is taken as unpaid and leaves no usage row, so a retry charges nothing twice (model_retry.py). A request the
-client gave up on after its timeout is not taken as unpaid: it gets a usage row at its reserved worst case, and the
-round reserves again and retries it once; a second timeout ends the round (agent/loop.py).
+spend caps across runs (all runs, the account, the repo). The model step reads the run's cap and those caps
+again on every attempt, so a round recovered after a crash cannot keep paying for the same call
+(storage/replay_check.py); a refusal there ends the round as over budget. A model outage is waited out durably
+(durable_retry.py); an error the API request itself raised is taken as unpaid and leaves no usage row, so a retry
+charges nothing twice (model_retry.py). A request the client gave up on after its timeout is not taken as unpaid:
+it gets a usage row at its reserved worst case, and the round reserves again and retries it once; a second timeout
+ends the round (agent/loop.py).
 """
 
 import base64
@@ -83,7 +86,9 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
 def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     spec = RoundSpec(**spec_data)
     bind_run(spec.run_id)  # recovered on its own, before its parent, it still traces into the run's file
-    begun = begin_round_step(spec.run_id, spec.repo, spec.head_sha)
+    # It asks GitHub for the repo's installation and its account: retried through a GitHub outage like the other
+    # GitHub reads.
+    begun = durable_retry.github(lambda: begin_round_step(spec.run_id, spec.repo, spec.head_sha))
     ensure_source(spec.repo_dir, begun["repo"], begun["head_sha"])
     tree = CanonicalTree.from_dir(Path(spec.repo_dir))
     check_same_tree(tree, pin_tree_step(tree.base_digest()))
@@ -116,10 +121,11 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     def reserve_usd(messages: list[dict[str, Any]]) -> float:
         turn_no = sum(1 for m in messages if m.get("role") == "assistant") + 1  # the call this reserves for
         call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
-        got = reserve_call_step(messages, spec.run_id, call_key, budget.max_usd - budget.spent_usd)
+        room = budget.max_usd - budget.spent_usd
+        got = reserve_call_step(messages, spec.run_id, call_key, room, begun["repo"], begun.get("account_id"))
         if not got["allowed"]:
-            cap = got["day_cap"]
-            raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of all runs in 24 hours")
+            cap, whose = got["day_cap"], got.get("cap_label") or "all runs"  # older records have no label
+            raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of {whose} in 24 hours")
         reserved[turn_no] = float(got["usd"])
         return reserved[turn_no]
 
@@ -128,9 +134,19 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         intent_step(spec.run_id, call_key, reserved.get(turn_no, spec.unpriced_call_usd))
         recorded = durable_retry.model(
             lambda: model_turn_step(
-                spec.run_id, spec.round_no, turn_no, messages, spec.unpriced_call_usd, spec.ecosystem
+                spec.run_id,
+                spec.round_no,
+                turn_no,
+                messages,
+                spec.unpriced_call_usd,
+                spec.ecosystem,
+                run_cap_usd=budget.max_usd,
+                repo=begun["repo"],
+                account_id=begun.get("account_id"),
             )
         )
+        if "refused" in recorded:  # the caps, read again by this attempt, had no room: nothing was called
+            raise BudgetExceededError(f"next call could pass {recorded['refused']}")
         if not recorded["priced"]:
             budget.stop(f"no price for model {recorded['turn']['model']!r}: stopped before spending more")
         # Charge what the run's usage rows say, not this turn's price: a call paid twice across a crash counts twice.

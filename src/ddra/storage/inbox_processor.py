@@ -18,6 +18,9 @@ never had one, and not when the PR's newest run (for another head) was created a
 GitHub can deliver a push for H1 after H2's run started (or ended, maybe rejected by a human). Only `reopened` may
 give an already-seen head a new generation of run, and only within storage.reopen_guard's bounds (newer than the
 head's last run, at most 3 runs per head), so a replayed signed `reopened` body cannot buy run after run.
+
+The allowlist applies here, so webhook mode and poll mode share it: a delivery that would start a run for a repo
+not on it starts nothing. Wake-ups still reach a run that exists (one started before the repo left the list).
 """
 
 import json
@@ -38,6 +41,8 @@ MAX_ATTEMPTS = 5  # then the sweeper (storage/inbox_sweep.py) marks the row dead
 
 StartRun = Callable[[str], None]  # run_id -> start (or attach to) its workflow
 WakeRun = Callable[[str], None]  # run_id -> send it a wake message
+RepoGate = Callable[[str], bool]  # owner/name -> may a run start for it (the allowlist, core/repo_settings.py)
+NOT_ALLOWED = "ignore_not_allowed"  # the action of a run-starting delivery for a repo not on the allowlist
 
 
 @dataclass(frozen=True)
@@ -121,11 +126,16 @@ def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
     return str(row[0])
 
 
-def _route(conn: Conn, event: str, payload: dict[str, Any]) -> tuple[str, list[str]]:
+def _route(conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None) -> tuple[str, list[str]]:
     head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
     decision = route(event, payload, is_our_commit=bool(head) and own_commits.is_our_commit(conn, str(head)))
     run_ids: list[str] = []
     action: str = decision.action
+    if decision.action == "start_run" and allowed is not None and not allowed(decision.repo):
+        log.info("not starting a run for %s#%s: the repo is not on the allowlist", decision.repo, decision.pr_number)
+        # A run still active on the PR is woken, so it reads the new head (or the reopen) and ends; no new run.
+        active = _active_runs(conn, decision.repo, decision.pr_number) if decision.pr_number is not None else []
+        return ("wake_run", active) if active else (NOT_ALLOWED, [])
     if decision.action == "start_run" and decision.pr_number is not None and decision.head_sha:
         action, run_ids = _start(conn, decision.repo, decision.pr_number, decision.head_sha, payload)
     elif decision.action == "wake_run" and event in CI_EVENTS:
@@ -136,8 +146,17 @@ def _route(conn: Conn, event: str, payload: dict[str, Any]) -> tuple[str, list[s
 
 
 def process_one(
-    conn: Conn, start: StartRun, wake: WakeRun, *, lease_s: float = LEASE_S, max_attempts: int = MAX_ATTEMPTS
+    conn: Conn,
+    start: StartRun,
+    wake: WakeRun,
+    *,
+    lease_s: float = LEASE_S,
+    max_attempts: int = MAX_ATTEMPTS,
+    allowed: RepoGate | None = None,
 ) -> Processed | None:
+    """Handle the oldest unclaimed delivery. `allowed`: the allowlist; a run-starting delivery for a repo it refuses
+    starts nothing (`ignore_not_allowed`). The service always passes it (app/main.py); None, for tests of the
+    processor alone, lets every repo through."""
     delivery_id = _claim(conn, lease_s, max_attempts)
     if delivery_id is None:
         return None
@@ -152,7 +171,7 @@ def process_one(
         payload: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(str(row[1]))
         try:
             with conn.transaction():  # a savepoint: a failure undoes only this delivery's work
-                action, run_ids = _route(conn, event, payload)
+                action, run_ids = _route(conn, event, payload, allowed)
                 conn.execute(
                     "UPDATE webhook_inbox SET processed_at = now(), claimed_at = NULL, run_id = %s"
                     " WHERE delivery_id = %s",
@@ -185,9 +204,12 @@ def drain(
     *,
     lease_s: float = LEASE_S,
     max_attempts: int = MAX_ATTEMPTS,
+    allowed: RepoGate | None = None,
 ) -> list[Processed]:
     """Process up to `limit` deliveries. A delivery that fails is recorded and skipped: it never blocks the rest."""
     done: list[Processed] = []
-    while len(done) < limit and (item := process_one(conn, start, wake, lease_s=lease_s, max_attempts=max_attempts)):
+    while len(done) < limit and (
+        item := process_one(conn, start, wake, lease_s=lease_s, max_attempts=max_attempts, allowed=allowed)
+    ):
         done.append(item)
     return done

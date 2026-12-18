@@ -7,7 +7,7 @@ import anthropic
 import pytest
 
 from ddra.pricing import load_prices
-from ddra.storage import call_intents
+from ddra.storage import call_intents, replay_check
 from ddra.workflows import round_steps, runtime
 
 
@@ -19,7 +19,7 @@ def _step(monkeypatch: pytest.MonkeyPatch, error: Exception) -> list[str]:
             raise error
 
     runtime.configure(runtime.Runtime(Provider(), load_prices(), "postgresql://unused"))
-    monkeypatch.setattr(call_intents, "begin_attempt", lambda conn, **k: None)
+    monkeypatch.setattr(replay_check, "begin_checked", lambda conn, **k: None)  # the caps have room
     monkeypatch.setattr(call_intents, "release", lambda conn, **k: released.append(k["call_key"]))
     monkeypatch.setattr(round_steps, "with_db", lambda url, block, **k: block(None))
     fn = getattr(round_steps.model_turn_step, "__wrapped__", round_steps.model_turn_step)

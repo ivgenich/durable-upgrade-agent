@@ -11,6 +11,7 @@ User=ddra
 Group=ddra
 WorkingDirectory=/var/lib/ddra
 Environment=HOME=/var/lib/ddra
+Environment=DDRA_ENV_FILES=none
 EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
 ExecStart=/opt/ddra/.venv/bin/ddra-mac report
