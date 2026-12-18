@@ -137,24 +137,32 @@ def _stat(mode: int, uid: int) -> os.stat_result:
 
 
 @pytest.mark.parametrize(
-    ("mode", "uid", "what", "accepted"),
+    ("mode", "uid", "sticky_ok", "accepted"),
     [
-        (stat.S_IFDIR | 0o1777, 0, "a folder above the file", True),  # /tmp
-        (stat.S_IFDIR | 0o0777, 0, "a folder above the file", False),  # no sticky bit
-        (stat.S_IFDIR | 0o1777, 4242, "a folder above the file", False),  # sticky, but not root's
-        (stat.S_IFREG | 0o1666, 0, "the file", False),  # the sticky bit means nothing on a file
+        (stat.S_IFDIR | 0o1777, 0, True, True),  # /tmp above the file
+        (stat.S_IFDIR | 0o0777, 0, True, False),  # no sticky bit
+        (stat.S_IFDIR | 0o1777, 4242, True, False),  # sticky, but not root's
+        (stat.S_IFREG | 0o1666, 0, True, False),  # the sticky bit means nothing on a file
+        (stat.S_IFDIR | 0o1777, 0, False, False),  # the exception is only for folders above the file
     ],
 )
 def test_only_a_root_owned_sticky_folder_may_be_writable_by_others(
-    mode: int, uid: int, what: str, accepted: bool
+    mode: int, uid: int, sticky_ok: bool, accepted: bool
 ) -> None:
     """A folder like /tmp is safe above the file: only an entry's owner or root can rename or delete the entry."""
     st = _stat(mode, uid)
     if accepted:
-        _check_owner(Path("/x"), st, {0, 4242}, what)
+        _check_owner(Path("/x"), st, {0, 4242}, "a folder above the file", sticky_ok=sticky_ok)
     else:
         with pytest.raises(RepoSettingsError, match="writable by group or others"):
-            _check_owner(Path("/x"), st, {0, 4242}, what)
+            _check_owner(Path("/x"), st, {0, 4242}, "a folder above the file", sticky_ok=sticky_ok)
+
+
+def test_a_file_whose_own_folder_the_service_can_write_is_refused(tmp_path: Path) -> None:
+    """A file directly in /tmp: the service's user can write its folder, so it is refused (writable check)."""
+    path = _file(tmp_path, GOOD)
+    with pytest.raises(RepoSettingsError):
+        load(path, owner=ME, euid=SERVICE, writable=lambda p: p == path.parent)
 
 
 def test_a_folder_owned_by_the_service_user_is_refused(tmp_path: Path) -> None:
