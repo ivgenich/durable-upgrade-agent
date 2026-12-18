@@ -6,7 +6,7 @@ refused, and the service does not start, when:
 - it is a symbolic link, not a regular file, or larger than MAX_BYTES;
 - it or any folder above it, up to /, can be written by group or others (as OpenSSH's StrictModes checks). A folder
   owned by root with the sticky bit, such as /tmp, is the one exception: only an entry's owner or root can rename or
-  replace an entry in it. The folders are those of the path as written (read with lstat, so a link is checked as
+  replace it. The folders are those of the path as written (read with lstat, so a link is checked as
   itself) and those of the path with every link resolved;
 - it or any of those folders is owned by anyone but root or DDRA_REPO_SETTINGS_OWNER;
 - it or any of those folders is owned by the service's own user, even when DDRA_REPO_SETTINGS_OWNER names it: that

@@ -158,11 +158,26 @@ def test_only_a_root_owned_sticky_folder_may_be_writable_by_others(
             _check_owner(Path("/x"), st, {0, 4242}, "a folder above the file", sticky_ok=sticky_ok)
 
 
-def test_a_file_whose_own_folder_the_service_can_write_is_refused(tmp_path: Path) -> None:
-    """A file directly in /tmp: the service's user can write its folder, so it is refused (writable check)."""
-    path = _file(tmp_path, GOOD)
-    with pytest.raises(RepoSettingsError):
-        load(path, owner=ME, euid=SERVICE, writable=lambda p: p == path.parent)
+def test_both_folder_walks_allow_a_root_owned_sticky_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The path as written and the path with links resolved: every folder check in both walks passes sticky_ok, so a
+    folder like /tmp is accepted on either. The file's own check and a link's check do not."""
+    real = tmp_path / "real"
+    real.mkdir(mode=0o755)
+    (tmp_path / "link").symlink_to(real, target_is_directory=True)
+    _file(real, GOOD)
+    path = tmp_path / "link" / "etc" / "repos.toml"
+    seen: dict[Path, bool] = {}
+
+    def record(where: Path, st: os.stat_result, allowed: set[int], what: str, **kw: Any) -> None:
+        seen[where] = kw.get("sticky_ok", False)
+        _check_owner(where, st, allowed, what, **kw)
+
+    monkeypatch.setattr("ddra.core.repo_settings_file._check_owner", record)
+    load(path, owner=ME, euid=SERVICE, writable=lambda _p: False)
+    assert seen[tmp_path] is True  # the path as written
+    assert seen[real / "etc"] is True  # only on the path with links resolved
+    assert seen[tmp_path / "link"] is False  # a link is checked by its owner only
+    assert [where for where, ok in seen.items() if ok and where.name == "repos.toml"] == []  # never the file
 
 
 def test_a_folder_owned_by_the_service_user_is_refused(tmp_path: Path) -> None:
