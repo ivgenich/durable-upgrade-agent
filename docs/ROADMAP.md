@@ -119,10 +119,12 @@ Step 5 (PR #42) fixed these four items before it merged:
 The `ddra-10` to `ddra-11` bump retires in-flight runs with #44's notice on each PR
 (`test_new_version_retires_the_run_and_frees_the_pr[ddra-10-ddra-11]`).
 
-Step 4 branch, before it merges: the service crash-loops when the sandbox engine is down at start; the runbook's
-recovery command starts only Postgres; the certificate-expiry alert is off by default with 90-day certificates;
-helper containers have never run on real gVisor. Compose now mounts the repo-settings file (PR #43); the
-loader accepted it in the service image as compose mounts it (root, group 10100, 0640, read-only), on 18 Dec 2026.
+Step 4 (PR #43) fixed three items found in review before it merged. The service waits when the sandbox engine
+is down at start, and starts no run until it answers (`app/sandbox_start.py`, `tests/app/test_engine_down_at_start.py`).
+Every runbook command names the compose profile, so recovery no longer starts only Postgres. The install steps turn
+on the alert timer, which warns 21 days before the sandbox TLS certificates expire (`alert/host_checks.py`). Still
+open: helper containers have never run on real gVisor (above). Compose mounts the repo-settings file; the loader
+accepted it in the service image as compose mounts it (root, group 10100, 0640, read-only), on 18 Dec 2026.
 
 ## What still stands between this and other operators
 
