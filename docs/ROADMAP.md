@@ -28,6 +28,7 @@ down before it ships. Estimates are planning numbers, not commitments.
 | `auto` turned off for every ecosystem: an 8-line pytest test file forges the per-test report, pinned as a known bypass; every run waits for an approval, with a notice in the proposal | `src/ddra/workflows/push_route.py`, `tests/unit/test_known_bypass_pytest_report.py` |
 | npm per-test check, step 5: the reporters wired into the sandbox runs; evidence for the approver, pass/fail unchanged (item 0, PR #21) | `src/ddra/ecosystems/npm/`, `tests/unit/npm/` |
 | An approval counts only for the run's own proposal: a random instance id in the proposal marker, and a review counts only if it is newer than the run's proposal (found live on 16 Dec, see 0b; PR #18) | [THREAT_MODEL.md](THREAT_MODEL.md) T30 |
+| Workflow version ddra-11 (step 5, PR #42): per-repository settings, per-account daily caps, an allowlist in every mode, a cap check on every model-call attempt, edited approvals never count | [SETTINGS.md](SETTINGS.md), `src/ddra/core/repo_settings_file.py`, `tests/integration/test_spend_scopes.py` |
 | Workflow version ddra-10: the release-notes edge-input gate called as a recorded step after verification; its state in the evidence card, evidence only (item 2) | `src/ddra/workflows/edge_steps.py`, `tests/unit/auto_rule/test_edge_inputs_route.py` |
 | Live checks of Issues read and the activity-log check, 16 Dec 2026, $0 (0b) | `scripts/live_checks_bc.sh`, `results/live/live-checks-bc-20261216T192747Z.json` |
 
@@ -35,9 +36,9 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 - v0.2.0 is out (17 Dec 2026): the fixes from the 17 Dec review on main, e2e run 2 and scenario 13 passed.
 - Step 4 (packaged deployment, remote sandbox) is merged (PR #43), after a rebase onto v0.2.0 and two more reviews.
-  Step 5 (isolation between repositories and installations, PR #42) is rebased onto main (steps 4, #44, v0.2.0)
-  and its four pre-merge items are done (below). Not merged yet. Next: review the rebase, then merge. See "Then"
-  below.
+  Step 5 (isolation between repositories and installations) is merged (PR #42, 18 Dec 2026), after a rebase
+  onto main, two reviews and two rounds of checks on the fixes. Workflow version is now `ddra-11`. Next: one run
+  of the packaged stack on two EC2 hosts, with the owner's OK on the plan and the cost. See "Then" below.
 - e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
   account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 
@@ -62,7 +63,7 @@ On main:
   upgrade is a larger item (about one to two weeks) and is not planned yet.
 - **A crash loop can pay for the same model call again**, up to DBOS's default of 100 recoveries. Every call is
   counted, but a replayed call does not check the cap again (the reservation step is recorded, so it is not re-run).
-  PR #42 (step 5) fixes it: a cap check on every attempt. Done meanwhile (PR #41): both workflows now stop after 20
+  Fixed by PR #42 (step 5, merged): a cap check on every attempt. Done meanwhile (PR #41): both workflows now stop after 20
   recoveries (21 runs at most, `workflows/recovery_limit.py`), and the drainer cancels the repair round with its run.
 - **Shadow patches are public before the human fix**, while SHADOW.md says the humans never see them. Fix: the
   docs, or hold patches off the public branch until grading. Done (PR #40): SHADOW.md now says the patches are
@@ -79,7 +80,7 @@ On main:
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
   under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
   flag; it has not run on real gVisor.
-- **Webhook mode has no repository allowlist and the daily cap defaults to none.** PR #42 (step 5) fixes both: an
+- **Webhook mode has no repository allowlist and the daily cap defaults to none.** Fixed by PR #42 (step 5, merged): an
   allowlist in every mode, and `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`.
 
 Live evidence:
@@ -98,7 +99,7 @@ Live evidence:
   `ddra-live`, and no container was inspected for `runsc` during them. Two of the three pushes or ends used an old
   approval or review (the bug PR #18 fixed). It does not count as the run in the setup others would use.
 
-Step 5 branch (PR #42), before it merges. All four items are done on the branch:
+Step 5 (PR #42) fixed these four items before it merged:
 - An approver list that an edited comment could bypass. An edited or hidden approval comment never counts, and
   approvers are matched by user id (`approval/decision.py`; `test_an_approval_edited_by_anyone_does_not_count`,
   `test_an_old_comment_edited_into_an_approval_later_does_not_count`).
