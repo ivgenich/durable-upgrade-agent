@@ -1,0 +1,15 @@
+{
+ "case_id": "lisagorewitdecker/react_devconnector_best_version#190@da2998ebd8f0",
+ "graded_at": "2026-12-18T10:26:00+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": null,
+ "outcome": "not_gradeable",
+ "reason": "merged as the bot left it: no commit after the frozen head",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-17T06:10:03Z"
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "case_id": "microsoft/setup-kiota#387@38ad5a014dbd",
+ "graded_at": "2026-12-18T10:26:01+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": "https://github.com/microsoft/setup-kiota/commit/f862ad91aa7cfb8202c4cea3e67e47359476d68d",
+ "outcome": "not_gradeable",
+ "reason": "human fix out of scope or not fetchable: fix edits generated output dist/index.js",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-18T10:08:26Z"
+ }
+}

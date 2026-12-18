@@ -10,9 +10,9 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 2.717,
- "could_not_install": 5,
- "discovered": 20,
+ "cost_usd": 2.9128,
+ "could_not_install": 7,
+ "discovered": 22,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -24,15 +24,20 @@
  },
  "labels": {
   "correct": 0,
-  "could_not_install": 5,
+  "could_not_install": 7,
   "incorrect": 0,
-  "not_gradeable": 0,
-  "not_repaired": 9,
-  "pending": 6
+  "lockfile_host_blocked": 0,
+  "not_gradeable": 2,
+  "not_repaired": 0,
+  "pending": 13
  },
- "not_gradeable_reasons": {},
+ "lockfile_host_blocked": 0,
+ "not_gradeable_reasons": {
+  "human fix out of scope or not fetchable": 1,
+  "merged as the bot left it": 1
+ },
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 6,
+ "repaired": 15,
  "repaired_with_patch": 2,
  "suite": "shadow"
 }
