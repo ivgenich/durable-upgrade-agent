@@ -1,0 +1,12 @@
+--- a/tests/connect.test.ts
++++ b/tests/connect.test.ts
+@@ -126,7 +126,8 @@
+ 
+ describe("pcs connect: a real MCP client over stdio", () => {
+   it("runs the exact command a client would launch and completes a handoff", async () => {
+-    expect(existsSync(CLI), "run `npm run build` first").toBe(true);
++    if (!existsSync(CLI)) execFileSync("npm", ["run", "build"], { cwd: process.cwd(), stdio: "ignore", shell: true });
++    expect(existsSync(CLI), "`npm run build` did not produce dist/cli.js").toBe(true);
+     // Real CLI, real config file, then launch whatever the file says (as Cursor or Claude Desktop would).
+     execFileSync(process.execPath, [CLI, "connect", "claude-code"], { cwd: repo, stdio: "ignore" });
+     const entry = readJson(join(repo, ".mcp.json")).mcpServers.pcs as { command: string; args: string[] };
