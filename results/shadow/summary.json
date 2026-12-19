@@ -1,5 +1,5 @@
 {
- "accepted": 0,
+ "accepted": 1,
  "correct": {
   "k": 0,
   "n": 0,
@@ -10,9 +10,9 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 2.9128,
+ "cost_usd": 2.9464,
  "could_not_install": 7,
- "discovered": 22,
+ "discovered": 25,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -29,7 +29,7 @@
   "lockfile_host_blocked": 0,
   "not_gradeable": 2,
   "not_repaired": 0,
-  "pending": 13
+  "pending": 16
  },
  "lockfile_host_blocked": 0,
  "not_gradeable_reasons": {
@@ -37,7 +37,7 @@
   "merged as the bot left it": 1
  },
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 15,
- "repaired_with_patch": 2,
+ "repaired": 18,
+ "repaired_with_patch": 3,
  "suite": "shadow"
 }
