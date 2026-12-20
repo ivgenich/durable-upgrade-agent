@@ -16,6 +16,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI
@@ -104,12 +105,19 @@ def create_app(
     # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
     policy = repo_settings_file.from_settings(cfg)
     log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)
-    eng = engine or DBOSEngine(cfg, lambda c: runtime_factory(c, policy))  # the file read once, above
+
+    def engine_down() -> bool:
+        return sandbox.engine_down(cfg.sandbox_runtime, cfg.require_sandbox_runtime, time.monotonic())
+
+    def with_engine_check(c: Settings) -> Runtime:  # a superseded run starts no successor while the engine is down
+        return replace(runtime_factory(c, policy), engine_down=engine_down)
+
+    eng = engine or DBOSEngine(cfg, with_engine_check)  # the file read once, above
     drainer = Drainer(
         cfg.database_url,
         eng,
         drain_interval_s,
-        held=lambda: sandbox.engine_down(cfg.sandbox_runtime, cfg.require_sandbox_runtime, time.monotonic()),
+        held=engine_down,
         allowed=policy.allows,
         max_active=cfg.active_runs_limit,
     )

@@ -11,6 +11,9 @@ page (github/conditional.py). Comments are listed from the newest one already se
 long PR thread never hides a new `/ddra approve`. A rate limit (403/429) backs that repo off for the Retry-After
 time. Any other error on one PR's lists is logged and that PR skipped for this pass; the repo's other PRs go on.
 
+Names: every event carries the repo's name as GitHub spells it (read each pass with a conditional GET), as a
+webhook does, so a repo listed in another case is served and one PR never gets a run per spelling.
+
 Old PRs: a bump PR opened more than DDRA_POLL_START_MAX_AGE_H hours ago (default 72), or before the service first
 ran against this database, gets no run from polling. Switching poll mode on must not start a paid run on every old
 bump PR. A PR that has ever had a run, active or ended, is still followed: a new head on it (Dependabot rebased it)
@@ -125,9 +128,18 @@ class Poller:
             log.exception("poll %s: event %s not stored; skipped", repo, event.delivery_id)
             return False
 
-    def _events(self, conn: Conn, repo: str) -> Iterator[PollEvent]:
+    def canonical(self, gh: GitHubClient, listed: str) -> str:
+        """The repo's name as GitHub spells it (GET /repos/{repo}, a conditional request: unchanged, it costs no
+        rate limit). Its webhooks carry that spelling, and run ids and the one-run-per-PR index use it, so a repo
+        listed as `Acme/Widget` must give the same events as GitHub's `acme/widget`. A name that differs by more than
+        case (a renamed repo) is not adopted: the listed one is kept."""
+        name = (self.cache.get(gh, f"/repos/{listed}") or {}).get("full_name")
+        return name if isinstance(name, str) and name.lower() == listed.lower() else listed
+
+    def _events(self, conn: Conn, listed: str) -> Iterator[PollEvent]:
         """Yielded list by list and stored as they come: a rate limit half-way keeps what was already stored."""
-        gh = self._clients(repo)
+        gh = self._clients(listed)
+        repo = self.canonical(gh, listed)
         watched = poll_targets.active(conn, repo)
         not_before = self.not_before(conn)
         pulls = self.cache.get_all(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)

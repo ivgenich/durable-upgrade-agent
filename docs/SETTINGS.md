@@ -12,7 +12,8 @@ Set one of these two, not both:
 - `DDRA_REPO_SETTINGS`: the path of a TOML file, described below. Use it when you want per-repo or
   per-account settings.
 - `DDRA_REPOS`: a comma list of `owner/name`. Every listed repo uses `DDRA_PUSH_POLICY` and only the service-wide
-  daily cap. This is how the service worked before the settings file.
+  daily cap. This is how the service worked before the settings file. Case does not matter here either: a repo
+  listed twice in different case (`acme/widget,Acme/Widget`) counts once.
 
 `ddra-serve` refuses to start when both are empty, or both are set, or `DDRA_BUDGET_USD_PER_DAY` is not set (see
 Budgets). It reads the list once, at start. To change it,
@@ -79,7 +80,8 @@ Rules, each checked at start:
   `push_policy` is `approve_first` or `auto`.
 - Repo names are `owner/name`. Accounts are keyed by their numeric id, not by their login.
 - GitHub names ignore case, so `acme/Widget` and `ACME/widget` are the same repo. Listing both is refused. The same
-  holds for approver logins. An approver id listed twice is refused too.
+  holds for approver logins. A repo listed in another case than GitHub's is served: polls, the webhook catch-up and
+  `ddra-live` read GitHub's spelling and use it, as webhooks do. An approver id listed twice is refused too.
 - `approvers` holds at least one user, each with a `login` and its numeric `id`. A bot login (ending in `[bot]`) is
   refused there: a bot never approves.
 
@@ -166,6 +168,10 @@ the run stops retrying and ends `NEEDS_HUMAN approval_withdrawn_during_publish`.
 so check the PR's commits. If GitHub does not answer that read, the retries go on as before: a write that may have
 landed is still reconciled, for up to 24 hours, then the run ends `publish_unknown`.
 
+One gap: the read is a recorded step. If the service stops between that read and the push, the run replays the
+recorded "approved" on restart and pushes. A `/ddra reject` posted while it was down is not seen for that push.
+The pushed bytes and head are still the approved ones ([THREAT_MODEL.md](THREAT_MODEL.md), T17).
+
 ## Budgets
 
 Every model call must fit every cap that applies to it, before the call:
@@ -198,7 +204,8 @@ App can be installed once per account, so an account's cap covers what one insta
 
 The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again
 at once when a token request is refused. A request that GitHub answers 401 (the old installation's token was
-revoked) drops the repo's token and its installation, so the next request looks them up and mints a new token. A
+revoked) drops the repo's token and its installation. The same request is then sent once more, with a token
+minted from the installation GitHub names now; a second 401 is an error. A
 reinstall needs no restart (`src/ddra/github/app_auth.py`, `src/ddra/github/app_clients.py`).
 
 After migration 0002, runs that started before it have no account recorded. Their spend counts toward the

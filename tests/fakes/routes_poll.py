@@ -28,6 +28,14 @@ def list_pulls(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Res
     return json_response(200, [shape.pull(repo, pr) for pr in page_of(request, pulls)], next_page(request, len(pulls)))
 
 
+def get_repo(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
+    """GET /repos/{o}/{r}: the name as GitHub spells it, whatever case the request used."""
+    repo = _repo(ctx, p)
+    if repo is None:
+        return not_found()
+    return json_response(200, {"full_name": repo.full_name, "name": repo.name, "owner": {"login": repo.owner}})
+
+
 def list_check_suites(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
     repo = _repo(ctx, p)
     if repo is None:
@@ -53,6 +61,7 @@ def list_check_suites(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> ht
 
 
 ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
+    ("GET", "rest.get_repo", re.compile(_REPO), get_repo),
     ("GET", "rest.list_pulls", re.compile(rf"{_REPO}/pulls"), list_pulls),
     ("GET", "rest.list_check_suites", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)/check-suites"), list_check_suites),
 ]

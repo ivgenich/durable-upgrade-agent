@@ -18,7 +18,7 @@ from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
-from ddra.github.event_router import refusal
+from ddra.github.event_router import canonical_repo, refusal
 from ddra.live import repo_gate
 from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
@@ -79,11 +79,14 @@ def main(argv: list[str] | None = None) -> int:
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
     if (why := refusal(args.repo, pull)) is not None:  # the same rule ddra-serve applies to webhooks and polls
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
+    # GitHub's spelling of the name, as its webhooks carry it: `Acme/Widget` typed here finds and makes the same
+    # run as ddra-serve does for `acme/widget`.
+    repo = canonical_repo(args.repo, pull)
     with connect(args.database_url) as conn:
         migrate(conn)
         # Resume the PR's active run: after our own push the PR head is our commit, not the run's initial head.
-        run = runs.active_for(conn, args.repo, args.pr) or runs.create(
-            conn, repo=args.repo, pr_number=args.pr, head_sha=pull["head"]["sha"], base_sha=pull["base"]["sha"]
+        run = runs.active_for(conn, repo, args.pr) or runs.create(
+            conn, repo=repo, pr_number=args.pr, head_sha=pull["head"]["sha"], base_sha=pull["base"]["sha"]
         )
         conn.commit()
         if run is None:

@@ -97,3 +97,23 @@ def test_a_repo_taken_off_the_list_gets_no_successor(conn: Conn, fake: FakeGitHu
     assert _settled(conn, ended.run_id)
     assert runs.active_for(conn, REPO, 3) is None
     conn.commit()
+
+
+def test_no_successor_starts_while_the_sandbox_engine_is_down(conn: Conn, fake: FakeGitHub) -> None:
+    """A run superseded while the engine is down starts no successor (it would only fail after about 30 minutes):
+    the question stays open, and the drainer's reaper makes the successor once the engine answers again."""
+    import inspect
+
+    from ddra.workflows.run_steps import successor_step
+
+    head = fake.repo(REPO).pulls[3].head_sha
+    ended = _superseded(conn, "old-head", ago_s=SUCCESSOR_GRACE_S + 60)
+    old = runtime.current()
+    runtime.configure(replace(old, engine_down=lambda: True))
+    assert inspect.unwrap(successor_step)(REPO, 3, ended.run_id) is None
+    assert not _settled(conn, ended.run_id)  # left for the reaper, which runs only while the engine answers
+    assert runs.active_for(conn, REPO, 3) is None
+    conn.commit()
+    runtime.configure(old)  # the engine is back: the reaper's call
+    assert create_successor(REPO, 3, ended.run_id) == runs.run_id_for(REPO, 3, head)
+    assert _settled(conn, ended.run_id)

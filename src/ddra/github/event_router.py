@@ -46,13 +46,33 @@ def _number(obj: dict[str, Any]) -> int | None:
 def refusal(repo: str, pr: dict[str, Any]) -> str | None:
     """Why we never work on this pull request (a webhook's `pull_request` or the REST pull object), or None.
     Only update-bot PRs whose head branch is in the repository itself: a fork PR's branch name would otherwise
-    name a same-named branch of the base repository as the push target."""
+    name a same-named branch of the base repository as the push target. The head and base repos are compared by
+    their numeric ids when GitHub sends both; else by name, ignoring case, as GitHub does (`Acme/Widget` is the
+    repo `acme/widget`)."""
     author = (pr.get("user") or {}).get("login", "")
     if author not in UPDATE_BOTS:
         return f"author {author} is not an update bot"
-    if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != repo:
+    if not _same_repo(repo, pr):
         return FORK
     return None
+
+
+def _same_repo(repo: str, pr: dict[str, Any]) -> bool:
+    head = (pr.get("head") or {}).get("repo") or {}
+    base = (pr.get("base") or {}).get("repo") or {}
+    head_id, base_id = head.get("id"), base.get("id")
+    if isinstance(head_id, int) and isinstance(base_id, int):
+        return head_id == base_id
+    name = head.get("full_name")
+    return isinstance(name, str) and name.lower() == repo.lower()
+
+
+def canonical_repo(repo: str, pr: dict[str, Any]) -> str:
+    """The repo's name as GitHub spells it (the pull's `base.repo.full_name`), else `repo` as given. Run ids and
+    the one-run-per-PR index use the spelling, and a webhook always carries GitHub's: every path that makes a run
+    must use it too, or one PR could get two runs."""
+    name = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    return name if isinstance(name, str) and name.lower() == repo.lower() else repo
 
 
 def refusal_code(repo: str, pr: dict[str, Any]) -> str | None:
