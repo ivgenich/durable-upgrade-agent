@@ -200,7 +200,8 @@ App can be installed once per account, so an account's cap covers what one insta
 
 The service asks GitHub for a repo's installation again each time the repo's token is renewed (hourly), and again
 at once when a token request is refused. A request that GitHub answers 401 (the old installation's token was
-revoked) drops the repo's token and its installation, so the next request looks them up and mints a new token. A
+revoked) drops the repo's token and its installation. The same request is then sent once more, with a token
+minted from the installation GitHub names now; a second 401 is an error. A
 reinstall needs no restart (`src/ddra/github/app_auth.py`, `src/ddra/github/app_clients.py`).
 
 After migration 0002, runs that started before it have no account recorded. Their spend counts toward the

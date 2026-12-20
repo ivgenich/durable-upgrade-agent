@@ -141,15 +141,15 @@ def test_a_refusal_for_the_same_installation_is_raised(tmp_path: Path, github: G
 
 
 def test_a_revoked_token_is_dropped_at_once(tmp_path: Path, github: GitHub) -> None:
-    """Uninstalled and installed again: the cached token gets 401. The next request mints a new one from the new
-    installation, with no wait for the old token's expiry."""
+    """Uninstalled and installed again: the cached token gets 401. The same request is sent again at once with a
+    token minted from the new installation, with no wait for the old token's expiry and no error for the caller."""
     for_repo = app_clients.repo_clients(1, _pem(tmp_path), "https://api.example")
     for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
     github.revoked.add("tok-7-widget")
     github.installs["acme/widget"] = 11
     github.gone.add(7)
-    with pytest.raises(RequestRejectedError):
-        for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
+    assert github.used[-2:] == [("acme/widget", "token tok-7-widget"), ("acme/widget", "token tok-11-widget")]
     for_repo("acme/widget").get("/repos/acme/widget/pulls/1")
     assert github.used[-1] == ("acme/widget", "token tok-11-widget")
 
