@@ -1,7 +1,10 @@
 # Plan: the remote sandbox on two EC2 VMs (ROADMAP step 4)
 
-**Status: not run. It needs the owner's approval, because it costs money.** Nothing on this page has been done on
-AWS. Written 17 December 2026.
+**Status: run on 20 December 2026, with the owner's approval.** All five checks passed; the audit's proxy rule
+was wrong and is fixed (PR #63). The run also did one real repair through the stack. Record:
+[ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json).
+Differences from the commands below: certificates made with `DAYS=10` (to fire the expiry alert),
+`shutdown -h +300`, and a real App and model for the repair. Written 17 December 2026.
 
 ## What it checks
 
