@@ -188,6 +188,7 @@ uv sync
 docker compose up -d                      # Postgres for this trial
 uv run ddra-setup-app you/your-repo       # creates the GitHub App (two clicks); then install it on that repo only
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+export DDRA_REPOS=you/your-repo          # the repos it may work on; any other is refused
 uv run ddra-live you/your-repo 12         # 12 is the PR number
 ```
 

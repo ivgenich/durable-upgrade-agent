@@ -747,8 +747,12 @@ earlier keeps its old permission (issues write) until you change it in the App's
 **2a. One PR, polling** (as in the live runs in [RESULTS.md](RESULTS.md#live-real-dependency-prs-on-github); no public URL needed):
 
 ```sh
-uv run ddra-live ivgenich/ddra-scratch 1
+DDRA_REPOS=ivgenich/ddra-scratch uv run ddra-live ivgenich/ddra-scratch 1
 ```
+
+`ddra-live` works only on a listed repo, like the service: `DDRA_REPOS` (here on the command line, or in
+`ddra.env`) or the settings file. It refuses any other repo before it calls GitHub, and it does not start with
+neither set. A listed repo's approvers, push policy and daily caps apply ([SETTINGS.md](SETTINGS.md)).
 
 **2b. The webhook service:**
 
@@ -773,7 +777,7 @@ limit, [THREAT_MODEL.md](THREAT_MODEL.md#the-auto-rule-off)),
 the per-run limits
 `DDRA_BUDGET_USD_PER_RUN`, `DDRA_MAX_LLM_CALLS` and `DDRA_MAX_TOOL_CALLS` (defaults $2, 25, 60), the
 `DDRA_BUDGET_USD_PER_DAY` (all runs together over the last 24 hours, required by `ddra-serve`; the settings file
-adds caps per account and per repo under it) and `DDRA_WORK_DIR`. `ddra-live` falls back
+adds caps per account and per repo under it), the repo list or settings file, and `DDRA_WORK_DIR`. `ddra-live` falls back
 to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 
 **What the PR sees.** A proposal comment with the diff and its hash (approve-first), our one commit after a

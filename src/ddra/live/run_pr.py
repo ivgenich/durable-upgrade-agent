@@ -3,7 +3,9 @@
 Waits on GitHub by polling (no webhook endpoint needed for a demo). Safe to stop and start again: the run resumes.
 Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environment, `.env`, then
 ~/.config/ddra/ddra.env): App, model, effort, push policy (approve_first; DDRA_PUSH_POLICY=auto is read but turned
-off), limits and work dir. Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
+off), limits and work dir. It reads the repo list and per-repo settings as ddra-serve does (live/repo_gate.py): an
+unlisted repo is refused before any GitHub call, and a listed one gets its approvers, push policy and daily caps
+(per repo and per account). Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
 """
 
 import argparse
@@ -16,6 +18,7 @@ from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import refusal
+from ddra.live import repo_gate
 from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
 from ddra.sandbox import check_limits
@@ -29,9 +32,11 @@ from ddra.workflows.workflow_health import DBOSWorkflows
 
 
 def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: float) -> runtime.Runtime:
-    """The Runtime ddra-live runs with: the settings' key, push policy, limits and work dir, plus polling."""
+    """The Runtime ddra-live runs with: the settings' key, push policy, limits and work dir, plus polling, and the
+    repo list and per-repo settings ddra-serve reads (refused here when neither is set)."""
+    policy = repo_gate.load(settings)
     api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
-    github, bot = app_from(settings)
+    github, account_of, bot = app_from(settings)
     # Same check limits as ddra-serve (create_app): the work tmpfs size and how many checks run at once.
     check_limits.configure(
         work_bytes=settings.check_work_bytes,
@@ -43,6 +48,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
         prices=load_prices(),
         database_url=database_url,
         github=github,
+        account_of=account_of,  # the run's account is recorded when its repair begins, for the account's cap
         work_dir=settings.work_dir.expanduser() / "live",
         image=NODE_IMAGE,
         push_policy=settings.push_policy,
@@ -53,6 +59,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
         budget_usd_per_day=settings.budget_usd_per_day,
         max_llm_calls=settings.max_llm_calls,
         max_tool_calls=settings.max_tool_calls,
+        repo_policy=policy,
     )
 
 
@@ -66,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--poll-s", type=float, default=20.0)
     args = p.parse_args(argv)
     rt = live_runtime(settings, model=args.model, database_url=args.database_url, poll_s=args.poll_s)
+    if (why := repo_gate.refusal(rt.repo_policy, args.repo)) is not None:  # before any GitHub call or model call
+        raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
     if (why := refusal(args.repo, pull)) is not None:  # the same rule ddra-serve applies to webhooks and polls
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")

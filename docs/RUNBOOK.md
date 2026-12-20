@@ -6,6 +6,20 @@ server.
 
 First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 
+## Start a run by hand with `ddra-live`
+
+Several steps below say to start a run with `uv run ddra-live owner/repo <pr>`. It reads the same repo settings as
+the service: the file in `DDRA_REPO_SETTINGS`, or else `DDRA_REPOS`, from the same `ddra.env`.
+
+- The repo must be listed there. If it is not, `ddra-live` stops with "not listed" before it calls GitHub or the
+  model. List it, as for the service, then run it again.
+- With neither setting, `ddra-live` does not start. Set one, as for `ddra-serve`.
+- A listed repo keeps its settings: its approvers (only they can approve), its push policy, and its daily cap. The
+  account's daily cap and `DDRA_BUDGET_USD_PER_DAY` apply too.
+- A bad settings file stops `ddra-live` with the same error the service gives at start.
+
+Run it as the service's user, with the service's settings (on Linux, as the `ddra` user), so it reads the same list.
+
 ## The service is down
 
 You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.

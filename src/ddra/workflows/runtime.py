@@ -49,8 +49,8 @@ class Runtime:
     budget_usd_per_day: float | None = None  # all runs together, last 24 hours; None: no such cap
     max_llm_calls: int = 25
     max_tool_calls: int = 60
-    # Per-repository settings (core/repo_settings.py). None (tests, benchmarks, ddra-live): the service-wide
-    # push policy and daily cap only. The service always sets it.
+    # Per-repository settings (core/repo_settings.py). None (tests, benchmarks): the service-wide push policy and
+    # daily cap only. ddra-serve and ddra-live always set it.
     repo_policy: RepoPolicy | None = None
 
     def push_policy_for(self, repo: str | None) -> PushPolicy:
@@ -77,7 +77,7 @@ class Runtime:
         return self.repo_policy.approvers(repo) if self.repo_policy is not None else None
 
     def allows(self, repo: str) -> bool:
-        """Whether a new run may start for this repo. No settings (ddra-live, tests): yes."""
+        """Whether a new run may start for this repo. No settings (tests, benchmarks): yes."""
         return self.repo_policy is None or self.repo_policy.allows(repo)
 
 

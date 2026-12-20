@@ -37,6 +37,7 @@ Record in two windows side by side: a terminal on the left, the PR in a browser 
 
    ```sh
    export REPO=ivgenich/ddra-scratch PR=<the PR number>
+   export DDRA_REPOS=$REPO   # ddra-live refuses a repo that is not listed
    ```
 
 5. Close other tabs, turn on Do Not Disturb, and use a plain shell prompt (`PS1='$ '`).
