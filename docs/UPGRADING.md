@@ -25,7 +25,7 @@ applies both migrations at one start; that path is not tested as one step.
 | From → to | Workflow version | Schema migrations | Settings you must add | Deploy changes |
 |---|---|---|---|---|
 | v0.1.0 → v0.2.0 | `ddra-9` → `ddra-10` | `0001_baseline` (adopts the old schema) | none | none |
-| v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack and remote sandbox are new and optional |
+| v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation`, `0003_admission` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode, and for `ddra-live`, also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack, remote sandbox and off-host copies are new and optional |
 
 ## From v0.1.0 to v0.2.0
 
@@ -91,9 +91,10 @@ The systemd units did not change in this release.
 - **Workflow version `ddra-10` → `ddra-11`** (#42: isolation between repositories). Every run in flight ends at the
   restart, with the drainer's notice on each PR (#44). The bump is covered by
   `test_new_version_retires_the_run_and_frees_the_pr[ddra-10-ddra-11]`.
-- **Migration `0002_isolation`** (#42) adds the installing account's id to each run. It runs by itself at the
-  restart. A database user that has only `SELECT`, `INSERT`, `UPDATE` and `DELETE` cannot apply it: start once as
-  the owner, or run `ddra-admin migrate` as the owner.
+- **Migrations `0002_isolation`** (#42) **and `0003_admission`** (#70). `0002_isolation` adds the installing
+  account's id to each run; `0003_admission` adds `repair_runs.waiting`. Both run by themselves at the restart. A
+  database user that has only `SELECT`, `INSERT`, `UPDATE` and `DELETE` cannot apply them: start once as the
+  owner, or run `ddra-admin migrate` as the owner.
 - **`ddra-serve` refuses to start without these** (#42):
   - `DDRA_BUDGET_USD_PER_DAY`: a daily cap over all runs. There is no default amount. New for every mode.
   - A repo list: `DDRA_REPOS` (comma list of `owner/name`), or `DDRA_REPO_SETTINGS` (a TOML file,
@@ -108,9 +109,27 @@ The systemd units did not change in this release.
 - **The settings file's owner** must be root, or the user named in `DDRA_REPO_SETTINGS_OWNER`, with no group or
   other write on the file and its folders. The service's own user is refused, unless
   `DDRA_REPO_SETTINGS_SELF_OWNED=true`, the override for one Mac ([SETTINGS.md](SETTINGS.md)).
-- **`ddra-live` does not read the repo settings.** It skips the allowlist, the per-repo and per-account caps,
-  the repo's push policy and the approver list. The RUNBOOK uses it to restart failed PRs; read
-  [its warning](RUNBOOK.md#ddra-live-skips-the-repo-settings) before you do.
+- **`ddra-live` reads the repo settings** (#72). In v0.2.0 it read none. Now it needs `DDRA_REPOS` or
+  `DDRA_REPO_SETTINGS`, as the service does, and refuses a repo that is not listed. With neither set, or with
+  both, it does not start. A listed repo's approvers, push policy and caps apply, and so do the account's cap and
+  `DDRA_BUDGET_USD_PER_DAY`. A run an older `ddra-live` started on an unlisted repo does not resume. If you used
+  `ddra-live` without a list, see the Mac step 9 or Linux step 10 below, and
+  [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live). The compose stack has no ready `ddra-live` command
+  yet.
+- **Paid runs refuse uncommitted code** (#73). `ddra-live`, `ddra-bench run` and `ddra-bench injection` with a
+  real model, and paid `ddra-bench shadow repair` stop before any model call if the checkout has a changed
+  tracked file, or an untracked file under `src/`, `scripts/` or `benchmarks/`. Commit or remove the change, or
+  pass `--allow-dirty` (it prints a banner and stamps `dirty_diff` in the records). An installed copy with no
+  `.git` is not checked. `ddra-serve` is not checked.
+- **Load limits** (#70). New optional settings `DDRA_MAX_ACTIVE_RUNS` (default 5 per check slot) and
+  `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). New runs from the inbox may wait before they start. When Docker has
+  no free network, a run now waits and retries instead of failing at once
+  ([OPERATIONS.md](OPERATIONS.md#load-limits)).
+- **Off-host backup copies** (#71). Off unless you set `DDRA_BACKUP_COPY_TO`; nothing changes until you do. They
+  need a key file (`DDRA_BACKUP_COPY_KEY_FILE`, 64 hex characters, mode 0600); keep a second copy of the key off
+  the host. A new command, `ddra-offhost`, comes with `uv sync`. On Linux the settings go in the optional
+  `/etc/ddra/backup-copy.env`, read by the new `ddra-backup.service` (step 5 copies it in). The compose job needs
+  Docker Compose 2.24 or later.
 - **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The Linux units and
   compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
   needs it too ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
@@ -122,7 +141,7 @@ The systemd units did not change in this release.
   compose Postgres if you try it ([RUNBOOK.md](RUNBOOK.md#restore-from-backup)).
 
 The full checklist for `ddra-11` is in [OPERATIONS.md](OPERATIONS.md#upgrade). This upgrade has not been run on a
-real host yet; the tests above cover the version bump and the migration.
+real host yet; the tests above cover the version bump and the migrations.
 
 ### Mac
 
@@ -147,6 +166,8 @@ real host yet; the tests above cover the version bump and the migration.
    up, its log names the missing setting.
 8. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat. Each PR whose run was ended has the
    notice.
+9. `ddra-live` reads the same `~/.config/ddra/ddra.env`, so the list from step 4 covers it. Never give it a list
+   of its own on the command line ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
 
 The launchd templates did not change in this release, so `ddra-mac install` is not needed.
 
@@ -184,23 +205,13 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
    `ddra-11` and no settings error.
 9. Optional: after one dry run of `ddra-admin prune` ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)),
    `sudo systemctl enable --now ddra-prune.timer`.
+10. If you start runs by hand: a `ddra-live` run from a shell does not see `/etc/ddra/*.env`, so it finds no list
+    and does not start. Run it with the unit's settings, user and key, with the `systemd-run` command in
+    [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live). That command was checked only in containers, with
+    a stub in place of `ddra-live`.
 
 Not shown on a real Linux host yet: the timers of this setup, and this upgrade itself. The two-host EC2 run used
 the compose stack, not these units ([LINUX.md](LINUX.md)).
-
-### If v0.3.0 also holds the in-flight branches
-
-Two branches may join v0.3.0 before it is tagged ([RELEASES.md](RELEASES.md#v030)). They are local branches, not
-on GitHub yet. This part applies only if they merge; the release notes will say which did.
-
-- **Admission limits.** Migration `0003_admission` (adds `repair_runs.waiting`). No workflow version change: runs
-  in flight resume. New optional settings `DDRA_MAX_ACTIVE_RUNS` (default 5 per check slot) and
-  `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). New runs from the inbox may wait before they start.
-- **Off-host backup copies.** Off unless you set `DDRA_BACKUP_COPY_TO`. Needs a key file
-  (`DDRA_BACKUP_COPY_KEY_FILE`, 64 hex characters, mode 0600); keep a second copy of the key off the host. A new
-  command, `ddra-offhost`, comes with `uv sync`. On Linux, settings go in the optional `/etc/ddra/backup-copy.env`,
-  and the new `ddra-backup.service` must be copied in (step 5 does it). The compose job needs Docker Compose 2.24 or
-  later.
 
 ## Rolling back
 

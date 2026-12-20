@@ -11,8 +11,7 @@ record for every claim.
 |---|---|---|
 | v0.1.0 | Repair, approval before push, crash-safe writes | Out, 16 Dec 2026 |
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
-| [v0.3.0](#v030) | Packaged deployment, isolation between repositories, tested on two hosts | Next |
-| [v0.3.1](#v031-ddra-live-reads-the-repo-settings) | `ddra-live` reads the repo settings | Planned, patch |
+| [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Next |
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Planned |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
 | [Later](#later-or-research) | Research items | Not planned |
@@ -20,10 +19,8 @@ record for every claim.
 
 ## v0.3.0
 
-Ships once the two in-flight branches below are merged or dropped. Draft notes:
+Next. It holds every item below. Notes:
 [release-notes/v0.3.0.md](release-notes/v0.3.0.md).
-
-**Merged since v0.2.0:**
 
 - Step 4, packaged deployment (#43): a service image, a compose stack (`local` and `remote` profiles, Postgres,
   backups, alert jobs, secrets from files), the sandbox on a second Docker host over mutual TLS, `ddra-alert` and
@@ -39,55 +36,39 @@ Ships once the two in-flight branches below are merged or dropped. Draft notes:
 - Burst test, 10 to 200 failing bot PRs at once at $0 on one Mac (#68,
   [RESULTS-burst-1.md](RESULTS-burst-1.md)).
 - README opening, badges and community files (#69). Roadmap updates (#61, #62).
-
-**Planned for v0.3.0, if merged** (local branches, not on GitHub yet):
-
-- *Admission limits*, from the burst test. A limit on active runs (`DDRA_MAX_ACTIVE_RUNS`, default 5 per check
-  slot; the rest wait in arrival order), a limit on installs at once (`DDRA_MAX_CONCURRENT_INSTALLS`, default 4),
-  and a wait-and-retry when Docker runs out of network address pools, as for Docker being down. Migration
-  `0003_admission`; still `ddra-11`, so runs in flight resume. New gauges in `/metrics`.
-- *Off-host backup copies*. Opt-in with `DDRA_BACKUP_COPY_TO`. After each backup the dump is encrypted with
-  AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through a copy
+- Admission limits, from the burst test (#70). At most `DDRA_MAX_ACTIVE_RUNS` runs do work at once (default 5
+  per check slot; the rest wait in arrival order), at most `DDRA_MAX_CONCURRENT_INSTALLS` installs (default 4),
+  and a wait and retry when Docker has no free network, as for Docker being down. Migration `0003_admission`;
+  still `ddra-11`, so runs in flight resume. New install-slot gauges in `/metrics`.
+- Off-host backup copies (#71). Off unless `DDRA_BACKUP_COPY_TO` is set. After each backup the dump is encrypted
+  with AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through a copy
   command, read back and compared by size and SHA-256, and recorded. An alert when a configured copy is missing or
   older than 36 hours. A new command, `ddra-offhost` (`copy`, `fetch`, `open`). Tested against a local
   S3-compatible server and with `cp` as the hook; not against a real cloud bucket.
-
-If either branch is not ready, v0.3.0 ships without it and it moves to v0.4.0.
-
-## v0.3.1: `ddra-live` reads the repo settings
-
-A security fix. The RUNBOOK restarts failed PRs with `ddra-live`, and `ddra-live` builds its runtime with no repo
-settings (`live_runtime` in `src/ddra/live/run_pr.py`). So it skips the allowlist, the per-repo and per-account
-caps, the repo's approver list and its push policy ([ROADMAP.md](ROADMAP.md), idea 14).
-
-- Done when: `live_runtime` loads the same repo settings as `ddra-serve` (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) and
-  refuses a repo that is not listed; the caps and the approver list apply as in the service.
-- Tests: an unlisted repo refused; a capped account stays capped; only listed approvers count.
-- A patch release: no migration, no workflow version and no new setting. One thing changes for operators:
-  `ddra-live` refuses a repo that is not on the list.
-- Until then, the RUNBOOK warns next to each `ddra-live` step
-  ([RUNBOOK.md](RUNBOOK.md#ddra-live-skips-the-repo-settings)).
+- `ddra-live` reads the repo settings (#72), a security fix. Before, it built its runtime with no repo settings,
+  so it skipped the allowlist, the per-repo and per-account caps, the repo's approver list and its push policy.
+  Now it reads `DDRA_REPO_SETTINGS` or `DDRA_REPOS` as the service does, refuses a repo that is not listed, and
+  does not start with neither set ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
+- Paid runs refuse uncommitted code (#73, idea 2). `ddra-bench run` and `ddra-bench injection` with a real model,
+  paid `ddra-bench shadow repair`, `ddra-live` and the live e2e matrix with a real-model scenario stop before any
+  model call on a tree with uncommitted changes. Untracked files under `src/`, `scripts/` and `benchmarks/` count.
+  `--allow-dirty` runs anyway, prints a banner and stamps `dirty_diff` into each record.
+- The README row "Correct human fixes the gates stop" next to the wrong-patches row, generated from the committed
+  data (#73, idea 3).
 
 ## v0.4.0: trust the numbers and try it
 
-Order inside the release: ideas 1, 2, 3, 13, 5, 14; ideas 4 and 17 alongside (hours each). Idea 7 starts its
-pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
+Order inside the release: ideas 1, 13, 5, 14; ideas 4 and 17 alongside (hours each). Ideas 2 and 3 are done in
+v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
 
 - **Rerun the headline numbers from a clean tagged commit (idea 1).** The false-accept runs and the gate check on
   human fixes ran from trees with uncommitted changes (`code_version` ending in `-dirty`,
-  [EVALUATION.md](EVALUATION.md)). Rerun them in CI from a tag, and say in the README which figure came from
-  which run. Paid: needs the owner's OK on the cost.
-- **Paid runs refuse uncommitted code (idea 2).** `ddra-bench run` with a paid agent exits before any call when
-  the code version ends in `-dirty`, unless `--allow-dirty` is given; the flag is written into every record.
-  Scripted agents are not affected.
-- **False rejects next to false accepts (idea 3).** The README shows how often a patch is wrong. It does not show
-  how often the gates stop a correct fix. With the gates of `git:c26c97d-dirty` and the visible tests they
-  accepted 7 of 25 correct human fixes; today's static gates stop 4 of 25, in-sample
-  ([EVALUATION.md](EVALUATION.md#proof-full-generated)). Put both, each with its interval and scope, in the same
-  table. The table is generated, so the change goes in the generator.
+  [EVALUATION.md](EVALUATION.md)). Rerun them from a tag, and say in the README which figure came from which run.
+  The guard it needed is in v0.3.0: a paid run now refuses uncommitted code (#73). A paid rerun of at most $3,
+  from the v0.3.0 tag, is approved.
 - **CITATION.cff (idea 4).** So the work can be cited. A Zenodo DOI per release is the owner's switch to turn on.
 - **A signed image on GHCR with provenance (idea 5).** Today the image is built locally (`ddra:local`,
   [deploy/compose/README.md](../deploy/compose/README.md)). Publish it from CI for each tag, signed, with a build
@@ -97,9 +78,9 @@ build and find out quickly what is wrong with their setup.
   in effect. Each refusal reason the service has maps to one doctor line. Host checks (settings, database,
   sandbox engine, TLS expiry) stay where they are: the start-up refusals, `/healthz` and `ddra-alert`.
 - **`ddra-admin runs retry` (idea 14).** After an outage the RUNBOOK restarts each failed PR by hand with
-  `ddra-live`, which skips the repo settings (v0.3.1 closes that part). `runs retry` restarts failed runs from the
-  database under the service's own settings, as the service would: a repo taken off the list gets no retry, a
-  capped account stays capped, only listed approvers count.
+  `ddra-live`. Since v0.3.0 `ddra-live` reads the repo settings (#72), but each PR is still started by hand.
+  `runs retry` restarts failed runs from the database under the service's own settings, as the service would: a
+  repo taken off the list gets no retry, a capped account stays capped, only listed approvers count.
 - **Upgrade notes as a release rule (idea 17).** Every release ships with a section in
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 already follows this rule by hand;
   v0.4.0 makes CI fail when a migration or a workflow version changes without an UPGRADING entry.
@@ -174,7 +155,8 @@ hold, each shown by a record in the repository. There is no date.
    on.
 7. **Outside users.** At least one operator other than the author installs it from the docs alone and reports
    back. Their questions become doc fixes.
-8. **Headline numbers from clean commits** (v0.4.0, ideas 1 and 2).
+8. **Headline numbers from clean commits** (v0.4.0, idea 1; the guard against uncommitted code, idea 2, is in
+   v0.3.0).
 
 Not 1.0 criteria: `auto` push (it stays off unless the evidence of ROADMAP step 7 and the owner's decision turn
 it on), per-tenant API keys and sandbox hosts, a Bedrock or Vertex option, and private registries. They matter

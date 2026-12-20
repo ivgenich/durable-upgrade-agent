@@ -56,10 +56,11 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 - The packaged stack ran on two EC2 hosts (20 Dec 2026): the five planned checks passed, plus one real repair with
   a restore and an engine outage on the way. About $0.16 in all
   ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)).
-- In flight, not merged: branch `admission-limits` (an active-run limit, an install limit, a wait and retry when
-  Docker runs out of networks, and a burst test of 50 PRs at 1 and 4 slots); branch `offhost-backups` (encrypted
-  backup copies off the host, read back after each copy, alerted when stale). Both are local branches, not on
-  GitHub yet.
+- Also merged for v0.3.0: admission limits (#70: an active-run limit, an install limit, a wait and retry when
+  Docker has no free network, and a burst test of 50 PRs at 1 and 4 slots); off-host backup copies (#71:
+  encrypted, read back after each copy, alerted when stale); `ddra-live` reads the repo settings and refuses an
+  unlisted repo (#72); paid runs refuse uncommitted code, and the README row on correct fixes the gates stop
+  (#73, ideas 2 and 3).
 
 ## What still stands between this and other operators
 
@@ -254,8 +255,8 @@ they do not clash with the items and steps above. Each fact was checked against 
 here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
-- v0.3.1: the `ddra-live` part of idea 14.
-- v0.4.0, in this order: ideas 1, 2, 3, 13, 5, 14; ideas 4 and 17 alongside.
+- Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
+- v0.4.0, in this order: ideas 1, 13, 5, 14; ideas 4 and 17 alongside.
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
@@ -279,8 +280,9 @@ security.
 - Tests: the workflow refuses to run with no cap; a site test fails if the headline cites a `-dirty` run.
 - Security: the API key is a repo secret used by one job; the job runs on `workflow_dispatch` only. Owner: the OK and
   the cap. Runs 2 to 4 cost $3.94 for 3 x 30 cases ([EVALUATION.md](EVALUATION.md#the-real-depbench-cases)).
+- Status: the guard it needed (idea 2) is in v0.3.0. A paid rerun of at most $3, from the v0.3.0 tag, is approved.
 
-**Idea 2. Paid runs refuse uncommitted code (hours).**
+**Idea 2. Paid runs refuse uncommitted code (hours). Done in v0.3.0 (#73).**
 - Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree
   (`src/ddra/bench/provenance.py`).
 - Done when: `ddra-bench run` with a paid agent exits before any call if the version ends in `-dirty`, unless
@@ -289,8 +291,12 @@ security.
 - Failed: a paid run starts on a dirty tree without the flag.
 - Tests: dirty tree refused; flag stamped; scripted agents (`reference`, `shallow`) not affected.
 - Security: none beyond honest records.
+- Built (#73): `ddra-bench run` and `ddra-bench injection` with a real model, paid `ddra-bench shadow repair`,
+  `ddra-live` and the live e2e matrix with a real-model scenario refuse uncommitted code before any model call.
+  Untracked files under `src/`, `scripts/` and `benchmarks/` count. `--allow-dirty` runs anyway, prints a banner,
+  and stamps `dirty_diff` (a hash of the changes) into each record. `ddra-serve` is not checked.
 
-**Idea 3. The false-reject rate next to the false-accept rate in the README (about a day).**
+**Idea 3. The false-reject rate next to the false-accept rate in the README (about a day). Done in v0.3.0 (#73).**
 - Problem: the README proof block shows wrong patches accepted, not correct fixes stopped. The block is generated
   (`src/ddra/bench/site/headline.py`, `headline_rows`), so the change goes in the generator, not the README.
 - Correction to the review: "gates wrongly block 18 of 25 correct human fixes" is the gates of `git:c26c97d-dirty`
@@ -301,6 +307,10 @@ security.
 - Failed: the row lacks its denominator, its interval or the in-sample note.
 - Tests: `tests/unit/site/test_headline.py` for the row, its numbers and the banned words.
 - Security: none.
+- Built (#73): the README row "Correct human fixes the gates stop", next to the wrong-patches row, generated from
+  the committed data: 18 of 25 stopped with the gates at `c26c97d-dirty` (10 by old visible tests, 8 by static
+  gates); today's static gates stop 4 of 25, in-sample. The intervals are in EVALUATION.md, not in the row. The
+  generator raises a site error if the two case sets differ.
 
 **Idea 4. CITATION.cff and a Zenodo DOI per release (hours).**
 - Problem: there is no `CITATION.cff`, so the work cannot be cited by version.
@@ -417,18 +427,17 @@ security.
 
 **Idea 14. `ddra-admin runs retry` (days).**
 - Problem: after an outage the RUNBOOK says to start each failed PR by hand with `ddra-live`
-  ([RUNBOOK.md](RUNBOOK.md)). `ddra-live` builds its runtime with no repo settings (`src/ddra/live/run_pr.py`,
-  `live_runtime`; `src/ddra/workflows/runtime.py`, `repo_policy`). So it skips the allowlist, the per-repo and
-  per-account caps, the repo's approver list and its push policy. It keeps the bot and fork rule, the per-run cap,
-  and the service-wide daily cap when one is set; `ddra-live` does not require one.
+  ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)), one PR at a time. Until v0.3.0 `ddra-live` also
+  skipped the repo settings; since #72 it reads them and refuses an unlisted repo. What is left is the hand
+  restart, and running `ddra-live` with the service's own settings on each host.
 - Done when: `runs retry` restarts failed runs from the database under the service's own settings, as the
   service would.
 - Measure: a repo taken off the list gets no retry; a capped account stays capped; only listed approvers count.
 - Failed: a retry starts a run the service would refuse.
 - Tests: those three cases, plus a retry of a run that is still active refused.
-- Security: closes a hole in the recovery path, where any writer could approve on a repo with an approver list.
-  Until then: v0.3.1 makes `ddra-live` load the repo settings, and the RUNBOOK warns next to each `ddra-live` step
-  ([RUNBOOK.md](RUNBOOK.md#ddra-live-skips-the-repo-settings)).
+- Security: the hole in the recovery path is closed in v0.3.0 (#72): `ddra-live` reads the repo settings and
+  refuses an unlisted repo ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). `runs retry` still
+  saves restarting each PR by hand.
 
 **Idea 15. Status as a GitHub Check on the PR (days).**
 - Problem: the run's state is in comments only. The App asks for `checks: read` (`src/ddra/live/setup_app.py`).
@@ -474,7 +483,7 @@ security.
 ### Dropped
 
 - **A warm-standby server.** Postgres is the single point of failure, not the service: a standby that shares the
-  database adds a second instance without removing it. Off-host backup copies (in flight) are the cheaper step.
+  database adds a second instance without removing it. Off-host backup copies (built, PR #71) are the cheaper step.
 - **Independent re-labelling of wrong patches.** The false-accept count rests on the hidden tests, not on the
   labels; the labels (7 behavioural mismatch, 3 incorrect patch) only sort the 10 wrong patches
   ([EVALUATION.md](EVALUATION.md#proof-full-generated)), so a second labeller would not change the rate.

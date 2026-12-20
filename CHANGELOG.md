@@ -10,12 +10,11 @@ source.
 
 ## [Unreleased]
 
-Planned as 0.3.0. Workflow version `ddra-11` (was `ddra-10`): runs in flight end at the upgrade. New schema
-migration `0002_isolation`. `ddra-serve` now needs a daily budget and a repo list. See
-[docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) before you upgrade.
+## [0.3.0] - 2026-12-20
 
-Two branches may still join this release before it is tagged: admission limits and off-host backup copies. They
-are not merged and not listed below. [docs/RELEASES.md](docs/RELEASES.md#v030) says what each would add.
+Workflow version `ddra-11` (was `ddra-10`): runs in flight end at the upgrade. New schema migrations
+`0002_isolation` and `0003_admission`. `ddra-serve` now needs a daily budget and a repo list, and `ddra-live` needs
+a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) before you upgrade.
 
 ### Added
 
@@ -37,6 +36,23 @@ are not merged and not listed below. [docs/RELEASES.md](docs/RELEASES.md#v030) s
 - A $0 burst-test harness (`scripts/load/`) and its results: 10 to 200 failing bot PRs at once on one Mac
   ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md)) (#68).
 - CONTRIBUTING.md, CODE_OF_CONDUCT.md, issue templates with a security contact link, and a PR template (#69).
+- Admission limits ([docs/OPERATIONS.md](docs/OPERATIONS.md#load-limits)). At most `DDRA_MAX_ACTIVE_RUNS` runs do
+  work at once (default 5 per check slot); new runs from the inbox wait and start in arrival order. At most
+  `DDRA_MAX_CONCURRENT_INSTALLS` installs at once (default 4), each with its own Docker network. Migration
+  `0003_admission` adds `repair_runs.waiting`; the workflow version stays `ddra-11`. New gauges
+  `ddra_runs_waiting`, `ddra_install_slots` and `ddra_install_slots_in_use` (#70).
+- Off-host backup copies, off unless `DDRA_BACKUP_COPY_TO` is set. After each backup the dump is encrypted with
+  AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through
+  `DDRA_BACKUP_COPY_COMMAND`, read back and compared by size and SHA-256, and recorded in `offhost-copy.json`. A
+  new command, `ddra-offhost` (`copy`, `fetch`, `open`). An alert when a configured copy is missing or older than
+  36 hours; `/healthz` and `/metrics` show the copy's state. A compose `backup-copy` job, and an optional
+  `/etc/ddra/backup-copy.env` for the Linux backup unit (#71).
+- `--allow-dirty` on the paid benchmark paths and `ddra-live`: it runs on uncommitted code, prints a banner and
+  stamps `dirty_diff` (a hash of the changes) into each record. Shadow ledger rows also record `code_version`
+  (#73).
+- A README row, "Correct human fixes the gates stop", next to the wrong-patches row and generated from the
+  committed data: 18 of 25 stopped with the gates at `c26c97d-dirty`; today's static gates stop 4 of 25,
+  in-sample (#73).
 
 ### Changed
 
@@ -55,6 +71,10 @@ are not merged and not listed below. [docs/RELEASES.md](docs/RELEASES.md#v030) s
 - Settings errors about the sandbox engine refuse the start and name the setting (`DOCKER_SOCKET_GID`,
   `DOCKER_CERT_PATH`) (#43).
 - The README opening is simpler, with badges and four short bullets (#69).
+- Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a real model, paid
+  `ddra-bench shadow repair`, `ddra-live`, and the live e2e matrix with a real-model scenario. A changed tracked
+  file counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before
+  any model call. `ddra-serve` is not checked (#73).
 
 ### Fixed
 
@@ -70,6 +90,20 @@ are not merged and not listed below. [docs/RELEASES.md](docs/RELEASES.md#v030) s
 - README, docs/README.md and docs/LINUX.md no longer say that no real repair ran on Linux; LINUX.md's "not
   tested" list is scoped to its systemd setup. A broken link in deploy/compose/README.md (#69).
 - The results site build failed on the 20 Dec record, which had no `cases`; they are added (#66).
+- When Docker has no free network address pool, a run waits and retries, as when Docker is down, instead of
+  ending `FAILED` at once. It ends `FAILED docker_unavailable` after about half an hour. Found by the burst test
+  (#70).
+
+### Security
+
+- `ddra-live` reads the repo settings. Before, it built its runtime with none, so a run started with it skipped
+  the allowlist, the per-repo and per-account caps, the repo's approver list and its push policy. Now it reads
+  `DDRA_REPO_SETTINGS` or `DDRA_REPOS` as `ddra-serve` does, refuses a repo that is not listed before it calls
+  GitHub or the model, and does not start with neither set or with both
+  ([docs/RUNBOOK.md](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)) (#72).
+- An off-host copy is checked before anything is written: `ddra-offhost fetch` and `open` refuse a copy that was
+  changed, cut, swapped or renamed, and `ddra-mac restore` refuses an encrypted file. Restoring a tampered dump
+  would run code, since it holds DBOS state ([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), T33) (#71).
 
 ### Evidence
 
@@ -80,6 +114,13 @@ are not merged and not listed below. [docs/RELEASES.md](docs/RELEASES.md#v030) s
 - Burst test on one Mac at $0: up to 200 PRs at 1 check slot, nothing lost, no duplicate run or proposal. With 4
   slots, 2 of 50 runs ended `FAILED` when Docker ran out of network address pools; the repeat passed
   ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md)) (#68).
+- The same 50-PR burst with the admission limits, one run each at 1 and 4 slots: 50 of 50 ended as expected in
+  both. At 1 slot the earliest proposal came after 28 s (126 and 138 s before), at about the same throughput. At 4
+  slots every proposal came within 155 s (212 and 260 s before)
+  ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md#after-the-limits-20-dec-2026)) (#70).
+- Off-host copies at $0 on one Mac: a real `pg_dump` sent to a local S3-compatible server and through the command
+  hook with `cp`, read back, opened and restored into a new database; a replaced copy was refused. Not tested
+  against a real cloud bucket (#71).
 
 ## [0.2.0] - 2026-12-17
 
@@ -172,6 +213,7 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ivgenich/durable-upgrade-agent/releases/tag/v0.1.0
