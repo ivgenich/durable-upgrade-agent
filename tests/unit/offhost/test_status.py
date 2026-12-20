@@ -41,10 +41,14 @@ def test_the_record_round_trips_and_survives_a_broken_file(tmp_path: Path) -> No
     status.record_ok(tmp_path, name="a.enc", size=3, sha256="ab", now=NOW)
     status.record_error(tmp_path, "boom", now=NOW + 1)
     assert status.read(tmp_path) == Status(True, NOW, "a.enc", NOW + 1, "boom")
-    status.path(tmp_path).write_text("not json")
-    assert status.read(tmp_path) is None
+    status.path(tmp_path).unlink()
+    assert status.read(tmp_path) is None  # no record: no backup ran since the copy was added
 
 
 def test_metrics_show_configured_and_the_last_good_time() -> None:
     names = {m.name: m for m in status.metrics(Status(configured=True, last_ok_at=NOW))}
-    assert set(names) == {"ddra_backup_offhost_configured", "ddra_backup_offhost_last_ok_timestamp_seconds"}
+    assert set(names) == {
+        "ddra_backup_offhost_configured",
+        "ddra_backup_offhost_last_ok_timestamp_seconds",
+        "ddra_backup_offhost_record_unreadable",
+    }

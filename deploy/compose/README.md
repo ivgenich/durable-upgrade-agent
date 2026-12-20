@@ -15,9 +15,10 @@ host.
 ## The image
 
 [deploy/image/Dockerfile](../image/Dockerfile): Python 3.14 slim (the version CI and `requires-python` use),
-pinned by digest; the project installed from `uv.lock` with `uv sync --frozen --no-dev`; the `docker` CLI and
+pinned by digest; the project installed from `uv.lock` with `uv sync --locked --no-dev`; the `docker` CLI and
 `buildx` copied from the pinned `docker:cli` image; user `ddra` (uid 10100), not root. It holds `ddra-serve`,
-`ddra-admin`, `ddra-alert` and `ddra-live` (not the Mac's `ddra-mac`). No secret and no settings file is in it. Build it from the repository root:
+`ddra-admin`, `ddra-alert`, `ddra-offhost` and `ddra-live` (not the Mac's `ddra-mac`). No secret and no settings
+file is in it. Build it from the repository root:
 
 ```sh
 sudo docker build -f deploy/image/Dockerfile -t ddra:local .
@@ -27,11 +28,12 @@ The service listens on 0.0.0.0:8000 inside the container. `compose.yaml` publish
 only. `/healthz` answers only a loopback `Host` header, which the container's own healthcheck and a `curl` on the
 host both send.
 
-Every container of the image runs as uid 10100 with a read-only root, no capabilities, `no-new-privileges` and a
-256 MB `/tmp` tmpfs. Its only writable place is the `ddra-state` volume at `/var/lib/ddra` (work folder, Docker
-CLI config, the alert log). The `backup` job runs as root with no capabilities, so it can write the backups volume
-it owns. Postgres drops every capability but the five its entrypoint needs to set up its data folder and switch
-to the `postgres` user, with `no-new-privileges`.
+Every container of the image runs with a read-only root, no capabilities, `no-new-privileges` and a 256 MB
+`/tmp` tmpfs, as uid 10100 except `backup-copy`. Their only writable place is the `ddra-state` volume at
+`/var/lib/ddra` (work folder, Docker CLI config, the alert log); `backup-copy` writes the backups volume instead.
+The `backup` job (the Postgres image) and `backup-copy` run as root with no capabilities: `backup` owns the
+backups volume, and `backup-copy` reads the root 0600 dumps. Postgres drops every capability but the five its
+entrypoint needs to set up its data folder and switch to the `postgres` user, with `no-new-privileges`.
 
 **Health.** The container healthcheck is liveness only: `/healthz`'s database, instance-lock and loop checks,
 not `sandbox_runtime` (`src/ddra/app/liveness.py`). So a sandbox engine that is down does not hold `up --wait` or

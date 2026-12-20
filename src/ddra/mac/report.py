@@ -65,6 +65,9 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
         last_step = (
             "(SELECT max(coalesce(o.completed_at_epoch_ms, o.started_at_epoch_ms)) FROM dbos.operation_outputs o"
             # A child's id is `<run id>-<n>`. A prefix test, not LIKE: run ids hold `_` (repo names), a LIKE wildcard.
+            # starts_with cannot use an index, so this scans dbos.operation_outputs per active run (about 10 s at 2M
+            # rows and 20 runs; mac/db_read.py's STATEMENT_S allows for it). To fix later: a query that can use an
+            # index on workflow_uuid (a range test, checked against the column's collation).
             " WHERE o.workflow_uuid = r.run_id OR starts_with(o.workflow_uuid, r.run_id || '-'))"
         )
         status = "(SELECT w.updated_at FROM dbos.workflow_status w WHERE w.workflow_uuid = r.run_id)"

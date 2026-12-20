@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.14"
 dependencies = [
     "anthropic>=2.20.0",
+    "cryptography>=51.0.1",  # imported directly (offhost/envelope.py, alert/host_checks.py); pyjwt[crypto] brings it in too
     "dbos>=3.7.0",
     "fastapi>=0.168.0",
     "google-re2>=1.1.20261208",

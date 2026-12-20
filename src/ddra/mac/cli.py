@@ -25,15 +25,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-import psycopg
-
 from ddra.core import keychain
 from ddra.core.config import Settings
-from ddra.mac import alerts, backup, drill, launchd, notify, paths, report
+from ddra.mac import alerts, backup, db_read, drill, launchd, notify, paths, report
 from ddra.offhost import cli as offhost_cli
 from ddra.offhost import status as offhost_status
-from ddra.storage.db import connect
-from ddra.storage.db_errors import is_connection_loss
 
 Write = Callable[[str], object]
 
@@ -101,17 +97,15 @@ def _read_secret(name: str, stdin: TextIO) -> str:
     return getpass.getpass("value (not shown): ").strip()
 
 
-def _summary(settings: Settings) -> report.Summary:
-    with connect(settings.database_url, connect_timeout=10) as conn:
-        return report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
+def _summary(settings: Settings, *, bounded: bool = False) -> report.Summary:
+    """bounded: the alert pass's limits (mac/db_read.py). report, notify and status wait for a slow database."""
+    return db_read.summary(settings.database_url, settings.budget_usd_per_day, bounded=bounded)
 
 
-def _summary_or_why(settings: Settings) -> tuple[report.Summary | None, alerts.Alert | None]:
-    """The summary, or None and the alert that says why the database cannot be read."""
-    try:
-        return _summary(settings), None
-    except psycopg.Error as exc:
-        return None, alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc))
+def _summary_or_why(settings: Settings, *, bounded: bool) -> tuple[report.Summary | None, alerts.Alert | None]:
+    """The summary, or None and the alert that says why the database cannot be read; a hung database included
+    (mac/db_read.py)."""
+    return db_read.summary_or_alert(lambda: _summary(settings, bounded=bounded), restart="run ddra-mac install")
 
 
 def main(
@@ -150,7 +144,8 @@ def main(
         try:
             write(report.service_line(_summary(settings())) + "\n")
         except Exception as exc:  # the database may be down: say so instead of a traceback
-            write(f"service: database not reachable ({type(exc).__name__})\n")
+            why = "did not answer in time" if isinstance(exc, db_read.SLOW) else "not reachable"
+            write(f"service: database {why} ({type(exc).__name__})\n")
         try:
             fields = offhost_status.safe_health_fields(backups_dir(), settings().backup_copy_max_age_h)
             write(f"off-host backup copy: {fields['offhost_backup']}\n")
@@ -187,7 +182,7 @@ def main(
             return 0 if record["passed"] else 1
         return 0
     cfg = settings()
-    summary, down = _summary_or_why(cfg)
+    summary, down = _summary_or_why(cfg, bounded=cmd == "alert")
     # The "not configured" warning is not printed here (every 5 minutes); `status` and `backup` show it.
     offhost = offhost_cli.stale_alerts(cfg, backups_dir()) if cmd == "alert" else []
     if down is not None:  # no database: report, notify and alert still say so
@@ -202,11 +197,7 @@ def main(
         return 0 if ok else 1
     # alert
     checked = alerts.check(summary, waiting_after_s=cfg.alert_waiting_h * 3600)
-    fresh = alerts.due([*checked, *offhost], alert_log(), now=time.time())
-    for a in fresh:
-        notify.notify(a.text, title="ddra alert", run=osascript)
-        write(f"alert: {a.text}\n")
-    return 0
+    return _notify_due([*checked, *offhost], write, osascript, alert_log())
 
 
 def _unreachable(
@@ -223,7 +214,28 @@ def _unreachable(
         ok = notify.notify(alert.text, run=osascript)
         write(("sent: " if ok else "notification failed: ") + alert.text + "\n")
         return 0 if ok else 1
-    for a in alerts.due(found, alert_log(), now=time.time()):
-        notify.notify(a.text, title="ddra alert", run=osascript)
-        write(f"alert: {a.text}\n")
+    return _notify_due(found, write, osascript, alert_log())
+
+
+def _notify_due(found: list[alerts.Alert], write: Write, osascript: notify.Run, log: Path) -> int:
+    """Notify each alert that is due, then record the ones shown. A sent log that cannot be written does not stop
+    the pass: every due alert is shown, then one more says so, and the exit is 1."""
+    if (problem := alerts.state_problem(log)) is not None:
+        write(f"warning: {problem}\n")
+    now = time.time()
+    shown = []
+    for a in alerts.pending(found, log, now=now):
+        ok = notify.notify(a.text, title="ddra alert", run=osascript)
+        write(f"alert: {a.text}\n" if ok else f"alert NOT shown: {a.text}\n")
+        if ok:
+            shown.append(a.key)
+    if not shown:
+        return 0
+    try:
+        alerts.record(log, shown, now=now)
+    except OSError as exc:
+        bad = alerts.state_unwritable(log, type(exc).__name__)
+        write(f"ddra-mac: {bad.text.removeprefix('ddra: ')}\n")
+        notify.notify(bad.text, title="ddra alert", run=osascript)
+        return 1
     return 0

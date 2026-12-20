@@ -45,7 +45,7 @@ def _record(sent: list[list[str]], argv: list[str]) -> int:
 
 
 def test_ddra_mac_alert_sends_a_stale_copy_alert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mac_cli, "_summary", lambda _s: report.Summary())
+    monkeypatch.setattr(mac_cli, "_summary", lambda _s, **_: report.Summary())
     status.record_ok(tmp_path, name="a.enc", size=1, sha256="x", now=time.time() - 40 * H)
     sent: list[list[str]] = []
     out = io.StringIO()

@@ -5,13 +5,14 @@
 - a run waiting to start (the active-run limit) for over DDRA_ALERT_WAITING_H (6 hours): the service is not
   starting runs, or the limit is too low for the load;
 - the service down: no heartbeat for over 30 minutes, or none ever;
-- the database not reachable, or refusing our settings (`database_down`): checked without the database, so it is
-  sent while Postgres is down.
+- the database not reachable, or refusing our settings (`database_down`), or not answering in time
+  (`database_slow`): checked without the database, so it is sent while Postgres is down.
 
 The same alert is not repeated within REPEAT_S; the sent log is a small JSON file next to the backups.
 """
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -74,12 +75,53 @@ def database_down(why: str, *, lost: bool, restart: str = "run ddra-mac install"
     )
 
 
+def database_slow(why: str, *, restart: str = "run ddra-mac install") -> Alert:
+    """The database took the connection but did not answer in time (mac/db_read.py): hung, a lock held, or a full
+    disk. `why` is the error's type name."""
+    return Alert(
+        "db:timeout",
+        f"ddra: database did not answer in time ({why}). Check Postgres (load, locks, disk space); "
+        f"if the service gave up, {restart}.",
+    )
+
+
 def _read(log: Path, now: float) -> dict[str, float]:
+    """The sent log. Missing, unreadable or malformed: empty (`state_problem` says why), so a bad file can mean
+    repeats, never silence."""
     try:
-        sent: dict[str, float] = json.loads(log.read_text())
-    except FileNotFoundError, ValueError:
-        sent = {}
-    return {k: t for k, t in sent.items() if now - t < FORGET_S}
+        raw = json.loads(log.read_text())
+    except OSError, ValueError, RecursionError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: float(t) for k, t in raw.items() if _time(t) and now - float(t) < FORGET_S}
+
+
+def _time(t: object) -> bool:
+    return isinstance(t, int | float) and not isinstance(t, bool) and math.isfinite(t)
+
+
+def state_problem(log: Path) -> str | None:
+    """One line when the sent log exists but cannot be used (it is then read as empty); None when it is fine."""
+    try:
+        raw = json.loads(log.read_text())
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return f"alert state {log} cannot be read ({type(exc).__name__}): read as empty"
+    except ValueError, RecursionError:
+        return f"alert state {log} is not valid JSON: read as empty"
+    if not isinstance(raw, dict) or not all(_time(t) for t in raw.values()):
+        return f"alert state {log} is not a JSON object of times: read as empty"
+    return None
+
+
+def state_unwritable(log: Path, why: str) -> Alert:
+    """Sent when the sent log cannot be written: every alert then repeats at each pass."""
+    return Alert(
+        "state:unwritable",
+        f"ddra: alert state cannot be written ({why}) at {log}: alerts repeat at every pass until it can.",
+    )
 
 
 def pending(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:

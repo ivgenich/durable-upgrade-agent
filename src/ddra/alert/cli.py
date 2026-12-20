@@ -14,7 +14,12 @@ DDRA_ALERT_WEBHOOK_URL (alert/channel.py). Exit 1 when a channel failed or none 
 failed. An alert is recorded only once its send worked, so a pass stopped half-way (systemd's TimeoutStartSec, a
 SIGTERM) leaves the unsent ones for the next pass. A pass stops sending after PASS_BUDGET_S (90 s, under the unit's
 120 s); what is left goes out at the next pass. A channel that cannot be used stops the pass before anything is
-sent: one line, exit 1. Settings that do not validate: one line, exit 1, and one alert that says so (same limit).
+sent: one line, exit 1; so does a DDRA_ALERT_HEARTBEAT_URL that is not an http(s) URL. A bad DDRA_HEALTHZ_URL does
+not stop the pass: it is a failed /healthz check, one alert sent with the others. Settings that do not validate:
+one line, exit 1, and one alert that says so (same limit). A state file that is not valid JSON is read as empty (a
+warning line). One that cannot be written does not stop the pass: every due alert is sent, then one that says so,
+the dead-man ping is skipped, and the exit is 1 (repeats are better than silence). The database read is bounded
+(mac/db_read.py): a database that does not answer in time is an alert, inside PASS_BUDGET_S.
 Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
 
@@ -26,31 +31,31 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TextIO
 
-import psycopg
 from pydantic import ValidationError
 
 from ddra.alert import deadman, healthz, host_checks
 from ddra.alert.channel import SEND_S, Channel, url_ok
 from ddra.core import secret_files, settings_error
 from ddra.core.config import Settings
-from ddra.mac import alerts, report
+from ddra.mac import alerts, db_read
 from ddra.mac.alerts import Alert
-from ddra.storage.db import connect
-from ddra.storage.db_errors import is_connection_loss
 
 DEFAULT_STATE = Path("/var/lib/ddra/alerts-sent.json")
 TEST_TEXT = "ddra: test alert from ddra-alert test"
 PASS_BUDGET_S = 90.0  # ddra-alert.service stops a pass at 120 s; the sends stop here, with time to spare
+STATE_FAILED = "state|write"  # in _deliver's result: the state file could not be written
 RESTART = "restart ddra-serve (systemctl restart ddra-serve, or compose up with its profile)"
 
 
 def database_alerts(settings: Settings) -> list[Alert]:
-    """The Mac checks over the last 24 hours, or the one alert that says why the database cannot be read."""
-    try:
-        with connect(settings.database_url, connect_timeout=10) as conn:
-            summary = report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
-    except psycopg.Error as exc:
-        return [alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc), restart=RESTART)]
+    """The Mac checks over the last 24 hours, or the one alert that says why the database cannot be read. Bounded by
+    db_read.LIMIT_S: a hung database is an alert, inside PASS_BUDGET_S."""
+    summary, down = db_read.summary_or_alert(
+        lambda: db_read.summary(settings.database_url, settings.budget_usd_per_day), restart=RESTART
+    )
+    if down is not None:
+        return [down]
+    assert summary is not None
     return alerts.check(summary, waiting_after_s=settings.alert_waiting_h * 3600)
 
 
@@ -90,9 +95,8 @@ def main(
         write("ddra-alert: no channel: set DDRA_ALERT_COMMAND or DDRA_ALERT_WEBHOOK_URL\n")
         return 1
     heartbeat = env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip()
-    problem = channel.problem() or (
-        "bad DDRA_ALERT_HEARTBEAT_URL: not an http(s) URL with a host" if heartbeat and not url_ok(heartbeat) else None
-    )
+    # Not DDRA_HEALTHZ_URL: a bad one is a failed /healthz check (healthz.py), sent with the other alerts.
+    problem = channel.problem() or _bad_url(env, "DDRA_ALERT_HEARTBEAT_URL")
     if problem:  # before alerts.due: a pass that cannot send must not record anything as sent
         write(f"ddra-alert: {problem}\n")
         return 1
@@ -115,11 +119,16 @@ def main(
     failed = _deliver(channel, found, state, now(), write, lambda: clock() - started)
     pinged = True
     if heartbeat and failed:  # the channel is broken: let the dead-man check fire instead of saying "all well"
-        write("dead-man ping: skipped, an alert could not be sent\n")
+        write("dead-man ping: skipped, an alert could not be sent or recorded\n")
     elif heartbeat:
         pinged = ping(heartbeat)
         write("dead-man ping: " + ("sent\n" if pinged else "FAILED\n"))
     return 1 if failed or not pinged else 0
+
+
+def _bad_url(env: Mapping[str, str], name: str) -> str | None:
+    found = env.get(name, "").strip()
+    return f"bad {name}: not an http(s) URL with a host" if found and not url_ok(found) else None
 
 
 def _deliver(
@@ -132,13 +141,37 @@ def _deliver(
 ) -> list[str]:
     """Send each alert that is due, through each channel it is due on, and record each send once it worked. One
     entry per alert and channel (`<alert key>|<channel>`), so a channel that failed is retried alone. Returns the
-    entries not sent: failed, or left for the next pass when the time budget ran out."""
+    entries not sent: failed, or left for the next pass when the time budget ran out. A state file that cannot be
+    written does not stop the pass: every due alert is still sent, then one more says so, and STATE_FAILED is
+    returned with the rest (exit 1)."""
+    if (problem := alerts.state_problem(state)) is not None:
+        write(f"warning: {problem}\n")
+    failed, unwritable = _send_due(channel, found, state, at, write, elapsed)
+    if unwritable is None:
+        return failed
+    write(f"ddra-alert: alert state cannot be written ({unwritable}) at {state}: alerts repeat at every pass\n")
+    if elapsed() + SEND_S <= PASS_BUDGET_S:
+        bad = alerts.state_unwritable(state, unwritable)
+        failed += [f"{bad.key}|{n}" for n in _send(channel, bad, list(channel.names), write)]
+    return [*failed, STATE_FAILED]
+
+
+def _send_due(
+    channel: Channel,
+    found: list[Alert],
+    state: Path,
+    at: float,
+    write: Callable[[str], object],
+    elapsed: Callable[[], float],
+) -> tuple[list[str], str | None]:
+    """The entries not sent, and why the state file could not be written (None: it could, or nothing to write)."""
     due = {d.key for d in alerts.pending([Alert(f"{a.key}|{n}", a.text) for a in found for n in channel.names],
                                          state, now=at)}  # fmt: skip
     if not due:
         write("ddra-alert: nothing due\n")
-        return []
+        return [], None
     failed: list[str] = []
+    unwritable: str | None = None
     for a in found:
         names = [n for n in channel.names if f"{a.key}|{n}" in due]
         if not names:
@@ -148,9 +181,14 @@ def _deliver(
             failed += [f"{a.key}|{n}" for n in names]
             continue
         bad = _send(channel, a, names, write)
-        alerts.record(state, [f"{a.key}|{n}" for n in names if n not in bad], now=at)
         failed += [f"{a.key}|{n}" for n in bad]
-    return failed
+        sent = [f"{a.key}|{n}" for n in names if n not in bad]
+        if sent and unwritable is None:  # once a write failed, the next ones would too: send the rest, unrecorded
+            try:
+                alerts.record(state, sent, now=at)
+            except OSError as exc:
+                unwritable = type(exc).__name__
+    return failed, unwritable
 
 
 def _send(channel: Channel, alert: Alert, names: list[str], write: Callable[[str], object]) -> list[str]:

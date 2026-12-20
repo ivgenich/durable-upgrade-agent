@@ -401,3 +401,16 @@ def test_injection_records_carry_the_diff_hash(dirty: provenance.TreeState, monk
     record, _ = run_docker(case, agents.scripted("clean"), agent_name="clean", provider="mock", effort="none",
                            pricing_version="none", image="node:20", work=tmp_path)  # fmt: skip
     assert record.dirty_diff == dirty.diff_sha256
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_non_editable_install_inside_the_repo_is_an_installed_copy(tmp_path: Path) -> None:
+    """The repo's own changes are not the installed code's: a package under the repo's .venv site-packages is not
+    checked against the repo's tree (it is named by its content hash)."""
+    repo = _repo(tmp_path)
+    (repo / "src" / "a.py").write_text("x = 2\n")  # the repo is dirty
+    installed = repo / ".venv" / "lib" / "python3.14" / "site-packages" / "ddra"
+    installed.mkdir(parents=True)
+    assert provenance.repo_root(installed) is None
+    assert provenance.read_tree_state(installed) == provenance.TreeState()
+    assert provenance.read_tree_state(repo / "src").dirty  # the source tree itself is still checked

@@ -30,9 +30,13 @@ def test_odd_times_count_as_no_copy(tmp_path: Path, ts: object) -> None:
     assert status.safe_health_fields(tmp_path, 36)["offhost_backup"] == "no off-host backup copy has been made yet"
 
 
-def test_deep_nesting_and_odd_types_are_no_record(tmp_path: Path) -> None:
+def test_deep_nesting_is_an_unreadable_record_and_odd_types_are_dropped(tmp_path: Path) -> None:
     status.path(tmp_path).write_text("[" * 100_000 + "]" * 100_000)
-    assert status.read(tmp_path) is None
+    with pytest.raises(status.UnreadableError):
+        status.read(tmp_path)
+    found_alert = status.safe_alert(tmp_path, 36)
+    assert found_alert is not None
+    assert found_alert.key == "offhost:unreadable"
     _write(tmp_path, {"configured": True, "last_ok": {"at_ts": NOW, "name": ["x"]}, "last_error": {"what": {"a": 1}}})
     found = status.read(tmp_path)
     assert found == Status(configured=True, last_ok_at=NOW)
@@ -50,7 +54,8 @@ def test_any_error_inside_is_record_unreadable(tmp_path: Path, monkeypatch: pyte
         "offhost_backup": status.UNREADABLE,
         "warnings": [f"offhost_backup: {status.UNREADABLE}"],
     }
-    assert status.safe_metrics(tmp_path) == []
+    shown = {m.name: [x.value for x in m.samples] for m in status.safe_metrics(tmp_path)}
+    assert shown == {"ddra_backup_offhost_configured": [1], "ddra_backup_offhost_record_unreadable": [1]}
     found = status.safe_alert(tmp_path, 36)
     assert found is not None
     assert found.key == "offhost:unreadable"

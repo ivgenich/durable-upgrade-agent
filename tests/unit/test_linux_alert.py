@@ -113,7 +113,7 @@ def test_a_failed_send_exits_1_and_is_tried_again_next_time(tmp_path: Path, serv
     env = {"DDRA_ALERT_COMMAND": command, "DDRA_ALERT_STATE": str(state)}
     found = [Alert("db:unreachable", "database not reachable")]
     assert _run(env, found) == (1, "alert NOT sent: database not reachable\n")
-    assert json.loads(state.read_text()) == {}
+    assert not state.exists()  # nothing sent: nothing recorded, so nothing written
     assert _run(env, found, now=1060.0)[0] == 1  # not held back: it was never delivered
     assert sent.read_text().count("database") == 2
     hook = {"DDRA_ALERT_WEBHOOK_URL": f"{server}/broken", "DDRA_ALERT_STATE": str(tmp_path / "other.json")}

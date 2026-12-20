@@ -977,7 +977,9 @@ scenario. Uncommitted code means a changed tracked file anywhere, or an untracke
 does not cover) under `src/`, `scripts/` or `benchmarks/`. Those folders count because a new file there changes a run:
 case files are copied into the agent's tree, hidden tests and case folders are listed by walking them, and a new
 package can shadow a module. A checkout whose `.git` git cannot read (git missing, `safe.directory`) is refused too.
-An installed copy with no `.git` above it is not checked; its records name the code by a content hash.
+An installed copy (no `.git` above it, or under `site-packages`, as a non-editable install in the repo's `.venv`) is
+not checked; its records name the code by a content hash. Any path with a folder named `site-packages` or
+`dist-packages` counts as installed, so a checkout kept under such a folder is not checked either.
 
 Commit the changes, so `code_version` names a commit. `--allow-dirty` runs anyway: it prints a banner, and each record
 it writes keeps `code_version` (ending in `-dirty`, also when only untracked files differ) and `dirty_diff`: `sha256:`
