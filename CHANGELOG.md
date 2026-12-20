@@ -10,6 +10,24 @@ source.
 
 ## [Unreleased]
 
+Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`.
+See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
+
+### Added
+
+- Migration `0004_repo_case` adds two indexes to `audit_events`: one by run, kind and id, one for events with no
+  run. The run's audit reads (the waiting-runs report and alert, the admission pass, the successor reaper, the
+  drainer's notice) and `ddra-admin prune`'s count of run-less events no longer scan the whole table. On a test
+  database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms.
+
+### Fixed
+
+- One active run per pull request now holds when the repo's owner changes only the case of its name
+  (`Acme/Widget` to `acme/widget`). Before, a webhook in the new spelling could start a second run while the run
+  under the old spelling was still active, and a head a person had rejected could run again. The one-active-run
+  index and every run lookup by repo now ignore case. Run ids keep the spelling they were made with. The migration
+  stops, and changes nothing, if a pull request already has two active runs that differ only by case.
+
 ## [0.3.0] - 2026-12-20
 
 Workflow version `ddra-11` (was `ddra-10`): runs in flight end at the upgrade. New schema migrations

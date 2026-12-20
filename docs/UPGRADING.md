@@ -17,7 +17,7 @@ The order is the same each time: look at what is in flight, let it finish, stop 
 settings, get the new code, migrate if needed, start, check. A backup taken while the service is stopped holds
 everything up to the stop.
 
-Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0. A jump from v0.1.0 straight to v0.3.0
+Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. A jump from v0.1.0 straight to v0.3.0
 applies all three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9`
 to `ddra-11` at one start; that path is not tested as one step.
 
@@ -27,6 +27,7 @@ to `ddra-11` at one start; that path is not tested as one step.
 |---|---|---|---|---|
 | v0.1.0 → v0.2.0 | `ddra-9` → `ddra-10` | `0001_baseline` (adopts the old schema) | none | none |
 | v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation`, `0003_admission` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode, and for `ddra-live`, also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack, remote sandbox and off-host copies are new and optional |
+| v0.3.0 → v0.4.0 (not released) | `ddra-11`, unchanged | `0004_repo_case` | none | none |
 
 ## From v0.1.0 to v0.2.0
 
@@ -238,6 +239,74 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
 
 Not shown on a real Linux host yet: the timers of this setup, and this upgrade itself. The two-host EC2 run used
 the compose stack, not these units ([LINUX.md](LINUX.md)).
+
+## From v0.3.0 to v0.4.0
+
+v0.4.0 is not released yet. This section lists what is merged for it so far.
+
+### What changes
+
+- **No new workflow version.** It stays `ddra-11`, so runs in flight resume after the restart.
+- **Migration `0004_repo_case`.** GitHub names are not case-sensitive. Before, a repo whose owner changed only
+  the case of its name (`Acme/Widget` to `acme/widget`) could get a second active run on one pull request, and a
+  head a person had rejected could run again. The migration replaces the one-active-run index with one that
+  ignores case. The code's run lookups by repo ignore case too. Run ids do not change: a run in flight keeps its
+  id. The migration also adds two indexes to `audit_events`, so the audit reads by run no longer scan the table.
+- **How long it takes.** It builds three indexes. The time grows with the size of `audit_events`; `repair_runs`
+  has one row per run and is small. On a test database (Postgres 19 in Docker on a Mac) with 1,000,000 audit rows
+  and 20,050 runs it took 1.7 s. To see your size: `SELECT count(*) FROM audit_events;`.
+- **What it locks.** It runs in one transaction, so the indexes cannot be built `CONCURRENTLY`. It holds
+  `repair_runs` locked against reads and writes until it ends, and writes to `audit_events` wait while its
+  indexes are built. Run it with the service stopped, as the steps below do. If another session holds a lock on
+  either table for 10 s, the migration stops and changes nothing.
+- **It can refuse.** If a pull request already has two active runs whose repo names differ only by case, the new
+  index cannot be built. The migration then stops with `migration 0004_repo_case stopped: pull requests with more
+  than one active run, ...`, names the repo, the PR and the run ids, and changes nothing. The database stays at
+  `0003`, so v0.3.0 still runs on it. Start v0.3.0 again, let one of those runs end (approve or reject what it
+  waits for), then upgrade again. You can look before you upgrade:
+
+  ```sql
+  SELECT lower(repo), pr_number, array_agg(run_id) FROM repair_runs
+  WHERE NOT terminal GROUP BY 1, 2 HAVING count(*) > 1;
+  ```
+
+  No rows means the migration will not refuse.
+- **It needs the table owner.** Building an index needs the owner of the table. A database user with only
+  `SELECT`, `INSERT`, `UPDATE` and `DELETE` cannot apply it: run `ddra-admin migrate` once as the owner.
+
+`tests/integration/test_migrate_repo_case.py` applies the migration on a database at `0003` with rows, and checks
+the refusal. This upgrade has not been run on a real host yet.
+
+### Mac
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Back up: `uv run ddra-mac backup`.
+3. Get the release: `git fetch --tags && git checkout v0.4.0 && uv sync`.
+4. Migrate: `uv run ddra-admin migrate`. It lists the applied versions; the last line is `0004_repo_case`. If
+   `DDRA_DATABASE_URL` names a user that cannot alter tables, run `uv run ddra-admin --database-url <owner's URL>
+   migrate`. The start in step 5 would also migrate, but by hand you see a refusal at once.
+5. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+6. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat.
+
+### Linux (systemd)
+
+1. Stop the service: `sudo systemctl stop ddra-serve`.
+2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+3. Get the release:
+
+   ```sh
+   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.4.0
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   ```
+
+4. Migrate: `ddra-admin migrate`, in the `systemd-run` form of
+   [LINUX.md](LINUX.md#database-upkeep-ddra-admin), as a user that owns the tables. The last line it lists is
+   `0004_repo_case`.
+5. Start: `sudo systemctl start ddra-serve`.
+6. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
+
+Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
+[Rolling back](#rolling-back).
 
 ## Rolling back
 
