@@ -115,5 +115,5 @@ def schema_note(conn: Conn, url: str) -> str:
         return f"the migrations could not be read: {one_line(exc, url)}"
     conn.rollback()
     if pending:
-        return f"{len(pending)} migrations pending (or the database is newer than this code)"
+        return f"{len(pending)} migrations pending"
     return ""

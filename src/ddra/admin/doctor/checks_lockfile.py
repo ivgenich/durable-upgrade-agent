@@ -28,7 +28,7 @@ def _wanted_at_root(name: str) -> bool:
 
 def _all_paths(entries: list[dict[str, Any]]) -> list[str]:
     """Every regular file outside the folders dispatch skips, sorted (as its own scan walks), cut at MAX_SCAN."""
-    skip = dispatch._SKIP
+    skip = dispatch.SKIP_DIRS
     paths = [str(e["path"]) for e in entries if _regular(e) and not skip & set(str(e["path"]).split("/")[:-1])]
     return sorted(paths)[: dispatch.MAX_SCAN]
 

@@ -82,3 +82,10 @@ def test_npm_none_rule_is_the_preflights() -> None:
     assert lockfiles.installs_nothing("npm", False)
     assert not lockfiles.installs_nothing("npm", True)
     assert not lockfiles.installs_nothing("yarn", False)
+
+
+def test_skipped_folders_are_dispatchs(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [{"path": "node_modules/a.txt", "type": "blob", "mode": "100644"}]
+    assert checks_lockfile._all_paths(entries) == []
+    monkeypatch.setattr(dispatch, "SKIP_DIRS", frozenset())
+    assert checks_lockfile._all_paths(entries) == ["node_modules/a.txt"]

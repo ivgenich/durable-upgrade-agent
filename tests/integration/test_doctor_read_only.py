@@ -128,7 +128,8 @@ def test_schema_note_on_a_current_and_an_empty_database(db: tuple[Conn, Conn], b
     finally:
         with psycopg.connect(ADMIN_URL or "", autocommit=True) as admin:
             admin.execute('DROP DATABASE IF EXISTS "ddra_doctor_empty" WITH (FORCE)')
-    assert note.endswith("migrations pending (or the database is newer than this code)")
+    assert note.endswith(" migrations pending")
+    assert "newer" not in note
     line = checks_spend.caps(dataclasses.replace(facts(db=ro), schema_note=note))
     assert line.status == "WARN"
     assert "ddra-admin migrate" in line.fix

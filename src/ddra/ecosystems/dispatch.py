@@ -27,7 +27,7 @@ Reader = Callable[[str], bytes | None]
 PYTHON: frozenset[str] = frozenset({"uv", "pip"})
 NPM_TEST_CMD = "npm test"
 PYTHON_TEST_CMD = "python -m pytest -q"
-_SKIP = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})
+SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})  # folders the scan never enters
 MAX_FILE_BYTES = 20_000_000  # a bigger file is read as missing
 MAX_SCAN = 20_000  # paths looked at for a project in a subfolder
 
@@ -68,7 +68,7 @@ def _scan(root: Path) -> tuple[dict[str, bytes], list[str]]:
         if entry.is_file() and not entry.is_symlink() and entry.stat().st_size <= MAX_FILE_BYTES:
             files[entry.name] = entry.read_bytes()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         here = Path(dirpath)
         for name in filenames:
             paths.append((here / name).relative_to(root).as_posix())
