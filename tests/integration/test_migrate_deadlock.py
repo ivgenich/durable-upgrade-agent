@@ -8,6 +8,7 @@ import threading
 import time
 
 import psycopg
+import psycopg.sql
 import pytest
 
 from ddra.storage.migrate import DeadlockError, applied, migrate
@@ -28,6 +29,15 @@ def test_a_deadlock_with_another_session_names_the_migration(blank_db: str) -> N
     with psycopg.connect(blank_db) as conn:
         migrate(conn, load()[:3])
         conn.commit()
+    # Postgres looks for a deadlock once per wait, after deadlock_timeout. 5 s for the migration's session leaves
+    # room for a slow runner between the wait and the other session's read, and stays under its 10 s lock limit.
+    with psycopg.connect(blank_db, autocommit=True) as admin:
+        name = admin.execute("SELECT current_database()").fetchone()
+        admin.execute(
+            psycopg.sql.SQL("ALTER DATABASE {} SET deadlock_timeout = '5s'").format(
+                psycopg.sql.Identifier(str(name[0]) if name else "")
+            )
+        )
     errors: list[BaseException] = []
 
     def run() -> None:
@@ -38,7 +48,7 @@ def test_a_deadlock_with_another_session_names_the_migration(blank_db: str) -> N
                 errors.append(exc)
 
     with psycopg.connect(blank_db) as other, psycopg.connect(blank_db, autocommit=True) as probe:
-        other.execute("SET deadlock_timeout = '10s'")  # the migration's session finds the deadlock, not this one
+        other.execute("SET deadlock_timeout = '30s'")  # the migration's session finds the deadlock, not this one
         other.execute("INSERT INTO audit_events (run_id, kind) VALUES (NULL, 'inbox_dead')")
         worker = threading.Thread(target=run)
         worker.start()
