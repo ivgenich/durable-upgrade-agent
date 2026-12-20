@@ -40,6 +40,12 @@ def post_json(url: str, body: dict[str, str]) -> int:
         return -1
 
 
+def _line(text: str) -> bytes:
+    """The alert text as one line on stdin, ending in a newline, so tools that read lines (mail, a log file) keep
+    alerts apart."""
+    return (text.rstrip("\n") + "\n").encode()
+
+
 @dataclass(frozen=True)
 class Channel:
     command: str = ""
@@ -63,7 +69,7 @@ class Channel:
             return False
         ok = True
         if self.command:
-            ok = run(shlex.split(self.command), text.encode(), {"DDRA_ALERT_TITLE": title}) == 0 and ok
+            ok = run(shlex.split(self.command), _line(text), {"DDRA_ALERT_TITLE": title}) == 0 and ok
         if self.webhook_url:
             ok = 200 <= post(self.webhook_url, {"text": f"{title}: {text}"}) < 300 and ok
         return ok
