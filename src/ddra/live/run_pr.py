@@ -33,7 +33,11 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
     api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
     github, bot = app_from(settings)
     # Same check limits as ddra-serve (create_app): the work tmpfs size and how many checks run at once.
-    check_limits.configure(work_bytes=settings.check_work_bytes, max_concurrent=settings.max_concurrent_checks)
+    check_limits.configure(
+        work_bytes=settings.check_work_bytes,
+        max_concurrent=settings.max_concurrent_checks,
+        max_installs=settings.max_concurrent_installs,
+    )
     return runtime.Runtime(
         provider=AnthropicProvider(make_client(api_key=api_key), model=model, effort=settings.effort),
         prices=load_prices(),

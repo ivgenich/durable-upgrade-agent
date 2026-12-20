@@ -2,6 +2,10 @@
 
 Each pass opens its own connection, so a database restart costs one failed pass, not the loop.
 Several passes (or several processes) may overlap: the processor claims rows with SKIP LOCKED.
+
+A delivery that makes a run makes it waiting. After the inbox, each pass starts the oldest waiting runs while fewer
+than DDRA_MAX_ACTIVE_RUNS do work (storage/admission.py), so a slot freed by a run that reached its proposal or
+ended is filled within one pass.
 """
 
 import asyncio
@@ -13,9 +17,10 @@ from collections.abc import Callable
 
 from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.run_cleanup import remove_run_leftovers
+from ddra.core import failpoints
 from ddra.core.states import TERMINAL, IllegalTransitionError, State
 from ddra.publish import ledger
-from ddra.storage import runs
+from ddra.storage import admission, runs
 from ddra.storage.db import Conn, connect
 from ddra.storage.inbox_processor import Processed, RepoGate, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
@@ -38,6 +43,11 @@ NOTICE_WINDOW_S = 7 * 24 * 3600.0  # a notice not settled is started again for t
 MAX_NOTICES = 12  # notice workflows per run: a dead or unclear one is followed by the next, up to this many
 
 
+def _left_to_admission(run_id: str) -> None:
+    """The drain's start callback: a new run waits (storage/admission.py); _admit starts it in its turn."""
+    del run_id
+
+
 class Drainer:
     def __init__(
         self,
@@ -50,7 +60,9 @@ class Drainer:
         inbox_retention_days: float = RETENTION_DAYS,
         held: Callable[[], bool] = lambda: False,
         allowed: RepoGate | None = None,
+        max_active: int | None = None,
     ) -> None:
+        self._max_active = max_active  # DDRA_MAX_ACTIVE_RUNS: runs doing work at once; None: no limit
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
         self._was_held = False
         self._hold_failed = False
@@ -72,8 +84,26 @@ class Drainer:
         self.last_pass_at: float | None = None  # time.monotonic() after the loop's last pass, for /healthz
 
     def run_once(self) -> list[Processed]:
+        """Drain the inbox, then admit waiting runs. A new run is never started by the drain itself: it waits."""
         with connect(self._url) as conn:
-            return drain(conn, self._engine.start, self._engine.wake, allowed=self._allowed)
+            done = drain(conn, _left_to_admission, self._engine.wake, allowed=self._allowed)
+            self._admit(conn)
+        return done
+
+    def _admit(self, conn: Conn) -> int:
+        """Start the oldest waiting runs that fit under the limit. A failed start is left to the resume pass: the
+        run is marked not waiting already, and a run not waiting with no workflow is started there."""
+        started = 0
+        admitted = admission.admit(conn, self._max_active, self._allowed)
+        failpoints.failpoint("admission.after_commit")
+        for run_id in admitted:
+            try:
+                self._engine.start(run_id)
+                started += 1
+            except Exception:
+                log.exception("run %s: start after admission failed; the resume pass retries", run_id)
+            failpoints.failpoint("admission.after_start")
+        return started
 
     def sweep_inbox(self) -> Swept:
         """Mark deliveries that used up their attempts dead (audited) and delete processed rows past retention."""
@@ -113,20 +143,33 @@ class Drainer:
                     conn.rollback()
             if not held:  # a successor is a new run: it waits for the engine like any other
                 started += self._settle_successors(conn)
+                started += self._admit(conn)
         return started
 
     def _resume_one(self, conn: Conn, run_id: str, held: bool = False) -> int:
         """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or left a never-started one
-        for a later pass: while `held`, or while its repo is off the allowlist (a never-started run is a new run;
-        it starts if the repo is listed again)."""
+        for a later pass: while `held`, while it waits for the active-run limit (_admit starts it), or while its
+        repo is off the allowlist (a never-started run is a new run; it starts if the repo is listed again). Such a
+        run that was admitted is put back to waiting, so it holds no place under the limit meanwhile."""
         info = self._workflows.info(run_id, idle_after_s=STALL_S)
         if info is not None and (why := self._unhealthy(info)) is not None:
             self._end_dead(conn, run_id, why, info)
             return 0
-        if info is None and (held or not self._listed(conn, run_id)):
+        if info is None and (held or self._waiting(conn, run_id)):
+            return 0
+        if info is None and not self._listed(conn, run_id):
+            if admission.wait_again(conn, run_id):
+                log.info("run %s: never started and its repo is off the list; waiting again", run_id)
             return 0
         self._engine.start(run_id)
         return 1
+
+    @staticmethod
+    def _waiting(conn: Conn, run_id: str) -> bool:
+        """A waiting run is the admission's to start (_admit), in its turn."""
+        found = admission.is_waiting(conn, run_id)
+        conn.commit()
+        return found
 
     def _listed(self, conn: Conn, run_id: str) -> bool:
         if self._allowed is None:

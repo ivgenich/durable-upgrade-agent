@@ -65,12 +65,13 @@ def test_the_live_runtime_uses_the_configured_key_and_policy(tmp_path: Path, key
 
 
 def test_the_live_runtime_applies_the_check_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """ddra-live honours DDRA_CHECK_WORK_BYTES and DDRA_MAX_CONCURRENT_CHECKS as ddra-serve does."""
+    """ddra-live honours DDRA_CHECK_WORK_BYTES, DDRA_MAX_CONCURRENT_CHECKS and DDRA_MAX_CONCURRENT_INSTALLS as
+    ddra-serve does."""
     seen: dict[str, int] = {}
     monkeypatch.setattr(check_limits, "configure", lambda **kw: seen.update(kw))
     settings = _settings(tmp_path, check_work_bytes=512 * 1024**2, max_concurrent_checks=2)
     run_pr.live_runtime(settings, model="claude-sonnet-5-5", database_url="postgresql://unused", poll_s=1.0)
-    assert seen == {"work_bytes": 512 * 1024**2, "max_concurrent": 2}
+    assert seen == {"work_bytes": 512 * 1024**2, "max_concurrent": 2, "max_installs": 4}
 
 
 def test_the_service_runtime_carries_the_allowlist(tmp_path: Path, keys: list[str | None]) -> None:

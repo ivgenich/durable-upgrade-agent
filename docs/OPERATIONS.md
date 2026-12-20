@@ -185,13 +185,61 @@ The service keeps each run's repository in its own memory. Plan host memory with
   repository can need 2 to 3 GiB of service memory during a check.
 - **Inside Docker.** A check container may use 3 GiB plus its work area (`DDRA_CHECK_WORK_BYTES`, default 2 GiB).
   `DDRA_MAX_CONCURRENT_CHECKS` (default 1) limits how many run at once. It does not limit trees held by runs
-  that are waiting.
+  that are waiting. `DDRA_MAX_ACTIVE_RUNS` (below) limits how many runs hold a tree while they work.
 - **Webhooks.** A body over 5 MiB is refused. The signature is checked before any database access, and a signed
   delivery opens one connection with a 10 s connect timeout. There is no rate limit: put a reverse proxy with
   limits in front if the endpoint is public.
 
 This is a design limit, not a bug: there is no streaming of large repositories. Most dependency PRs are on
 repositories far below these caps.
+
+### Load limits
+
+Three settings bound the work in flight. A burst test (50 PRs at once, PR #68, `docs/RESULTS-burst-1.md`) found
+why each is needed.
+
+| Setting | Default | What it limits |
+|---|---|---|
+| `DDRA_MAX_ACTIVE_RUNS` | 5 per check slot (5 with the default 1 slot) | PR runs doing work at once: from the start of the run to its proposal (or its end) |
+| `DDRA_MAX_CONCURRENT_CHECKS` | 1 | Check containers at once (memory: 3 GiB plus the work area each) |
+| `DDRA_MAX_CONCURRENT_INSTALLS` | 4 | Installs at once. Each install makes its own Docker network and egress proxy |
+
+- **Active runs.** A delivery that makes a run makes it *waiting*: the run row exists, its workflow does not. Each
+  drain pass (every 5 s, and at once on a new delivery) starts the oldest waiting runs while fewer than the limit
+  do work. A run counts while it is in `RECEIVED`, `PREFLIGHT`, `REPAIRING` or `VERIFYING`. A run waiting for
+  approval, CI or a review does not count, so hours of waiting hold no place.
+  Without a limit every run starts at once and shares the check slot, so they all finish together: in the burst
+  test no proposal came for about 2 minutes, and most came after 4 to 5. With the limit the earliest runs finish
+  early. The 5 is a starting point, not a measured best: with 10 runs on one slot every proposal came within 24 s.
+  With real model calls a run spends more time off the slot, so a higher number may keep the slot busier.
+- **Order and fairness.** Waiting runs start in the order they were made, whatever their repo. A repo that opens
+  50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
+  would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
+- **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
+  run start at once. They count against the limit but are not held back by it. This can be many runs: if
+  Dependabot rebases 30 PRs whose runs wait for approval, each of the 30 runs ends `SUPERSEDED` and starts its
+  successor at once, so 30 runs do work together, whatever the limit. Routing successors through the admission
+  needs a workflow version change (ROADMAP).
+- **Install slots are per process.** `ddra-serve` and a `ddra-live` run on the same host each have their own
+  `DDRA_MAX_CONCURRENT_INSTALLS`, so together they can hold 8 install networks at the default.
+- **A repo taken off the list.** A run admitted but not started yet (a crash between the two) whose repo is no
+  longer allowed is put back to waiting by the resume pass, so it holds no place. It starts if the repo is listed
+  again. One case is not covered: a `ddra-live` run on a repo the service does not list, against the same
+  database, can be marked waiting in the moment before its workflow starts. It still runs, but is not counted as
+  working until it ends.
+- **Crash and restart.** The waiting state is a column of the run row (`repair_runs.waiting`, migration 0003).
+  The admission marks runs not waiting and commits before it starts their workflows. A crash in between leaves
+  runs that are not waiting and have no workflow; the resume pass starts them. Waiting runs keep their order across
+  a restart. `tests/faults/test_admission_kill.py` kills the process at both points.
+- **Installs.** An install holds an install slot from before its network is made until the network is removed.
+  Docker's default address pools hold about 30 networks for the whole host. With no install limit, the burst test
+  at 4 check slots ran out of them, and two runs ended `FAILED`. Installs do not take a check slot: an install
+  waits on the registry and a check on CPU and memory, so one of each may overlap.
+- **A used-up address pool.** If Docker still cannot make an install's network (`all predefined address pools
+  have been fully subnetted`, for example because other containers hold networks), the run waits and tries again,
+  for about half an hour, as for Docker being down. Then it ends `FAILED docker_unavailable`. The failed attempt's
+  proxy and network are removed before the wait.
+- `/metrics` shows `ddra_runs_waiting`, `ddra_install_slots_in_use` and `ddra_install_slots`.
 
 ## Sandbox isolation, and gVisor
 
@@ -244,6 +292,12 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
       `gh api users/<login> --jq .id`).
 - [ ] A budget per account is `[accounts.<id>]`, keyed by the id of the user or organization that installed the
       App (`gh api users/<login> --jq .id`), not the installation id: a reinstall keeps the same cap.
+
+**The load limits (migration 0003, still `ddra-11`):** no workflow version change, so runs in flight resume. The
+migration adds `repair_runs.waiting`; every run from before it is not waiting and starts or resumes as before. New
+runs from the inbox wait for `DDRA_MAX_ACTIVE_RUNS` (see "Load limits"). Going back to code from before
+migration 0003 on a database that has waiting runs starts the whole queue at once: the older code starts every
+run that has no workflow. Before going back, let the queue drain (`ddra_runs_waiting` at 0).
 
 1. Look at what is in flight: `uv run ddra-mac report`.
 2. Read the diff of `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`.
@@ -628,6 +682,7 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
 | `ddra_spend_usd_24h` | gauge | paid model usage in the last 24 h, USD. The daily cap also counts the worst case of calls in flight, so the room left can be smaller than the cap minus this |
 | `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
+| `ddra_runs_waiting` | gauge | runs made and waiting for `DDRA_MAX_ACTIVE_RUNS` (also counted in `ddra_runs_active`, as `RECEIVED`) |
 | `ddra_inbox_unprocessed` | gauge | inbox rows stored and not processed yet |
 | `ddra_last_delivery_age_seconds` | gauge | seconds since the newest inbox row (a webhook, or a poll pass's event) |
 | `ddra_poll_pass_age_seconds` | gauge | seconds since the poller's last pass, failed or not (absent without a poller) |
@@ -635,6 +690,8 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_heartbeat_age_seconds` | gauge | seconds since the last `service_heartbeat` beat |
 | `ddra_sandbox_slots_in_use` | gauge | check containers holding a sandbox slot now |
 | `ddra_sandbox_slots` | gauge | `DDRA_MAX_CONCURRENT_CHECKS` |
+| `ddra_install_slots_in_use` | gauge | installs holding an install slot now |
+| `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
 

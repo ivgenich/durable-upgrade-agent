@@ -89,7 +89,8 @@ def test_a_database_built_by_main_is_adopted_and_its_rows_kept(blank_db: str) ->
 
 
 def test_the_later_migrations_run_after_adoption_and_keep_every_row(blank_db: str) -> None:
-    """0002 adds a column and indexes: every row and value main's database had is still there."""
+    """0002 and 0003 add columns and indexes: every row and value main's database had is still there, and every
+    older run is not waiting (it starts or resumes as before)."""
     with psycopg.connect(blank_db) as conn:
         _build_like_main(conn)
         _seed(conn)
@@ -98,9 +99,10 @@ def test_the_later_migrations_run_after_adoption_and_keep_every_row(blank_db: st
         assert (out.adopted, out.ran) == (1, LATER)
         conn.commit()
         with conn.transaction():
-            runs = conn.execute("SELECT run_id, account_id FROM repair_runs ORDER BY 1").fetchall()
-        assert runs == [("run-done", None), ("run-live", None)]  # no account known for older runs
+            runs = conn.execute("SELECT run_id, account_id, waiting FROM repair_runs ORDER BY 1").fetchall()
+        assert runs == [("run-done", None, False), ("run-live", None, False)]  # no account known for older runs
         conn.execute("ALTER TABLE repair_runs DROP COLUMN account_id")  # compare what main had
+        conn.execute("ALTER TABLE repair_runs DROP COLUMN waiting")
         assert _snapshot(conn) == before
         conn.rollback()
 

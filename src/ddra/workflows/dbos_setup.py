@@ -122,6 +122,12 @@ from ddra.storage.lock_conn import connect_for_lock
 #         attempt and may record {"refused": why} instead of a turn (the round then ends `budget`). In-flight
 #         ddra-10 runs are retired by the reaper (FAILED workflow_version_retired) and each gets the reaper's
 #         notice on its PR, as for every bump.
+#         Later within ddra-11 (no bump): durable_retry.sandbox also waits out NetworkPoolExhaustedError (Docker's
+#         network address pools used up during an install), and the edge-input step raises it instead of recording
+#         INCONCLUSIVE. Steps and their order are unchanged when nothing fails. A step that failed this way before
+#         the change recorded a plain EgressError (or the edge step's INCONCLUSIVE output), and its replay reads
+#         that record, so it takes the path it took then. The active-run limit (app/drainer.py,
+#         storage/admission.py) changes no workflow code: it only decides when a run's workflow starts.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

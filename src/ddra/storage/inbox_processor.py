@@ -101,7 +101,9 @@ def _start(conn: Conn, repo: str, pr_number: int, head: str, payload: dict[str, 
         if event_at and runs.newer_run_for_other_head(conn, repo, pr_number, head, str(event_at)):
             return "ignore", []  # the PR had already moved on when this delivery's push happened
     base = str(pull.get("base", {}).get("sha", ""))
-    created = runs.create(conn, repo=repo, pr_number=pr_number, head_sha=head, base_sha=base, generation=None)
+    created = runs.create(
+        conn, repo=repo, pr_number=pr_number, head_sha=head, base_sha=base, generation=None, waiting=True
+    )
     if created is not None:
         return "start_run", [created.run_id]
     # The PR moved while a run is active: wake it so it re-reads GitHub and sees it is superseded.

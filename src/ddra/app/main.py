@@ -90,7 +90,11 @@ def create_app(
     lock_watch_s: float = instance_lock.WATCH_S,
 ) -> FastAPI:
     cfg = keychain.apply(settings or Settings())  # DDRA_SECRETS=keychain: the secrets from the macOS Keychain
-    check_limits.configure(work_bytes=cfg.check_work_bytes, max_concurrent=cfg.max_concurrent_checks)
+    check_limits.configure(
+        work_bytes=cfg.check_work_bytes,
+        max_concurrent=cfg.max_concurrent_checks,
+        max_installs=cfg.max_concurrent_installs,
+    )
     docker_host.configure(start_s=cfg.docker_start_s, runtime=cfg.sandbox_runtime)
     sandbox = sandbox_start.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # refuses a wrong setting
     if engine is None:
@@ -105,7 +109,9 @@ def create_app(
         drain_interval_s,
         held=lambda: sandbox.engine_down(cfg.sandbox_runtime, cfg.require_sandbox_runtime, time.monotonic()),
         allowed=policy.allows,
+        max_active=cfg.active_runs_limit,
     )
+    log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
     poller = None
     interval_s = _poll_interval(cfg, policy.names)
     if interval_s is not None:

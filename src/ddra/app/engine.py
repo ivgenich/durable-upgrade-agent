@@ -12,6 +12,8 @@ from dbos import DBOS, SetWorkflowID
 from dbos._error import DBOSNonExistentWorkflowError
 
 from ddra.core.config import Settings
+from ddra.storage import admission
+from ddra.storage.db import connect
 from ddra.workflows import runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.notice_workflow import run_notice as run_notice  # registered before launch: DBOS recovers it
@@ -47,10 +49,20 @@ class DBOSEngine:
         try:
             DBOS.send(run_id, "wake", WAKE_TOPIC)
         except DBOSNonExistentWorkflowError:
-            # The run row exists but its workflow never started (a crash after commit). A wake does not start it:
-            # the drainer's resume pass does, about once a minute, and only while the sandbox engine is up and the
-            # repo is on the allowlist (app/drainer.py, _resume_one).
-            log.warning("wake for %s found no workflow; left to the drainer's resume pass", run_id)
+            # The run row exists but its workflow has not started: it waits for the active-run limit (normal, so
+            # debug), or a crash came after its commit. A wake does not start it: the drainer does, in its turn or
+            # in its resume pass, and only while the sandbox engine is up and the repo is on the allowlist.
+            if self._waiting(run_id):
+                log.debug("wake for %s: it waits for the active-run limit; it reads GitHub when it starts", run_id)
+            else:
+                log.warning("wake for %s found no workflow; left to the drainer's resume pass", run_id)
+
+    def _waiting(self, run_id: str) -> bool:
+        try:
+            with connect(self.settings.database_url) as conn:
+                return admission.is_waiting(conn, run_id)
+        except Exception:  # only picks the log level: never fails the wake
+            return False
 
     def status(self, run_id: str) -> str | None:
         """DBOS status of the run's workflow (PENDING, SUCCESS, ERROR, CANCELLED, ...), or None if it never started."""

@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import resources
 
+from ddra.sandbox import check_limits
 from ddra.sandbox.docker_runner import SANDBOX_USER, Completed, docker, labels, resource_name
 from ddra.sandbox.egress import proxy_program
 from ddra.sandbox.egress.records import EgressRecord, parse_log
@@ -50,6 +51,20 @@ ROLE_LABEL = "ddra.role=egress-proxy"
 
 class EgressError(RuntimeError):
     pass
+
+
+class NetworkPoolExhaustedError(EgressError):
+    """Docker had no free address range for the install's network: other networks hold them all. It clears when
+    some are removed (another run's install ends), so the workflow waits and tries again (durable_retry.sandbox)."""
+
+
+# What Docker says when its address pools are used up. One is the text from the burst test (Docker 29.9.3,
+# docs/RESULTS-burst-1.md). The other is not from our runs: issue and forum reports quote it for the same case
+# from older Docker releases. Which releases was not checked against Docker's source.
+POOL_EXHAUSTED = (
+    "all predefined address pools have been fully subnetted",
+    "could not find an available, non-overlapping",
+)
 
 
 @dataclass(frozen=True)
@@ -114,24 +129,42 @@ def session(
 ) -> Iterator[Egress]:
     """The run's internal network and proxy, removed on exit. `attached`: containers of this run that may still
     sit on the network from a crashed attempt (removed before and after, so the network can be removed). `hosts`:
-    what the proxy tunnels to (default registry.npmjs.org; a Python install passes PYPI_HOSTS)."""
+    what the proxy tunnels to (default registry.npmjs.org; a Python install passes PYPI_HOSTS).
+
+    Holds an install slot (check_limits.install_slot) from before the network exists until it is removed, so
+    DDRA_MAX_CONCURRENT_INSTALLS bounds the Docker networks installs hold. A network Docker cannot make because its
+    address pools are used up raises NetworkPoolExhaustedError, which the workflow waits out (durable_retry.sandbox);
+    whatever this attempt made is removed before it is raised, as on every exit."""
     names = EgressNames.for_run(run_id)
-    teardown(names, attached)
-    try:
-        _ok(network_argv(names, run_id))
-        _ok(proxy_argv(names, run_id, lifetime_s=lifetime_s, source=program_source(), hosts=hosts))
-        _ok(["network", "connect", names.network, names.proxy])
-        egress = Egress(names, f"http://{_proxy_ip(names)}:{PROXY_PORT}")
-        _wait_ready(names.proxy)
-        yield egress
-    finally:
+    with check_limits.install_slot():
         teardown(names, attached)
+        try:
+            _create_network(names, run_id)
+            _ok(proxy_argv(names, run_id, lifetime_s=lifetime_s, source=program_source(), hosts=hosts))
+            _ok(["network", "connect", names.network, names.proxy])
+            egress = Egress(names, f"http://{_proxy_ip(names)}:{PROXY_PORT}")
+            _wait_ready(names.proxy)
+            yield egress
+        finally:
+            teardown(names, attached)
 
 
 def teardown(names: EgressNames, attached: tuple[str, ...] = ()) -> None:
     """Remove the proxy (and `attached` containers), then the network. Missing ones are not an error."""
     docker(["rm", "-f", names.proxy, *attached])
     docker(["network", "rm", "-f", names.network])
+
+
+def _create_network(names: EgressNames, run_id: str) -> None:
+    """`docker network create`; a used-up address pool raises NetworkPoolExhaustedError, any other failure
+    EgressError."""
+    result = docker(network_argv(names, run_id), limit=6000)
+    if result.exit_code == 0 and not result.timed_out:
+        return
+    message = f"docker network create failed (rc {result.exit_code}): {result.output[-800:]}"
+    if any(text in result.output for text in POOL_EXHAUSTED):
+        raise NetworkPoolExhaustedError(message)
+    raise EgressError(message)
 
 
 def _ok(args: list[str], *, limit: int = 6000) -> Completed:

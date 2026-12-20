@@ -15,6 +15,7 @@ from ddra.release_notes import package_notes, sandbox_run, used
 from ddra.release_notes.classify import Observation
 from ddra.sandbox.docker_host import DockerUnavailableError
 from ddra.sandbox.docker_runner import SandboxInfraError
+from ddra.sandbox.egress_proxy import NetworkPoolExhaustedError
 from ddra.workflows import edge_steps, runtime
 
 NOTES = b"# Changelog\n\n## 3.0.0\n- `slugify('A B')` stays the same.\n\n## 2.4.0\n- `slugify('old')`\n"
@@ -134,6 +135,12 @@ def test_a_lost_snapshot_is_inconclusive_and_runs_nothing(dirs: dict[str, Any], 
 def test_docker_down_is_raised_for_the_durable_wait(dirs: dict[str, Any]) -> None:
     dirs["old"] = DockerUnavailableError("docker is not up")
     with pytest.raises(DockerUnavailableError):
+        _gate(dirs)
+
+
+def test_a_used_up_network_pool_is_raised_for_the_durable_wait(dirs: dict[str, Any]) -> None:
+    dirs["old"] = NetworkPoolExhaustedError("all predefined address pools have been fully subnetted")
+    with pytest.raises(NetworkPoolExhaustedError):
         _gate(dirs)
 
 
