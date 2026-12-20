@@ -30,7 +30,7 @@ def check(url: str = DEFAULT_URL, get: Get = http_get) -> Alert | None:
     """None when /healthz answers 200; otherwise one alert keyed by what failed."""
     try:
         status, body = get(url)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL: a malformed DDRA_HEALTHZ_URL, a failed check
         return Alert("healthz:unreachable", f"ddra: /healthz did not answer ({type(exc).__name__})")
     if status == 200:
         return None
