@@ -6,7 +6,7 @@ Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environ
 off), limits and work dir. It reads the repo list and per-repo settings as ddra-serve does (live/repo_gate.py): an
 unlisted repo is refused before any GitHub call, and a listed one gets its approvers, push policy and daily caps
 (per repo and per account). Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
-It calls the paid model, so it refuses uncommitted code unless --allow-dirty is given (ddra.bench.provenance).
+Like ddra-serve it does not check for uncommitted code: it writes no benchmark record (ddra.bench.provenance).
 """
 
 import argparse
@@ -15,7 +15,6 @@ import sys
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
-from ddra.bench import provenance
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
@@ -73,9 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--database-url", default=settings.database_url, help="default: DDRA_DATABASE_URL")
     p.add_argument("--model", default=settings.model, help="default: DDRA_MODEL")
     p.add_argument("--poll-s", type=float, default=20.0)
-    p.add_argument("--allow-dirty", action="store_true", help="run on uncommitted code (printed loudly)")
     args = p.parse_args(argv)
-    provenance.require_clean("ddra-live", allow_dirty=args.allow_dirty)
     rt = live_runtime(settings, model=args.model, database_url=args.database_url, poll_s=args.poll_s)
     if (why := repo_gate.refusal(rt.repo_policy, args.repo)) is not None:  # before any GitHub call or model call
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")

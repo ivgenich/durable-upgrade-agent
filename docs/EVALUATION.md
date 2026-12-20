@@ -972,8 +972,8 @@ records that CI checks against `results/expected-scores.json`.
 A new paid run will not match a committed run exactly: the model's answers differ from run to run.
 
 Every paid benchmark path refuses to start on uncommitted code: `ddra-bench run` and `ddra-bench injection` with a
-`claude-*` agent, `ddra-bench shadow repair` when paid repair is on, `ddra-live`, and the live e2e matrix with a
-real-model scenario. Uncommitted code means a changed tracked file anywhere, or an untracked file (one `.gitignore`
+`claude-*` agent, `ddra-bench shadow repair` when paid repair is on, and the live e2e matrix with a real-model
+scenario. Uncommitted code means a changed tracked file anywhere, or an untracked file (one `.gitignore`
 does not cover) under `src/`, `scripts/` or `benchmarks/`. Those folders count because a new file there changes a run:
 case files are copied into the agent's tree, hidden tests and case folders are listed by walking them, and a new
 package can shadow a module. A checkout whose `.git` git cannot read (git missing, `safe.directory`) is refused too.
@@ -983,10 +983,10 @@ Commit the changes, so `code_version` names a commit. `--allow-dirty` runs anywa
 it writes keeps `code_version` (ending in `-dirty`, also when only untracked files differ) and `dirty_diff`: `sha256:`
 and 16 hex digits over `git diff HEAD --binary` plus each new file's name and bytes. If `git diff HEAD` fails, the
 prefix is `status-sha256:` (a hash of the status and the new files); if git cannot read the tree, it is `unreadable`.
-The diff itself is not stored; the hash only shows whether two runs used the same one. `ddra-live` and the matrix
-write no run record of this kind: the banner is all `ddra-live` gives, and the matrix puts both fields in its evidence
-file. The $0 agents (`reference`, `shallow`, the scripted injection agents) are not checked, but their records carry
-`dirty_diff` too when the tree is dirty. The service, `ddra-serve`, does not check: it writes no benchmark record.
+The diff itself is not stored; the hash only shows whether two runs used the same one. The matrix writes no run
+record of this kind; it puts both fields in its evidence file. The $0 agents (`reference`, `shallow`, the scripted injection agents) are not checked, but their records carry
+`dirty_diff` too when the tree is dirty. The service, `ddra-serve`, and the manual run, `ddra-live`, do not check: they write no benchmark record, and on
+Linux they run as the `ddra` user from a root-owned checkout that git will not read for that user.
 Started alone with a real model, the matrix's own service (`scripts/live_e2e/service.py`) does not check either; the
 matrix driver does. The nightly shadow job checks out a clean tree, and nothing before the repair step writes under
 those three folders or changes a tracked file.
@@ -1025,6 +1025,6 @@ those three folders or changes a tracked file.
   (`git:258ee47-dirty`). Also real-reference-run1, real-reference-run3, the synthetic LangGraph run and the
   injection model runs 2. Real Sonnet run 1 is clean (`git:ebe3b91`). Synthetic Sonnet runs 1 and 2 record no code
   version, and synthetic run 3 records only a hash of the tree (`sha256:53a69b1089e7432a`), not a commit.
-  Since v0.4.0 a paid run refuses to start on uncommitted code (see "Commands" below). With `--allow-dirty` it
+  Since v0.3.0 a paid benchmark run refuses to start on uncommitted code (see "Commands" below). With `--allow-dirty` it
   runs, says so loudly, and stamps every record with `dirty_diff`, a hash of the uncommitted changes.
 - **Hidden tests can be wrong too.** A patch that passes hidden tests is not proven correct. A human still reviews.

@@ -226,18 +226,11 @@ def test_a_clean_tree_stamps_no_diff(sandbox: Sandbox, tmp_path: Path) -> None: 
     assert row.dirty_diff is None
 
 
-# --- ddra-live and the live e2e matrix ----------------------------------------------------------------------------
+# --- ddra-live (not checked) and the live e2e matrix -------------------------------------------------------------
 
 
-def test_ddra_live_refuses_a_dirty_tree_before_anything(dirty: object, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
-    monkeypatch.setattr(keychain, "apply", lambda s: s)
-    monkeypatch.setattr(run_pr, "live_runtime", lambda *a, **k: pytest.fail("no runtime before the check"))
-    with pytest.raises(SystemExit, match="ddra-live spends money"):
-        run_pr.main(["acme/widget", "7", "--database-url", "postgresql://unused/x"])
-
-
-def test_ddra_live_goes_on_with_allow_dirty(dirty: object, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ddra_live_does_not_check_the_tree(dirty: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An operator tool like ddra-serve: no benchmark record; on Linux git cannot read /opt/ddra as ddra."""
     monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
     monkeypatch.setattr(keychain, "apply", lambda s: s)
     reached: list[str] = []
@@ -248,7 +241,7 @@ def test_ddra_live_goes_on_with_allow_dirty(dirty: object, monkeypatch: pytest.M
 
     monkeypatch.setattr(run_pr, "live_runtime", runtime_stub)
     with pytest.raises(SystemExit, match="stop here"):
-        run_pr.main(["acme/widget", "7", "--database-url", "postgresql://unused/x", "--allow-dirty"])
+        run_pr.main(["acme/widget", "7", "--database-url", "postgresql://unused/x"])
     assert reached == ["runtime"]
 
 

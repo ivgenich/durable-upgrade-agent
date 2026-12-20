@@ -817,7 +817,7 @@ DepBench; a missing DepBench dataset names `ddra-bench cases fetch`. The benchma
 A paid run refuses to start on uncommitted code: a changed tracked file, or an untracked file under `src/`,
 `scripts/` or `benchmarks/` that `.gitignore` does not cover. It also refuses when git cannot read the checkout's
 `.git`. This covers `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent, `ddra-bench shadow repair`
-(when paid repair is on), `ddra-live`, and the live e2e matrix with a real-model scenario. Commit the changes.
+(when paid repair is on), and the live e2e matrix with a real-model scenario. Commit the changes.
 `--allow-dirty` runs anyway, prints a banner, and stamps each record with `dirty_diff`, a hash of the changes
 ([EVALUATION.md](EVALUATION.md#commands)). The $0 agents are not checked, and neither is an installed copy with no
 `.git`.
