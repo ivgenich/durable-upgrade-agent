@@ -6,6 +6,52 @@ server.
 
 First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 
+## Start a run by hand with `ddra-live`
+
+Several steps below say to start a run with `uv run ddra-live owner/repo <pr>`. It reads the same repo settings as
+the service: the file in `DDRA_REPO_SETTINGS`, or else `DDRA_REPOS`. It must see the service's own settings, so run
+it as the service runs.
+
+- The repo must be listed. If it is not, `ddra-live` stops with "not listed" before it calls GitHub or the model.
+  This also stops it from resuming a run that an older `ddra-live` started on a repo that is not listed. The way
+  out is to list the repo. Listing it in `ddra.env` (or the settings file) makes `ddra-serve` take it too; a list
+  given on the command line for one `ddra-live` command does not.
+- With neither setting, `ddra-live` does not start. Set one, as for `ddra-serve`.
+- If the service uses `DDRA_REPO_SETTINGS`, never set `DDRA_REPOS` for `ddra-live`: it would drop the file's
+  approvers and caps. `ddra-live` refuses when both are set.
+- A listed repo keeps its settings: its approvers (only they can approve), its push policy, and its daily cap. The
+  account's daily cap and `DDRA_BUDGET_USD_PER_DAY` apply too.
+- A bad settings file stops `ddra-live` with the same error the service gives at start.
+- At start `ddra-live` also recovers the pending work of dead processes (DBOS recovery). Those runs may be of other
+  repos, and the check on the repo you named does not cover them. As in the service, they keep spending under the
+  caps, and a run of a repo that is not listed cannot be approved.
+
+**On the Mac**, the service and `ddra-live` both read `~/.config/ddra/ddra.env`, so `uv run ddra-live owner/repo
+<pr>` in the repo folder sees the same list.
+
+**On Linux**, the service reads `/etc/ddra/*.env` through systemd (`EnvironmentFile=`, with `DDRA_ENV_FILES=none`).
+`ddra-live` run in a shell reads only its own environment, `./.env` and `~/.config/ddra/ddra.env`, so it would not
+see them. Run it with the unit's settings, user and key instead (as in [LINUX.md](LINUX.md#database-upkeep-ddra-admin)
+for `ddra-admin`):
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect \
+  -p User=ddra -p Group=ddra -p SupplementaryGroups=docker \
+  -p UMask=0077 -p WorkingDirectory=/var/lib/ddra -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
+  -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
+  /bin/sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" exec /opt/ddra/.venv/bin/ddra-live "$0" "$1"' \
+  owner/repo <pr>
+```
+
+The user, groups, folder, umask, environment and key match `deploy/linux/systemd/ddra-serve.service`; the unit's
+other hardening (such as `ProtectSystem=strict`) is not copied. The key path is set inside the shell because the
+credential folder is known only once the command runs. The command was run on 20 Dec 2026 in systemd 252 and 255
+containers with a stub in place of `ddra-live`: the user, groups, env files, readable key, arguments and exit code
+were as expected. It has not been run on a VM. The
+compose stack has no ready `ddra-live` command yet. Run it in the service image with the same env files and key as
+the service ([deploy/compose/README.md](../deploy/compose/README.md)), never with an inline list.
+
 ## The service is down
 
 You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.

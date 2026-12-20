@@ -6,6 +6,7 @@ import pytest
 
 from ddra.core import keychain
 from ddra.core.config import Settings
+from ddra.core.repo_settings import RepoPolicy
 from ddra.github.event_router import refusal
 from ddra.live import run_pr
 
@@ -41,6 +42,7 @@ class _GitHub:
 class _Runtime:
     def __init__(self, pull: dict[str, Any]) -> None:
         self._gh = _GitHub(pull)
+        self.repo_policy = RepoPolicy.from_repo_list((REPO,), "approve_first")
 
     def github(self, repo: str) -> _GitHub:
         return self._gh

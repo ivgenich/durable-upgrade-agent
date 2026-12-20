@@ -188,8 +188,11 @@ uv sync
 docker compose up -d                      # Postgres for this trial
 uv run ddra-setup-app you/your-repo       # creates the GitHub App (two clicks); then install it on that repo only
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+export DDRA_REPOS=you/your-repo          # the repos it may work on; any other is refused
 uv run ddra-live you/your-repo 12         # 12 is the PR number
 ```
+
+Set the list inline or with `export` only on a trial host with no list in `ddra.env`; otherwise use the service's settings ([RUNBOOK.md](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). An inline list replaces the one in `ddra.env` for that command: the pending runs of other repos it recovers are then unlisted, and nobody can approve them until they are listed again.
 
 The service posts a proposal comment on the PR. Nothing is pushed until someone with write access replies
 `/ddra approve <hash>`.

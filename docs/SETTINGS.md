@@ -42,9 +42,13 @@ Why ignore rather than propose with the global cap: an App can be installed on "
 not name would then get paid model calls and a proposal comment from the bot. Ignoring it spends nothing and
 writes nothing. You add a repo by naming it.
 
-`ddra-live` does not read the list or the file. It runs the one PR you name, with `DDRA_PUSH_POLICY`, the run's cap
-and the service-wide daily cap only: no repo or account cap and no approver list. It is the operator's own
-command, run by hand; anyone who can run it can also edit the file.
+`ddra-live` reads the same list or file, with the same checks. It refuses a repo that is not listed, before any
+GitHub call or model call, and it does not start when neither `DDRA_REPOS` nor `DDRA_REPO_SETTINGS` is set. A listed
+repo gets its push policy, its approvers and its daily cap, and the run's account gets its daily cap, as under
+`ddra-serve`. Before 0.3.0 it read neither: any writer could approve, and only the run's cap and
+`DDRA_BUDGET_USD_PER_DAY` applied. A run that an older `ddra-live` started and a new one resumes may replay steps
+it had already recorded: a pre-push approval check made with no approver list, and a round with no account (so no
+account cap for that round). The per-run cap still bounds it. Finish such runs before you upgrade.
 
 ## The file
 

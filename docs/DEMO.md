@@ -37,7 +37,10 @@ Record in two windows side by side: a terminal on the left, the PR in a browser 
 
    ```sh
    export REPO=ivgenich/ddra-scratch PR=<the PR number>
+   export DDRA_REPOS=$REPO   # ddra-live refuses a repo that is not listed
    ```
+
+   Set the list inline or with `export` only on a trial host with no list in `ddra.env`; otherwise use the service's settings ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). An inline list replaces the one in `ddra.env` for that command: the pending runs of other repos it recovers are then unlisted, and nobody can approve them until they are listed again.
 
 5. Close other tabs, turn on Do Not Disturb, and use a plain shell prompt (`PS1='$ '`).
 

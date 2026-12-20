@@ -43,7 +43,7 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     monkeypatch.setattr(runtime_factory, "make_client", client)
     monkeypatch.setattr(run_pr, "make_client", client)
     monkeypatch.setattr(runtime_factory, "app_access", lambda *a: (lambda _r: None, lambda _r: 7))
-    monkeypatch.setattr("ddra.live.github_app.repo_clients", lambda *a: lambda _r: None)
+    monkeypatch.setattr("ddra.live.github_app.app_access", lambda *a: (lambda _r: None, lambda _r: 7))
     return seen
 
 
