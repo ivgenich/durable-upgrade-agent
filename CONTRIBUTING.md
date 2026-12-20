@@ -10,7 +10,8 @@ Thanks for looking. This is a one-person project, so replies can take a few days
 
 ## Set up
 
-You need Python 3.14, [uv](https://docs.astral.sh/uv/), git and Docker.
+You need Python 3.14, [uv](https://docs.astral.sh/uv/), git and Docker. A few unit tests also use `node` and skip
+without it.
 
 ```sh
 uv sync
@@ -29,7 +30,8 @@ uv run mypy
 uv run pytest tests/unit -q
 ```
 
-CI runs these and the Docker and Postgres tests.
+CI runs these, the Docker and Postgres tests, and checks that the generated proof table in the README is current
+(`uv run ddra-bench site --check-readme README.md`; rewrite it with `uv run ddra-bench site --readme README.md`).
 
 ## How changes are written
 

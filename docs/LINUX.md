@@ -407,6 +407,8 @@ Later the same day, on the same VM, with the real App and the real model (code 2
 - `DDRA_SANDBOX_RUNTIME=runsc` was set, but no container was inspected during these runs. The VM, its databases and
   its logs were deleted afterwards. What remains is GitHub's record and the operator's session log.
 
-Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a run started by the service itself on
-Linux (only by hand with `ddra-live`), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
+Not tested with the systemd units on this page: x86, RDS, webhooks behind Caddy, `ddra-setup-app` on a VM, a run
+started by the service itself (only by hand with `ddra-live`), and upgrades. The compose stack did start one by
+itself on two EC2 hosts on 20 December 2026, from a webhook through a smee relay
+([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)). The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
 4 GB, one check at a time.
