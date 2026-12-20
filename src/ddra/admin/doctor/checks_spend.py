@@ -40,7 +40,8 @@ def caps(f: Facts) -> Line:
         f.db.rollback()
     except psycopg.Error as exc:
         f.db.rollback()
-        return warn("caps", f"{listed}; spend not read: {one_line(exc)}", "check the database and its migrations")
+        why = one_line(exc, f.settings.database_url)
+        return warn("caps", f"{listed}; spend not read: {why}", "check the database and its migrations")
     shown = per_run + "; last 24 h: " + ", ".join(f"{c.label} ${usd:.2f} of ${c.usd:.2f}" for c, usd in spent)
     full = [c.label for c, usd in spent if c.usd - usd <= EPS_USD]
     if full:

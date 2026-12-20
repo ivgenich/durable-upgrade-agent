@@ -30,7 +30,8 @@ def queue(f: Facts) -> Line:
         f.db.rollback()
     except psycopg.Error as exc:
         f.db.rollback()
-        return warn("queue", f"runs not read: {one_line(exc)}", "check the database and its migrations")
+        why = one_line(exc, f.settings.database_url)
+        return warn("queue", f"runs not read: {why}", "check the database and its migrations")
     limit = f.settings.active_runs_limit
     notes: list[str] = []
     if waiting and f.policy is not None and not f.policy.allows(f.name):

@@ -51,7 +51,7 @@ def open_db(url: str) -> tuple[Conn | None, str]:
     try:
         return open_read_only(url), ""
     except psycopg.Error as exc:
-        return None, one_line(exc)
+        return None, one_line(exc, url)
 
 
 def app_reader(settings: Settings, config_dir: Path = CONFIG_DIR) -> Reader:
