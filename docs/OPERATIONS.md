@@ -357,9 +357,10 @@ warning: no alert is sent for it. After you set it up, `status` still says "not 
 runs (or `ddra-offhost copy`), because the record is written by the backup. A failed copy makes `ddra-mac backup`
 exit 1; the local dump is kept. `ddra-offhost copy` copies the newest dump again by hand.
 
-Each transfer (upload, read-back, download) is stopped after 30 minutes in total, whatever the server or tool does.
-For the built-in S3 client that covers the whole request: connecting, TLS, the body, and the answer's headers and
-body; a timer shuts the connection down at the deadline. For the command hook, the tool is stopped.
+Each transfer (upload, read-back, download) is stopped after 30 minutes in total once it is connected, whatever the
+server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
+body and the answer's headers and body. The TCP connect and the TLS handshake are each limited by the client's
+60-second connect timeout; the name lookup has no limit of ours. For the command hook, the tool is stopped.
 A download is stopped past the size it should have: the read-back at the size sent, `fetch` at 16 GiB. The Linux
 units allow 2 hours for the dump and its copy. launchd has no such limit; it does not start the next night's backup
 while one is still running, and the 30-minute limits end a stuck copy.
