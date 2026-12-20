@@ -67,6 +67,24 @@ def _choose(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None
     return chosen
 
 
+def take(conn: Conn, run_id: str) -> bool:
+    """Mark a waiting run not waiting because a process starts its workflow itself (ddra-live), and commit. Under the
+    admission lock, so it counts as doing work before the next admission pass. True if it changed; else a no-op."""
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (LOCK,))
+        row = conn.execute(
+            "UPDATE repair_runs SET waiting = false WHERE run_id = %s AND waiting AND NOT terminal RETURNING run_id",
+            (run_id,),
+        ).fetchone()
+        if row is not None:
+            conn.execute(
+                "INSERT INTO audit_events (run_id, kind, data) VALUES (%s, 'admitted', %s)",
+                (run_id, json.dumps({"by": "ddra-live"})),
+            )
+    conn.commit()
+    return row is not None
+
+
 def wait_again(conn: Conn, run_id: str) -> bool:
     """Put an admitted run whose workflow never started back to waiting, and commit. For a run whose repo left the
     allowlist: it would otherwise count as doing work for good. True if it changed. The caller has checked that no

@@ -216,7 +216,9 @@ why each is needed.
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
 - **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
-  run start at once. They count against the limit but are not held back by it. This can be many runs: if
+  run start at once. They count against the limit but are not held back by it. When `ddra-live` picks up a run
+  that `ddra-serve` made and that still waits, it marks the run not waiting first (an `admitted` audit event with
+  `"by": "ddra-live"`), so it counts from then on and no admission pass picks it again. Successors can be many: if
   Dependabot rebases 30 PRs whose runs wait for approval, each of the 30 runs ends `SUPERSEDED` and starts its
   successor at once, so 30 runs do work together, whatever the limit. Routing successors through the admission
   needs a workflow version change (ROADMAP).
