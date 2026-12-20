@@ -18,7 +18,8 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0. A jump from v0.1.0 straight to v0.3.0
-applies both migrations at one start; that path is not tested as one step.
+applies all three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9`
+to `ddra-11` at one start; that path is not tested as one step.
 
 ## Summary
 
@@ -116,22 +117,24 @@ The systemd units did not change in this release.
   `ddra-live` without a list, see the Mac step 9 or Linux step 10 below, and
   [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live). The compose stack has no ready `ddra-live` command
   yet.
-- **Paid runs refuse uncommitted code** (#73). `ddra-live`, `ddra-bench run` and `ddra-bench injection` with a
-  real model, and paid `ddra-bench shadow repair` stop before any model call if the checkout has a changed
-  tracked file, or an untracked file under `src/`, `scripts/` or `benchmarks/`. Commit or remove the change, or
-  pass `--allow-dirty` (it prints a banner and stamps `dirty_diff` in the records). An installed copy with no
-  `.git` is not checked. `ddra-serve` is not checked.
+- **Paid benchmark runs refuse uncommitted code** (#73). `ddra-bench run` and `ddra-bench injection` with a
+  `claude-*` agent, `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario stop
+  before any model call if the checkout has a changed tracked file, or an untracked file under `src/`, `scripts/`
+  or `benchmarks/`. Commit or remove the change, or pass `--allow-dirty` (it prints a banner and stamps
+  `dirty_diff` in the records). `ddra-serve` and `ddra-live` are not checked.
 - **Load limits** (#70). New optional settings `DDRA_MAX_ACTIVE_RUNS` (default 5 per check slot) and
-  `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). New runs from the inbox may wait before they start. When Docker has
+  `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). New runs from the inbox may wait before they start; successor runs
+  and `ddra-live` runs do not wait. When Docker has
   no free network, a run now waits and retries instead of failing at once
   ([OPERATIONS.md](OPERATIONS.md#load-limits)).
 - **Off-host backup copies** (#71). Off unless you set `DDRA_BACKUP_COPY_TO`; nothing changes until you do. They
   need a key file (`DDRA_BACKUP_COPY_KEY_FILE`, 64 hex characters, mode 0600); keep a second copy of the key off
   the host. A new command, `ddra-offhost`, comes with `uv sync`. On Linux the settings go in the optional
-  `/etc/ddra/backup-copy.env`, read by the new `ddra-backup.service` (step 5 copies it in). The compose job needs
+  `/etc/ddra/backup-copy.env`, read by the new `ddra-backup.service` (step 5 copies in the new unit; the example
+  is `deploy/linux/env/backup-copy.env.example`). The compose job needs
   Docker Compose 2.24 or later.
-- **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The Linux units and
-  compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
+- **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The `ddra-serve`,
+  `ddra-backup` and `ddra-report` units and compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
   needs it too ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
 - **New on Linux** (#43): `ddra-alert.timer` (alerts every 5 minutes) and `ddra-prune.timer` (off until you enable
   it). `ddra-alert.service` reads `/etc/ddra/alert.env`, which must exist.
@@ -141,7 +144,8 @@ The systemd units did not change in this release.
   compose Postgres if you try it ([RUNBOOK.md](RUNBOOK.md#restore-from-backup)).
 
 The full checklist for `ddra-11` is in [OPERATIONS.md](OPERATIONS.md#upgrade). This upgrade has not been run on a
-real host yet; the tests above cover the version bump and the migrations.
+real host yet. `test_upgrade_version.py` covers the version bump; `test_migrate_upgrade.py` applies the migrations
+from the schema before numbered migrations, not from a database v0.2.0 made.
 
 ### Mac
 
@@ -191,7 +195,7 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
    them there, save your changes before, and keep them in drop-ins (`sudo systemctl edit <unit>`) from now on.
 
    ```sh
-   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.3.0
+   cd /opt/ddra && sudo git checkout v0.3.0
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
    sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
    sudo systemd-analyze verify /etc/systemd/system/ddra-*.service /etc/systemd/system/ddra-*.timer

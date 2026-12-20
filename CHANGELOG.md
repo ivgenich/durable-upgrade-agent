@@ -36,18 +36,19 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - A $0 burst-test harness (`scripts/load/`) and its results: 10 to 200 failing bot PRs at once on one Mac
   ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md)) (#68).
 - CONTRIBUTING.md, CODE_OF_CONDUCT.md, issue templates with a security contact link, and a PR template (#69).
-- Admission limits ([docs/OPERATIONS.md](docs/OPERATIONS.md#load-limits)). At most `DDRA_MAX_ACTIVE_RUNS` runs do
-  work at once (default 5 per check slot); new runs from the inbox wait and start in arrival order. At most
-  `DDRA_MAX_CONCURRENT_INSTALLS` installs at once (default 4), each with its own Docker network. Migration
-  `0003_admission` adds `repair_runs.waiting`; the workflow version stays `ddra-11`. New gauges
-  `ddra_runs_waiting`, `ddra_install_slots` and `ddra_install_slots_in_use` (#70).
+- Admission limits ([docs/OPERATIONS.md](docs/OPERATIONS.md#load-limits)). At most `DDRA_MAX_ACTIVE_RUNS` runs
+  from the inbox start work at once (default 5 per check slot); the rest wait and start in arrival order. A
+  successor run and a `ddra-live` run start at once, past the limit. At most `DDRA_MAX_CONCURRENT_INSTALLS`
+  installs at once (default 4), each with its own Docker network. Migration `0003_admission` adds
+  `repair_runs.waiting`; the workflow version stays `ddra-11`. New gauges `ddra_runs_waiting`,
+  `ddra_install_slots` and `ddra_install_slots_in_use` (#70).
 - Off-host backup copies, off unless `DDRA_BACKUP_COPY_TO` is set. After each backup the dump is encrypted with
   AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through
   `DDRA_BACKUP_COPY_COMMAND`, read back and compared by size and SHA-256, and recorded in `offhost-copy.json`. A
   new command, `ddra-offhost` (`copy`, `fetch`, `open`). An alert when a configured copy is missing or older than
   36 hours; `/healthz` and `/metrics` show the copy's state. A compose `backup-copy` job, and an optional
   `/etc/ddra/backup-copy.env` for the Linux backup unit (#71).
-- `--allow-dirty` on the paid benchmark paths and `ddra-live`: it runs on uncommitted code, prints a banner and
+- `--allow-dirty` on the paid benchmark paths: it runs on uncommitted code, prints a banner and
   stamps `dirty_diff` (a hash of the changes) into each record. Shadow ledger rows also record `code_version`
   (#73).
 - A README row, "Correct human fixes the gates stop", next to the wrong-patches row and generated from the
@@ -64,17 +65,17 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - An edited or hidden `/ddra approve` no longer counts. A repo removed from the list cannot be approved (#42).
 - A publish retry reads the approval again and writes only after it reads `approved`. A GitHub outage or a moved
   head only reconciles, for up to 24 h (#42).
-- With `DDRA_ENV_FILES=none` (set in the Linux units and in compose) no env file is read, only the environment
-  (#42).
+- With `DDRA_ENV_FILES=none` (set in the `ddra-serve`, `ddra-backup` and `ddra-report` units and in compose) no
+  env file is read, only the environment (#42).
 - The service starts with the sandbox engine down. `/healthz` probes the engine off the request path. While it is
   down no new run starts; deliveries wait in the inbox (#43).
 - Settings errors about the sandbox engine refuse the start and name the setting (`DOCKER_SOCKET_GID`,
   `DOCKER_CERT_PATH`) (#43).
 - The README opening is simpler, with badges and four short bullets (#69).
-- Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a real model, paid
-  `ddra-bench shadow repair`, `ddra-live`, and the live e2e matrix with a real-model scenario. A changed tracked
-  file counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before
-  any model call. `ddra-serve` is not checked (#73).
+- Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent,
+  `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario. A changed tracked file
+  counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before any
+  model call. `ddra-serve` and `ddra-live` are not checked: they write no benchmark record (#73).
 
 ### Fixed
 
@@ -99,7 +100,7 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - `ddra-live` reads the repo settings. Before, it built its runtime with none, so a run started with it skipped
   the allowlist, the per-repo and per-account caps, the repo's approver list and its push policy. Now it reads
   `DDRA_REPO_SETTINGS` or `DDRA_REPOS` as `ddra-serve` does, refuses a repo that is not listed before it calls
-  GitHub or the model, and does not start with neither set or with both
+  GitHub or the model, and does not start with neither set, or with both
   ([docs/RUNBOOK.md](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)) (#72).
 - An off-host copy is checked before anything is written: `ddra-offhost fetch` and `open` refuse a copy that was
   changed, cut, swapped or renamed, and `ddra-mac restore` refuses an encrypted file. Restoring a tampered dump

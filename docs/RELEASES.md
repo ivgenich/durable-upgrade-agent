@@ -11,7 +11,7 @@ record for every claim.
 |---|---|---|
 | v0.1.0 | Repair, approval before push, crash-safe writes | Out, 16 Dec 2026 |
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
-| [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Next |
+| [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Out, 20 Dec 2026 |
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Planned |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
 | [Later](#later-or-research) | Research items | Not planned |
@@ -19,7 +19,7 @@ record for every claim.
 
 ## v0.3.0
 
-Next. It holds every item below. Notes:
+Out, 20 Dec 2026. It holds every item below. Notes:
 [release-notes/v0.3.0.md](release-notes/v0.3.0.md).
 
 - Step 4, packaged deployment (#43): a service image, a compose stack (`local` and `remote` profiles, Postgres,
@@ -36,10 +36,12 @@ Next. It holds every item below. Notes:
 - Burst test, 10 to 200 failing bot PRs at once at $0 on one Mac (#68,
   [RESULTS-burst-1.md](RESULTS-burst-1.md)).
 - README opening, badges and community files (#69). Roadmap updates (#61, #62).
-- Admission limits, from the burst test (#70). At most `DDRA_MAX_ACTIVE_RUNS` runs do work at once (default 5
-  per check slot; the rest wait in arrival order), at most `DDRA_MAX_CONCURRENT_INSTALLS` installs (default 4),
-  and a wait and retry when Docker has no free network, as for Docker being down. Migration `0003_admission`;
-  still `ddra-11`, so runs in flight resume. New install-slot gauges in `/metrics`.
+- Admission limits, from the burst test (#70). At most `DDRA_MAX_ACTIVE_RUNS` runs from the inbox start work at
+  once (default 5 per check slot; the rest wait in arrival order). A successor run and a `ddra-live` run start at
+  once, past the limit ([OPERATIONS.md](OPERATIONS.md#load-limits), "What does not wait"). At most
+  `DDRA_MAX_CONCURRENT_INSTALLS` installs at once (default 4), and a wait and retry when Docker has no free
+  network, as for Docker being down. Migration `0003_admission`; still `ddra-11`, so runs in flight resume. New
+  gauges in `/metrics`.
 - Off-host backup copies (#71). Off unless `DDRA_BACKUP_COPY_TO` is set. After each backup the dump is encrypted
   with AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through a copy
   command, read back and compared by size and SHA-256, and recorded. An alert when a configured copy is missing or
@@ -48,11 +50,12 @@ Next. It holds every item below. Notes:
 - `ddra-live` reads the repo settings (#72), a security fix. Before, it built its runtime with no repo settings,
   so it skipped the allowlist, the per-repo and per-account caps, the repo's approver list and its push policy.
   Now it reads `DDRA_REPO_SETTINGS` or `DDRA_REPOS` as the service does, refuses a repo that is not listed, and
-  does not start with neither set ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
-- Paid runs refuse uncommitted code (#73, idea 2). `ddra-bench run` and `ddra-bench injection` with a real model,
-  paid `ddra-bench shadow repair`, `ddra-live` and the live e2e matrix with a real-model scenario stop before any
+  does not start with neither set, or with both ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
+- Paid runs refuse uncommitted code (#73, idea 2). `ddra-bench run` and `ddra-bench injection` with a `claude-*`
+  agent, `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario stop before any
   model call on a tree with uncommitted changes. Untracked files under `src/`, `scripts/` and `benchmarks/` count.
-  `--allow-dirty` runs anyway, prints a banner and stamps `dirty_diff` into each record.
+  `--allow-dirty` runs anyway, prints a banner and stamps `dirty_diff` into each record. `ddra-serve` and
+  `ddra-live` are not checked: they write no benchmark record.
 - The README row "Correct human fixes the gates stop" next to the wrong-patches row, generated from the committed
   data (#73, idea 3).
 
