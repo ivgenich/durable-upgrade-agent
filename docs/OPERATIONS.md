@@ -222,8 +222,9 @@ why each is needed.
   Dependabot rebases 30 PRs whose runs wait for approval, each of the 30 runs ends `SUPERSEDED` and starts its
   successor at once, so 30 runs do work together, whatever the limit. Routing successors through the admission
   needs a workflow version change (ROADMAP). One case does wait: while the sandbox engine is down, a superseded
-  run makes no successor. The drainer's reaper makes it once the engine answers (RUNBOOK, "The sandbox engine is
-  down").
+  run makes no successor. The drainer's reaper makes it once the engine answers, if that is within 24 hours of the
+  supersede; after that no successor is made, and a new commit or `ddra-admin`/`ddra-live` starts a run (RUNBOOK,
+  "The sandbox engine is down").
 - **Install slots are per process.** `ddra-serve` and a `ddra-live` run on the same host each have their own
   `DDRA_MAX_CONCURRENT_INSTALLS`, so together they can hold 8 install networks at the default.
 - **A repo taken off the list.** A run admitted but not started yet (a crash between the two) whose repo is no
