@@ -4,6 +4,9 @@ real readers (sandbox.yarn_cache). A local registry runs inside the container, s
 - shipped: yarn unpacks the bundled copy from the parent's tarball; yarn.lock does not pin it; it passes.
 - tampered: the cached parent tarball no longer matches yarn.lock, so the bundled copy proves nothing.
 - loose file: a file under the bundled package's node_modules that no package holds is refused.
+- overlay (shadow web-threeds#46): the root holds b@1.0.0, so yarn cannot hoist the b@2.0.1 that yarn.lock gives
+  for p's `b ^2.0.0`; it unpacks 2.0.1 into p's bundled b folder, keeping the bundled files and adding the ones only
+  2.0.1 has. Those files are in the pinned 2.0.1 tarball, so it passes; with that cached tarball changed, it fails.
 - S1 (checker round 2): p bundles q@1.0.0 and depends on q ^1.0.0, the root pins q@2.0.0, and the registry has
   q@1.2.0. yarn --frozen-lockfile fetches q@1.2.0 live and merges its files into node_modules/p/node_modules/q,
   keeping the bundled package.json. The cache check and the per-file check each refuse it.
@@ -50,6 +53,30 @@ def _shipped(src: Path) -> CanonicalTree:
     )
     return _as_tree({"package.json": json.dumps({"name": "w", "version": "1.0.0", "dependencies": {"p": "^1.0.0"}}),
                      "yarn.lock": lock})  # fmt: skip
+
+
+def _overlay(src: Path) -> CanonicalTree:
+    """p ships b@2.0.0; yarn.lock gives p's `b ^2.0.0` b@2.0.1 (one more file); the root pins b@1.0.0."""
+    www = src / "www"
+    parent = manifest("p", "1.0.0", bundleDependencies=["b"], dependencies={"b": "^2.0.0"})
+    p_url, p_sri = publish(www, "p", "1.0.0", {
+        "package/package.json": parent, "package/index.js": "module.exports=require('b')",
+        "package/node_modules/b/package.json": manifest("b", "2.0.0"),
+        "package/node_modules/b/index.js": "module.exports='bundled'",
+    })  # fmt: skip
+    b2_url, b2_sri = publish(www, "b", "2.0.1", {"package/package.json": manifest("b", "2.0.1"),
+                                                 "package/index.js": "module.exports='2.0.1'",
+                                                 "package/index.d.ts": "export {}"})  # fmt: skip
+    b1_url, b1_sri = publish(www, "b", "1.0.0", {"package/package.json": manifest("b", "1.0.0"),
+                                                 "package/index.js": "module.exports='root'"})  # fmt: skip
+    lock = (
+        f'{V1}b@^1.0.0:\n  version "1.0.0"\n  resolved "{b1_url}"\n  integrity {b1_sri}\n\n'
+        f'b@^2.0.0:\n  version "2.0.1"\n  resolved "{b2_url}"\n  integrity {b2_sri}\n\n'
+        f'p@^1.0.0:\n  version "1.0.0"\n  resolved "{p_url}"\n  integrity {p_sri}\n  dependencies:\n'
+        '    b "^2.0.0"\n'
+    )
+    root = {"name": "w", "version": "1.0.0", "dependencies": {"b": "^1.0.0", "p": "^1.0.0"}}
+    return _as_tree({"package.json": json.dumps(root), "yarn.lock": lock})
 
 
 def _conflict(src: Path) -> CanonicalTree:
@@ -116,6 +143,25 @@ def test_a_cached_tarball_that_no_longer_matches_proves_nothing(tmp_path: Path, 
 def test_a_loose_file_in_a_bundled_package_node_modules_is_refused(tmp_path: Path, node_image: str) -> None:
     """Round 3: a file under b/node_modules that no package folder with a package.json holds."""
     got = _install(tmp_path, node_image, _shipped(tmp_path), after=LOOSE)
+    assert "node_modules/p/node_modules/b" in str(got["with_reader"])
+
+
+def test_a_pinned_copy_unpacked_over_the_bundled_folder_passes(tmp_path: Path, node_image: str) -> None:
+    got = _install(tmp_path, node_image, _overlay(tmp_path))
+    nested = got["nested_files"]
+    assert isinstance(nested, dict)
+    assert "node_modules/b/index.d.ts" in nested  # added from the pinned 2.0.1
+    assert nested["node_modules/b/index.js"] == sha256(b"module.exports='bundled'")  # the bundled file stays
+    installed = got["installed"]
+    assert isinstance(installed, dict)
+    assert installed["node_modules/p/node_modules/b/package.json"] == manifest("b", "2.0.0").encode()
+    assert (got["record"], got["cache"], got["with_reader"]) == (None, None, None)
+    assert "node_modules/p/node_modules/b" in str(got["without_reader"])
+
+
+def test_a_pinned_copy_whose_cached_tarball_changed_proves_nothing(tmp_path: Path, node_image: str) -> None:
+    tamper = 'for f in /sandbox/.yarn-cache/v6/*b-2.0.1*/node_modules/b/.yarn-tarball.tgz; do echo x > "$f"; done'
+    got = _install(tmp_path, node_image, _overlay(tmp_path), after=tamper)
     assert "node_modules/p/node_modules/b" in str(got["with_reader"])
 
 

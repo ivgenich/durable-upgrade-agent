@@ -148,8 +148,16 @@ nothing is exported.
   and the `.yarn-integrity` check. `tests/sandbox/test_yarn_bundled_deps.py` runs that case with the real yarn.
 - **File modes are not compared.** Only paths and contents are. Install scripts are off, so nothing at install
   time changes a mode.
-- **Known functional risk (fails closed).** When yarn nests a pinned copy of a declared dependency into a bundled
-  folder with another version, the file-by-file compare refuses the install. That costs a case, not safety.
+- **A pinned copy unpacked on top of a bundled one.** P bundles N and depends on N with a range. When yarn.lock
+  gives that range another version and yarn cannot hoist it, yarn unpacks it into `P/node_modules/N`. It keeps
+  every bundled file and adds the files only the pinned version has. The per-file check used to refuse this
+  (shadow case web-threeds#46: `npm` 10.9.4 bundles chalk 5.4.1, yarn.lock gives `chalk ^5.4.1` 5.6.2, and the
+  folder got five files only 5.6.2 ships). Now such a folder passes only when N sits right under P, P's own
+  `package.json` gives N one range, yarn.lock has exactly that `N@range` entry with an integrity, a cached
+  tarball hashes to it, every bundled file is unchanged, and every added file is in that tarball with the same
+  sha256 (`src/ddra/sandbox/yarn_overlay.py`). So every byte still comes from a tarball yarn.lock pins. The S1
+  case above stays refused: yarn.lock has no entry for P's `q ^1.0.0`. At most 64 such copies are read back per
+  install.
 - **Where it applies.** Like legacy-peer-deps, this is the shared install path: the live service, shadow mode and
   the bench all use it.
 

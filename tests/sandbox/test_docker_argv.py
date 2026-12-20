@@ -110,3 +110,11 @@ def test_run_label_is_added_only_when_the_run_is_known() -> None:
 def test_run_keeps_no_daemon_side_log() -> None:
     # R2-01: with Linux's default json-file driver the daemon would store every byte a check prints on its disk.
     assert ("--log-driver", "none") in _pairs(run_argv(_spec()))
+
+
+def test_run_prints_no_pull_progress() -> None:
+    # Shadow basalt#38 (18 Dec 2026): `docker run` pulled the image and its progress on stderr became the tail of
+    # the failed install, hiding npm's own error.
+    argv = run_argv(_spec())
+    assert "--quiet" in argv
+    assert argv.index("--quiet") < argv.index(_spec().image)
