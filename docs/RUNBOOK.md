@@ -6,6 +6,9 @@ server.
 
 First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 
+A repo gets no run, and the service is up: `uv run ddra-admin doctor owner/repo` says why
+([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
+
 ## Start a run by hand with `ddra-live`
 
 `uv run ddra-live owner/repo <pr>` starts or resumes the run of one PR in its own process. To restart every PR an

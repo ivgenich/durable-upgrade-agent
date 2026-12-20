@@ -684,6 +684,42 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
   `serve.launchd.log` in the same folder (rotated at 5 MB when the service starts, one old copy kept). The
   backup, notify and alert jobs each log one small file there.
 
+## Why does a repo get no run?
+
+Ask `ddra-admin doctor owner/repo`. It prints one line per check: OK, WARN or FAIL, why, and what to do. It exits
+0 if the repo would get runs, 1 if not. `--json` prints the same as JSON.
+
+```
+uv run ddra-admin doctor acme/widget
+```
+
+It checks, for that one repo:
+
+- the App is installed on the repo, not suspended, and names its account;
+- the installation's permissions and events, against what the service needs (`src/ddra/live/setup_app.py`);
+- the repo is listed (`DDRA_REPO_SETTINGS` or `DDRA_REPOS`, read by the service's own loader), and listed with
+  GitHub's spelling, letter case too. In poll mode a listed spelling unlike GitHub's makes every bump PR read as a
+  fork's, so it is a FAIL there;
+- the lockfile kind on the default branch: npm, yarn v1, uv or pinned pip;
+- the push policy and the approvers in effect, and whether each listed approver still has write access;
+- the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
+  hours;
+- waiting and parked runs, and refused reopens;
+- the open bump PRs the service would take.
+
+It is read-only. GitHub reads use the App's token scoped to the repo; the one POST is GitHub's token mint. The
+database session is read-only (`SET default_transaction_read_only = on`). No model call. Without the database it
+still runs, and says what it could not read.
+
+Run it as the service's user, with its settings, as for `ddra-live`: the settings file loader refuses a file the
+running user can write. Host checks (settings, database, sandbox engine, TLS) are not doctor's job: the start-up
+refusals, `GET /healthz` and `ddra-alert` cover them.
+
+Each reason the service has for giving a repo no run maps to one doctor line (`src/ddra/admin/doctor/reasons.py`).
+A test reads those reasons from the service's code, so a new one cannot ship without a doctor line. Findings about
+a PR's own patch (an install script, a changed `.npmrc`) are not in it: they come after a run starts, and the run
+hands them to a person.
+
 ## One instance per database
 
 `ddra-serve` refuses to start when another `ddra-serve` already runs against the same database. At start it takes a
