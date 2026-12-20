@@ -224,6 +224,33 @@
     "loadtest/svc-09#5: 0 proposal comments"
    ]
   },
+  "runs_not_as_expected": [
+   {
+    "pr": "loadtest/svc-03#2",
+    "state": "FAILED",
+    "reason": "internal_error:EgressError",
+    "workflow_recovery_attempts": 1,
+    "reached": [
+     "PREFLIGHT",
+     "REPAIRING",
+     "VERIFYING",
+     "FAILED"
+    ],
+    "comment_markers": null
+   },
+   {
+    "pr": "loadtest/svc-09#5",
+    "state": "FAILED",
+    "reason": "internal_error:EgressError",
+    "workflow_recovery_attempts": 1,
+    "reached": [
+     "PREFLIGHT",
+     "REPAIRING",
+     "FAILED"
+    ],
+    "comment_markers": null
+   }
+  ],
   "workflows": {
    "by_name_status": [
     {

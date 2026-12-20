@@ -37,7 +37,7 @@ def timings(
     sent: Sequence[dict[str, Any]], runs: Sequence[dict[str, Any]], inbox: Sequence[dict[str, Any]]
 ) -> dict[str, Any]:
     """Per-PR stage times, from the delivery's send (the harness clock) to each step the run recorded."""
-    earliest_send = {s["pr"]: s["sent_at"] for s in sorted(sent, key=lambda s: s["sent_at"]) if not s.get("repeat")}
+    original_send = {s["pr"]: s["sent_at"] for s in sent if not s.get("repeat")}  # one per PR; repeats left out
     received: dict[str, float] = {}
     for row in inbox:
         key = f"{row['repo']}#{row['pr_number']}"
@@ -45,7 +45,7 @@ def timings(
             received[key] = min(received.get(key, row["received_at"]), row["received_at"])
     per_pr = []
     for run in runs:
-        t0 = earliest_send.get(run["pr"])
+        t0 = original_send.get(run["pr"])
         reached = run.get("reached", {})
         per_pr.append(
             {
@@ -151,6 +151,27 @@ def resources(samples: Sequence[dict[str, Any]], burst_start: float, drained_at:
         "ddra_networks_peak": max(pick(samples, "ddra_networks"), default=None),
         "ddra_containers_peak": max(pick(samples, "ddra_containers"), default=None),
     }
+
+
+def odd_runs(runs: Sequence[dict[str, Any]], pulls: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every run not at AWAITING_APPROVAL: its state, reason, DBOS recovery attempts, the states it reached, and the
+    marker line (the comment's own leading line, cut to 80 characters) of each comment on its PR."""
+    out = []
+    for r in runs:
+        if r["state"] == PROPOSAL_STATE:
+            continue
+        comments = pulls.get(r["pr"], {}).get("comments", [])
+        out.append(
+            {
+                "pr": r["pr"],
+                "state": r["state"],
+                "reason": r.get("reason"),
+                "workflow_recovery_attempts": r.get("workflow_recovery_attempts"),
+                "reached": sorted(r.get("reached", {}), key=lambda k: r["reached"][k]),
+                "comment_markers": [str(c["body"]).split("\n", 1)[0][:80] for c in comments],
+            }
+        )
+    return out
 
 
 def end_states(

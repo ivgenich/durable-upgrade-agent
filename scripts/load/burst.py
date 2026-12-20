@@ -21,7 +21,7 @@ from typing import Any
 import psycopg
 
 from scripts.load import collect, deliveries, fake, machine, procs, slot_log, summary
-from scripts.load.sampler import Sampler
+from scripts.load.sampler import HARNESS, Sampler
 
 ROOT = Path(__file__).parents[2]
 OWNER = "loadtest"
@@ -56,7 +56,7 @@ def _done(conn: psycopg.Connection[Any], expected: int) -> bool:
 def _wait(url: str, expected: int, timeout_s: float) -> float | None:
     """Epoch seconds when every run had its proposal (or ended), or None at the timeout."""
     deadline = time.monotonic() + timeout_s
-    with psycopg.connect(url) as conn:
+    with psycopg.connect(url, application_name=HARNESS) as conn:  # left out of the sampled connection count
         while time.monotonic() < deadline:
             if _done(conn, expected):
                 return time.time()
@@ -72,20 +72,23 @@ def run(a: argparse.Namespace, admin_url: str) -> dict[str, Any]:
     secret = secrets.token_hex(16)
     fake_url, service_url = f"http://127.0.0.1:{a.fake_port}", f"http://127.0.0.1:{a.port}"
     with procs.fresh_database(admin_url) as (db_url, db_name):
-        fake_proc = fake.start(a.fake_port, work / "fake.log")
-        fake.create_repos(fake_url, names)
-        env = {
-            "DDRA_DATABASE_URL": db_url,
-            "DDRA_WEBHOOK_SECRET": secret,
-            "DDRA_REPOS": ",".join(names),
-            "DDRA_WORK_DIR": str(work / "service"),
-            "DDRA_MAX_CONCURRENT_CHECKS": str(a.slots),
-            "DDRA_LOAD_SLOT_LOG": str(work / "slots.jsonl"),
-        }
-        svc = procs.start_service(a.port, fake_url, env, a.sandbox, a.stub_check_s, work / "service.log")
-        sampler = Sampler(db_url, db_name, svc.pid, service_url, docker=a.sandbox == "real")
+        fake_proc = None
+        svc = None
+        sampler = None
         exit_code = None
-        try:
+        try:  # everything started here is stopped in the finally, whatever fails
+            fake_proc = fake.start(a.fake_port, work / "fake.log")
+            fake.create_repos(fake_url, names)
+            env = {
+                "DDRA_DATABASE_URL": db_url,
+                "DDRA_WEBHOOK_SECRET": secret,
+                "DDRA_REPOS": ",".join(names),
+                "DDRA_WORK_DIR": str(work / "service"),
+                "DDRA_MAX_CONCURRENT_CHECKS": str(a.slots),
+                "DDRA_LOAD_SLOT_LOG": str(work / "slots.jsonl"),
+            }
+            svc = procs.start_service(a.port, fake_url, env, a.sandbox, a.stub_check_s, work / "service.log")
+            sampler = Sampler(db_url, db_name, svc.pid, service_url, docker=a.sandbox == "real")
             sampler.start()
             prs = fake.seed(fake_url, OWNER, a.repos, a.prs)
             time.sleep(a.baseline_s)
@@ -96,17 +99,21 @@ def run(a: argparse.Namespace, admin_url: str) -> dict[str, Any]:
             print(f"drained: {'yes' if drained_at else 'NO (timeout)'}; steady sampling {a.steady_s:.0f} s", flush=True)
             time.sleep(a.steady_s)
             sampler.stop()
-            with psycopg.connect(db_url) as conn:
+            with psycopg.connect(db_url, application_name=HARNESS) as conn:
                 runs, inbox = collect.per_run(conn), collect.inbox(conn)
                 wfs, led = collect.workflows(conn), collect.ledger(conn)
             journal = fake.journal(fake_url)
             pulls = {pr.key: fake.pull(fake_url, pr) for pr in prs}
         finally:
-            sampler.stop()
-            exit_code = procs.stop(svc)
-            fake_proc.kill()
-            fake_proc.wait(10)
-    leftovers = procs.docker_leftovers(OWNER, remove=True)  # waiting runs keep a deps volume
+            if sampler is not None:
+                sampler.stop()
+            if svc is not None:
+                exit_code = procs.stop(svc)
+            if fake_proc is not None:
+                fake_proc.kill()
+                fake_proc.wait(10)
+    # waiting runs keep a deps volume; the stub uses no Docker
+    leftovers = procs.docker_leftovers(OWNER, remove=True) if a.sandbox == "real" else None
     log = collect.log_lines(work / "service.log")
     t = summary.timings(sent, runs, inbox)
     d = summary.drain(sent, runs)
@@ -136,6 +143,7 @@ def run(a: argparse.Namespace, admin_url: str) -> dict[str, Any]:
             "api": summary.api_calls(journal["requests"], journal["writes"], span),
             "slots": summary.slot_use(slot_log.read(work / "slots.jsonl"), [r["run_id"] for r in runs], span),
             "end_states": summary.end_states([p.key for p in prs], sent, runs, inbox, pulls, commits),
+            "runs_not_as_expected": summary.odd_runs(runs, pulls),
             "workflows": wfs,
             "ledger": led,
             "log": log,

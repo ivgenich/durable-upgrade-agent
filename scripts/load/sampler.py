@@ -1,5 +1,7 @@
-"""One sample a second while the burst runs: the service's memory, Postgres connections, DBOS workflow and run
-counts, and the check slots in use (from /metrics). Its own Postgres connection is left out of the count."""
+"""One sample a second while the burst runs: the service's memory and threads, Postgres connections, DBOS workflow
+and run counts, the check slots in use (from /metrics), and Docker networks and containers. The harness's own
+Postgres connections (application_name HARNESS: this sampler, the driver's wait loop and its collection) are left
+out of the connection count, so it counts the service's connections only."""
 
 import re
 import subprocess
@@ -11,6 +13,7 @@ from typing import Any
 import httpx
 import psycopg
 
+HARNESS = "ddra-load-harness"
 SLOTS = re.compile(r"^ddra_sandbox_slots_in_use (\S+)$", re.MULTILINE)
 
 
@@ -58,8 +61,9 @@ def db_sample(conn: psycopg.Connection[Any], dbname: str) -> dict[str, Any]:
     conns = _grouped(
         conn,
         "SELECT coalesce(state, 'none'), count(*) FROM pg_stat_activity"
-        " WHERE datname = %s AND pid <> pg_backend_pid() GROUP BY 1",
+        " WHERE datname = %s AND application_name IS DISTINCT FROM %s GROUP BY 1",
         dbname,
+        HARNESS,
     )
     workflows = _grouped(conn, "SELECT status, count(*) FROM dbos.workflow_status GROUP BY 1")
     runs = _grouped(conn, "SELECT state, count(*) FROM repair_runs GROUP BY 1")
@@ -114,7 +118,7 @@ class Sampler:
         self.samples.append(row)
 
     def _loop(self) -> None:
-        with psycopg.connect(self.database_url) as conn:
+        with psycopg.connect(self.database_url, application_name=HARNESS) as conn:
             while not self._stop.is_set():
                 self.sample(conn)
                 self._stop.wait(self.interval_s)

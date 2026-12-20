@@ -150,3 +150,19 @@ def test_schedule_spreads_sends_over_the_window() -> None:
 def test_proposals_by_counts_prs_within_each_mark() -> None:
     per_pr: list[dict[str, Any]] = [{"proposal_s": 30.0}, {"proposal_s": 61.0}, {"proposal_s": None}]
     assert summary.proposals_by(per_pr, marks=(60, 120)) == {"60s": 1, "120s": 2}
+
+
+def test_odd_runs_list_each_run_not_awaiting_approval_with_its_comment_markers() -> None:
+    failed = _run("o/a#2", "FAILED", REPAIRING=1.0, PREFLIGHT=0.5) | {"reason": "internal_error:X"}
+    failed["workflow_recovery_attempts"] = 1
+    pulls = {"o/a#2": {"comments": [{"body": "<!-- ddra:outcome run=x -->\nlong text"}]}}
+    assert summary.odd_runs([_run(), failed], pulls) == [
+        {
+            "pr": "o/a#2",
+            "state": "FAILED",
+            "reason": "internal_error:X",
+            "workflow_recovery_attempts": 1,
+            "reached": ["PREFLIGHT", "REPAIRING"],
+            "comment_markers": ["<!-- ddra:outcome run=x -->"],
+        }
+    ]
