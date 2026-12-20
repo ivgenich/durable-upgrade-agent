@@ -21,8 +21,8 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - Per-repository settings file (`DDRA_REPO_SETTINGS`, [docs/SETTINGS.md](docs/SETTINGS.md)): an allowlist, push
   policy, daily caps per repository and per GitHub account, and approvers matched by user id. The file must be
   owned by root or a named owner, with no group or other write (#42).
-- The installation id is stored per run (migration `0002_isolation`) and looked up again on each token renewal
-  and after a 401 (#42).
+- The id of the GitHub account that installed the App is stored on each run when its repair begins (migration
+  `0002_isolation`). The installation id is looked up again on each token renewal and after a 401 (#42).
 - A metric `ddra_repo_settings_self_owned`, and an upgrade checklist in docs/OPERATIONS.md (#42).
 - A service image (`deploy/image/Dockerfile`, base pinned by digest) and a compose stack with `local` and `remote`
   profiles: the service, Postgres, backups on an external volume, alert jobs, and secrets read from files
@@ -80,12 +80,14 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - Settings errors about the sandbox engine refuse the start and name the setting (`DOCKER_SOCKET_GID`,
   `DOCKER_CERT_PATH`) (#43).
 - The README opening is simpler, with badges and four short bullets (#69).
-- Alerts are recorded in the sent log only after their send worked, per channel, so a failing channel no longer
-  makes the other repeat, and a pass stopped mid-send loses nothing. Each send has 10 s; a pass stops sending at
-  90 s and leaves the rest for the next pass (#75).
+- On Linux, `ddra-alert` records an alert in its sent log only after its send worked, per channel, so a failing
+  channel no longer makes the other repeat, and a pass stopped mid-send loses nothing. Each send has 10 s; a pass
+  stops sending at 90 s and leaves the rest for the next pass (#75).
 - The alert command no longer gets ddra's own settings (`DDRA_*`, the secret names and their `_FILE` forms); the
   rest of the environment passes through (#75).
-- `DDRA_ENV_FILES=none` is now set in the `ddra-alert` and `ddra-prune` units too (#75).
+- `DDRA_ENV_FILES=none` is now set in the `ddra-alert` and `ddra-prune` units too (#75). The v0.3.0 Linux units
+  no longer read `/var/lib/ddra/.env` or `/var/lib/ddra/.config/ddra/ddra.env`; move settings from those files
+  into `/etc/ddra/` (#42, #75).
 - Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent,
   `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario. A changed tracked file
   counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before any

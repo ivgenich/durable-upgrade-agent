@@ -111,12 +111,11 @@ The systemd units did not change in this release.
   other write on the file and its folders. The service's own user is refused, unless
   `DDRA_REPO_SETTINGS_SELF_OWNED=true`, the override for one Mac ([SETTINGS.md](SETTINGS.md)).
 - **`ddra-live` reads the repo settings** (#72). In v0.2.0 it read none. Now it needs `DDRA_REPOS` or
-  `DDRA_REPO_SETTINGS`, as the service does, and refuses a repo that is not listed. With neither set, or with
-  both, it does not start. A listed repo's approvers, push policy and caps apply, and so do the account's cap and
-  `DDRA_BUDGET_USD_PER_DAY`. A run an older `ddra-live` started on an unlisted repo does not resume. If you used
+  `DDRA_REPO_SETTINGS`, as the service does, and refuses a repo that is not listed. With neither set, or with both, it
+  does not start. A listed repo's approvers, push policy and caps apply, and so do the account's cap and
+  `DDRA_BUDGET_USD_PER_DAY`. Runs from v0.2.0 are retired at the upgrade anyway (`ddra-10` → `ddra-11`). If you used
   `ddra-live` without a list, see the Mac step 9 or Linux step 10 below, and
-  [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live). The compose stack has no ready `ddra-live` command
-  yet.
+  [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live). The compose stack has no ready `ddra-live` command yet.
 - **Paid benchmark runs refuse uncommitted code** (#73). `ddra-bench run` and `ddra-bench injection` with a
   `claude-*` agent, `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario stop
   before any model call if the checkout has a changed tracked file, or an untracked file under `src/`, `scripts/`
@@ -133,16 +132,18 @@ The systemd units did not change in this release.
   `/etc/ddra/backup-copy.env`, read by the new `ddra-backup.service` (step 5 copies in the new unit; the example
   is `deploy/linux/env/backup-copy.env.example`). The compose job needs
   Docker Compose 2.24 or later.
-- **Alerts** (#75). The sent log now keeps one entry per channel, so each alert still active is sent once more
-  after the upgrade. A bad `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL now stops the alert pass with exit 1,
-  where before it muted alerts for 6 hours: run the alert test of [LINUX.md](LINUX.md#alerts) after the upgrade.
-  The alert command no longer gets `DDRA_*` or ddra's secrets in its environment; if your command read one of
-  them, give it its own setting. New optional settings: `DDRA_ALERT_WAITING_H` (default 6), an alert for a run
-  waiting that long to start; `DDRA_BACKUP_MAX_AGE_H` (default 30) is now documented, and a bad value falls back
-  with a warning.
+- **Alerts** (#75). On Linux, the `ddra-alert` sent log now keeps one entry per channel, so each alert still active is
+  sent once more after the upgrade. The Mac alert agent (`ddra-mac alert`) keeps its log as before. A bad
+  `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL now stops the alert pass with exit 1, where before it muted
+  alerts for 6 hours: run the alert test of [LINUX.md](LINUX.md#alerts) after the upgrade. The alert command no longer
+  gets `DDRA_*` or ddra's secrets in its environment; if your command read one of them, give it its own setting. New
+  optional settings: `DDRA_ALERT_WAITING_H` (default 6), an alert for a run waiting that long to start;
+  `DDRA_BACKUP_MAX_AGE_H` (default 30) is now documented, and a bad value falls back with a warning.
 - **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. Every Linux unit
   (`ddra-serve`, `ddra-backup`, `ddra-report`, `ddra-alert`, `ddra-prune`) and compose set it. Unset, both files
-  are read as before. On Linux, a ddra tool you run by hand as the `ddra` user needs it too
+  are read as before. The v0.2.0 units did not set it and ran in `/var/lib/ddra`, so they read
+  `/var/lib/ddra/.env` and `/var/lib/ddra/.config/ddra/ddra.env`; the v0.3.0 units read neither (Linux step 4).
+  On Linux, a ddra tool you run by hand as the `ddra` user needs it too
   ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
 - **New on Linux** (#43): `ddra-alert.timer` (alerts every 5 minutes) and `ddra-prune.timer` (off until you enable
   it). `ddra-alert.service` reads `/etc/ddra/alert.env`, which must exist.
@@ -190,9 +191,11 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
 2. Stop the service: `sudo systemctl stop ddra-serve`.
 3. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
 4. Settings. Add `DDRA_BUDGET_USD_PER_DAY`, and `DDRA_REPOS` if it is not already set (or `DDRA_REPO_SETTINGS`
-   with a root-owned file), to `/etc/ddra/ddra.env`. Create the alert settings from the v0.3.0 example (the
-   checkout below has not happened yet), then fill in your webhook or heartbeat URL
-   ([LINUX.md](LINUX.md#alerts)):
+   with a root-owned file), to `/etc/ddra/ddra.env`. If `/var/lib/ddra/.config/ddra/ddra.env` or
+   `/var/lib/ddra/.env` exists, move its settings into `/etc/ddra/ddra.env` (secrets into `secrets.env`) and
+   delete it: the v0.3.0 units no longer read either file. Create the alert settings from the v0.3.0 example (the
+   checkout below has not happened yet), then set `DDRA_ALERT_WEBHOOK_URL` or `DDRA_ALERT_COMMAND` (one is
+   required, or every pass exits 1), and optionally `DDRA_ALERT_HEARTBEAT_URL` ([LINUX.md](LINUX.md#alerts)):
 
    ```sh
    cd /opt/ddra && sudo git fetch --tags
@@ -213,8 +216,9 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
    `ddra-admin migrate` as the owner, in the `systemd-run` form of
    [LINUX.md](LINUX.md#database-upkeep-ddra-admin).
 7. Start: `sudo systemctl start ddra-serve && sudo systemctl enable --now ddra-alert.timer`.
-8. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows
-   `ddra-11` and no settings error.
+8. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, `journalctl -u ddra-serve -n 50` shows no settings
+   error, and `sudo systemctl start ddra-report.service && journalctl -u ddra-report -n 20` shows `ddra-11` in its
+   heartbeat line. Then test the alert channel with the `ddra-alert test` command in [LINUX.md](LINUX.md#alerts).
 9. Optional: after one dry run of `ddra-admin prune` ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)),
    `sudo systemctl enable --now ddra-prune.timer`.
 10. If you start runs by hand: a `ddra-live` run from a shell does not see `/etc/ddra/*.env`, so it finds no list
@@ -230,17 +234,24 @@ the compose stack, not these units ([LINUX.md](LINUX.md)).
 The only way back is the backup you took before the upgrade. The older code refuses a database that the newer
 release migrated, so you cannot just check out the old tag. From v0.3.0 to v0.2.0:
 
-1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve` on a Mac, `sudo systemctl stop ddra-serve`
-   on Linux.
-2. Get the old code: `git checkout v0.2.0 && uv sync` (on Linux, in `/opt/ddra`, with the `uv sync` line of the
-   steps above).
-3. Restore the backup into a new database and point `DDRA_DATABASE_URL` at it: on a Mac,
-   [RUNBOOK.md](RUNBOOK.md#restore-from-backup); on Linux, the "Restore" part of
-   [LINUX.md](LINUX.md#backups).
-4. On Linux, before the start: copy the v0.2.0 units back
-   (`sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload`), and disable the timers
-   v0.2.0 does not have (`sudo systemctl disable --now ddra-alert.timer ddra-prune.timer`).
-5. Start the service and check it, as in the steps above.
+On a Mac:
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Get the old code: `git checkout v0.2.0 && uv sync`.
+3. Restore the backup into a new database and point `DDRA_DATABASE_URL` at it, as in
+   [RUNBOOK.md](RUNBOOK.md#restore-from-backup). Its last step, `ddra-mac install`, starts the service again.
+4. Check: `uv run ddra-mac status` shows `ddra-10` and a fresh heartbeat.
+
+On Linux:
+
+1. Stop the service: `sudo systemctl stop ddra-serve`.
+2. Stop the timers v0.2.0 does not have: `sudo systemctl disable --now ddra-alert.timer ddra-prune.timer`.
+3. Get the old code: in `/opt/ddra`, `sudo git checkout v0.2.0` and the `uv sync` line of the steps above.
+4. Copy the v0.2.0 units back: `sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl
+   daemon-reload`.
+5. Restore the backup into a new database and point `DDRA_DATABASE_URL` at it: the "Restore" part of
+   [LINUX.md](LINUX.md#backups). That block starts the service at its end.
+6. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and the `ddra-report` heartbeat line shows `ddra-10`.
 
 What a rollback does not undo:
 
