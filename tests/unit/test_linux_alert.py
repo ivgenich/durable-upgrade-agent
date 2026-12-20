@@ -57,10 +57,10 @@ def server() -> Iterator[str]:
 
 
 def _stub_command(tmp_path: Path, exit_code: int = 0) -> tuple[str, Path]:
-    """A notifier script that appends its title and stdin to a file."""
+    """A notifier script that appends its title and stdin to a file, adding nothing: the newline must come from us."""
     out = tmp_path / "sent.txt"
     script = tmp_path / "notify.sh"
-    script.write_text(f'#!/bin/sh\n{{ printf "%s|" "$DDRA_ALERT_TITLE"; cat; echo; }} >> "{out}"\nexit {exit_code}\n')
+    script.write_text(f'#!/bin/sh\n{{ printf "%s|" "$DDRA_ALERT_TITLE"; cat; }} >> "{out}"\nexit {exit_code}\n')
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return str(script), out
 
