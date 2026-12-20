@@ -218,7 +218,8 @@ Spend is kept apart; time is not. The service runs `DDRA_MAX_CONCURRENT_CHECKS` 
 run waits for a free slot, in no set order, so one installation with many open PRs can keep another waiting. Its
 account's daily cap bounds how much it can spend, not how long others wait. With more than one tenant, raise the
 slot count if the host has the memory, or give a busy tenant its own service. A per-installation slot or a
-round-robin queue is not built.
+round-robin queue is not built. Runs also wait to start: at most `DDRA_MAX_ACTIVE_RUNS` do work at once, and the
+rest start in the order they arrived, whatever their repo or account ([OPERATIONS.md](OPERATIONS.md#load-limits)).
 
 ## Credentials
 
