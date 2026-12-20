@@ -61,6 +61,11 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
             None if s.beat is None else s.beat.age_s,
         ),
         gauge(
+            "ddra_runs_waiting",
+            "Runs made and waiting for the active-run limit (DDRA_MAX_ACTIVE_RUNS); counted in ddra_runs_active too.",
+            ops_reads.runs_waiting(conn),
+        ),
+        gauge(
             "ddra_inbox_unprocessed",
             "Inbox deliveries stored and not processed yet.",
             ops_reads.inbox_unprocessed(conn),
@@ -97,6 +102,8 @@ def from_process(state: OpsState, *, now: Callable[[], float] = time.monotonic) 
         ),
         gauge("ddra_sandbox_slots_in_use", "Check containers holding a sandbox slot now.", check_limits.in_use()),
         gauge("ddra_sandbox_slots", "Sandbox slots (DDRA_MAX_CONCURRENT_CHECKS).", check_limits.max_concurrent()),
+        gauge("ddra_install_slots_in_use", "Installs holding an install slot now.", check_limits.installs_in_use()),
+        gauge("ddra_install_slots", "Install slots (DDRA_MAX_CONCURRENT_INSTALLS).", check_limits.max_installs()),
         gauge(
             "process_start_time_seconds",
             "Start time of the process since the Unix epoch, in seconds.",

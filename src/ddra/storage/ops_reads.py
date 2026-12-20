@@ -30,3 +30,8 @@ def runs_since(conn: Conn, since: datetime) -> tuple[int, int]:
     if row is None:
         return 0, 0
     return int(str(row[0])), int(str(row[1]))
+
+
+def runs_waiting(conn: Conn) -> int:
+    """Runs waiting for the active-run limit (storage/admission.py): made, workflow not started."""
+    return _int(conn.execute("SELECT count(*) FROM repair_runs WHERE waiting AND NOT terminal").fetchone())

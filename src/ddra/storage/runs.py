@@ -28,7 +28,14 @@ class Run:
 
 
 def create(
-    conn: Conn, *, repo: str, pr_number: int, head_sha: str, base_sha: str, generation: int | None = None
+    conn: Conn,
+    *,
+    repo: str,
+    pr_number: int,
+    head_sha: str,
+    base_sha: str,
+    generation: int | None = None,
+    waiting: bool = False,
 ) -> Run | None:
     """Return the new run, or None when this PR already has an active run (one active run per PR).
 
@@ -36,6 +43,8 @@ def create(
     was force-pushed back to it, or the PR was reopened) gets a fresh run instead of colliding with the old id.
     Only deliberate callers use that (a reopen, a confirmed successor): a late or repeated opened/synchronize
     delivery must not, or it would redo paid work a human already rejected (see inbox_processor).
+
+    `waiting`: the run waits for the active-run limit (storage/admission.py) before its workflow starts.
     """
     with conn.transaction():
         if generation is None:
@@ -46,9 +55,9 @@ def create(
             generation = int(str(found[0])) if found else 0
         run_id = run_id_for(repo, pr_number, head_sha, generation)
         row = conn.execute(
-            "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state)"
-            " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING run_id",
-            (run_id, repo, pr_number, head_sha, base_sha, State.RECEIVED.value),
+            "INSERT INTO repair_runs (run_id, repo, pr_number, initial_head_sha, base_sha, state, waiting)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING run_id",
+            (run_id, repo, pr_number, head_sha, base_sha, State.RECEIVED.value, waiting),
         ).fetchone()
         if row is not None:
             _audit(conn, run_id, "created", {"head_sha": head_sha, "base_sha": base_sha})

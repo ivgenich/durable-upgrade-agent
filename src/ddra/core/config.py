@@ -24,6 +24,9 @@ AutoRule = Literal["off", "pristine_canary"]
 Ingest = Literal["webhook", "poll"]
 SecretSource = Literal["env", "keychain"]
 SandboxRuntime = Literal["runc", "runsc"]
+# The default active-run limit per check slot. From the burst test (docs/RESULTS-burst-1.md): with 10 runs on one
+# slot every proposal came within 24 s; half that leaves room. A starting point, not a measured best.
+ACTIVE_RUNS_PER_CHECK = 5
 # Written by `ddra-setup-app` (App id, slug, key path, webhook secret); `.env` and the environment override it.
 CONFIG_DIR = Path.home() / ".config" / "ddra"
 SETUP_ENV_FILE = CONFIG_DIR / "ddra.env"
@@ -73,6 +76,12 @@ class Settings(BaseSettings):
     # Each check's work area is a tmpfs (memory): size it for the largest node_modules (sandbox.check_limits).
     check_work_bytes: int = Field(default=2 * 1024**3, ge=256 * 1024**2)
     max_concurrent_checks: int = Field(default=1, gt=0)
+    # Egress sessions (an install's network and proxy) at once (sandbox/check_limits.py). Docker's default address
+    # pools give about 30 networks in all, shared with everything else on the host.
+    max_concurrent_installs: int = Field(default=4, gt=0)
+    # PR runs doing work (before their proposal) at once; the rest wait in the inbox's order (storage/admission.py).
+    # Unset: ACTIVE_RUNS_PER_CHECK for each check slot. A run waiting for approval, CI or a review does not count.
+    max_active_runs: int | None = Field(default=None, gt=0)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
     # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself
@@ -104,6 +113,11 @@ class Settings(BaseSettings):
     secrets: SecretSource = "env"
     # The App private key itself (PEM). Only filled from the Keychain; DDRA_GITHUB_PRIVATE_KEY_PATH is the file form.
     github_private_key: SecretStr | None = None
+
+    @property
+    def active_runs_limit(self) -> int:
+        """DDRA_MAX_ACTIVE_RUNS, or ACTIVE_RUNS_PER_CHECK per check slot when it is unset."""
+        return self.max_active_runs or ACTIVE_RUNS_PER_CHECK * self.max_concurrent_checks
 
     @property
     def repo_list(self) -> tuple[str, ...]:

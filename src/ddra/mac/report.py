@@ -2,7 +2,8 @@
 
 A run is stuck when it is not finished and nothing recorded a step for STUCK_AFTER_S (2 h). A live run records a
 step at least every wait poll (15 min at most) and during a repair round every model call and check, so 2 h of
-silence means nothing is running it. Steps are read from DBOS's own tables (schema `dbos`, the run's workflow and
+silence means nothing is running it. A run waiting for the active-run limit (storage/admission.py) has no workflow
+yet and is not stuck. Steps are read from DBOS's own tables (schema `dbos`, the run's workflow and
 its child rounds); the run row's own updated_at counts too.
 """
 
@@ -62,7 +63,7 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
         last = "r.updated_at"
     rows = conn.execute(
         f"SELECT run_id, state, idle FROM (SELECT r.run_id, r.state, EXTRACT(EPOCH FROM now() - {last}) AS idle"  # noqa: S608 - fixed SQL
-        " FROM repair_runs r WHERE NOT r.terminal) t WHERE idle > %s ORDER BY idle DESC",
+        " FROM repair_runs r WHERE NOT r.terminal AND NOT r.waiting) t WHERE idle > %s ORDER BY idle DESC",
         (stuck_after_s,),
     ).fetchall()
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]

@@ -15,9 +15,9 @@ States:
 - NOT RUN: not npm, no notes in the package, no call to a name the patch adds, or the run already goes to a person
   (the patched check did not pass, or a gates finding blocks under every policy): then nothing is installed.
 - INCONCLUSIVE: the snapshot or the package in it is missing or odd (package_notes `lost`), a probe gave nothing
-  (classify), or any error but Docker being down. A lost snapshot fails closed.
-- Docker down (DockerUnavailableError) is raised, so the workflow waits it out (durable_retry.sandbox) as for the
-  other sandbox steps.
+  (classify), or any error but those two below. A lost snapshot fails closed.
+- Docker down (DockerUnavailableError) or its network address pools used up (NetworkPoolExhaustedError) is raised,
+  so the workflow waits it out (durable_retry.sandbox) as for the other sandbox steps.
 
 The step output is the whole result, kept by DBOS: each case with the call as written in the cleaned notes and the
 probe's observations (at most 20 cases, each result at most 200 characters of JSON). The run's evidence row keeps a
@@ -37,6 +37,7 @@ from ddra.release_notes import gate, package_notes, sandbox_run, used
 from ddra.release_notes.classify import Observation
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_host import DockerUnavailableError
+from ddra.sandbox.egress_proxy import NetworkPoolExhaustedError
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
 from ddra.workflows.step_trace import annotate, traced
@@ -91,7 +92,7 @@ def edge_inputs(
 
         return gate.assess(found.notes, package=package, old=old, new=new, used=names, ecosystem=ecosystem,
                            observe=observe).to_dict()  # fmt: skip
-    except DockerUnavailableError:
+    except DockerUnavailableError, NetworkPoolExhaustedError:
         raise  # waited out by the workflow (durable_retry.sandbox), as for every sandbox step
     except Exception as exc:  # any other error is a gate that could not decide, never the run's ending
         log.warning("run %s: release-notes gate stopped: %s", run_id, type(exc).__name__)

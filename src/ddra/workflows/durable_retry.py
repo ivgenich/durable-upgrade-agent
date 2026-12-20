@@ -12,6 +12,7 @@ from dbos import DBOS
 
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.docker_host import DockerUnavailableError
+from ddra.sandbox.egress_proxy import NetworkPoolExhaustedError
 
 # Between step attempts, after each step's own short in-step retries: 27.5 minutes of waiting in all.
 OUTAGE_DELAYS_S: tuple[float, ...] = (30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0, 300.0)
@@ -40,7 +41,8 @@ class GitHubUnavailableError(OutageError):
 
 
 class SandboxUnavailableError(OutageError):
-    """Docker stayed down: on a Mac, Docker Desktop did not start (sandbox/docker_host.py)."""
+    """Docker stayed down (on a Mac, Docker Desktop did not start: sandbox/docker_host.py), or kept refusing an
+    install's network because its address pools stayed used up (sandbox/egress_proxy.py)."""
 
     reason = "docker_unavailable"
 
@@ -75,10 +77,17 @@ def model[R](call: Callable[[], R], *, sleep: Callable[[float], None] | None = N
     return durable_retry(call, transient=(ModelUnavailableError,), unavailable=ModelUnavailableError, sleep=sleep)
 
 
+SANDBOX_TRANSIENT: tuple[type[Exception], ...] = (DockerUnavailableError, NetworkPoolExhaustedError)
+
+
 def sandbox[R](call: Callable[[], R], *, sleep: Callable[[float], None] | None = None) -> R:
-    """A sandbox step (install or check) whose Docker daemon was not up, retried while Docker starts. Only
-    DockerUnavailableError is waited out: any other SandboxInfraError (a work area too small) would fail again."""
-    return durable_retry(call, transient=(DockerUnavailableError,), unavailable=SandboxUnavailableError, sleep=sleep)
+    """A sandbox step (install or check) whose Docker daemon was not up, retried while Docker starts, or whose
+    install found Docker's network address pools used up, retried while other installs end and free them. Only
+    these are waited out: any other SandboxInfraError (a work area too small) would fail again.
+
+    Replay: a step that failed on a used-up pool before NetworkPoolExhaustedError existed recorded a plain
+    EgressError, which is not in SANDBOX_TRANSIENT, so its replay takes the path it took then (dbos_setup.py)."""
+    return durable_retry(call, transient=SANDBOX_TRANSIENT, unavailable=SandboxUnavailableError, sleep=sleep)
 
 
 def until_clear(call: Callable[[], str], *, sleep: Callable[[float], None] | None = None) -> str:

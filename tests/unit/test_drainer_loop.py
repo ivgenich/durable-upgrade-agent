@@ -13,6 +13,28 @@ from ddra.storage import runs as runs_module
 from ddra.workflows.workflow_health import Workflows
 
 
+class _Admission:
+    """storage/admission.py with no database: `waiting` run ids, admitted oldest at the front, up to `limit`."""
+
+    def __init__(self) -> None:
+        self.waiting: list[str] = []
+
+    def is_waiting(self, _conn: object, run_id: str) -> bool:
+        return run_id in self.waiting
+
+    def admit(self, _conn: object, limit: int | None, _allowed: object = None) -> list[str]:
+        chosen = self.waiting[: len(self.waiting) if limit is None else limit]
+        self.waiting = self.waiting[len(chosen) :]
+        return chosen
+
+
+@pytest.fixture(autouse=True)
+def fake_admission(monkeypatch: pytest.MonkeyPatch) -> _Admission:
+    found = _Admission()
+    monkeypatch.setattr(drainer_module, "admission", found)
+    return found
+
+
 def test_failing_drains_still_count_as_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(drainer_module, "RESUME_EVERY_PASSES", 2)
     d = Drainer("postgresql://unused", cast(Engine, object()), interval_s=0.001, workflows=cast(Workflows, object()))
@@ -241,3 +263,40 @@ def test_a_never_started_run_of_a_repo_off_the_list_is_not_started(monkeypatch: 
     monkeypatch.setattr(runs_module, "get", lambda _conn, run_id: SimpleNamespace(run_id=run_id, repo="acme/widget"))
     d.resume_active()
     assert engine.started == ["running", "never-started", "running"]
+
+
+def test_a_waiting_run_is_left_to_the_admission_and_started_in_its_turn(
+    monkeypatch: pytest.MonkeyPatch, fake_admission: _Admission
+) -> None:
+    """The resume pass does not start a never-started run that waits for the active-run limit; the admission at
+    the end of the pass starts it when it is admitted."""
+    engine = _Engine()
+    d = Drainer("postgresql://unused", cast(Engine, engine), workflows=cast(Workflows, _Workflows()), max_active=0)
+    monkeypatch.setattr(drainer_module, "connect", lambda _url: _Conn())
+    monkeypatch.setattr(d, "_unhealthy", lambda _info: None)
+    monkeypatch.setattr(d, "_settle_successors", lambda _conn: 0)
+    fake_admission.waiting = ["never-started"]
+    d.resume_active()
+    assert engine.started == ["running"]
+    d._max_active = 1
+    d.resume_active()
+    assert engine.started == ["running", "running", "never-started"]
+
+
+def test_the_drain_starts_no_run_itself_only_the_admission_does(
+    monkeypatch: pytest.MonkeyPatch, fake_admission: _Admission
+) -> None:
+    engine = _Engine()
+    d = Drainer("postgresql://unused", cast(Engine, engine), workflows=cast(Workflows, object()), max_active=2)
+
+    def drain(_conn: object, start: Any, _wake: object, *, allowed: object = None) -> list[Any]:
+        for run_id in ("r1", "r2", "r3"):
+            start(run_id)
+            fake_admission.waiting.append(run_id)
+        return []
+
+    monkeypatch.setattr(drainer_module, "connect", lambda _url: _Conn())
+    monkeypatch.setattr(drainer_module, "drain", drain)
+    d.run_once()
+    assert engine.started == ["r1", "r2"]
+    assert fake_admission.waiting == ["r3"]
