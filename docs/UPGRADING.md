@@ -140,7 +140,8 @@ The systemd units did not change in this release.
   optional settings: `DDRA_ALERT_WAITING_H` (default 6), an alert for a run waiting that long to start;
   `DDRA_BACKUP_MAX_AGE_H` (default 30) is now documented, and a bad value falls back with a warning.
 - **Alert time limits and a new gauge** (#78). The alert passes (`ddra-alert check`, `ddra-mac alert`) give the
-  database 10 s to connect, 10 s per lock wait, 25 s per query and 30 s in all, then send `db:timeout`.
+  database 10 s to connect, 10 s per lock wait, 25 s per query and 30 s in all. Past the lock, query or total
+  limit they send `db:timeout`.
   `ddra-mac report`, `status` and `notify` keep only the connect limit, so they can still wait on a hung
   database. New alerts `offhost:unreadable` and one for an alert state file that cannot be written. New gauge
   `ddra_backup_offhost_record_unreadable`: add it to your scrape rules if you alert from `/metrics`.

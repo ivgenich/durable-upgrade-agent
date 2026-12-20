@@ -136,7 +136,8 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
   says so; the pass exits 1 and sends no dead-man ping. On the Mac an alert is recorded only after it is shown
   (#78).
 - A hung database can no longer hang the alert pass. `ddra-alert check` and `ddra-mac alert` allow 10 s to
-  connect, 10 s per lock wait, 25 s per query and 30 s in all, and send `db:timeout` past a limit (#78).
+  connect, 10 s per lock wait, 25 s per query and 30 s in all. Past the lock, query or total limit they send
+  `db:timeout`; a connect that fails sends the database-down alert as before (#78).
 - A malformed alert state file is read as empty, with a warning. A bad `DDRA_HEALTHZ_URL` is one failed /healthz
   check; the other alerts still go out (#78).
 - An unreadable off-host copy record raised no alert: it read as "not configured". Now it gives
