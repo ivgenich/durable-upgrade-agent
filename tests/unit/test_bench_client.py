@@ -18,7 +18,9 @@ def test_the_benchmark_client_has_sdk_retries_and_the_request_timeout(monkeypatc
 
     monkeypatch.setattr(anthropic_provider, "make_client", make_client)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    args = argparse.Namespace(agent="claude-sonnet-5-5", total_usd=1.0, effort="medium", max_usd_per_case=1.0)
+    args = argparse.Namespace(
+        agent="claude-sonnet-5-5", total_usd=1.0, effort="medium", max_usd_per_case=1.0, allow_dirty=False
+    )
     args.loop = "native"
     run_cli._agent(args)
     assert made == [{"api_key": "sk-test", "sdk_retries": 2}]

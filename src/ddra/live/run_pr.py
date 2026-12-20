@@ -6,6 +6,7 @@ Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environ
 off), limits and work dir. It reads the repo list and per-repo settings as ddra-serve does (live/repo_gate.py): an
 unlisted repo is refused before any GitHub call, and a listed one gets its approvers, push policy and daily caps
 (per repo and per account). Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
+Like ddra-serve it does not check for uncommitted code: it writes no benchmark record (ddra.bench.provenance).
 """
 
 import argparse

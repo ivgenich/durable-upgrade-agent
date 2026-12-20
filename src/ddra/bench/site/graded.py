@@ -23,6 +23,7 @@ class GradedEvidence:
     now: Split  # today's static gates, every finding blocks (as under auto)
     approve_first: Split  # today's static gates under approve_first
     trigger_cases: int  # real cases whose visible tests fail on the bump: the service starts on them
+    trigger: tuple[str, ...]  # their ids
     human_before: Count  # their human fixes stopped by a static gate at the ablation commit
     human_today: Count
     human_approve_first: Count
@@ -66,6 +67,7 @@ def graded_evidence(root: Path, records: list[Record], today: TodayGates) -> Gra
         now=side(0),
         approve_first=side(1),
         trigger_cases=len(trigger),
+        trigger=tuple(trigger),
         human_before=stopped(today.human_before_codes),
         human_today=stopped(today.human_today_codes),
         human_approve_first=stopped(today.human_approve_first_codes),

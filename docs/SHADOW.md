@@ -127,7 +127,10 @@ numbers are reported on their own and never pooled with the other suites.
 ## Switching on the paid repair
 
 By default nothing paid runs: the repair job is skipped, and the command itself exits without a model call unless
-`DDRA_SHADOW_PAID=1` and `ANTHROPIC_API_KEY` are both set.
+`DDRA_SHADOW_PAID=1` and `ANTHROPIC_API_KEY` are both set. When both are set, it also refuses a checkout with
+uncommitted code (a changed tracked file, or a new file under `src/`, `scripts/` or `benchmarks/`) unless
+`--allow-dirty` is given; then each repair row in the ledger carries `dirty_diff`, a hash of the changes. Every repair row now records `code_version` too. The nightly job checks
+out a clean tree, and the ledger it copies in goes to `results/shadow/`, which the check does not watch.
 
 The owner sets, in the GitHub repository settings (Settings, Secrets and variables, Actions):
 

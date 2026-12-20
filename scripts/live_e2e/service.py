@@ -8,6 +8,7 @@ ddra-serve in webhook mode, as scripts/live_bc/service.py runs it, with the mode
 Both log every GitHub request (scripts/live_bc/reqlog) and every model call (provider class). The waits poll every
 DDRA_E2E_WAIT_POLL_S seconds (default 30) instead of 900, so a webhook lost while the service restarts is picked up
 within the scenario's time. DDRA_FAILPOINT works as in ddra-serve.
+Run alone with `--model real` it spends money with no uncommitted-code check, like ddra-serve; the driver checks.
 """
 
 import argparse

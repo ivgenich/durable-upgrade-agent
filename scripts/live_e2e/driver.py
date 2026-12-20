@@ -1,10 +1,11 @@
 """The live end-to-end matrix: `uv run --locked python -m scripts.live_e2e.driver <command>`.
 
   preflight  [--scenario S]           read-only checks; exit 1 with the problems
-  run        [--scenario S] (--live | --dry-run) [--total-usd X] [--port P]
+  run        [--scenario S] (--live | --dry-run) [--total-usd X] [--port P] [--allow-dirty]
                                       run one scenario, a comma list, or `all` (default); --dry-run prints every
                                       step and does nothing else. A run that touches GitHub (and may spend money)
-                                      needs --live; scenario 12 alone is local and free and needs neither
+                                      needs --live; scenario 12 alone is local and free and needs neither.
+                                      A real-model scenario refuses uncommitted code unless --allow-dirty
   setup-base --lane py-pytest|py-unittest|npm [--dry-run]
                                       push the lane's base files to its new repo (one commit, the owner's git)
 
@@ -21,6 +22,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ddra.bench import provenance
 from ddra.core.config import Settings
 from scripts.live_e2e import dry, env, matrix, preflight, setup_base
 from scripts.live_e2e.scenarios import TOTAL_CAP_USD, Scenario, select
@@ -52,6 +54,12 @@ def refuse_without_live(selected: list[Scenario]) -> str:
     return f"scenario(s) {', '.join(github)} write to GitHub and may spend money: add --live (or --dry-run to see them)"
 
 
+def guard_paid(selected: list[Scenario], *, allow_dirty: bool) -> None:
+    """A real-model scenario spends money: refuse uncommitted code unless --allow-dirty (bench.provenance)."""
+    if any(s.real for s in selected):
+        provenance.require_clean("the live e2e matrix (real-model scenarios)", allow_dirty=allow_dirty)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="live_e2e.driver", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -63,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--total-usd", type=_total, default=TOTAL_CAP_USD)
     p.add_argument("--port", type=int, default=8021, help="the service; the webhook filter takes the next one")
     p.add_argument("--lane", default="py-pytest")
+    p.add_argument("--allow-dirty", action="store_true", help="real-model scenarios on uncommitted code")
     args = p.parse_args(argv)
     on_host = env.host()
     if args.command == "setup-base":
@@ -72,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--dry-run and --live together: choose one")
     if args.command == "run" and not args.dry_run and not args.live and refuse_without_live(selected):
         raise SystemExit(refuse_without_live(selected))
+    if args.command == "run" and args.live:
+        guard_paid(selected, allow_dirty=args.allow_dirty)
     if args.dry_run:
         if args.command == "preflight":
             raise SystemExit("preflight is read-only already; --dry-run is for run")

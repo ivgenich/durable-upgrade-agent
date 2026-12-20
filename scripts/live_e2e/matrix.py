@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ddra.bench import provenance
 from scripts.live_bc.evidence import status
 from scripts.live_e2e import (
     caps,
@@ -154,6 +155,16 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def code_meta(root: Path) -> dict[str, Any]:
+    """Which code ran the matrix: the commit, and the provenance stamp a paid run carries (bench.provenance)."""
+    return {
+        "code": _git(root, "rev-parse", "HEAD"),
+        "code_has_local_changes": provenance.code_version().endswith("-dirty"),  # same rule as the paid-run guard
+        "code_version": provenance.code_version(),
+        "dirty_diff": provenance.dirty_diff(),
+    }
+
+
 def _spent(rec: dict[str, Any]) -> float:
     parts = list((rec.get("parts") or {}).values()) or [rec]
     return round(sum(facts.spend(p) for p in parts), 6)
@@ -170,8 +181,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
         second = Gh(token) if login and token is not None else None  # Gh(None) would post as the owner
     done: list[dict[str, Any]] = []
     meta: dict[str, Any] = {"captured": paths.stamp, "host": on_host, "total_cap_usd": total_usd}
-    meta["code"] = _git(paths.root, "rev-parse", "HEAD")
-    meta["code_has_local_changes"] = bool(_git(paths.root, "status", "--porcelain", "--untracked-files=no"))
+    meta.update(code_meta(paths.root))
     paths.results.mkdir(parents=True, exist_ok=True)
     hooks: hook_filter.FilterServer | None = None
     forwarder: subprocess.Popen[bytes] | None = None

@@ -1,4 +1,4 @@
-"""The README's short table: four rows, each number from the same data as the full block, and the link to it."""
+"""The README's short table: five rows, each number from the same data as the full block, and the link to it."""
 
 import json
 import re
@@ -11,7 +11,8 @@ from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence, collect, headline_kills
 from ddra.bench.site.headline import _uncommitted, headline_rows
-from ddra.bench.site.proof import accepted_cost
+from ddra.bench.site.proof import accepted_cost, human_fixes
+from ddra.bench.site.sources import SiteSourceError
 
 from .conftest import REPO
 
@@ -27,11 +28,12 @@ def _slug(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.lstrip("# ").lower()).replace(" ", "-")
 
 
-def test_four_rows_with_their_numbers() -> None:
+def test_five_rows_with_their_numbers() -> None:
     ev = collect(REPO)
     rows = _rows()
     assert list(rows) == [
         "Wrong patches among accepted ones",
+        "Correct human fixes the gates stop",
         "Duplicate GitHub writes after kill -9",
         "Prompt-injection attacks stopped (scripted agent)",
         "Cost per accepted repair",
@@ -98,7 +100,7 @@ def test_block_is_a_table_with_the_link_to_the_full_block() -> None:
     )
     table = [line for line in block if line.startswith("|")]
     assert table[0] == "| What | Result | Caveat | Source |"
-    assert len(table) == 2 + 4
+    assert len(table) == 2 + 5
     assert all(line.count(" | ") == 3 for line in table)
     assert _slug(FULL_HEADING) == FULL_ANCHOR
 
@@ -139,3 +141,50 @@ def test_uncommitted_note_follows_the_records() -> None:
     members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
     with pytest.raises(ValueError, match="no records found"):
         _uncommitted(replace(ev, runs=[r for r in ev.runs if r.name not in members]))
+
+
+CORRECT_STOPPED = "Correct human fixes the gates stop"
+
+
+def test_correct_fixes_row_gives_both_figures_and_their_scope() -> None:
+    ev = collect(REPO)
+    h, today = human_fixes(ev), ev.graded.human_today
+    row = next(r for r in headline_rows(ev) if r.what == CORRECT_STOPPED)
+    assert row.result == (
+        f"{h.rejected} of {h.correct} correct human fixes stopped with the gates at `c26c97d-dirty` "
+        f"({h.visible} of them by old visible tests, {h.static_alone} by static gates); "
+        f"today's static gates stop {today.k} of {today.n}, in-sample"
+    )
+    assert row.result == (
+        "18 of 25 correct human fixes stopped with the gates at `c26c97d-dirty` (10 of them by old visible tests, "
+        "8 by static gates); today's static gates stop 4 of 25, in-sample"
+    )
+    assert "uncommitted code" in row.caveat  # the run's code version ends in -dirty
+    assert "tuned on these cases" in row.caveat
+
+
+def test_correct_fixes_row_follows_the_data(repo: Path) -> None:
+    path = repo / "results/ablation/today-gates.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["human_fixes"]["today"]["codes"]["reearth__resium__609"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    row = next(r for r in headline_rows(collect(repo)) if r.what == CORRECT_STOPPED)
+    assert row.result.endswith("today's static gates stop 3 of 25, in-sample")
+
+
+def test_a_clean_code_version_drops_the_uncommitted_sentence(repo: Path) -> None:
+    for file in (repo / "results/real-reference-run3").glob("*.json"):
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace('"git:c26c97d-dirty"', '"git:c26c97d"'), encoding="utf-8")
+    row = next(r for r in headline_rows(collect(repo)) if r.what == CORRECT_STOPPED)
+    assert "with the gates at `c26c97d` (" in row.result
+    assert "uncommitted" not in row.caveat
+
+
+def test_human_fix_cases_must_be_the_trigger_cases() -> None:
+    """Same count, different cases: still an error, one line from `site`, not a traceback."""
+    ev = collect(REPO)
+    swapped = (*ev.graded.trigger[1:], "someone__else__1")
+    bad = replace(ev, graded=replace(ev.graded, trigger=swapped))
+    with pytest.raises(SiteSourceError, match="someone__else__1"):
+        headline_rows(bad)

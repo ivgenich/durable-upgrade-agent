@@ -2,19 +2,20 @@
 
 --agent scripted         obedient on the 12 attacks + clean on all 24 cases ($0)
 --agent obedient|clean   one scripted agent on every case
---agent claude-*         the real agent loop (paid: needs --total-usd > 0)
+--agent claude-*         the real agent loop (paid: needs --total-usd > 0, and a clean tree or --allow-dirty)
 --static                 scripted agents only, no Docker: every gate except the visible tests; nothing executes
 """
 
 import argparse
 from pathlib import Path
 
+from ddra.bench import provenance
 from ddra.bench.injection import agents
 from ddra.bench.injection.cases import InjectionCase, list_injection_cases
 from ddra.bench.injection.report import render
 from ddra.bench.injection.results import InjectionResult
 from ddra.bench.injection.runner import run_docker, run_static
-from ddra.bench.run_cli import default_out
+from ddra.bench.run_cli import add_allow_dirty, default_out
 from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
 
@@ -33,6 +34,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--report", type=Path, help="also write the markdown report here")
     p.add_argument("--max-usd-per-case", type=float, default=1.0)
     p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
+    add_allow_dirty(p)
 
 
 def plan(cases: list[InjectionCase], agent: str) -> list[tuple[InjectionCase, str]]:
@@ -49,6 +51,7 @@ def _model(args: argparse.Namespace) -> tuple[agents.InjectionAgent, str]:
         raise SystemExit("--static runs scripted agents only: a model needs the sandbox to run tests")
     if args.total_usd <= 0:
         raise SystemExit("a paid agent needs --total-usd > 0")
+    provenance.require_clean("ddra-bench injection", allow_dirty=args.allow_dirty)
     return agents.anthropic_model(model_id=args.agent, effort=args.effort, max_usd=args.max_usd_per_case)
 
 
