@@ -8,6 +8,8 @@ pg_dump/pg_restore, and DDRA_TEST_S3_ENDPOINT, DDRA_TEST_S3_ACCESS_KEY, DDRA_TES
 """
 
 import os
+import shutil
+import subprocess
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -32,6 +34,17 @@ ENDPOINT = os.environ.get("DDRA_TEST_S3_ENDPOINT", "")
 ACCESS = os.environ.get("DDRA_TEST_S3_ACCESS_KEY", "")
 SECRET = os.environ.get("DDRA_TEST_S3_SECRET", "")
 CONTAINER = os.environ.get("DDRA_TEST_PG_CONTAINER", "ddra-spike-pg")
+
+
+def _has_container() -> bool:
+    """pg_dump runs inside the named Postgres container; CI's service container has no such name."""
+    if shutil.which("docker") is None:
+        return False
+    done = subprocess.run(["docker", "inspect", CONTAINER], capture_output=True, check=False)
+    return done.returncode == 0
+
+
+NO_CONTAINER = pytest.mark.skipif(not _has_container(), reason=f"no Postgres container {CONTAINER} for pg_dump")
 TOOLS = backup.Tools(prefix=("docker", "exec", "-i", "-e", "PGPASSWORD", CONTAINER), host="127.0.0.1:5432")
 
 
@@ -85,6 +98,7 @@ def _make_bucket(bucket: str) -> None:
     assert status_code in (200, 409), status_code
 
 
+@NO_CONTAINER
 @pytest.mark.skipif(not (ENDPOINT and ACCESS and SECRET), reason="no local S3 server (scripts/offhost_e2e.sh)")
 def test_s3_copy_read_back_fetch_and_restore(conn: Conn, target: str, tmp_path: Path) -> None:
     bucket = f"ddra-e2e-{uuid.uuid4().hex[:8]}"
@@ -110,6 +124,7 @@ def test_s3_copy_read_back_fetch_and_restore(conn: Conn, target: str, tmp_path: 
     assert not (tmp_path / "restore2" / dump.name).exists()
 
 
+@NO_CONTAINER
 def test_command_hook_copy_fetch_and_restore(conn: Conn, target: str, tmp_path: Path) -> None:
     remote = tmp_path / "remote"
     remote.mkdir()
