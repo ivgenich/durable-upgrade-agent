@@ -3,7 +3,7 @@ the allowlist (storage/admission.py), and reopens refused (storage/reopen_guard.
 
 import psycopg
 
-from ddra.admin.doctor.db_read import one_line
+from ddra.admin.doctor.db_read import MIGRATE, one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, ok, warn
 from ddra.storage import admission
@@ -19,6 +19,8 @@ _REOPENS = (
 def queue(f: Facts) -> Line:
     if f.db is None:
         return warn("queue", f"runs not read: {f.db_error}", "run doctor where the database is reachable")
+    if f.schema_note:
+        return warn("queue", f"runs not read: {f.schema_note}", MIGRATE)
     try:
         row = f.db.execute(_ACTIVE, (f.name,)).fetchone()
         active = int(str(row[0])) if row else 0

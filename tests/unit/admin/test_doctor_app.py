@@ -59,7 +59,9 @@ def test_missing_events_fail_without_catch_up_and_warn_with_it() -> None:
     off = checks_app.events(facts(gh, cfg=settings(webhook_catch_up_s=0)))
     assert off.status == "FAIL"
     assert "pull_request" in off.why
-    assert checks_app.events(facts(gh)).status == "WARN"
+    on = checks_app.events(facts(gh))
+    assert on.status == "WARN"
+    assert "within 900 s, DDRA_WEBHOOK_CATCH_UP_S" in on.why
 
 
 def test_events_not_needed_in_poll_mode() -> None:

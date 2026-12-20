@@ -1,15 +1,17 @@
 """Doctor's database session is read-only in Postgres itself, and its caps and queue lines read real rows through it."""
 
+import dataclasses
 from collections.abc import Iterator
 
 import psycopg
 import pytest
 
 from ddra.admin.doctor import checks_queue, checks_spend
-from ddra.admin.doctor.db_read import open_read_only
+from ddra.admin.doctor.db_read import SESSION, open_read_only, schema_note
 from ddra.storage import runs
 from ddra.storage.db import Conn
 from ddra.storage.migrate import migrate
+from tests.conftest import ADMIN_URL
 from tests.unit.admin.doctor_fakes import facts, policy_file, settings
 
 pytestmark = pytest.mark.integration
@@ -87,3 +89,46 @@ def test_queue_line_counts_waiting_runs(db: tuple[Conn, Conn]) -> None:
     assert line.status == "WARN"
     assert "parked" in line.why
     assert checks_queue.queue(facts(db=ro)).why.startswith("1 active run(s), 1 waiting")
+
+
+def test_session_timeouts(db: tuple[Conn, Conn]) -> None:
+    _, ro = db
+    shown = {name: ro.execute(f"SHOW {name}").fetchone() for name in SESSION}
+    ro.rollback()
+    assert shown == {
+        "default_transaction_read_only": ("on",),
+        "statement_timeout": ("10s",),
+        "lock_timeout": ("2s",),
+        "idle_in_transaction_session_timeout": ("30s",),
+    }
+
+
+def test_a_held_lock_is_not_waited_for(db: tuple[Conn, Conn]) -> None:
+    """The service holding a table lock never holds doctor up for long, nor doctor the service."""
+    rw, ro = db
+    rw.execute("LOCK TABLE repair_runs IN ACCESS EXCLUSIVE MODE")
+    try:
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            ro.execute("SELECT count(*) FROM repair_runs")
+    finally:
+        ro.rollback()
+        rw.rollback()
+
+
+def test_schema_note_on_a_current_and_an_empty_database(db: tuple[Conn, Conn], blank_db: str) -> None:
+    _, ro = db
+    assert schema_note(ro, blank_db) == ""
+    with psycopg.connect(ADMIN_URL or "", autocommit=True) as admin:
+        admin.execute('CREATE DATABASE "ddra_doctor_empty"')
+    url = blank_db.rsplit("/", 1)[0] + "/ddra_doctor_empty"
+    try:
+        empty = open_read_only(url)
+        note = schema_note(empty, url)
+        empty.close()
+    finally:
+        with psycopg.connect(ADMIN_URL or "", autocommit=True) as admin:
+            admin.execute('DROP DATABASE IF EXISTS "ddra_doctor_empty" WITH (FORCE)')
+    assert note.endswith("migrations pending (or the database is newer than this code)")
+    line = checks_spend.caps(dataclasses.replace(facts(db=ro), schema_note=note))
+    assert line.status == "WARN"
+    assert "ddra-admin migrate" in line.fix

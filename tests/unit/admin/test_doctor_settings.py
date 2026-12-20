@@ -93,3 +93,16 @@ def test_approvers_all_can_write_ok() -> None:
     line = checks_settings.approvers(facts(gh, policy=_approvers_policy(), cfg=settings(repos="")))
     assert line.status == "OK"
     assert "alice, bob" in line.why
+
+
+@pytest.mark.parametrize(
+    ("error", "euid", "root"),
+    [
+        ("/etc/ddra/repos.toml: not valid TOML", 501, False),
+        ("/etc/ddra/repos.toml: not valid TOML", 0, True),
+        ("/etc/ddra/repos.toml: the file is owned by uid 0; it must be owned by root or ...", 501, True),
+        ("/etc/ddra: the service's own user can write it, so it could raise its own limits", 501, True),
+    ],
+)
+def test_settings_hint_names_root(error: str, euid: int, root: bool) -> None:
+    assert (checks_settings.settings_hint(error, euid) == checks_settings.AS_ROOT) is root

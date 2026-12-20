@@ -708,8 +708,10 @@ It checks, for that one repo:
 - the open bump PRs the service would take.
 
 It is read-only. GitHub reads use the App's token scoped to the repo; the one POST is GitHub's token mint. The
-database session is read-only (`SET default_transaction_read_only = on`). No model call. Without the database it
-still runs, and says what it could not read.
+database session is read-only (`SET default_transaction_read_only = on`), with short limits (a statement 10 s, a
+lock wait 2 s, an idle transaction 30 s), so it never holds up the service. No model call. Without the database it
+still runs, and says what it could not read. With migrations pending it reads no table and says to run
+`ddra-admin migrate`.
 
 Run it as the service's user, with its settings, as for `ddra-live`: the settings file loader refuses a file the
 running user can write. Host checks (settings, database, sandbox engine, TLS) are not doctor's job: the start-up

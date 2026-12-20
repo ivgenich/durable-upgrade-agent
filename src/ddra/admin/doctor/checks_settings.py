@@ -1,11 +1,25 @@
 """The repo settings, as the service loads them (core/repo_settings_file.from_settings): the allowlist, the listed
 spelling against GitHub's, the push policy and the approvers in effect."""
 
+import os
+
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
 from ddra.github.errors import GitHubError
 
 NOT_LOADED = "run doctor as the service's own user, with its settings; fix what the message names"
+AS_ROOT = (
+    "doctor runs as root, or as a user that can write the settings file: the loader refuses that, as it would for"
+    " the service. Run it as the service's own user (sudo -u <that user> ddra-admin doctor ...)"
+)
+
+
+def settings_hint(error: str, euid: int | None = None) -> str:
+    """Root (or the file's owner) running doctor gets a false refusal from the loader's ownership checks."""
+    uid = os.geteuid() if euid is None else euid
+    if uid == 0 or "owned by" in error or "can write" in error or "writable" in error:
+        return AS_ROOT
+    return NOT_LOADED
 
 
 def listed_spelling(f: Facts) -> str | None:
@@ -18,7 +32,7 @@ def listed_spelling(f: Facts) -> str | None:
 
 def allowlist(f: Facts) -> Line:
     if f.policy is None:
-        return fail("allowlist", f"the repo settings did not load: {f.policy_error}", NOT_LOADED)
+        return fail("allowlist", f"the repo settings did not load: {f.policy_error}", settings_hint(f.policy_error))
     if f.policy.allows(f.name):
         return ok("allowlist", f"listed in {f.policy.source} as {listed_spelling(f)}")
     return fail(

@@ -34,7 +34,9 @@ def test_caps_in_effect_are_all_account_and_repo() -> None:
 
 
 def test_no_daily_budget_fails() -> None:
-    assert checks_spend.caps(facts(cfg=settings(budget_usd_per_day=None))).status == "FAIL"
+    line = checks_spend.caps(facts(cfg=settings(budget_usd_per_day=None)))
+    assert line.status == "FAIL"
+    assert "service's own user" in line.fix
 
 
 def test_caps_without_database_warn_and_list_the_caps() -> None:

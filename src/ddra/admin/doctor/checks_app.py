@@ -80,7 +80,8 @@ def events(f: Facts) -> Line:
     why = f"the App is not subscribed to {', '.join(missing)}: GitHub sends no such delivery"
     fix = "subscribe the App to them (GitHub > Settings > Developer settings > the App > Permissions & events)"
     if f.settings.webhook_catch_up_s > 0:
-        return warn("events", why + "; the catch-up listing still finds them, late", fix)
+        every = f"{f.settings.webhook_catch_up_s:g} s, DDRA_WEBHOOK_CATCH_UP_S"
+        return warn("events", why + f"; the catch-up listing still finds them, within {every}", fix)
     return fail("events", why + ", and the catch-up listing is off (DDRA_WEBHOOK_CATCH_UP_S=0)", fix)
 
 

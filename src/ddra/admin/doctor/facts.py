@@ -26,6 +26,7 @@ class Facts:
     repo_error: str
     db: Conn | None  # read-only (doctor/db_read.py); None: not reachable (db_error)
     db_error: str
+    schema_note: str = ""  # not "": the schema is not this code's (doctor/db_read.schema_note); no table is read
 
     @property
     def name(self) -> str:

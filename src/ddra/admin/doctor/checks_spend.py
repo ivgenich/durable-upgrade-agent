@@ -3,7 +3,7 @@ hours, read with the service's own query (storage/spend_scope.committed) on a re
 
 import psycopg
 
-from ddra.admin.doctor.db_read import one_line
+from ddra.admin.doctor.db_read import MIGRATE, one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
 from ddra.storage.spend_scope import EPS_USD, Cap, committed
@@ -21,13 +21,16 @@ def caps(f: Facts) -> Line:
         return fail(
             "caps",
             "no DDRA_BUDGET_USD_PER_DAY: ddra-serve does not start without a daily budget",
-            "set DDRA_BUDGET_USD_PER_DAY (docs/SETTINGS.md)",
+            "set DDRA_BUDGET_USD_PER_DAY (docs/SETTINGS.md). If the service has one, doctor is not reading its"
+            " settings: run it as the service's own user, with its environment",
         )
     s = f.settings
     per_run = f"per run ${s.budget_usd_per_run:.2f}, {s.max_llm_calls} model calls, {s.max_tool_calls} tool calls"
     listed = per_run + "; daily: " + ", ".join(f"{c.label} ${c.usd:.2f}" for c in found)
     if f.db is None:
         return warn("caps", f"{listed}; spend not read: {f.db_error}", "run doctor where the database is reachable")
+    if f.schema_note:
+        return warn("caps", f"{listed}; spend not read: {f.schema_note}", MIGRATE)
     try:
         spent = [(c, committed(f.db, c)) for c in found]
         f.db.rollback()

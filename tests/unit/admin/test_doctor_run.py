@@ -81,3 +81,9 @@ def test_admin_cli_dispatches_doctor(monkeypatch: pytest.MonkeyPatch) -> None:
     code = cli.main(["--database-url", "postgresql://x/y", "doctor", "acme/widget", "--json"], settings=settings)
     assert code == 1
     assert seen == {"repo": "acme/widget", "json": True, "url": "postgresql://x/y"}
+
+
+@pytest.mark.parametrize("repo", ["acme/.", "acme/.."])
+def test_dot_names_are_refused(repo: str) -> None:
+    code, _ = _main(FakeGitHub(), settings(), repo=repo)
+    assert code == 2
