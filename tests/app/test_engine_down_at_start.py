@@ -45,3 +45,37 @@ def test_a_runtime_mismatch_still_stops_the_start(conn: Conn) -> None:
     cfg = _settings(conn).model_copy(update={"sandbox_runtime": "runc", "require_sandbox_runtime": "runsc"})
     with pytest.raises(SandboxRuntimeError, match="set DDRA_SANDBOX_RUNTIME=runsc"):
         create_app(cfg, engine=StubEngine(), sweeper=lambda _c: None)
+
+
+def test_the_runs_see_the_same_engine_check_as_the_drainer(conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runtime the workflows use carries the drainer's check, so a run superseded while the engine is down starts
+    no successor (workflows/run_steps.successor_step)."""
+    from collections.abc import Callable
+    from typing import Any
+
+    from ddra.agent.mock_provider import MockProvider
+    from ddra.agent.pricing import PriceTable
+    from ddra.app import main
+    from ddra.workflows.runtime import Runtime
+    from tests.helpers import PRICE_FILE
+
+    monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent/ddra-test/docker.sock")
+    cfg = _settings(conn).model_copy(update={"sandbox_runtime": "runsc", "require_sandbox_runtime": "runsc"})
+    factories: list[Callable[[Any], Runtime]] = []
+
+    def engine(_cfg: object, factory: Callable[[Any], Runtime]) -> StubEngine:
+        factories.append(factory)
+        return StubEngine()
+
+    monkeypatch.setattr(main, "DBOSEngine", engine)
+    monkeypatch.setattr(main, "require_service", lambda _cfg: None)
+    plain = Runtime(MockProvider([]), PriceTable.load(PRICE_FILE), "postgresql://unused/x")
+    app = create_app(cfg, runtime_factory=lambda _c, _p: plain, sweeper=lambda _c: None)
+    rt = factories[0](cfg)
+    assert not plain.engine_down()
+    with TestClient(app, base_url="http://127.0.0.1:8000"):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not app.state.drainer._held():
+            time.sleep(0.2)
+        assert app.state.drainer._held()
+        assert rt.engine_down()

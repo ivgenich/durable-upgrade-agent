@@ -113,7 +113,14 @@ def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
     the new run already there, then record and return "no successor". The new run would still start (the drainer's
     resume_active starts any unfinished run that has no workflow), but the superseded run's record would name no
     successor. A lost connection here fails the step instead; the run has already ended, and the reaper creates the
-    successor later."""
+    successor later.
+
+    While the sandbox engine is down it makes no run and records nothing: a successor started now would only fail
+    after about 30 minutes (docker_unavailable). The question stays open, and the reaper, which runs only while the
+    engine answers, creates the successor then (within its 24-hour window). The step's place in the workflow is the
+    same either way; only its answer differs, and a replay reads the recorded one."""
+    if runtime.current().engine_down():
+        return None
     return create_successor(repo, pr, ended_run_id)
 
 

@@ -52,6 +52,9 @@ class Runtime:
     # Per-repository settings (core/repo_settings.py). None (tests, benchmarks): the service-wide push policy and
     # daily cap only. ddra-serve and ddra-live always set it.
     repo_policy: RepoPolicy | None = None
+    # True while the sandbox engine is down (ddra-serve sets the drainer's check here). A superseded run then starts
+    # no successor: the drainer's reaper makes it once the engine answers. ddra-live and tests: never down.
+    engine_down: Callable[[], bool] = lambda: False
 
     def push_policy_for(self, repo: str | None) -> PushPolicy:
         """The run's push policy: a listed repo's own can only narrow the service-wide one."""
