@@ -224,7 +224,9 @@ why each is needed.
   `DDRA_MAX_CONCURRENT_INSTALLS`, so together they can hold 8 install networks at the default.
 - **A repo taken off the list.** A run admitted but not started yet (a crash between the two) whose repo is no
   longer allowed is put back to waiting by the resume pass, so it holds no place. It starts if the repo is listed
-  again.
+  again. One case is not covered: a `ddra-live` run on a repo the service does not list, against the same
+  database, can be marked waiting in the moment before its workflow starts. It still runs, but is not counted as
+  working until it ends.
 - **Crash and restart.** The waiting state is a column of the run row (`repair_runs.waiting`, migration 0003).
   The admission marks runs not waiting and commits before it starts their workflows. A crash in between leaves
   runs that are not waiting and have no workflow; the resume pass starts them. Waiting runs keep their order across

@@ -127,7 +127,8 @@ ranges for new ones. A run waits about half an hour for one to free up, then end
 
 1. See what holds networks: `docker network ls`. Ours carry the label `ddra=1`.
 2. Remove networks nothing uses: `docker network prune` (it keeps the ones a container is on). Other projects'
-   compose networks count too.
+   compose networks count too. Run it while no install is running: an install's network has no container for a
+   moment after it is made, and a prune then removes it and fails that install without a retry.
 3. Keep `DDRA_MAX_CONCURRENT_INSTALLS` (default 4) well under the number of networks Docker can make. A
    `ddra-live` run has its own 4 on top of the service's.
 4. If the host needs more networks, give Docker more or smaller ranges: `default-address-pools` in
