@@ -7,7 +7,8 @@ Where the numbers come from:
 
 - The tables and counts: `results/load/2026-12-20-burst-*.json` (the `summary` of each run).
 - The error text of the two failed runs, and which install failed: the service log of that run, kept on the test
-  machine only (`.cache/load/20261220T065702Z-50pr-real-4slots/service.log`, lines 264 and 370). Their state,
+  machine only (`.cache/load/20261220T065702Z-50pr-real-4slots/service.log`: the run errors at lines 264 and 370, the
+  "fully subnetted" text in the tracebacks at lines 368 and 442). Their state,
   reason and the states they reached are in that run's JSON under `runs_not_as_expected`.
 - The per-run raw data (every send, run and sample) is in `raw.json` next to each service log, also not
   committed.
@@ -24,7 +25,7 @@ Where the numbers come from:
 - The check slot sets the pace: about 9 to 10 proposals a minute with the real sandbox. In the 50-PR runs at
   1 slot it was busy 98 to 99% of the drain (the 10-PR run 65%: deliveries came slower than the slot worked).
 - The stub's 24 a minute is set by its own settings: 5 checks of 0.5 s per PR is 2.5 slot-seconds, so at most 24
-  PRs a minute. It measured 23.7 and 23.8 (slot busy 99% and 99.7%). So the service adds little around the slot;
+  PRs a minute. It measured 23.7 and 23.8 (slot busy 99% and 100%). So the service adds little around the slot;
   this is not a measure of the service's own throughput.
 - All runs start at once and share the slot, so they finish together. With 50 PRs the earliest proposal came
   after 126 to 138 seconds and the median after 257 to 282 seconds. With 10 PRs every proposal came within 24
@@ -40,7 +41,7 @@ Where the numbers come from:
 
 - Machine: MacBook Pro (MacBookPro18,1), Apple M1 Pro, 10 cores, 16 GiB RAM, macOS 27.2.1.
 - Docker Desktop 4.100.0 (Docker 29.9.3); the Docker VM had 10 CPUs and 13.6 GiB. Postgres 19.0 in the
-  `ddra-spike-pg` container. Python 3.14.10.
+  `ddra-spike-pg` container (the repo's compose Postgres works the same). Python 3.14.10.
 - The service: the real app factory, DBOS engine, uvicorn and Postgres, in webhook mode, as `ddra-serve` runs it.
   GitHub is the fake from `tests/fakes` over HTTP; the model is scripted. $0, no GitHub writes.
 - The fake has no GitHub App auth. The installation lookup, token mints, the account record and the per-account
@@ -56,7 +57,7 @@ Where the numbers come from:
 - Settings: wait poll 15 min, webhook catch-up 15 min (both defaults). A fresh database per run.
 - Two clocks. Send times are the host's clock (the harness). Inbox, run and state times are Postgres `now()`,
   inside the Docker VM. The stage times mix the two. Their offset was not measured. No stage came out negative
-  (the shortest, stored in the inbox, was 8 ms or more), so the offset is small next to the times that matter
+  (the shortest, stored in the inbox, was 0.6 ms), so the offset is small next to the times that matter
   here, which are in seconds.
 - The expected end state is `AWAITING_APPROVAL`: the proposal is posted and the run waits for `/ddra approve`.
   No human approved anything, so the push path was not part of this test.
@@ -133,8 +134,9 @@ GitHub API calls (the fake's journal). The same for every PR that reached its pr
   seconds.
 
 DBOS: one `pr_run` and one `repair_round` workflow per PR; 43 recorded steps per PR (2,150 for 50 PRs, 8,600 for
-200). After the drain every `pr_run` is PENDING, waiting for approval. Every workflow shows `recovery_attempts` 1,
-the failed ones too (from `raw.json`; DBOS counts the start as 1). No workflow was recovered.
+200). After the drain every `pr_run` is PENDING, waiting for approval. Every `pr_run` workflow shows `recovery_attempts` 1,
+the failed ones too (from `raw.json`; DBOS counts the start as 1), so no `pr_run` was recovered. The `repair_round`
+workflows' value was not recorded.
 
 The service log had no warning or error in any run but 50pr-real-4slots.
 
