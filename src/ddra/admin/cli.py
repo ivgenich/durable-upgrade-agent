@@ -8,6 +8,10 @@
       --export-audit FILE is given, and then they are appended to FILE (JSON lines, mode 0600) and fsynced before
       they are deleted. Prints the counts; deletes only with --apply. Never migrates: it refuses a database with
       migrations pending or newer than this code.
+  ddra-admin [--database-url URL] runs retry [--since 24h] [--repo OWNER/NAME] [--run RUN_ID] [--yes]
+      Give the PRs of runs an outage ended (FAILED github_unavailable, docker_unavailable, ...) a new run, under the
+      service's own settings: a repo off the list, a closed or merged PR, or a full daily cap gets none. Lists them
+      unless --yes. The new runs wait; ddra-serve starts them in its turn. Needs the service's settings and App key.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.
@@ -25,7 +29,7 @@ import psycopg
 import sqlalchemy.exc
 from dbos._error import DBOSException  # not exported by dbos itself (as in app/engine.py)
 
-from ddra.admin import prune_errors, prune_run
+from ddra.admin import prune_errors, prune_run, runs_cli
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.core import secret_files
 from ddra.core.config import Settings
@@ -56,6 +60,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="append old DBOS workflows, audit and evidence rows to FILE, then delete them (kept without this)",
     )
+    runs_cli.add_parser(sub)
     return p
 
 
@@ -69,6 +74,12 @@ def main(
     args = _parser().parse_args(argv)
     write = (out or sys.stdout).write
     secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
+    if args.command == "runs":
+        try:
+            return runs_cli.command(args, settings, write, args.database_url)
+        except psycopg.Error as exc:
+            write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
+            return 1
     if args.command == "prune" and not (math.isfinite(args.days) and args.days >= MIN_RETENTION_DAYS):
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2

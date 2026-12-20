@@ -8,9 +8,10 @@ First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 
 ## Start a run by hand with `ddra-live`
 
-Several steps below say to start a run with `uv run ddra-live owner/repo <pr>`. It reads the same repo settings as
-the service: the file in `DDRA_REPO_SETTINGS`, or else `DDRA_REPOS`. It must see the service's own settings, so run
-it as the service runs.
+`uv run ddra-live owner/repo <pr>` starts or resumes the run of one PR in its own process. To restart every PR an
+outage ended, use `ddra-admin runs retry` ([below](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
+`ddra-live` reads the same repo settings as the service: the file in `DDRA_REPO_SETTINGS`, or else `DDRA_REPOS`. It
+must see the service's own settings, so run it as the service runs.
 
 - The repo must be listed. If it is not, `ddra-live` stops with "not listed" before it calls GitHub or the model.
   This also stops it from resuming a run that an older `ddra-live` started on a repo that is not listed. The way
@@ -52,6 +53,39 @@ were as expected. It has not been run on a VM. The
 compose stack has no ready `ddra-live` command yet. Run it in the service image with the same env files and key as
 the service ([deploy/compose/README.md](../deploy/compose/README.md)), never with an inline list.
 
+## Restart the runs an outage ended: `ddra-admin runs retry`
+
+After GitHub, Anthropic, Docker, the sandbox engine or Postgres was out, runs that waited it out end `FAILED` with
+`github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable` or `service_unavailable`.
+An upgrade can end runs `FAILED workflow_version_retired`. Their PRs get no new run by themselves. Give them one,
+all at once:
+
+```sh
+uv run ddra-admin runs retry            # list what it would do; nothing changes
+uv run ddra-admin runs retry --yes      # make the new runs
+```
+
+- It looks at runs that ended in the last 24 hours with one of those reasons. `--since 3d` looks further back.
+  `--repo owner/name` and `--run <run id>` (repeatable) narrow it. A named run is looked at whatever its age, and
+  the line says why it is not retried.
+- Each line is `retry` or `skip` with the reason. It skips a repo not on the list, a closed or merged PR, a PR
+  whose head is a commit ddra pushed, a PR that already has a newer run, a run already retried, a head that had
+  3 runs, and a run whose repo, account or `DDRA_BUDGET_USD_PER_DAY` cap is used up for the last 24 hours (run
+  it again later). A run that ended any other way (a bug, a gate, a cap, a reject, `NEEDS_HUMAN`) is not retried.
+- The new run is for the PR's head as GitHub shows it now. It waits, as a run from a webhook does. `ddra-serve`
+  starts it in its turn, under `DDRA_MAX_ACTIVE_RUNS`, and runs it under its own settings: the repo's approvers,
+  push policy and caps. With the service stopped, the runs wait until it starts. With the sandbox engine down,
+  they wait until it is back.
+- Both runs get an audit event: `retried_as` on the old run and `retry_of` on the new one. Running the command
+  twice makes no second run.
+- It reads the PRs with the App, so it needs the service's settings and App key, as `ddra-live` does (above). On
+  the Mac, `uv run` in the repo folder has them. On Linux, use the `systemd-run` command above, with
+  `/opt/ddra/.venv/bin/ddra-admin runs retry` (add `--yes`) in place of the `ddra-live` part. In the compose
+  stack, run it in the service container, which has the settings and the key: `$c exec ddra-remote ddra-admin runs
+  retry`. Neither Linux form has been run yet.
+
+For one PR, `ddra-live owner/repo <pr>` (above) still works: it runs that PR in its own process, at once.
+
 ## The service is down
 
 You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
@@ -74,7 +108,8 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
    process: every workflow in flight stops at once and is replayed after the restart. Fix the cause above, then
    run `uv run ddra-mac install`.
    A run whose proposal post lost its database connection ends `FAILED database_unavailable` and posts no
-   hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`.
+   hand-over comment; once Postgres is back, give it a new run with `uv run ddra-admin runs retry --yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
    If GitHub had already accepted that proposal comment, it stays on the PR as "proposed repair (not pushed yet)" with
    no outcome note, and nothing acts on an approval of it: ignore or delete it.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
@@ -89,8 +124,9 @@ Do nothing at first. A run waits out an outage with durable sleeps for about hal
 `FAILED github_unavailable` or `FAILED model_unavailable`. A rate limit makes the poller skip that repo until
 GitHub's Retry-After time.
 
-After the outage, a failed run's PR does not get a new run by itself. Start one with
-`uv run ddra-live owner/repo <pr>`, or wait for a new head from Dependabot.
+After the outage, a failed run's PR does not get a new run by itself. Give them all one with
+`uv run ddra-admin runs retry --yes` ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)), or wait
+for a new head from Dependabot. For one PR, `uv run ddra-live owner/repo <pr>` works too.
 
 ## A key leaked
 
@@ -222,7 +258,8 @@ A run needing a check opens Docker Desktop and waits 120 s. Then it waits about 
 3. Disk full: Docker Desktop, Troubleshoot, "Clean / Purge data". Our images download again.
 4. Still broken: restart the Mac, or "Reset to factory defaults" in Docker Desktop. The database is not in
    Docker, so nothing is lost.
-5. Then restart the failed PRs with `uv run ddra-live owner/repo <pr>`.
+5. Then restart the failed PRs: `uv run ddra-admin runs retry`, then again with `--yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
 
 ## Docker has no free network
 
@@ -238,7 +275,8 @@ ranges for new ones. A run waits about half an hour for one to free up, then end
    `ddra-live` run has its own 4 on top of the service's.
 4. If the host needs more networks, give Docker more or smaller ranges: `default-address-pools` in
    `daemon.json` (Docker Desktop: Settings, Docker Engine), then restart Docker.
-5. Then reopen the failed PRs, or restart them with `uv run ddra-live owner/repo <pr>`.
+5. Then restart the failed PRs with `uv run ddra-admin runs retry --yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
 
 ## Linux and the compose stack
 
@@ -272,10 +310,11 @@ service ran), and `ddra-alert` sends it. No new run starts meanwhile: no run for
 successor for a superseded run, and no start of a run whose workflow never began. Every delivery waits in the
 inbox, the events for runs already going too (a `/ddra reject` comment, a closed PR, a CI result), and none is
 lost: they are handled within about a minute of the engine answering. A run that had already started waits about
-half an hour, then ends `FAILED docker_unavailable`; give its PR a new run once the engine is back (`uv run
-ddra-live owner/repo <pr>`, or a new head). Bring the engine back: on the sandbox host, `sudo systemctl status
-docker`; for TLS, Rotate the sandbox TLS certificates (below). A PR superseded more than 24 hours before the
-engine answers again gets no successor run: push a new commit, or start one with `ddra-live`.
+half an hour, then ends `FAILED docker_unavailable`; once the engine is back, give those PRs a new run with
+`ddra-admin runs retry --yes` ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)), or wait for a
+new head. Bring the engine back: on the sandbox host, `sudo systemctl status docker`; for TLS, Rotate the
+sandbox TLS certificates (below). A PR superseded more than 24 hours before the engine answers again gets no
+successor run: push a new commit, or start one with `ddra-live`.
 
 ### Rotate the GitHub App key
 

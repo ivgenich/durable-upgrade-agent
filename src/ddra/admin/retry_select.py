@@ -1,0 +1,80 @@
+"""Which runs `ddra-admin runs retry` looks at, read from the database.
+
+By default: FAILED runs with a retryable reason (admin/retry_reasons.py) that ended in the window. With run ids:
+those runs, whatever their state or age, so the command can say why one is not retried. Each row carries what the
+checks need: the PR's newest run, and the run this one was already retried as, if any.
+"""
+
+from dataclasses import dataclass
+
+from ddra.admin.retry_reasons import RETRYABLE
+from ddra.core.states import State
+from ddra.storage.db import Conn
+
+RETRIED_AS = "retried_as"  # audit kind on the old run: {"run_id": the new run}
+RETRY_OF = "retry_of"  # audit kind on the new run: {"run_id": the old run, "reason": its reason}
+
+
+@dataclass(frozen=True)
+class Candidate:
+    run_id: str
+    repo: str
+    pr_number: int
+    head_sha: str
+    state: State
+    reason: str | None
+    account_id: int | None
+    newest: str  # the PR's newest run id (this one, unless the PR has had a run since)
+    retried_as: str | None  # the run this one was already retried as
+
+
+_COLUMNS = (
+    "SELECT r.run_id, r.repo, r.pr_number, r.initial_head_sha, r.state, r.reason_code, r.account_id,"
+    " (SELECT n.run_id FROM repair_runs n WHERE n.repo = r.repo AND n.pr_number = r.pr_number"
+    "   ORDER BY n.created_at DESC, n.run_id DESC LIMIT 1),"
+    " (SELECT a.data->>'run_id' FROM audit_events a WHERE a.run_id = r.run_id AND a.kind = %(retried)s"
+    "   ORDER BY a.id DESC LIMIT 1)"
+    " FROM repair_runs r"
+)
+
+
+def candidates(
+    conn: Conn, *, since_s: float, repo: str | None = None, run_ids: list[str] | None = None
+) -> list[Candidate]:
+    """The runs to look at, oldest ending first. `run_ids` replaces the state, reason and window filters."""
+    params: dict[str, object] = {"retried": RETRIED_AS, "repo": repo}
+    if run_ids:
+        where = " WHERE r.run_id = ANY(%(ids)s)"
+        params["ids"] = run_ids
+    else:
+        where = (
+            " WHERE r.state = %(failed)s AND r.reason_code = ANY(%(reasons)s)"
+            " AND r.updated_at > now() - make_interval(secs => %(since)s)"
+        )
+        params.update(failed=State.FAILED.value, reasons=sorted(RETRYABLE), since=since_s)
+    where += " AND (%(repo)s::text IS NULL OR lower(r.repo) = lower(%(repo)s::text))"
+    rows = conn.execute(_COLUMNS + where + " ORDER BY r.updated_at, r.run_id", params).fetchall()
+    return [_candidate(row) for row in rows]
+
+
+def _candidate(row: tuple[object, ...]) -> Candidate:
+    run_id, repo, pr, head, state, reason, account, newest, retried = row
+    return Candidate(
+        run_id=str(run_id),
+        repo=str(repo),
+        pr_number=int(str(pr)),
+        head_sha=str(head),
+        state=State(str(state)),
+        reason=None if reason is None else str(reason),
+        account_id=None if account is None else int(str(account)),
+        newest=str(newest),
+        retried_as=None if retried is None else str(retried),
+    )
+
+
+def runs_for_head(conn: Conn, repo: str, pr_number: int, head_sha: str) -> int:
+    row = conn.execute(
+        "SELECT count(*) FROM repair_runs WHERE repo = %s AND pr_number = %s AND initial_head_sha = %s",
+        (repo, pr_number, head_sha),
+    ).fetchone()
+    return int(str(row[0])) if row else 0

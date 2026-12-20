@@ -225,6 +225,8 @@ why each is needed.
   run makes no successor. The drainer's reaper makes it once the engine answers, if that is within 24 hours of the
   supersede; after that no successor is made, and a new commit or `ddra-admin`/`ddra-live` starts a run (RUNBOOK,
   "The sandbox engine is down").
+- **A run from `ddra-admin runs retry` waits** like a run from the inbox, and is admitted in its turn
+  ([Retrying runs after an outage](#retrying-runs-after-an-outage)).
 - **Install slots are per process.** `ddra-serve` and a `ddra-live` run on the same host each have their own
   `DDRA_MAX_CONCURRENT_INSTALLS`, so together they can hold 8 install networks at the default.
 - **A repo taken off the list.** A run admitted but not started yet (a crash between the two) whose repo is no
@@ -530,6 +532,34 @@ What the errors mean:
 
 DBOS's own tables live in the `dbos` schema. DBOS creates and migrates them itself when it launches. Our migrations
 never touch them.
+
+## Retrying runs after an outage
+
+`ddra-admin runs retry` gives the PRs of runs an outage ended a new run. The steps are in
+[RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry). How it works:
+
+- **Which runs.** `FAILED` runs whose reason is an outage: `github_unavailable`, `model_unavailable`,
+  `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
+  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
+  that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
+  call. Not retried: a bug (`internal_error:*`), a crash loop (`workflow_max_recovery_attempts_exceeded`), a
+  cancelled workflow, and every `NEEDS_HUMAN` reason. The list is `src/ddra/admin/retry_reasons.py`.
+- **The service's rules.** The same as for a new head from a webhook: the repo must be on the list, the PR open and
+  an update bot's, its head not a commit ddra pushed, and the PR's newest run must be the failed one. At most 3 runs
+  per head, as for a reopen. A run whose repo, account or service-wide daily cap has no room left in the last 24
+  hours is skipped; run the command again later. The PR is read from GitHub at the time, and the new run is for its
+  head then.
+- **How the run starts.** The command makes a new run row that waits, as the inbox does, and starts no workflow.
+  `ddra-serve`'s drain pass admits waiting runs whoever made them, under `DDRA_MAX_ACTIVE_RUNS` and its allowlist,
+  and runs the workflow with its own settings: the repo's approvers, push policy and caps. So a retry cannot run
+  with other settings than the service's. With the service stopped the run waits until it starts; with the sandbox
+  engine down, until the engine is back. The old run's dead workflow is never resumed.
+- **Once per run.** The new run and two audit events (`retried_as` on the old run, `retry_of` on the new one) are
+  written in one transaction, under an advisory lock that also re-checks the PR's newest run. Running the command
+  twice, or two at once, makes one run.
+- **Dry run by default.** Without `--yes` it reads GitHub and the database and prints what it would do. It needs
+  the service's settings and App key, and refuses to start without a repo list or `DDRA_BUDGET_USD_PER_DAY`, as
+  `ddra-serve` does.
 
 ## Pruning
 
