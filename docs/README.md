@@ -50,6 +50,8 @@ Each file was written before its run and is not edited after it. The results are
 - [PREDICTIONS-e2e-stale-approval.md](PREDICTIONS-e2e-stale-approval.md): matrix scenario 13, an old approval after
   the owner resets the head
 - [RESULTS-e2e-stale-approval.md](RESULTS-e2e-stale-approval.md): scenario 13's results
+- [RESULTS-burst-1.md](RESULTS-burst-1.md): the burst test, 10 to 200 failing bot PRs at once, and the
+  admission limits it suggests
 
 ## Reviews and history
 

@@ -1,0 +1,308 @@
+{
+ "label": "50pr-real-4slots",
+ "date": "2026-12-20",
+ "machine": {
+  "model": "MacBookPro18,1",
+  "cpu": "Apple M1 Pro",
+  "cpus": "10",
+  "ram_gib": 16.0,
+  "os": "macOS 27.2.1",
+  "python": "3.14.10",
+  "docker_server": "29.9.3",
+  "docker_platform": "Docker Desktop 4.100.0 (246961)",
+  "docker_vm_cpus": "10",
+  "docker_vm_mem_gib": 13.6,
+  "postgres": "postgres (PostgreSQL) 19.0 (Debian 19.0-2.pgdg13+1)"
+ },
+ "config": {
+  "prs": 50,
+  "repos": 10,
+  "window_s": 60.0,
+  "repeats": 5,
+  "sandbox": "real",
+  "stub_check_s": null,
+  "slots": 4,
+  "webhook_catch_up_s": 900,
+  "wait_poll_s": 900
+ },
+ "summary": {
+  "drained": true,
+  "drain": {
+   "earliest_send": 1797749835.4254742,
+   "latest_send": 1797749895.425941,
+   "last_proposal": 1797750088.097667,
+   "total_s": 252.672,
+   "proposals": 48,
+   "per_min": 11.4
+  },
+  "stages": {
+   "stored_s": {
+    "count": 50,
+    "min": 0.009,
+    "p50": 0.067,
+    "p90": 0.262,
+    "p95": 0.585,
+    "max": 0.83,
+    "mean": 0.127
+   },
+   "run_created_s": {
+    "count": 50,
+    "min": 0.022,
+    "p50": 0.205,
+    "p90": 2.28,
+    "p95": 5.244,
+    "max": 7.313,
+    "mean": 0.852
+   },
+   "workflow_started_s": {
+    "count": 50,
+    "min": 0.03,
+    "p50": 0.412,
+    "p90": 2.666,
+    "p95": 5.333,
+    "max": 7.429,
+    "mean": 1.049
+   },
+   "repairing_s": {
+    "count": 50,
+    "min": 0.116,
+    "p50": 1.585,
+    "p90": 5.161,
+    "p95": 6.69,
+    "max": 8.583,
+    "mean": 2.312
+   },
+   "proposal_s": {
+    "count": 48,
+    "min": 75.975,
+    "p50": 197.233,
+    "p90": 208.128,
+    "p95": 210.254,
+    "max": 212.001,
+    "mean": 186.103
+   },
+   "workflow_to_proposal_s": {
+    "count": 48,
+    "min": 75.938,
+    "p50": 195.676,
+    "p90": 207.585,
+    "p95": 209.789,
+    "max": 211.589,
+    "mean": 185.032
+   }
+  },
+  "proposals_by": {
+   "60s": 0,
+   "120s": 2,
+   "180s": 12,
+   "240s": 48,
+   "300s": 48,
+   "480s": 48,
+   "900s": 48
+  },
+  "resources": {
+   "samples": 285,
+   "rss_mib_before": 200.5,
+   "rss_mib_peak": 202.5,
+   "rss_mib_steady": 67.5,
+   "children_rss_mib_peak": 978.5,
+   "pg_connections_peak": 18,
+   "pg_connections_steady": 14.0,
+   "workflows_pending_peak": 86,
+   "slots_in_use_peak": 4.0,
+   "inbox_unprocessed_peak": 6
+  },
+  "api": {
+   "total": 454,
+   "by_route": {
+    "rest.get_pull": 146,
+    "rest.tarball": 100,
+    "rest.list_comments": 98,
+    "rest.get_contents": 50,
+    "rest.create_comment": 50,
+    "rest.list_pulls": 10
+   },
+   "by_outcome": {
+    "200": 354,
+    "404": 50,
+    "201": 50
+   },
+   "by_route_outcome": {
+    "rest.get_pull 200": 146,
+    "rest.tarball 200": 100,
+    "rest.list_comments 200": 98,
+    "rest.get_contents 404": 50,
+    "rest.create_comment 201": 50,
+    "rest.list_pulls 200": 10
+   },
+   "errors_or_limits": 0,
+   "peak_per_s": 22,
+   "peak_per_min": 192,
+   "in_drain_span": 440,
+   "mean_per_min_in_drain": 104.5,
+   "writes_by_kind": {
+    "comment": 50
+   }
+  },
+  "slots": {
+   "holds": 242,
+   "unmatched_holds": 0,
+   "wait_s": {
+    "count": 242,
+    "min": 0.0,
+    "p50": 18.298,
+    "p90": 30.298,
+    "p95": 32.719,
+    "max": 41.951,
+    "mean": 17.05
+   },
+   "held_s": {
+    "count": 242,
+    "min": 0.968,
+    "p50": 3.552,
+    "p90": 5.867,
+    "p95": 8.012,
+    "max": 13.77,
+    "mean": 3.99
+   },
+   "per_run_holds": {
+    "count": 49,
+    "min": 2,
+    "p50": 5,
+    "p90": 5,
+    "p95": 5,
+    "max": 5,
+    "mean": 4.939
+   },
+   "per_run_wait_s": {
+    "count": 49,
+    "min": 7.812,
+    "p50": 95.161,
+    "p90": 104.341,
+    "p95": 108.543,
+    "max": 113.942,
+    "mean": 84.208
+   },
+   "per_run_held_s": {
+    "count": 49,
+    "min": 14.59,
+    "p50": 18.604,
+    "p90": 26.929,
+    "p95": 27.764,
+    "max": 28.046,
+    "mean": 19.705
+   },
+   "slot_seconds_per_drain_second": 3.821
+  },
+  "end_states": {
+   "prs": 50,
+   "runs": 50,
+   "states": {
+    "FAILED": 2,
+    "AWAITING_APPROVAL": 48
+   },
+   "deliveries_sent": 55,
+   "repeats_sent": 5,
+   "inbox_rows": 50,
+   "inbox_max_attempts": 1,
+   "webhook_status": {
+    "202": 55
+   },
+   "webhook_answer_s": {
+    "count": 55,
+    "min": 0.014,
+    "p50": 0.104,
+    "p90": 0.438,
+    "p95": 0.868,
+    "max": 1.079,
+    "mean": 0.185
+   },
+   "problems": [
+    "loadtest/svc-03#2: state FAILED",
+    "loadtest/svc-03#2: 0 proposal comments",
+    "loadtest/svc-09#5: state FAILED",
+    "loadtest/svc-09#5: 0 proposal comments"
+   ]
+  },
+  "runs_not_as_expected": [
+   {
+    "pr": "loadtest/svc-03#2",
+    "state": "FAILED",
+    "reason": "internal_error:EgressError",
+    "workflow_recovery_attempts": 1,
+    "reached": [
+     "PREFLIGHT",
+     "REPAIRING",
+     "VERIFYING",
+     "FAILED"
+    ],
+    "comment_markers": null
+   },
+   {
+    "pr": "loadtest/svc-09#5",
+    "state": "FAILED",
+    "reason": "internal_error:EgressError",
+    "workflow_recovery_attempts": 1,
+    "reached": [
+     "PREFLIGHT",
+     "REPAIRING",
+     "FAILED"
+    ],
+    "comment_markers": null
+   }
+  ],
+  "workflows": {
+   "by_name_status": [
+    {
+     "name": "pr_run",
+     "status": "PENDING",
+     "count": 48
+    },
+    {
+     "name": "pr_run",
+     "status": "SUCCESS",
+     "count": 2
+    },
+    {
+     "name": "repair_round",
+     "status": "ERROR",
+     "count": 1
+    },
+    {
+     "name": "repair_round",
+     "status": "SUCCESS",
+     "count": 49
+    }
+   ],
+   "steps_recorded": 2112
+  },
+  "ledger": [
+   {
+    "kind": "COMMENT",
+    "status": "CONFIRMED",
+    "count": 2,
+    "max_attempts": 0
+   }
+  ],
+  "log": {
+   "levels": {
+    "INFO": 507,
+    "ERROR": 2
+   },
+   "tracebacks": 2,
+   "problems": [
+    {
+     "message": "ERROR ddra.workflows.pr_workflow: run ddra:v#:loadtest/svc-#:#:#: internal_error:EgressError; ending the run",
+     "count": 2
+    }
+   ]
+  },
+  "service_exit_code": -15,
+  "docker_leftovers_after_stop": {
+   "containers": 0,
+   "volumes": 48
+  },
+  "sampler_errors": []
+ },
+ "work_dir": ".cache/load/20261220T065702Z-50pr-real-4slots"
+}

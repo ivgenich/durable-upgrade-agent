@@ -139,7 +139,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix and the install failures that were the sandbox's own (both done), then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
 | Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |
-| Load has never been measured; one check at a time by default | A burst test (for example 50 PRs across 10 repos) with memory, queue time and API use recorded, then admission limits | No |
+| Load was measured once, on a Mac at $0 ([RESULTS-burst-1.md](RESULTS-burst-1.md)); one check at a time by default, and installs are not bounded | Admission limits: active runs per slot, a bound on installs, a retry when Docker runs out of networks | Measured; limits not built |
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No |
 
