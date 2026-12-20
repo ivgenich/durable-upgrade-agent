@@ -359,6 +359,12 @@ warning: no alert is sent for it. After you set it up, `status` still says "not 
 runs (or `ddra-offhost copy`), because the record is written by the backup. A failed copy makes `ddra-mac backup`
 exit 1; the local dump is kept. `ddra-offhost copy` copies the newest dump again by hand.
 
+Two cases do not read as "not configured". A record that is there but cannot be read or is not a JSON object is
+an alert, "off-host copy record unreadable", so a broken record cannot turn the stale-copy alert off. And when
+copies were configured before but a backup runs without `DDRA_BACKUP_COPY_TO` (on Linux, a missing
+`backup-copy.env`), the warning says so instead: "off-host copies were configured before and are not now". It
+stays until a copy runs again, or you delete `offhost-copy.json` if you turned copies off on purpose.
+
 Each transfer (upload, read-back, download) is stopped after 30 minutes in total once it is connected, whatever the
 server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
 body and the answer's headers and body. The TCP connect and the TLS handshake are each limited by the client's
@@ -826,8 +832,8 @@ A paid run refuses to start on uncommitted code: a changed tracked file, or an u
 `.git`. This covers `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent, `ddra-bench shadow repair`
 (when paid repair is on), and the live e2e matrix with a real-model scenario. Commit the changes.
 `--allow-dirty` runs anyway, prints a banner, and stamps each record with `dirty_diff`, a hash of the changes
-([EVALUATION.md](EVALUATION.md#commands)). The $0 agents are not checked, and neither is an installed copy with no
-`.git`.
+([EVALUATION.md](EVALUATION.md#commands)). The $0 agents are not checked, and neither is an installed copy (no
+`.git` above it, or under `site-packages`).
 
 ### Settings
 

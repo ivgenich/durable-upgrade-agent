@@ -48,7 +48,7 @@ def _git_describe(where: Path) -> str | None:
 
 @cache
 def _described() -> str:
-    return _git_describe(PACKAGE) or content_hash()
+    return (_git_describe(PACKAGE) if repo_root(PACKAGE) is not None else None) or content_hash()
 
 
 def code_version() -> str:
@@ -78,8 +78,15 @@ class TreeState:
         return bool(self.changed) or self.unreadable is not None
 
 
+INSTALLED = frozenset({"site-packages", "dist-packages"})
+
+
 def repo_root(where: Path) -> Path | None:
-    """The nearest folder at or above `where` holding .git (a folder, or a file in a worktree); None when installed."""
+    """The nearest folder at or above `where` holding .git (a folder, or a file in a worktree); None when installed.
+    A package under site-packages is an installed copy even inside a repository (a non-editable install in the
+    repo's .venv): that repository's tree is not the code that runs, so it is not checked."""
+    if INSTALLED & set(where.parts):
+        return None
     for folder in (where, *where.parents):
         if (folder / ".git").exists():
             return folder
