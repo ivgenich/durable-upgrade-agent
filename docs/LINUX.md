@@ -10,8 +10,9 @@ code ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)).
 
 **It has run on one cloud host.** Steps 2 to 7 were followed, with stand-in App values, on an AWS EC2 `t4g.medium`
 (arm64) and in a local Ubuntu 24.04 VM. On the EC2 VM, four real runs (GitHub plus the model) were then started by
-hand with `ddra-live`; the service has not yet started a real run on Linux by itself. What ran there and what did
-not is in [What was tested](#what-was-tested).
+hand with `ddra-live`. On 20 December 2026 the service itself ran one real repair on Linux, from a webhook to the
+push, as the compose stack on two EC2 hosts ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)). What ran on
+the single VM and what did not is in [What was tested](#what-was-tested).
 
 ## The shape
 

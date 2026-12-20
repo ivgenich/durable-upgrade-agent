@@ -24,7 +24,7 @@ Start with the [README](../README.md). Each file here, in one line:
   Postgres, backups, alerts)
 - [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md): the sandbox on a second Docker host over mutual TLS, and what that does
   and does not protect
-- [PLAN-step4-ec2.md](PLAN-step4-ec2.md): the plan, not yet run, to check that on two EC2 VMs
+- [PLAN-step4-ec2.md](PLAN-step4-ec2.md): the plan to check that on two EC2 VMs, run on 20 December 2026
 - [RUNBOOK.md](RUNBOOK.md): what to do when something breaks
 - [DEMO.md](DEMO.md): a two-minute demo script on one real Dependabot PR
 
