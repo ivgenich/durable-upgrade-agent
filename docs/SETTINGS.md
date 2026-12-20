@@ -45,8 +45,10 @@ writes nothing. You add a repo by naming it.
 `ddra-live` reads the same list or file, with the same checks. It refuses a repo that is not listed, before any
 GitHub call or model call, and it does not start when neither `DDRA_REPOS` nor `DDRA_REPO_SETTINGS` is set. A listed
 repo gets its push policy, its approvers and its daily cap, and the run's account gets its daily cap, as under
-`ddra-serve`. Before 0.3.1 it read neither: any writer could approve, and only the run's cap and
-`DDRA_BUDGET_USD_PER_DAY` applied.
+`ddra-serve`. Before 0.3.0 it read neither: any writer could approve, and only the run's cap and
+`DDRA_BUDGET_USD_PER_DAY` applied. A run that an older `ddra-live` started and a new one resumes may replay steps
+it had already recorded: a pre-push approval check made with no approver list, and a round with no account (so no
+account cap for that round). The per-run cap still bounds it. Finish such runs before you upgrade.
 
 ## The file
 

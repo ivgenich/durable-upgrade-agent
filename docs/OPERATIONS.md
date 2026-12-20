@@ -151,12 +151,12 @@ Old PRs are not started. A bump PR gets a run from polling only if it was opened
 So turning poll mode on does not start a paid run on every old bump PR in the repo. A PR that has had a run,
 active or ended, is still followed: a new head on it (Dependabot rebased it) starts a run, as in webhook mode; the
 same head never starts a second one. Start an old PR by hand with
-`uv run ddra-live owner/repo <pr>`.
+`uv run ddra-live owner/repo <pr>` ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
 
 Limits of poll mode:
 
 - Reopening a PR on the same head does not start a new run. Webhook mode treats `reopened` as a new start; a
-  poller cannot see a reopen. Use `uv run ddra-live owner/repo <pr>` for that, or wait for a new head.
+  poller cannot see a reopen. Use `uv run ddra-live owner/repo <pr>` for that ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)), or wait for a new head.
 - More than 1,000 new comments (or reviews) on one PR between two polls would be read in part (10 pages). A run
   still reads GitHub itself before it acts.
 - One item that cannot be stored (for example a comment with a NUL character, which is removed before storing) is
@@ -753,6 +753,7 @@ DDRA_REPOS=ivgenich/ddra-scratch uv run ddra-live ivgenich/ddra-scratch 1
 `ddra-live` works only on a listed repo, like the service: `DDRA_REPOS` (here on the command line, or in
 `ddra.env`) or the settings file. It refuses any other repo before it calls GitHub, and it does not start with
 neither set. A listed repo's approvers, push policy and daily caps apply ([SETTINGS.md](SETTINGS.md)).
+Set the list inline or with `export` only on a trial host with no list in `ddra.env`; otherwise use the service's settings ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). An inline list replaces the one in `ddra.env` for that command: the pending runs of other repos it recovers are then unlisted, and nobody can approve them until they are listed again.
 
 **2b. The webhook service:**
 

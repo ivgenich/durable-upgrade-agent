@@ -29,7 +29,7 @@ def load(settings: Settings) -> RepoPolicy:
 
 def refusal(policy: RepoPolicy | None, repo: str) -> str | None:
     """Why ddra-live will not run on this repo, or None. Checked before any GitHub call. No settings: refused."""
-    if policy is None:
+    if policy is None:  # live_runtime always sets one; kept so a future caller that forgets fails closed
         return NO_LIST.removeprefix("ddra-live: ")
     if policy.allows(repo):
         return None
