@@ -12,6 +12,7 @@ User=ddra
 Group=ddra
 WorkingDirectory=/var/lib/ddra
 Environment=HOME=/var/lib/ddra
+Environment=DDRA_ENV_FILES=none
 EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
 EnvironmentFile=/etc/ddra/alert.env

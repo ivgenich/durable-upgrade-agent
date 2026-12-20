@@ -201,7 +201,8 @@ def main(
         write(("sent: " if ok else "notification failed: ") + report.one_line(summary) + "\n")
         return 0 if ok else 1
     # alert
-    fresh = alerts.due([*alerts.check(summary), *offhost], alert_log(), now=time.time())
+    checked = alerts.check(summary, waiting_after_s=cfg.alert_waiting_h * 3600)
+    fresh = alerts.due([*checked, *offhost], alert_log(), now=time.time())
     for a in fresh:
         notify.notify(a.text, title="ddra alert", run=osascript)
         write(f"alert: {a.text}\n")

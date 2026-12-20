@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     # PR runs doing work (before their proposal) at once; the rest wait in the inbox's order (storage/admission.py).
     # Unset: ACTIVE_RUNS_PER_CHECK for each check slot. A run waiting for approval, CI or a review does not count.
     max_active_runs: int | None = Field(default=None, gt=0)
+    # The alert jobs send an alert when the oldest run waiting for a place under that limit has waited this long:
+    # the service is not starting runs, or the limit is too low for the load (mac/alerts.py).
+    alert_waiting_h: float = Field(default=6.0, gt=0)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
     # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself

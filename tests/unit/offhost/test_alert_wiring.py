@@ -51,7 +51,9 @@ def test_ddra_mac_alert_sends_a_stale_copy_alert(tmp_path: Path, monkeypatch: py
     out = io.StringIO()
     code = mac_cli.main(
         ["alert"],
-        settings=lambda: SimpleNamespace(database_url="x", budget_usd_per_day=None, backup_copy_max_age_h=36.0),  # type: ignore[arg-type,return-value]
+        settings=lambda: SimpleNamespace(
+            database_url="x", budget_usd_per_day=None, backup_copy_max_age_h=36.0, alert_waiting_h=6.0
+        ),  # type: ignore[arg-type,return-value]
         out=out,
         osascript=lambda argv: _record(sent, argv),
         alert_log=lambda: tmp_path / "sent.json",

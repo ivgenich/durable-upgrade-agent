@@ -9,6 +9,11 @@ always did for a crash between a run's commit and its start. Starting twice atta
 "Doing work" is a run that is not waiting, not ended, and in a state before the proposal: RECEIVED, PREFLIGHT,
 REPAIRING or VERIFYING. A run that waits for approval, CI or a review does no sandbox or model work, so it holds no
 place. The work state comes from the run row, which the workflow moves itself: no workflow code reads the limit.
+
+A waiting run whose repo is off the allowlist is parked, not late. Each change is an audit event: `waiting_unlisted`
+when admit() first finds its repo unlisted (or `waiting_again` from wait_again), `waiting_listed` when the repo is
+listed again. The alert jobs read them (mac/report.py) to tell a parked run from a stalled one, and to count a wait
+from when the run could start. admit() reads the audit table only when a waiting run is left over.
 """
 
 import json
@@ -18,6 +23,8 @@ from ddra.core.states import State
 from ddra.storage.db import Conn
 
 WORK_STATES = (State.RECEIVED, State.PREFLIGHT, State.REPAIRING, State.VERIFYING)
+UNLISTED = ("waiting_again", "waiting_unlisted")  # the latest of PARKING is one of these: parked, repo unlisted
+PARKING = ("admitted", *UNLISTED, "waiting_listed")
 LOCK = "ddra:admission"  # hashtext() of this: one admission pass at a time, across processes
 
 
@@ -59,11 +66,14 @@ def admit(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None =
 def _choose(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None) -> list[str]:
     free = None if limit is None else limit - working(conn)
     chosen: list[str] = []
+    left: list[tuple[str, bool]] = []  # (run id, repo listed) of the runs that keep waiting
     for run_id, repo in waiting(conn):
-        if free is not None and len(chosen) >= free:
-            break
-        if allowed is None or allowed(repo):
+        listed = allowed is None or allowed(repo)
+        if listed and (free is None or len(chosen) < free):
             chosen.append(run_id)
+        else:
+            left.append((run_id, listed))
+    _mark_parked(conn, left)
     return chosen
 
 
@@ -83,6 +93,22 @@ def take(conn: Conn, run_id: str) -> bool:
             )
     conn.commit()
     return row is not None
+
+
+def _mark_parked(conn: Conn, left: list[tuple[str, bool]]) -> None:
+    """Record when a waiting run's repo leaves or rejoins the allowlist (module docstring)."""
+    if not left:
+        return
+    rows = conn.execute(
+        "SELECT DISTINCT ON (run_id) run_id, kind FROM audit_events WHERE run_id = ANY(%s) AND kind = ANY(%s)"
+        " ORDER BY run_id, id DESC",
+        ([r for r, _ in left], list(PARKING)),
+    ).fetchall()
+    parked = {str(run_id) for run_id, kind in rows if kind in UNLISTED}
+    for run_id, listed in left:
+        if listed == (run_id in parked):
+            kind = "waiting_listed" if listed else "waiting_unlisted"
+            conn.execute("INSERT INTO audit_events (run_id, kind) VALUES (%s, %s)", (run_id, kind))
 
 
 def wait_again(conn: Conn, run_id: str) -> bool:

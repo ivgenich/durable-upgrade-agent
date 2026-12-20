@@ -2,6 +2,8 @@
 
 - a stuck run (not finished, no step for 2 hours);
 - spend over 80% of DDRA_BUDGET_USD_PER_DAY in the last 24 hours (no cap set: no spend alert);
+- a run waiting to start (the active-run limit) for over DDRA_ALERT_WAITING_H (6 hours): the service is not
+  starting runs, or the limit is too low for the load;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings (`database_down`): checked without the database, so it is
   sent while Postgres is down.
@@ -10,6 +12,7 @@ The same alert is not repeated within REPEAT_S; the sent log is a small JSON fil
 """
 
 import json
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +21,7 @@ from ddra.mac.report import DOWN_AFTER_S, Summary
 
 SPEND_SHARE = 0.8
 REPEAT_S = 6 * 3600.0
+WAITING_AFTER_S = 6 * 3600.0  # DDRA_ALERT_WAITING_H's default
 FORGET_S = 7 * 24 * 3600.0
 
 
@@ -27,11 +31,17 @@ class Alert:
     text: str
 
 
-def check(s: Summary, *, now: datetime | None = None) -> list[Alert]:
+def check(s: Summary, *, now: datetime | None = None, waiting_after_s: float = WAITING_AFTER_S) -> list[Alert]:
     day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
     out = [
         Alert(f"stuck:{r.run_id}", f"Run stuck in {r.state} for {r.idle_s / 3600:.1f} h: {r.run_id}") for r in s.stuck
     ]
+    if (w := s.oldest_waiting) is not None and w.waited_s > waiting_after_s:
+        text = (
+            f"Run waiting to start for {w.waited_s / 3600:.1f} h ({s.waiting} waiting): {w.run_id}. Check that "
+            "ddra-serve is running and its log, or raise DDRA_MAX_ACTIVE_RUNS"
+        )
+        out.append(Alert(f"waiting:{w.run_id}", text))
     cap = s.daily_cap_usd
     if cap and s.spend_usd >= SPEND_SHARE * cap:
         share = s.spend_usd / cap
@@ -64,16 +74,32 @@ def database_down(why: str, *, lost: bool, restart: str = "run ddra-mac install"
     )
 
 
-def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
-    """The alerts not sent within REPEAT_S, and record them as sent now. Entries older than FORGET_S are dropped."""
+def _read(log: Path, now: float) -> dict[str, float]:
     try:
         sent: dict[str, float] = json.loads(log.read_text())
     except FileNotFoundError, ValueError:
         sent = {}
-    sent = {k: t for k, t in sent.items() if now - t < FORGET_S}
-    fresh = [a for a in alerts if now - sent.get(a.key, -REPEAT_S - 1) > REPEAT_S]
-    for a in fresh:
-        sent[a.key] = now
+    return {k: t for k, t in sent.items() if now - t < FORGET_S}
+
+
+def pending(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
+    """The alerts not sent within REPEAT_S. Records nothing: call `record` for each one once it is sent."""
+    sent = _read(log, now)
+    return [a for a in alerts if now - sent.get(a.key, -REPEAT_S - 1) > REPEAT_S]
+
+
+def record(log: Path, keys: list[str], *, now: float) -> None:
+    """Mark `keys` as sent now, and drop entries older than FORGET_S. The file is replaced in one step, so a pass
+    stopped while writing leaves the old log, never a broken one."""
+    sent = {**_read(log, now), **dict.fromkeys(keys, now)}
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(json.dumps(sent, indent=1, sort_keys=True))
+    tmp = log.with_name(f".{log.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(sent, indent=1, sort_keys=True))
+    tmp.replace(log)
+
+
+def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
+    """The alerts not sent within REPEAT_S, and record them as sent now (the Mac agent: a local notification)."""
+    fresh = pending(alerts, log, now=now)
+    record(log, [a.key for a in fresh], now=now)
     return fresh

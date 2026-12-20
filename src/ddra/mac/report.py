@@ -3,15 +3,16 @@
 A run is stuck when it is not finished and nothing recorded a step for STUCK_AFTER_S (2 h). A live run records a
 step at least every wait poll (15 min at most) and during a repair round every model call and check, so 2 h of
 silence means nothing is running it. A run waiting for the active-run limit (storage/admission.py) has no workflow
-yet and is not stuck. Steps are read from DBOS's own tables (schema `dbos`, the run's workflow and
-its child rounds); the run row's own updated_at counts too.
+yet and is not stuck; the oldest one's wait is reported on its own (`oldest_waiting`), apart from the runs parked
+because their repo left the allowlist (`waiting_unlisted`). Steps are read from DBOS's own tables (schema `dbos`,
+the run's workflow and its child rounds); the run row's own updated_at counts too.
 """
 
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from ddra.storage import heartbeat
+from ddra.storage import admission, heartbeat
 from ddra.storage.db import Conn
 
 DAY_S = 24 * 3600
@@ -26,6 +27,12 @@ class StuckRun:
     idle_s: float
 
 
+@dataclass(frozen=True)
+class WaitingRun:
+    run_id: str
+    waited_s: float
+
+
 @dataclass
 class Summary:
     ended: dict[str, int] = field(default_factory=dict)  # end state -> runs that ended in the window
@@ -34,6 +41,9 @@ class Summary:
     daily_cap_usd: float | None = None
     errors: dict[str, int] = field(default_factory=dict)  # "FAILED <reason>" / "inbox dead" -> count
     stuck: list[StuckRun] = field(default_factory=list)
+    waiting: int = 0  # runs waiting for a place under the active-run limit
+    waiting_unlisted: int = 0  # waiting runs parked because their repo is off the allowlist
+    oldest_waiting: WaitingRun | None = None
     beat: heartbeat.Beat | None = None
 
     @property
@@ -69,6 +79,32 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
 
 
+# One scan of audit_events for all waiting runs (it has no index on run_id; one would need a migration, left for a
+# later release). A per-run lookup would scan it once per waiting run.
+WAITING_SQL = (
+    "WITH w AS (SELECT run_id, created_at FROM repair_runs WHERE waiting AND NOT terminal),"
+    " e AS (SELECT DISTINCT ON (a.run_id) a.run_id, a.kind, a.created_at FROM audit_events a"
+    "  WHERE a.run_id IN (SELECT run_id FROM w) AND a.kind = ANY(%s) ORDER BY a.run_id, a.id DESC)"
+    " SELECT w.run_id, EXTRACT(EPOCH FROM now() - greatest(w.created_at,"
+    "  CASE WHEN e.kind = 'waiting_listed' THEN e.created_at END)), coalesce(e.kind = ANY(%s), false)"
+    " FROM w LEFT JOIN e USING (run_id)"
+)
+
+
+def waiting_params() -> tuple[list[str], list[str]]:
+    return list(admission.PARKING), list(admission.UNLISTED)
+
+
+def waiting_runs(conn: Conn) -> tuple[int, WaitingRun | None, int]:
+    """Runs waiting for a place under the active-run limit: how many could start, the one of those that has waited
+    longest (from its creation, or from when its repo was listed again), and how many are parked because their repo
+    is off the allowlist (storage/admission.py records both)."""
+    rows = conn.execute(WAITING_SQL, waiting_params()).fetchall()
+    ready = [WaitingRun(str(run_id), _to_float(waited)) for run_id, waited, unlisted in rows if not unlisted]
+    oldest = max(ready, key=lambda w: (w.waited_s, w.run_id), default=None)
+    return len(ready), oldest, len(rows) - len(ready)
+
+
 def gather(
     conn: Conn, *, daily_cap_usd: float | None = None, window_s: float = DAY_S, stuck_after_s: float = STUCK_AFTER_S
 ) -> Summary:
@@ -95,6 +131,7 @@ def gather(
         errors["inbox delivery dead"] = int(str(dead[0]))
     out.errors = dict(errors)
     out.stuck = stuck_runs(conn, stuck_after_s)
+    out.waiting, out.oldest_waiting, out.waiting_unlisted = waiting_runs(conn)
     out.beat = heartbeat.last(conn)
     conn.commit()
     return out
@@ -130,6 +167,11 @@ def as_text(s: Summary) -> str:
         f"stuck runs (no step for 2 h): {len(s.stuck) or 'none'}",
     ]
     lines += [f"  {r.run_id} {r.state}, idle {r.idle_s / 3600:.1f} h" for r in s.stuck]
+    if s.oldest_waiting is not None:
+        w = s.oldest_waiting
+        lines.append(f"waiting to start: {s.waiting}, the oldest for {w.waited_s / 3600:.1f} h: {w.run_id}")
+    if s.waiting_unlisted:
+        lines.append(f"waiting, repo not listed: {s.waiting_unlisted} (they start if their repo is listed again)")
     return "\n".join(lines)
 
 

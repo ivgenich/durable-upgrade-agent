@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import pytest
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, cli, report
 from ddra.mac.backup import BackupError
-from ddra.storage import heartbeat
+from ddra.storage import admission, heartbeat
 from ddra.storage.db import Conn
 from tests.helpers import db_url
 
@@ -97,6 +98,95 @@ def test_a_recent_dbos_step_means_not_stuck(conn: Conn) -> None:
     conn.execute("UPDATE dbos.operation_outputs SET completed_at_epoch_ms = completed_at_epoch_ms - 3 * 3600 * 1000")
     conn.commit()
     assert [r.run_id for r in report.gather(conn).stuck] == [run_id]
+
+
+def test_a_run_waiting_to_start_too_long_alerts_and_is_reported(conn: Conn) -> None:
+    """A waiting run is never stuck (it has no workflow yet), so its own check catches a service that never
+    starts it."""
+    _beat(conn, 1)
+    old = _run(conn, 1, "RECEIVED", terminal=False)
+    _run(conn, 2, "RECEIVED", terminal=False)
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - interval '7 hours' WHERE run_id = %s",
+                 (old,))  # fmt: skip
+    conn.execute("UPDATE repair_runs SET waiting = true WHERE run_id <> %s", (old,))
+    conn.commit()
+    s = report.gather(conn)
+    assert s.stuck == []
+    assert s.waiting == 2
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == old
+    assert f"waiting to start: 2, the oldest for 7.0 h: {old}" in report.as_text(s)
+    assert _keys(conn) == ["waiting"]
+    assert [a.key for a in alerts.check(s, waiting_after_s=8 * 3600)] == []
+    conn.execute("UPDATE repair_runs SET created_at = now() WHERE run_id = %s", (old,))
+    conn.commit()
+    assert _keys(conn) == []
+
+
+def test_a_run_parked_for_an_unlisted_repo_does_not_hide_a_real_stall(conn: Conn) -> None:
+    """Parked (its repo left the allowlist) for 7 h, and a listed run stalled for 6.5 h: only the stall alerts. Once
+    the repo is listed again, the parked run's wait counts from then."""
+    _beat(conn, 1)
+    parked = _run(conn, 1, "RECEIVED", terminal=False)
+    stall = _run(conn, 2, "RECEIVED", terminal=False)
+    conn.execute("UPDATE repair_runs SET waiting = true, repo = 'gone/repo', created_at = now() - interval '7 hours'"
+                 " WHERE run_id = %s", (parked,))  # fmt: skip
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - interval '390 minutes'"
+                 " WHERE run_id = %s", (stall,))  # fmt: skip
+    conn.commit()
+    assert admission.admit(conn, 0, lambda repo: repo != "gone/repo") == []  # the limit is full: both keep waiting
+    s = report.gather(conn)
+    assert (s.waiting, s.waiting_unlisted) == (1, 1)
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == stall
+    assert [a.key for a in alerts.check(s)] == [f"waiting:{stall}"]
+    assert "waiting, repo not listed: 1" in report.as_text(s)
+    admission.admit(conn, 0, lambda _repo: True)  # listed again
+    s = report.gather(conn)
+    assert (s.waiting, s.waiting_unlisted) == (2, 0)
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == stall  # the parked run's wait starts again now, not 7 h ago
+    admission.admit(conn, 0, lambda _repo: True)
+    assert conn.execute("SELECT count(*) FROM audit_events WHERE run_id = %s", (parked,)).fetchone() == (2,)
+
+
+# The per-run lookup 06afc65 shipped: the new query must give the same rows.
+_LATERAL = (
+    "SELECT r.run_id, EXTRACT(EPOCH FROM now() - greatest(r.created_at,"
+    " CASE WHEN e.kind = 'waiting_listed' THEN e.created_at END)), coalesce(e.kind = ANY(%s), false)"
+    " FROM repair_runs r LEFT JOIN LATERAL (SELECT a.kind, a.created_at FROM audit_events a"
+    "  WHERE a.run_id = r.run_id AND a.kind = ANY(%s) ORDER BY a.id DESC LIMIT 1) e ON true"
+    " WHERE r.waiting AND NOT r.terminal"
+)
+
+
+def test_waiting_runs_is_fast_on_a_large_audit_table_and_agrees_with_the_per_run_lookup(conn: Conn) -> None:
+    ids = [_run(conn, n, "RECEIVED", terminal=False) for n in range(1, 101)]
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - pr_number * interval '1 hour'")
+    kinds = ["admitted", "waiting_unlisted", "waiting_listed", "waiting_again", "proposal", "check"]
+    conn.execute(
+        "INSERT INTO audit_events (run_id, kind, created_at) SELECT (%s::text[])[1 + i %% 100],"
+        " (%s::text[])[1 + (i * 7) %% 6], now() - i * interval '1 second' FROM generate_series(1, 200000) i",
+        (ids, kinds),
+    )
+    conn.execute("ANALYZE audit_events")
+    conn.commit()
+    conn.execute("SET max_parallel_workers_per_gather = 0")  # one process, so `loops` counts scans, not workers
+    plan = conn.execute(f"EXPLAIN (ANALYZE, COSTS OFF) {report.WAITING_SQL}", report.waiting_params()).fetchall()
+    scans = [str(line[0]) for line in plan if "on audit_events" in str(line[0])]
+    assert scans, plan
+    assert all("loops=1)" in line for line in scans), scans  # read once, not once per waiting run
+    began = time.monotonic()
+    count, oldest, unlisted = report.waiting_runs(conn)
+    took = time.monotonic() - began
+    rows = conn.execute(_LATERAL, (list(admission.UNLISTED), list(admission.PARKING))).fetchall()
+    ready = {str(r): float(str(w)) for r, w, u in rows if not u}
+    assert (count, unlisted) == (len(ready), len(rows) - len(ready))
+    assert 0 < count < 100
+    assert oldest is not None
+    assert oldest.run_id == max(ready, key=lambda r: (ready[r], r))
+    assert oldest.waited_s == pytest.approx(ready[oldest.run_id], abs=5)
+    assert took < 1.0, f"waiting_runs took {took:.2f} s over 200k audit rows and 100 waiting runs"
 
 
 def test_spend_over_80_percent_of_the_cap_alerts(conn: Conn) -> None:
