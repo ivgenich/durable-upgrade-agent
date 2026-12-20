@@ -1,0 +1,47 @@
+# Contributing
+
+Thanks for looking. This is a one-person project, so replies can take a few days.
+
+## Before you start
+
+- For a bug, open an issue with the steps, what happened and what you expected.
+- For a change bigger than a small fix, open an issue so we can agree on it before you write code.
+- For a security problem, do not open a public issue: see [SECURITY.md](SECURITY.md).
+
+## Set up
+
+You need Python 3.14, [uv](https://docs.astral.sh/uv/), git and Docker. A few unit tests also use `node` and skip
+without it.
+
+```sh
+uv sync
+docker compose up -d            # Postgres 19 on 127.0.0.1:55432 (user postgres, password ddra)
+DDRA_TEST_DATABASE_URL=postgresql://postgres:ddra@127.0.0.1:55432/postgres uv run pytest -q
+```
+
+No test needs a model API key or a real GitHub App. Paid runs are never part of CI.
+
+## Checks a pull request must pass
+
+```sh
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest tests/unit -q
+```
+
+CI runs these, the Docker and Postgres tests, and checks that the generated proof table in the README is current
+(`uv run ddra-bench site --check-readme README.md`; rewrite it with `uv run ddra-bench site --readme README.md`).
+
+## How changes are written
+
+- Small files, one concern per module.
+- A change in behaviour comes with a test that fails without it.
+- Docs use short, plain sentences. A number in the docs must come from a file in `results/` or a named source.
+  Say what was not tested.
+- The service must never merge a PR and must never push without a person's approval of that exact patch. A
+  change that weakens this will not be accepted.
+
+## License
+
+By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).

@@ -2,9 +2,22 @@
 
 Repairs failing Dependabot and Renovate PRs with an AI model and pushes only after a person approves the patch. Measured, with its limits.
 
-Agents that fix dependency PRs are not new. What this project adds is measurement of what makes one safe to run as
-a service: crash-safe writes, checks outside the model, and a human approval before code reaches CI. It handles
-npm, yarn v1 and Python projects (the exact layouts are under [How it works](#how-it-works)).
+[![ci](https://github.com/ivgenich/durable-upgrade-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ivgenich/durable-upgrade-agent/actions/workflows/ci.yml)
+[![nightly kill matrix](https://github.com/ivgenich/durable-upgrade-agent/actions/workflows/nightly-kill-matrix.yml/badge.svg)](https://github.com/ivgenich/durable-upgrade-agent/actions/workflows/nightly-kill-matrix.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](pyproject.toml)
+[![Results](https://img.shields.io/badge/results-site-informational.svg)](https://ivgenich.github.io/durable-upgrade-agent/)
+
+When a bot's dependency PR breaks the tests, this GitHub App tries to fix it in a sandbox, checks the patch with
+rules the model cannot change, and waits. It never merges.
+
+- **Built to survive crashes:** in 39 runs killed with `kill -9` (against a fake GitHub), no write was repeated.
+- **Checks outside the model:** automatic "gates" stop a patch that, for example, removes tests.
+- **A person decides:** `/ddra approve <hash>` on the PR; nothing is pushed before.
+- **Measured, with its limits:** how often a patch is wrong, what it costs, what was never tested.
+
+It handles npm, yarn v1 and Python projects ([How it works](#how-it-works)). Fixing dependency PRs with an agent is
+not new; the measurement of what makes it safe as a service is what this project adds.
 
 I designed it and directed the work. Claude agents wrote most of the code. I approved the plans, each paid run and
 each live patch, and read the results behind these numbers and the review reports ([How this was built](#how-this-was-built)).
@@ -208,9 +221,10 @@ Test and benchmark settings (Docker required or not, where records go, the real 
   secrets, nightly backups and alerts. Set it up with [docs/OPERATIONS.md](docs/OPERATIONS.md); when something
   breaks, see [docs/RUNBOOK.md](docs/RUNBOOK.md).
 - **On a Linux server** (for example an EC2 VM): systemd units, root-only secret files, gVisor for the sandbox.
-  Its setup steps ran on one AWS EC2 VM and a local VM. On the EC2 VM, four real runs were started by hand; the
-  service has not yet started one there by itself: [docs/LINUX.md](docs/LINUX.md). A service image and compose
-  stack, with the sandbox on the same host or a second one, are in
+  Its setup steps ran on one AWS EC2 VM and a local VM: [docs/LINUX.md](docs/LINUX.md). On 20 December 2026 the
+  compose stack ran on two EC2 hosts (gVisor sandbox on the second) and did one real repair from a webhook to the
+  push ([record](results/live/ec2-two-host-2026-12-20.json)). A service image and compose stack, with the sandbox
+  on the same host or a second one, are in
   [deploy/compose/README.md](deploy/compose/README.md) and [docs/REMOTE-SANDBOX.md](docs/REMOTE-SANDBOX.md).
 - **Settings, the GitHub App, polling or webhooks, what the PR sees, endings and upgrades:**
   [docs/OPERATIONS.md](docs/OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host).
@@ -228,7 +242,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - [docs/COMPARISON.md](docs/COMPARISON.md): the full comparison with other tools, with sources
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/RUNBOOK.md](docs/RUNBOOK.md): running it, and fixing it
-- [docs/LINUX.md](docs/LINUX.md): running it on a Linux server with systemd and gVisor (setup tested with stand-in values; no real repair run on Linux yet)
+- [docs/LINUX.md](docs/LINUX.md): running it on a Linux server with systemd and gVisor (one real repair ran on two EC2 hosts with the compose stack, 20 Dec 2026)
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, in progress and next, and how each step is measured
 - [docs/reviews/](docs/reviews/README.md): the agent review reports
 - [docs/COMMIT-MAP.md](docs/COMMIT-MAP.md): the history was rewritten before publishing; old commit ids cited in the

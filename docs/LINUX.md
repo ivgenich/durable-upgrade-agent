@@ -10,8 +10,9 @@ code ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)).
 
 **It has run on one cloud host.** Steps 2 to 7 were followed, with stand-in App values, on an AWS EC2 `t4g.medium`
 (arm64) and in a local Ubuntu 24.04 VM. On the EC2 VM, four real runs (GitHub plus the model) were then started by
-hand with `ddra-live`; the service has not yet started a real run on Linux by itself. What ran there and what did
-not is in [What was tested](#what-was-tested).
+hand with `ddra-live`. On 20 December 2026 the service itself ran one real repair on Linux, from a webhook to the
+push, as the compose stack on two EC2 hosts ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)). What ran on
+the single VM and what did not is in [What was tested](#what-was-tested).
 
 ## The shape
 
@@ -406,6 +407,8 @@ Later the same day, on the same VM, with the real App and the real model (code 2
 - `DDRA_SANDBOX_RUNTIME=runsc` was set, but no container was inspected during these runs. The VM, its databases and
   its logs were deleted afterwards. What remains is GitHub's record and the operator's session log.
 
-Not tested: x86, RDS, Caddy and real webhooks, `ddra-setup-app` on a VM, a run started by the service itself on
-Linux (only by hand with `ddra-live`), and upgrades. The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
+Not tested with the systemd units on this page: x86, RDS, webhooks behind Caddy, `ddra-setup-app` on a VM, a run
+started by the service itself (only by hand with `ddra-live`), and upgrades. The compose stack did start one by
+itself on two EC2 hosts on 20 December 2026, from a webhook through a smee relay
+([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)). The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
 4 GB, one check at a time.
