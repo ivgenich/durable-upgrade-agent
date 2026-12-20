@@ -289,7 +289,7 @@ def export_site_packages(deps: str, dest: Path, *, run_id: str | None = None, ti
     capped in bytes and entries), for the agent's read_file and search_code."""
     dest.mkdir(parents=True, exist_ok=True)
     script = "cd /deps/venv/lib/python3*/ && tar -cf - site-packages"
-    args = ["docker", "run", "--rm", *docker_host.runtime_flags(), "--network", "none", "--read-only"]
+    args = ["docker", "run", "--rm", "--quiet", *docker_host.runtime_flags(), "--network", "none", "--read-only"]
     args += ["--security-opt", "no-new-privileges", *labels(run_id), "--cap-drop", "ALL", "--user", SANDBOX_USER]
     args += ["-v", f"{deps}:/deps:ro", HELPER_IMAGE]
     args += ["sh", "-c", script]

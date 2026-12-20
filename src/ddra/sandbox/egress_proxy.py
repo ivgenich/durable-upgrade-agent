@@ -101,7 +101,7 @@ def proxy_argv(
     `hosts`: the host names it may tunnel to (port 443); empty means its default, registry.npmjs.org."""
     if any(not _HOST_RE.fullmatch(h) for h in hosts):
         raise ValueError(f"invalid allowed host in {hosts!r}")
-    argv = ["run", "-d", "--name", names.proxy, *labels(run_id), "--label", ROLE_LABEL]
+    argv = ["run", "-d", "--quiet", "--name", names.proxy, *labels(run_id), "--label", ROLE_LABEL]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only"]
     argv += ["--pids-limit", "64", "--memory", "128m", "--memory-swap", "128m", "--cpus", "1"]
     argv += ["--log-driver", "json-file", "--log-opt", "max-size=20m", "--network", "bridge", PROXY_IMAGE]

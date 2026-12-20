@@ -220,10 +220,35 @@ Why this changed: the paid run on GitHub Actions (run 49987789927, night cap $3.
 booked at the $0.50 case cap. The ledger booked $2.7170; the model calls cost $0.2170 as priced. The 5 install
 failures, as the install reported them: an npm peer conflict; a package under the `npm` package that our yarn pin
 check did not accept; `npm ci` refusing the lockfile as out of sync; an npm internal error; an HTTP 403 from a
-package host. At least two of these may come from our sandbox, not from the cases: the second (the pin check does
-not yet accept a dependency the `npm` package ships inside its own tarball) and the third (the sandbox's default
-node 20 image has npm 10, which reads an npm 11 lockfile as out of sync). Neither rule is relaxed here.
-Those rows stay in the ledger as written (`ERROR: RuntimeError: ...: install failed: ...` at $0.50; the ledger is
+package host.
+
+**What each of the 5 was** (checked on 20 Dec 2026 at $0: each case built from its ledger line, then only the
+sandbox install, with no model call; Docker Desktop with `runc`, not gVisor):
+
+| Case | Cause | Whose | Now |
+| --- | --- | --- | --- |
+| prompt-war#9 | The repo's `.npmrc` sets `legacy-peer-deps=true`; the sandbox ignored it, so `npm ci` hit a peer conflict | Ours | Installs (fixed on 17 Dec, commit 249d86f) |
+| Abstractify#166 | Same `.npmrc` setting; without it npm 10 crashes (`Cannot read properties of null (reading 'edgesOut')`) | Ours | Installs (same fix) |
+| web-threeds#46 | The yarn pin check, in two steps. At the start it refused the packages `npm` 10.9.4 ships in its own tarball (fixed on 17 Dec, commit 37f2652). Then it refused `npm/node_modules/chalk` and `ci-info`: yarn had unpacked the pinned chalk 5.6.2 and ci-info 4.3.1 on top of the bundled copies, adding the files only those versions have | Ours | Installs (the second step fixed here) |
+| hiero-sdk-tck#925 | Dependabot's lockfile is out of sync for npm 10 (`Missing: @noble/hashes@2.5.1 from lock file`). npm 11.17.0 installs it, but the project's CI runs `npm ci` on node 22 with npm 10.9, and its `countTests` job on this head fails the same way; on the base commit it passed | The PR's | Still fails, as it should |
+| kaze#2 | The lockfile fetches a tarball from `cdn.sheetjs.com`, which the proxy blocks | The PR's (our policy, kept) | Ends earlier, at build: `lockfile host blocked` |
+
+So 3 of the 5 were ours and all 3 install now; 2 are the PR's own. Suspect (a), npm 10 against npm 11 lockfiles,
+is real but not ours to change here: hiero's own CI uses npm 10 and fails the same way, so installing with npm 11
+would hide the PR's real break. The sandbox keeps the npm that ships with the repo's node major. Suspect (b) was
+ours, and the rule stays exact: a file passes only when a tarball yarn.lock pins by hash holds it
+([THREAT_MODEL.md](THREAT_MODEL.md#yarn-bundled-dependencies)).
+
+**The later nightly runs.** Run 50271869881 (18 Dec, 11 cases) had 2 install failures, both booked at $0; run
+50471689404 (19 Dec, 3 cases) had none. hiero-sdk-tck#929 is the same break as #925 (the project's CI fails it
+too). basalt#38 showed only Docker's image pull progress: `docker run` pulled the node image and printed the
+progress on stderr after npm's output, so that was the tail we kept. The sandbox now runs `docker run --quiet`.
+Its real error, seen locally: Dependabot bumped `app/package-lock.json`, npm 10 finds it out of sync
+(`Missing: utf-8-validate@5.0.10`), npm 11 installs it, and the base commit's copy installs with npm 10. The
+project's CI never installs that file (`app` is a workspace of the root, and CI runs `npm ci` at the root), so
+there is no CI result to compare with. It stays "could not install".
+
+The 17 Dec rows stay in the ledger as written (`ERROR: RuntimeError: ...: install failed: ...` at $0.50; the ledger is
 append-only). The report reads them as "could not install", and its cost line is what the ledger booked.
 
 **Cost.** In paid run 4 (claude-sonnet-5-5, 30 real cases) the median case cost $0.0323 and the 30 cost $1.32 in
@@ -233,11 +258,11 @@ $90 for 30 nights if every night hits the cap. Discovery, grading and the report
 ## Limits
 
 - The selection rules are the miner's, so the same bias applies: small npm projects, fixes in source, no pnpm.
-- Two install fixes came from the 2026-12-17 install-failure diagnosis: `--legacy-peer-deps` when the repo asks
-  for it, and yarn bundled dependencies proved by the parent tarball ([THREAT_MODEL.md](THREAT_MODEL.md#repo-install-settings-we-honour)).
-  Neither is shown fixed on the real repos yet (prompt-war#9, Abstractify#166, web-threeds#46). One known risk:
-  when yarn nests a pinned copy of a declared dependency into a bundled folder with another version, the
-  file-by-file compare refuses the install. It fails closed, so such a case stays "could not install".
+- Three install fixes came from the 2026-12-17 install-failure diagnosis: `--legacy-peer-deps` when the repo asks
+  for it, yarn bundled dependencies proved by the parent tarball, and a pinned copy that yarn unpacks on top of a
+  bundled one ([THREAT_MODEL.md](THREAT_MODEL.md#yarn-bundled-dependencies)). Locally, prompt-war#9,
+  Abstractify#166 and web-threeds#46 now install; none has run again in a nightly run, because a case is repaired
+  once.
 - Many failing bot PRs are never fixed by a human, or are fixed in a later PR. Only a fix pushed to the same PR is
   read; a fix in a follow-up PR is not found yet, and such a case is labelled, not graded.
 - When Dependabot rebases a PR, its head changes, and the frozen head is no longer the one humans fix. Such cases

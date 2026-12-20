@@ -136,7 +136,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | Gap | What closes it | Planned |
 |---|---|---|
 | Run once in the setup others would use (compose, a separate sandbox host, gVisor), on 20 Dec 2026, for one real repair; never for weeks | The two-host EC2 run is done; weeks of real use are not | Partly |
-| No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then weeks to months of nightly runs (step 6) | Yes |
+| No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix and the install failures that were the sandbox's own (both done), then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
 | Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |
 | Load has never been measured; one check at a time by default | A burst test (for example 50 PRs across 10 repos) with memory, queue time and API use recorded, then admission limits | No |
@@ -372,11 +372,19 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   Grading waits for a person to fix the same PR, and many failing bot PRs are never fixed that way, so a rate
   with a useful interval (50 or more graded cases) is weeks to months away, not one or two weeks. A paid shadow
   run on 17 Dec 2026 (run 49987789927) attempted 11 cases: 0 graded, 5 could not install.
-- Look into the install failures that may come from our sandbox before reading any rate: npm 10 in the default
-  node image against npm 11 lockfiles, and the yarn pin check on npm's bundled packages ([SHADOW.md](SHADOW.md)).
+- Done on 20 Dec 2026, at $0 (sandbox install only, no model call): the 5 install failures of run 49987789927.
+  3 were ours and all 3 install now: two needed the repo's `legacy-peer-deps` (fixed on 17 Dec), and one was the
+  yarn pin check on npm's bundled packages, which also refused the files yarn adds when it unpacks a pinned copy
+  on top of a bundled one (fixed now, with the rule kept exact). 2 were the PR's own: a lockfile npm 10 rejects,
+  which the project's own CI (npm 10) rejects too, and a tarball host the proxy blocks. npm 10 against npm 11
+  lockfiles is real, but the sandbox keeps the npm of the repo's node major: npm 11 would hide such a PR's break.
+  The 18 Dec run's 2 failures: the same hiero break, and one whose error was hidden by Docker's pull progress
+  (`docker run --quiet` now) ([SHADOW.md](SHADOW.md)).
 - More cases with hidden tests, so a rate can carry a denominator and an interval.
 - The case cap may need to rise: since the per-call reservation, a request over about 33,300 tokens cannot start
-  under the $0.50 default ([SHADOW.md](SHADOW.md)).
+  under the $0.50 default, and after $0.10 spent, one over about 14,300 cannot. In the two nightly runs with the
+  reservation (18 and 19 Dec, 14 cases) no case ended `BUDGET_EXCEEDED`; the most one case spent was $0.0728.
+  The owner sets the cap (`DDRA_SHADOW_CASE_USD`) ([SHADOW.md](SHADOW.md)).
 - No rate is stated before there are enough graded cases to state it with its interval.
 
 ### 7. `auto` back on, behind the evidence (about a week, after step 6)

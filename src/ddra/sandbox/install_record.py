@@ -65,7 +65,7 @@ READ_MANIFESTS_TIMEOUT_S = 600
 
 def helper_argv(volume: str, run_id: str | None, name: str | None = None) -> list[str]:
     """`docker run` of the helper image on the deps volume, read-only, with no daemon-side copy of the output."""
-    args = ["docker", "run", "--rm", *docker_host.runtime_flags(), "--log-driver", "none"]
+    args = ["docker", "run", "--rm", "--quiet", *docker_host.runtime_flags(), "--log-driver", "none"]
     args += ["--name", name] if name else []
     args += ["--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
     return [
@@ -142,7 +142,10 @@ def verify_installed(
         def yarn_locked(key: str, name: str, version: str) -> bool:
             return (name, version) in pinned or (bundled is not None and bundled.accepts(key))
 
-        return _check_installed(manifests, committed, yarn_locked)
+        problem = _check_installed(manifests, committed, yarn_locked)
+        if problem and bundled is not None:  # the overlay rule's own reason, when it was the one that refused
+            problem += "".join(f" ({why})" for key, why in bundled.why.items() if f"installed {key} is " in problem)
+        return problem
     doc = _json(lock)
     packages = doc.get("packages") if doc else None
     if not isinstance(packages, dict):

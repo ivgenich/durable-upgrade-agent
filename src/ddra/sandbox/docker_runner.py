@@ -122,6 +122,10 @@ def run_argv(spec: RunSpec) -> list[str]:
     # No daemon-side copy of the output: `docker run` still relays it to us, but nothing is kept on the Docker disk
     # (a Linux host's default json-file driver has no size limit).
     argv += ["--log-driver", "none"]
+    # No pull progress: when the image is not on the host yet, `docker run` pulls it and prints the progress on its
+    # stderr, after the command's own output, so the progress was the tail a failed install reported (shadow:
+    # basalt#38 on 18 Dec 2026). The image stays pinned by digest; only the progress text goes.
+    argv += ["--quiet"]
     argv += ["--name", _check_name(spec.name), *labels(spec.run_id)]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     argv += ["--read-only", "--tmpfs", "/tmp:rw,size=768m,mode=1777"]  # noqa: S108 - tmpfs inside the container

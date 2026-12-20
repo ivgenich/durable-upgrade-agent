@@ -12,7 +12,9 @@ enclosing package P (`<P>/node_modules/...`, the nearest P is tried before outer
 - that tarball's package.json is byte for byte P's installed package.json, and it declares `bundleDependencies`
   (or `bundledDependencies`): a non-empty list, or true;
 - every file of the package's folder outside its own `node_modules` is in that tarball at the same place under P
-  with the same sha256, and the folder holds no other file and no link;
+  with the same sha256, and the folder holds no other file and no link. One exception, for a package right under
+  P: the extra files of the pinned copy yarn unpacks on top of the bundled one, proved by that copy's own
+  yarn.lock integrity (sandbox.yarn_overlay; at most MAX_PINNED_COPIES copies are read per install);
 - every file inside its own `node_modules` is either in that tarball at that path with the same sha256, or under
   a nested package folder that is itself pinned or passes this same check. Anything else (a loose file, a
   folder with no package.json, a link) fails.
@@ -34,10 +36,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from ddra.sandbox import yarn_overlay
 from ddra.sandbox.tarball_files import OTHER, TWICE, file_hashes, matches
 from ddra.security.yarn_lock import YarnEntry
 
 MAX_PARENTS = 16  # bundling parents read back per install (each starts a few helper containers)
+MAX_PINNED_COPIES = 16  # pinned copies unpacked over a bundled folder read back per install (yarn_overlay)
 _SEP = "/node_modules/"
 
 
@@ -114,6 +118,9 @@ class Bundled:
                 for name in entry.names():
                     self._integrity.setdefault((name, entry.version), []).append(entry.integrity)
         self._pinned = {(name, e.version) for e in entries.values() for name in e.names()}
+        self._entries = entries
+        self._copies_read = 0  # pinned copies read back (yarn_overlay), capped at MAX_PINNED_COPIES
+        self.why: dict[str, str] = {}  # package key -> why the overlay rule refused it, when it was tried
         self._manifests = manifests
         self._reader = reader
         self._proofs: dict[str, _Proof | None] = {}
@@ -138,7 +145,9 @@ class Bundled:
             if proof is None or proof.packed.get(f"{rel}/package.json") != _sha(installed):
                 continue
             packed, on_disk = _own_files(proof.packed, rel), _own_files(proof.installed, rel)
-            if packed != on_disk or {OTHER, TWICE} & set(packed.values()):
+            if {OTHER, TWICE} & set(packed.values()):
+                return False
+            if packed != on_disk and not self._overlaid(key, parent, rel, packed, on_disk):
                 return False
             nested = f"{rel}/node_modules/"
             return all(
@@ -147,6 +156,32 @@ class Bundled:
                 if path.startswith(nested)
             )
         return False
+
+    def _overlaid(self, key: str, parent: str, rel: str, packed: dict[str, str], on_disk: dict[str, str]) -> bool:
+        """The bundled files of `rel`, unchanged, plus files of the pinned copy yarn unpacked on top
+        (sandbox.yarn_overlay). Only for a package right under the parent. A refusal after the copy was looked
+        for is kept in `why`."""
+        name = rel.removeprefix("node_modules/")
+        segments = name.split("/")
+        if len(segments) != (2 if name.startswith("@") else 1) or "node_modules" in segments:
+            return False
+        entry = yarn_overlay.pinned_entry(
+            self._entries, yarn_overlay.parent_doc(self._manifests.get(f"{parent}/package.json")), name
+        )
+        if entry is None:
+            return False
+        prefix = f"{rel}/"
+        bundled = {p.removeprefix(prefix): h for p, h in packed.items()}
+        folder = {p.removeprefix(prefix): h for p, h in on_disk.items()}
+        if self._copies_read >= MAX_PINNED_COPIES:
+            self.why[key] = f"more than {MAX_PINNED_COPIES} pinned copies over bundled folders; not read"
+            return False
+        self._copies_read += 1
+        pinned = yarn_overlay.pinned_files(self._reader, name, entry, keep=folder.keys() - bundled.keys())
+        if pinned is None:
+            self.why[key] = f"no cached tarball for {name[:100]} matches yarn.lock's integrity for {entry.key[:100]}"
+            return False
+        return yarn_overlay.extras_pinned(bundled, folder, pinned)
 
     def _accounted(self, parent: str, nested: str, path: str, digest: str, proof: _Proof) -> bool:
         """A file in a bundled package's own node_modules: in the parent tarball at that path with the same sha256,

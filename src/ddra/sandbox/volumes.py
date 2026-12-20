@@ -22,7 +22,8 @@ UID = 10001
 MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024  # node_modules snapshot on the host
 MAX_EXPORT_ENTRIES = 300_000
 NPMRC = ".npmrc"
-_HELPER_FLAGS = ["--rm", "--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
+# --quiet: no image pull progress on stderr (it once hid an install error: docker_runner.run_argv).
+_HELPER_FLAGS = ["--rm", "--quiet", "--network", "none", "--read-only", "--security-opt", "no-new-privileges"]
 # Unpacking as root needs only these capabilities; everything else is dropped.
 _ROOT_CAPS = ["--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER"]
 
