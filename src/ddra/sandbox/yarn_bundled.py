@@ -41,7 +41,7 @@ from ddra.sandbox.tarball_files import OTHER, TWICE, file_hashes, matches
 from ddra.security.yarn_lock import YarnEntry
 
 MAX_PARENTS = 16  # bundling parents read back per install (each starts a few helper containers)
-MAX_PINNED_COPIES = 64  # pinned copies unpacked over a bundled folder read back per install (yarn_overlay)
+MAX_PINNED_COPIES = 16  # pinned copies unpacked over a bundled folder read back per install (yarn_overlay)
 _SEP = "/node_modules/"
 
 
@@ -119,7 +119,8 @@ class Bundled:
                     self._integrity.setdefault((name, entry.version), []).append(entry.integrity)
         self._pinned = {(name, e.version) for e in entries.values() for name in e.names()}
         self._entries = entries
-        self._copies: dict[str, dict[str, str] | None] = {}  # yarn.lock entry key -> its tarball's files
+        self._copies_read = 0  # pinned copies read back (yarn_overlay), capped at MAX_PINNED_COPIES
+        self.why: dict[str, str] = {}  # package key -> why the overlay rule refused it, when it was tried
         self._manifests = manifests
         self._reader = reader
         self._proofs: dict[str, _Proof | None] = {}
@@ -146,7 +147,7 @@ class Bundled:
             packed, on_disk = _own_files(proof.packed, rel), _own_files(proof.installed, rel)
             if {OTHER, TWICE} & set(packed.values()):
                 return False
-            if packed != on_disk and not self._overlaid(parent, rel, packed, on_disk):
+            if packed != on_disk and not self._overlaid(key, parent, rel, packed, on_disk):
                 return False
             nested = f"{rel}/node_modules/"
             return all(
@@ -156,9 +157,10 @@ class Bundled:
             )
         return False
 
-    def _overlaid(self, parent: str, rel: str, packed: dict[str, str], on_disk: dict[str, str]) -> bool:
+    def _overlaid(self, key: str, parent: str, rel: str, packed: dict[str, str], on_disk: dict[str, str]) -> bool:
         """The bundled files of `rel`, unchanged, plus files of the pinned copy yarn unpacked on top
-        (sandbox.yarn_overlay). Only for a package right under the parent."""
+        (sandbox.yarn_overlay). Only for a package right under the parent. A refusal after the copy was looked
+        for is kept in `why`."""
         name = rel.removeprefix("node_modules/")
         segments = name.split("/")
         if len(segments) != (2 if name.startswith("@") else 1) or "node_modules" in segments:
@@ -168,19 +170,18 @@ class Bundled:
         )
         if entry is None:
             return False
-        if entry.key not in self._copies:
-            if len(self._copies) >= MAX_PINNED_COPIES:
-                return False
-            self._copies[entry.key] = yarn_overlay.pinned_files(self._reader, name, entry)
-        pinned = self._copies[entry.key]
-        if pinned is None:
-            return False
         prefix = f"{rel}/"
-        return yarn_overlay.extras_pinned(
-            {p.removeprefix(prefix): h for p, h in packed.items()},
-            {p.removeprefix(prefix): h for p, h in on_disk.items()},
-            pinned,
-        )
+        bundled = {p.removeprefix(prefix): h for p, h in packed.items()}
+        folder = {p.removeprefix(prefix): h for p, h in on_disk.items()}
+        if self._copies_read >= MAX_PINNED_COPIES:
+            self.why[key] = f"more than {MAX_PINNED_COPIES} pinned copies over bundled folders; not read"
+            return False
+        self._copies_read += 1
+        pinned = yarn_overlay.pinned_files(self._reader, name, entry, keep=folder.keys() - bundled.keys())
+        if pinned is None:
+            self.why[key] = f"no cached tarball for {name[:100]} matches yarn.lock's integrity for {entry.key[:100]}"
+            return False
+        return yarn_overlay.extras_pinned(bundled, folder, pinned)
 
     def _accounted(self, parent: str, nested: str, path: str, digest: str, proof: _Proof) -> bool:
         """A file in a bundled package's own node_modules: in the parent tarball at that path with the same sha256,

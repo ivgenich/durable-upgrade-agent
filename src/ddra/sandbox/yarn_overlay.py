@@ -20,7 +20,7 @@ So every byte in the folder comes from a tarball yarn.lock pins by hash. A file 
 """
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
 
 from ddra.sandbox.tarball_files import OTHER, TWICE, file_hashes, matches
@@ -49,11 +49,14 @@ def pinned_entry(entries: Mapping[str, YarnEntry], parent_doc: Mapping[str, Any]
     return found[0]
 
 
-def pinned_files(reader: TarballReader, name: str, entry: YarnEntry) -> dict[str, str] | None:
-    """path -> sha256 of the cached tarball for `name` that hashes to the entry's integrity; None if none does."""
+def pinned_files(reader: TarballReader, name: str, entry: YarnEntry, keep: Collection[str]) -> dict[str, str] | None:
+    """path -> sha256, for the paths in `keep` only, of the cached tarball for `name` that hashes to the entry's
+    integrity; None if none does (or it cannot be read). The rest of the tarball's map is dropped at once."""
     integrity = entry.integrity or ""
     tarball = reader.tarball(name, lambda data: matches(integrity, data))
-    return file_hashes(tarball) if tarball is not None else None
+    found = file_hashes(tarball) if tarball is not None else None
+    del tarball
+    return None if found is None else {path: found[path] for path in keep if path in found}
 
 
 def extras_pinned(bundled: Mapping[str, str], on_disk: Mapping[str, str], pinned: Mapping[str, str]) -> bool:

@@ -156,8 +156,9 @@ nothing is exported.
   `package.json` gives N one range, yarn.lock has exactly that `N@range` entry with an integrity, a cached
   tarball hashes to it, every bundled file is unchanged, and every added file is in that tarball with the same
   sha256 (`src/ddra/sandbox/yarn_overlay.py`). So every byte still comes from a tarball yarn.lock pins. The S1
-  case above stays refused: yarn.lock has no entry for P's `q ^1.0.0`. At most 64 such copies are read back per
-  install.
+  case above stays refused: yarn.lock has no entry for P's `q ^1.0.0`. At most 16 such copies are read back per
+  install, and only the hashes of the added files are kept. Past the cap, or with no cached tarball that matches,
+  the install fails and its message says which.
 - **Where it applies.** Like legacy-peer-deps, this is the shared install path: the live service, shadow mode and
   the bench all use it.
 
