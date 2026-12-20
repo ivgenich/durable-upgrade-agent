@@ -7,9 +7,11 @@
 #     other than "local";
 #   - a runtime other than RUNTIME (default runsc). The one container allowed on runc is the egress proxy
 #     (src/ddra/sandbox/egress_proxy.py), and only when it matches all of its own settings below: its pinned
-#     image, the ddra=1 label, a ddra-...-egress-proxy-... name, user 10001:10001, read-only root, all
-#     capabilities dropped and no-new-privileges. Any client with the certificate can copy those settings; the
-#     most such a copy gets is that one hardened shape (non-root, no capabilities, read-only) under runc.
+#     image, the ddra=1 and ddra.role=egress-proxy labels, user 10001:10001, read-only root, all capabilities
+#     dropped and no-new-privileges. It is found by that label, not by name: resource_name shortens a long run
+#     id's name, and "egress-proxy" is then cut off. Any client with the certificate can set that label or copy
+#     all those settings; the most such a copy gets is that one hardened shape (non-root, no capabilities,
+#     read-only) under runc.
 # Every field is read as JSON, one per line, so no label or path can shift the fields.
 # It is a check you run (by hand or from a timer), not an enforcement: Docker would still start such a container.
 # It asks the engine, so an engine an attacker controls can lie to it (docs/REMOTE-SANDBOX.md, known gaps).
@@ -41,6 +43,7 @@ F='{{json .Name}}
 {{json .Config.User}}
 {{json (index .Config.Labels "ddra")}}
 {{json .HostConfig.CapDrop}}
+{{json (index .Config.Labels "ddra.role")}}
 {{range .Mounts}}{{json .Type}} {{json .Name}} {{json .Source}}
 {{end}}'
 
@@ -62,7 +65,7 @@ for id in $ids; do
       2) runtime=$line ;; 3) privileged=$line ;; 4) image=$line ;; 5) netmode=$line ;; 6) pidmode=$line ;;
       7) ipcmode=$line ;; 8) utsmode=$line ;; 9) cgroupns=$line ;; 10) userns=$line ;; 11) capadd=$line ;;
       12) devices=$line ;; 13) secopt=$line ;; 14) readonly=$line ;; 15) user=$line ;; 16) ddra=$line ;;
-      17) capdrop=$line ;;
+      17) capdrop=$line ;; 18) role=$line ;;
       *) [ -n "$line" ] && mounts="$mounts$line
 " ;;
     esac
@@ -99,15 +102,12 @@ $mounts
 EOF
   if [ "$runtime" != "\"$RUNTIME\"" ]; then
     proxy=no
-    case "$name" in
-      /ddra-*-egress-proxy-*)
-        [ "$image" = "\"$PROXY_IMAGE\"" ] && [ "$ddra" = '"1"' ] && [ "$user" = '"10001:10001"' ] &&
-          [ "$readonly" = "true" ] && [ "$capdrop" = '["ALL"]' ] &&
-          case "$(nnp_last "$secopt")" in
-            no-new-privileges | no-new-privileges:true | no-new-privileges=true) true ;;
-            *) false ;;
-          esac && proxy=yes ;;
-    esac
+    [ "$role" = '"egress-proxy"' ] && [ "$image" = "\"$PROXY_IMAGE\"" ] && [ "$ddra" = '"1"' ] &&
+      [ "$user" = '"10001:10001"' ] && [ "$readonly" = "true" ] && [ "$capdrop" = '["ALL"]' ] &&
+      case "$(nnp_last "$secopt")" in
+        no-new-privileges | no-new-privileges:true | no-new-privileges=true) true ;;
+        *) false ;;
+      esac && proxy=yes
     [ "$proxy" = "yes" ] || fail "$name" "runtime $runtime, want $RUNTIME"
   fi
 done

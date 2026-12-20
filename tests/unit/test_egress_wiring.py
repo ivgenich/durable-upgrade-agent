@@ -45,6 +45,7 @@ def test_proxy_container_is_hardened_and_pinned() -> None:
         ("--name", names.proxy),
         ("--label", "ddra=1"),
         ("--label", f"ddra.run={RUN}"),
+        ("--label", "ddra.role=egress-proxy"),  # the audit script finds the proxy by this label, not its name
         ("--user", "10001:10001"),
         ("--cap-drop", "ALL"),
         ("--security-opt", "no-new-privileges"),

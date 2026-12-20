@@ -125,9 +125,11 @@ It does not get:
   running or stopped, and fails on: privileged; host network, PID, IPC, UTS, cgroup or user namespace; added
   capabilities; devices; an `unconfined` security option; a bind mount, a volume whose options bind a host path,
   or a volume of a non-local driver; a runtime other than `runsc`. It reads each field as JSON, so a label such as
-  `ddra=x|y` cannot hide a bind mount. The egress proxy may run on runc only when its image, label, name, user,
-  read-only root, dropped capabilities and `no-new-privileges` all match. Any client with the certificate can copy
-  those settings, but the copy is then a non-root, capability-free, read-only container on runc. Run the audit by
+  `ddra=x|y` cannot hide a bind mount. The egress proxy may run on runc only when its image, its `ddra=1` and
+  `ddra.role=egress-proxy` labels, user, read-only root, dropped capabilities and `no-new-privileges` all match.
+  The audit finds the proxy by that role label, not by name. A long run id makes a short name that no longer says
+  `egress-proxy`. Any client with the certificate can set that label or copy all those settings. The label alone
+  passes nothing: the copy must still be a non-root, capability-free, read-only container on runc. Run the audit by
   hand or from a timer on the sandbox host. It was tried against the test engine: each of those settings was
   flagged (the non-local driver was not tried: no such driver was installed), a `ddra=x|y` label with `-v /:/host`
   was flagged, a stand-in proxy with the right settings passed, and one running as root was flagged.
