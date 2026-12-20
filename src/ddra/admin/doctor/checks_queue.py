@@ -7,11 +7,9 @@ from ddra.admin.doctor.db_read import one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, ok, warn
 from ddra.storage import admission
-from ddra.storage.reopen_guard import REFUSED_AUDIT
+from ddra.storage.reopen_guard import MAX_RUNS_PER_HEAD, REFUSED_AUDIT
 
-_RUNS = (
-    "SELECT count(*) FILTER (WHERE waiting), count(*) FROM repair_runs WHERE lower(repo) = lower(%s) AND NOT terminal"
-)
+_ACTIVE = "SELECT count(*) FROM repair_runs WHERE lower(repo) = lower(%s) AND NOT terminal"
 _REOPENS = (
     "SELECT count(*) FROM audit_events WHERE kind = %s AND lower(data->>'repo') = lower(%s)"
     " AND created_at > now() - interval '7 days'"
@@ -22,8 +20,9 @@ def queue(f: Facts) -> Line:
     if f.db is None:
         return warn("queue", f"runs not read: {f.db_error}", "run doctor where the database is reachable")
     try:
-        row = f.db.execute(_RUNS, (f.name,)).fetchone()
-        waiting, active = (int(str(row[0])), int(str(row[1]))) if row else (0, 0)
+        row = f.db.execute(_ACTIVE, (f.name,)).fetchone()
+        active = int(str(row[0])) if row else 0
+        waiting = sum(1 for _run, repo in admission.waiting(f.db) if repo.lower() == f.name.lower())
         working = admission.working(f.db)
         reopens_row = f.db.execute(_REOPENS, (REFUSED_AUDIT, f.name)).fetchone()
         reopens = int(str(reopens_row[0])) if reopens_row else 0
@@ -39,7 +38,8 @@ def queue(f: Facts) -> Line:
     elif waiting and working >= limit:
         notes.append(f"{waiting} run(s) wait for a place: {working} of {limit} do work (DDRA_MAX_ACTIVE_RUNS)")
     if reopens:
-        notes.append(f"{reopens} reopen(s) refused in 7 days ({REFUSED_AUDIT}: a head gets at most 3 runs)")
+        limit_text = f"a head gets at most {MAX_RUNS_PER_HEAD} runs"
+        notes.append(f"{reopens} reopen(s) refused in 7 days ({REFUSED_AUDIT}: {limit_text})")
     summary = f"{active} active run(s), {waiting} waiting; {working} of {limit} places in use"
     if notes:
         return warn("queue", f"{summary}. " + "; ".join(notes), "see docs/OPERATIONS.md, Load limits")

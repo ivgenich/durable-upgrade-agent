@@ -14,13 +14,12 @@ from typing import Any, Protocol
 import httpx
 from pydantic import SecretStr
 
+from ddra.ecosystems.dispatch import MAX_FILE_BYTES
 from ddra.github.app_auth import app_jwt
 from ddra.github.app_clients import app_access
 from ddra.github.client import GitHubClient
 from ddra.github.errors import RequestRejectedError
 from ddra.github.permissions import can_write
-
-MAX_FILE_BYTES = 20_000_000  # as dispatch.dir_reader: a bigger file is read as missing
 
 
 class Reader(Protocol):

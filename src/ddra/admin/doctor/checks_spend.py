@@ -7,19 +7,12 @@ from ddra.admin.doctor.db_read import one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
 from ddra.storage.spend_scope import EPS_USD, Cap, committed
+from ddra.workflows.runtime import spend_caps
 
 
 def caps_for(f: Facts) -> list[Cap]:
-    """The caps a call of this repo's run must fit, as workflows/runtime.Runtime.spend_caps_for builds them."""
-    caps: list[Cap] = []
-    if f.settings.budget_usd_per_day is not None:
-        caps.append(Cap("all", f.settings.budget_usd_per_day))
-    if f.policy is not None:
-        if (usd := f.policy.account_budget(f.account_id)) is not None:
-            caps.append(Cap("account", usd, str(f.account_id)))
-        if (usd := f.policy.repo_budget(f.name)) is not None:
-            caps.append(Cap("repo", usd, f.name.lower()))
-    return caps
+    """The caps a call of this repo's run must fit, built by the service's own workflows/runtime.spend_caps."""
+    return list(spend_caps(f.settings.budget_usd_per_day, f.policy, f.name, f.account_id))
 
 
 def caps(f: Facts) -> Line:

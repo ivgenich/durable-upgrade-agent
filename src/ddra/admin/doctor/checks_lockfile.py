@@ -11,9 +11,8 @@ from ddra.ecosystems import dispatch
 from ddra.ecosystems.python import layout as py_layout
 from ddra.ecosystems.python import repo_config
 from ddra.github.errors import GitHubError
-from ddra.security import lockfile_kind
+from ddra.security import lockfile_kind, lockfiles
 
-SKIP = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})  # as dispatch's own scan
 PYTHON_ROOT = frozenset({"package.json", py_layout.PYPROJECT, py_layout.UV_LOCK, *py_layout.OTHER_MANIFESTS})
 SYMLINK = "120000"
 
@@ -28,14 +27,18 @@ def _wanted_at_root(name: str) -> bool:
 
 
 def _all_paths(entries: list[dict[str, Any]]) -> list[str]:
-    paths = [str(e["path"]) for e in entries if _regular(e) and not SKIP & set(str(e["path"]).split("/")[:-1])]
-    return paths[: dispatch.MAX_SCAN]
+    """Every regular file outside the folders dispatch skips, sorted (as its own scan walks), cut at MAX_SCAN."""
+    skip = dispatch._SKIP
+    paths = [str(e["path"]) for e in entries if _regular(e) and not skip & set(str(e["path"]).split("/")[:-1])]
+    return sorted(paths)[: dispatch.MAX_SCAN]
 
 
 def classify(f: Facts, branch: str, entries: list[dict[str, Any]]) -> Line:
     read_file: Callable[[str], bytes | None] = lambda path: f.reader.file(f.name, path, branch)  # noqa: E731
     root = {str(e["path"]): e for e in entries if "/" not in str(e["path"])}
-    root_files = {n: read_file(n) or b"" for n, e in root.items() if _regular(e) and _wanted_at_root(n)}
+    # As dispatch's scan: a root file that cannot be read (a link, over MAX_FILE_BYTES) is left out.
+    read_root = {n: read_file(n) for n, e in root.items() if _regular(e) and _wanted_at_root(n)}
+    root_files = {n: data for n, data in read_root.items() if data is not None}
 
     def read(rel: str) -> bytes | None:
         return read_file(rel) if repo_config.safe(rel) else None
@@ -58,7 +61,7 @@ def classify(f: Facts, branch: str, entries: list[dict[str, Any]]) -> Line:
     if detected.kind is None:
         why = f"lockfile_unsupported: {detected.detail} (on {branch})"
         return fail("lockfile", why, "only npm and yarn v1 are supported")
-    if detected.kind == "none" or (detected.kind == "npm" and lockfile_kind.PACKAGE_LOCK not in root):
+    if lockfiles.installs_nothing(detected.kind, lockfile_kind.PACKAGE_LOCK in root):
         return fail(
             "lockfile",
             f"no_npm_lockfile: no package-lock.json, yarn.lock (v1), uv.lock or pinned requirements at the root"

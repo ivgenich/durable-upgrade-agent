@@ -46,6 +46,7 @@ class FakeGitHub:
     repo: dict[str, Any] = field(default_factory=lambda: {"full_name": REPO, "default_branch": "main"})
     files: dict[str, bytes] = field(default_factory=lambda: {"package.json": b"{}", "package-lock.json": b"{}"})
     links: frozenset[str] = frozenset()  # paths that are symbolic links
+    unreadable: frozenset[str] = frozenset()  # regular files GitHub gives no bytes for (over the size limit)
     truncated: bool = False
     pulls: list[dict[str, Any]] = field(default_factory=lambda: [pull(1)])
     users: dict[int, str] = field(default_factory=dict)  # id -> current login
@@ -71,7 +72,7 @@ class FakeGitHub:
 
     def file(self, repo: str, path: str, ref: str) -> bytes | None:
         self.calls.append(f"file {path}")
-        return None if path in self.links else self.files.get(path)
+        return None if path in self.links | self.unreadable else self.files.get(path)
 
     def open_pulls(self, repo: str) -> list[dict[str, Any]]:
         self.calls.append(f"pulls {repo}")

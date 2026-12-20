@@ -28,6 +28,7 @@ PYTHON: frozenset[str] = frozenset({"uv", "pip"})
 NPM_TEST_CMD = "npm test"
 PYTHON_TEST_CMD = "python -m pytest -q"
 _SKIP = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})
+MAX_FILE_BYTES = 20_000_000  # a bigger file is read as missing
 MAX_SCAN = 20_000  # paths looked at for a project in a subfolder
 
 
@@ -51,7 +52,7 @@ def dir_reader(root: Path) -> Reader:
             return None
         path = root.joinpath(*PurePosixPath(rel).parts)
         parents = [root.joinpath(*PurePosixPath(rel).parts[:i]) for i in range(1, len(PurePosixPath(rel).parts))]
-        if any(p.is_symlink() for p in (*parents, path)) or not path.is_file() or path.stat().st_size > 20_000_000:
+        if any(p.is_symlink() for p in (*parents, path)) or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
             return None
         return path.read_bytes()
 
@@ -64,7 +65,7 @@ def _scan(root: Path) -> tuple[dict[str, bytes], list[str]]:
     if not root.is_dir():
         return files, paths
     for entry in sorted(root.iterdir()):
-        if entry.is_file() and not entry.is_symlink() and entry.stat().st_size <= 20_000_000:
+        if entry.is_file() and not entry.is_symlink() and entry.stat().st_size <= MAX_FILE_BYTES:
             files[entry.name] = entry.read_bytes()
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP)

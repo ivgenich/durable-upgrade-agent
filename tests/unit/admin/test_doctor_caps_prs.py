@@ -7,8 +7,11 @@ from typing import Any, cast
 import pytest
 
 from ddra.admin.doctor import checks_prs, checks_spend
+from ddra.agent.pricing import PriceTable
+from ddra.agent.provider import Provider
 from ddra.storage.db import Conn
 from ddra.storage.spend_scope import Cap
+from ddra.workflows.runtime import Runtime
 from tests.unit.admin.doctor_fakes import ACCOUNT_ID, FakeGitHub, facts, policy_file, pull, settings
 
 
@@ -86,3 +89,21 @@ def test_poll_mode_old_bump_pr_warns() -> None:
     assert line.status == "WARN"
     assert "no run for [1]" in line.why
     assert checks_prs.bump_prs(facts(gh), now=now).status == "OK"  # webhook mode has no cut-off
+
+
+def test_doctor_caps_are_the_runtimes_caps() -> None:
+    """Doctor and the run build the caps in one place (workflows/runtime.spend_caps)."""
+    pol = policy_file({"Acme/Widget": {"daily_budget_usd": 3.0}}, {str(ACCOUNT_ID): {"daily_budget_usd": 5.0}})
+    rt = Runtime(cast(Provider, None), cast(PriceTable, None), "", budget_usd_per_day=10.0, repo_policy=pol)
+    f = facts(policy=pol, cfg=settings(repos=""))
+    assert tuple(checks_spend.caps_for(f)) == rt.spend_caps_for("Acme/Widget", ACCOUNT_ID)
+    assert checks_spend.caps_for.__module__ == "ddra.admin.doctor.checks_spend"
+    assert "spend_caps" in checks_spend.caps_for.__code__.co_names
+
+
+def test_queue_text_names_the_reopen_limit() -> None:
+    from ddra.admin.doctor import checks_queue
+    from ddra.storage.reopen_guard import MAX_RUNS_PER_HEAD
+
+    assert "MAX_RUNS_PER_HEAD" in checks_queue.queue.__code__.co_names
+    assert MAX_RUNS_PER_HEAD == 3
