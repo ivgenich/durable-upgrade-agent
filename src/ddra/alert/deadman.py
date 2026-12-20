@@ -15,7 +15,7 @@ Get = Callable[[str], int]  # url -> HTTP status, -1 when there was no answer
 def http_get(url: str) -> int:
     try:
         return httpx.get(url, timeout=TIMEOUT_S, follow_redirects=True).status_code
-    except httpx.HTTPError:
+    except httpx.HTTPError, httpx.InvalidURL:
         return -1
 
 

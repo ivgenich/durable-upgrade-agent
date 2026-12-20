@@ -8,8 +8,10 @@
   test    send one test alert at once (no repeat limit), to check the channel
 
 The checks are the Mac's (ddra/mac/alerts.py) and so is the repeat limit: the same alert at most every 6 hours,
-recorded in a small JSON file (DDRA_ALERT_STATE). The channel is DDRA_ALERT_COMMAND and/or DDRA_ALERT_WEBHOOK_URL
-(alert/channel.py). Exit 1 when a channel failed or none is set, so the systemd unit shows as failed.
+recorded in a small JSON file (DDRA_ALERT_STATE), per channel: with both a command and a webhook set, a failed one
+is tried again at the next pass and the one that worked is not repeated. The channel is DDRA_ALERT_COMMAND and/or
+DDRA_ALERT_WEBHOOK_URL (alert/channel.py). Exit 1 when a channel failed or none is set, so the systemd unit shows as
+failed. A channel or setting that cannot be used stops the pass before anything is recorded: one line, exit 1.
 Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
 
@@ -23,10 +25,11 @@ from pathlib import Path
 from typing import TextIO
 
 import psycopg
+from pydantic import ValidationError
 
 from ddra.alert import deadman, healthz, host_checks
-from ddra.alert.channel import Channel
-from ddra.core import secret_files
+from ddra.alert.channel import Channel, url_ok
+from ddra.core import secret_files, settings_error
 from ddra.core.config import Settings
 from ddra.mac import alerts, report
 from ddra.mac.alerts import Alert
@@ -45,7 +48,7 @@ def database_alerts(settings: Settings) -> list[Alert]:
             summary = report.gather(conn, daily_cap_usd=settings.budget_usd_per_day)
     except psycopg.Error as exc:
         return [alerts.database_down(type(exc).__name__, lost=is_connection_loss(exc), restart=RESTART)]
-    return alerts.check(summary)
+    return alerts.check(summary, waiting_after_s=settings.alert_waiting_h * 3600)
 
 
 def gather(
@@ -69,28 +72,50 @@ def main(
     p = argparse.ArgumentParser(prog="ddra-alert", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("command", choices=("check", "test"))
     args = p.parse_args(argv)
-    if env is None:
-        secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
-        env = os.environ
     write = (out or sys.stdout).write
+    if env is None:
+        try:
+            secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
+        except secret_files.SecretFileError as exc:
+            write(f"ddra-alert: {exc}\n")
+            return 1
+        env = os.environ
     channel = Channel.from_env(env)
     if not channel.configured:
         write("ddra-alert: no channel: set DDRA_ALERT_COMMAND or DDRA_ALERT_WEBHOOK_URL\n")
+        return 1
+    heartbeat = env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip()
+    problem = channel.problem() or (
+        "bad DDRA_ALERT_HEARTBEAT_URL: not an http(s) URL with a host" if heartbeat and not url_ok(heartbeat) else None
+    )
+    if problem:  # before alerts.due: a pass that cannot send must not record anything as sent
+        write(f"ddra-alert: {problem}\n")
         return 1
     if args.command == "test":
         ok = channel.send(TEST_TEXT)
         write(f"{'sent' if ok else 'failed'} ({channel.describe()}): {TEST_TEXT}\n")
         return 0 if ok else 1
+    try:
+        cfg = settings()
+    except ValidationError as exc:
+        write(f"ddra-alert: bad setting: {settings_error.line(exc)}\n")
+        return 1
     state = Path(env.get("DDRA_ALERT_STATE", "").strip() or DEFAULT_STATE)
-    for line in host_checks.warnings(env):
+    for line in [*host_checks.warnings(env), *host_checks.setting_warnings(env)]:
         write(f"warning: {line}\n")
-    fresh = alerts.due(collect(settings(), env), state, now=now())
-    failed = [a for a in fresh if not _send(channel, a, write)]
-    unrecord(state, [a.key for a in failed])  # tried again at the next check, not 6 hours later
-    if not fresh:
+    found = collect(cfg, env)
+    # One entry per alert and channel, so a channel that failed is retried alone (`<alert key>|<channel>`).
+    due = alerts.due([Alert(f"{a.key}|{n}", a.text) for a in found for n in channel.names], state, now=now())
+    due_keys = {d.key for d in due}
+    failed: list[str] = []
+    for a in found:
+        names = [n for n in channel.names if f"{a.key}|{n}" in due_keys]
+        if names:
+            failed += [f"{a.key}|{n}" for n in _send(channel, a, names, write)]
+    unrecord(state, failed)  # tried again at the next check, not 6 hours later
+    if not due:
         write("ddra-alert: nothing due\n")
     pinged = True
-    heartbeat = env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip()
     if heartbeat and failed:  # the channel is broken: let the dead-man check fire instead of saying "all well"
         write("dead-man ping: skipped, an alert could not be sent\n")
     elif heartbeat:
@@ -99,10 +124,17 @@ def main(
     return 1 if failed or not pinged else 0
 
 
-def _send(channel: Channel, alert: Alert, write: Callable[[str], object]) -> bool:
-    ok = channel.send(alert.text)
-    write(f"{'alert' if ok else 'alert NOT sent'}: {alert.text}\n")
-    return ok
+def _send(channel: Channel, alert: Alert, names: list[str], write: Callable[[str], object]) -> list[str]:
+    """Send through each named channel; returns the ones that failed."""
+    bad = [n for n in names if not channel.send_to(n, alert.text)]
+    if not bad:
+        write(f"alert: {alert.text}\n")
+    elif len(bad) == len(names):
+        write(f"alert NOT sent: {alert.text}\n")
+    else:
+        sent = ", ".join(n for n in names if n not in bad)
+        write(f"alert sent ({sent}), NOT sent ({', '.join(bad)}): {alert.text}\n")
+    return bad
 
 
 def unrecord(log: Path, keys: list[str]) -> None:

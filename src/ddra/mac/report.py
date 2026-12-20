@@ -3,8 +3,8 @@
 A run is stuck when it is not finished and nothing recorded a step for STUCK_AFTER_S (2 h). A live run records a
 step at least every wait poll (15 min at most) and during a repair round every model call and check, so 2 h of
 silence means nothing is running it. A run waiting for the active-run limit (storage/admission.py) has no workflow
-yet and is not stuck. Steps are read from DBOS's own tables (schema `dbos`, the run's workflow and
-its child rounds); the run row's own updated_at counts too.
+yet and is not stuck; the oldest one's wait is reported on its own (`oldest_waiting`). Steps are read from DBOS's
+own tables (schema `dbos`, the run's workflow and its child rounds); the run row's own updated_at counts too.
 """
 
 from collections import Counter
@@ -26,6 +26,12 @@ class StuckRun:
     idle_s: float
 
 
+@dataclass(frozen=True)
+class WaitingRun:
+    run_id: str
+    waited_s: float
+
+
 @dataclass
 class Summary:
     ended: dict[str, int] = field(default_factory=dict)  # end state -> runs that ended in the window
@@ -34,6 +40,8 @@ class Summary:
     daily_cap_usd: float | None = None
     errors: dict[str, int] = field(default_factory=dict)  # "FAILED <reason>" / "inbox dead" -> count
     stuck: list[StuckRun] = field(default_factory=list)
+    waiting: int = 0  # runs waiting for a place under the active-run limit
+    oldest_waiting: WaitingRun | None = None
     beat: heartbeat.Beat | None = None
 
     @property
@@ -69,6 +77,18 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
 
 
+def waiting_runs(conn: Conn) -> tuple[int, WaitingRun | None]:
+    """How many runs wait for a place under the active-run limit, and the oldest one (by creation time)."""
+    rows = conn.execute(
+        "SELECT run_id, EXTRACT(EPOCH FROM now() - created_at), count(*) OVER () FROM repair_runs"
+        " WHERE waiting AND NOT terminal ORDER BY created_at, run_id LIMIT 1"
+    ).fetchall()
+    if not rows:
+        return 0, None
+    run_id, waited, n = rows[0]
+    return int(str(n)), WaitingRun(str(run_id), _to_float(waited))
+
+
 def gather(
     conn: Conn, *, daily_cap_usd: float | None = None, window_s: float = DAY_S, stuck_after_s: float = STUCK_AFTER_S
 ) -> Summary:
@@ -95,6 +115,7 @@ def gather(
         errors["inbox delivery dead"] = int(str(dead[0]))
     out.errors = dict(errors)
     out.stuck = stuck_runs(conn, stuck_after_s)
+    out.waiting, out.oldest_waiting = waiting_runs(conn)
     out.beat = heartbeat.last(conn)
     conn.commit()
     return out
@@ -130,6 +151,9 @@ def as_text(s: Summary) -> str:
         f"stuck runs (no step for 2 h): {len(s.stuck) or 'none'}",
     ]
     lines += [f"  {r.run_id} {r.state}, idle {r.idle_s / 3600:.1f} h" for r in s.stuck]
+    if s.oldest_waiting is not None:
+        w = s.oldest_waiting
+        lines.append(f"waiting to start: {s.waiting}, the oldest for {w.waited_s / 3600:.1f} h: {w.run_id}")
     return "\n".join(lines)
 
 

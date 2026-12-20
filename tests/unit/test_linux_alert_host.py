@@ -124,3 +124,23 @@ def test_the_linux_database_alert_names_a_linux_restart() -> None:
     assert len(alert) == 1
     assert "ddra-mac" not in alert[0].text
     assert "systemctl restart ddra-serve" in alert[0].text
+
+
+def test_an_hours_setting_that_is_not_a_number_keeps_the_default_and_the_other_checks(tmp_path: Path) -> None:
+    env = {"DDRA_BACKUP_DIR": str(tmp_path), "DDRA_BACKUP_MAX_AGE_H": "30h", "DDRA_BACKUP_COPY_MAX_AGE_H": "-1"}
+    sizes = {"/full": (100, 95, 5)}
+    found = host_checks.check({**env, "DDRA_ALERT_DISK_PATHS": "/full"}, usage=lambda p: sizes[p])
+    assert [a.key for a in found] == ["backup:none", "disk:/full"]
+    assert host_checks.setting_warnings(env) == [
+        "DDRA_BACKUP_MAX_AGE_H is not a positive number of hours: using 30",
+        "DDRA_BACKUP_COPY_MAX_AGE_H is not a positive number of hours: using 36",
+    ]
+    assert host_checks.hours({"X": "12"}, "X", 30.0) == 12.0
+
+
+def test_one_check_that_fails_does_not_stop_the_others(tmp_path: Path) -> None:
+    def broken(_path: str) -> tuple[int, int, int]:
+        raise RuntimeError("boom")
+
+    found = host_checks.check({"DDRA_BACKUP_DIR": str(tmp_path), "DDRA_ALERT_DISK_PATHS": "/x"}, usage=broken)
+    assert [a.key for a in found] == ["backup:none", "check:disk:failed"]

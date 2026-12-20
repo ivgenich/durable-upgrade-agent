@@ -277,12 +277,16 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 alerts and one more:
 
 - a stuck run (not finished, no step for 2 hours);
+- a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
+  runs, or `DDRA_MAX_ACTIVE_RUNS` is too low for the load;
 - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings;
 - `/healthz` not answering 200 (`DDRA_HEALTHZ_URL`, default `http://127.0.0.1:8000/healthz`). The alert names the
   failing checks, for example `failing: drain_loop`;
-- no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit);
+- no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit). Change the
+  limit with `DDRA_BACKUP_MAX_AGE_H` in `ddra.env`. A value that is not a positive number of hours (`30h`) is not
+  used: the pass prints a warning and keeps the default;
 - with an off-host copy configured: none made yet, or the last good one older than 36 hours (Backups, above);
 - less than 10% free on `/var/lib/ddra` or `/var/lib/docker` (`DDRA_ALERT_DISK_PATHS`, set by the unit);
 - with a remote sandbox engine (`DOCKER_CERT_PATH`), a TLS certificate that expires within 21 days.
@@ -296,17 +300,22 @@ Where they go is set in `/etc/ddra/alert.env` (root 0600), read by systemd as ro
 - `DDRA_ALERT_WEBHOOK_URL`: a POST of `{"text": "ddra alert: ..."}`, the shape Slack and Mattermost incoming
   webhooks take. The URL is never printed.
 - `DDRA_ALERT_COMMAND`: a command, split like a shell line but run without a shell, with the text on stdin and
-  `DDRA_ALERT_TITLE` in its environment. A `mail` through a local Postfix does not work under the unit: Postfix
-  hands mail over through a setgid helper (`NoNewPrivileges=yes` stops it) into `/var/spool/postfix`, which
-  `ProtectSystem=strict` makes read-only. Use the webhook, or a command that sends over the network (an SMTP client
-  such as `msmtp`), not a local mail queue.
+  `DDRA_ALERT_TITLE` in its environment. The command does not get ddra's own settings (`DDRA_*`,
+  `ANTHROPIC_API_KEY`): they hold the database password and the URLs above. The rest of the environment is passed
+  on, such as `PATH`, `HTTPS_PROXY` or a CA bundle. A `mail` through a local Postfix does not work under the
+  unit: Postfix hands mail over through a setgid helper (`NoNewPrivileges=yes` stops it) into
+  `/var/spool/postfix`, which `ProtectSystem=strict` makes read-only. Use the webhook, or a command that sends over
+  the network (an SMTP client such as `msmtp`), not a local mail queue.
 
 The same alert goes out at most every 6 hours (the sent log is `/var/lib/ddra/alerts-sent.json`). One that could
-not be sent is tried again at the next pass. The unit exits 1, and shows in `systemctl --failed`, when a send
-failed or no channel is set. Test the channel with:
+not be sent is tried again at the next pass. With both channels set, each is tracked on its own: when the webhook
+fails and the command works, only the webhook is tried again. The unit exits 1, and shows in `systemctl --failed`,
+when a send failed or no channel is set. A setting that cannot be used (a command with an open quote, a webhook
+URL that is not an http(s) URL, a service setting that does not validate, such as `DDRA_BUDGET_USD_PER_DAY=-1`)
+stops the pass before it records anything: one line names the setting, and the unit exits 1. Test the channel with:
 
 ```sh
-sudo systemd-run --quiet --pipe --wait --collect -p User=ddra \
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/alert.env \
   /opt/ddra/.venv/bin/ddra-alert test
 ```

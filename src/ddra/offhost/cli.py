@@ -16,7 +16,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ddra.core import secret_files
+from pydantic import ValidationError
+
+from ddra.core import secret_files, settings_error
 from ddra.core.config import Settings
 from ddra.mac.alerts import Alert
 from ddra.offhost import config, copy, envelope, status
@@ -90,7 +92,11 @@ def main(
     except secret_files.SecretFileError as exc:
         write(f"ddra-offhost: {exc}\n")
         return 1
-    cfg = settings()
+    try:
+        cfg = settings()
+    except ValidationError as exc:
+        write(f"ddra-offhost: bad setting: {settings_error.line(exc)}\n")
+        return 1
     if args.command == "open":
         return _open(args.file, args.out, cfg, write)
     if args.command == "fetch":

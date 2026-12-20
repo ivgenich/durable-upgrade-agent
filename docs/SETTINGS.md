@@ -225,7 +225,8 @@ slot count if the host has the memory, or give a busy tenant its own service. A 
 round-robin queue is not built. Runs also wait to start: at most `DDRA_MAX_ACTIVE_RUNS` do work at once (default 5
 per check slot), and the rest start in the order they arrived, whatever their repo or account. Installs have their
 own limit, `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). Successor runs and `ddra-live` runs are not held back by the
-run limit ([OPERATIONS.md](OPERATIONS.md#load-limits)).
+run limit ([OPERATIONS.md](OPERATIONS.md#load-limits)). A run that has waited to start for more than
+`DDRA_ALERT_WAITING_H` hours (default 6) is an alert, and `ddra-mac report` shows the oldest waiting run.
 
 ## Credentials
 

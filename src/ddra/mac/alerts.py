@@ -2,6 +2,8 @@
 
 - a stuck run (not finished, no step for 2 hours);
 - spend over 80% of DDRA_BUDGET_USD_PER_DAY in the last 24 hours (no cap set: no spend alert);
+- a run waiting to start (the active-run limit) for over DDRA_ALERT_WAITING_H (6 hours): the service is not
+  starting runs, or the limit is too low for the load;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings (`database_down`): checked without the database, so it is
   sent while Postgres is down.
@@ -18,6 +20,7 @@ from ddra.mac.report import DOWN_AFTER_S, Summary
 
 SPEND_SHARE = 0.8
 REPEAT_S = 6 * 3600.0
+WAITING_AFTER_S = 6 * 3600.0  # DDRA_ALERT_WAITING_H's default
 FORGET_S = 7 * 24 * 3600.0
 
 
@@ -27,11 +30,17 @@ class Alert:
     text: str
 
 
-def check(s: Summary, *, now: datetime | None = None) -> list[Alert]:
+def check(s: Summary, *, now: datetime | None = None, waiting_after_s: float = WAITING_AFTER_S) -> list[Alert]:
     day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
     out = [
         Alert(f"stuck:{r.run_id}", f"Run stuck in {r.state} for {r.idle_s / 3600:.1f} h: {r.run_id}") for r in s.stuck
     ]
+    if (w := s.oldest_waiting) is not None and w.waited_s > waiting_after_s:
+        text = (
+            f"Run waiting to start for {w.waited_s / 3600:.1f} h ({s.waiting} waiting): {w.run_id}. Check that "
+            "ddra-serve is running and its log, or raise DDRA_MAX_ACTIVE_RUNS"
+        )
+        out.append(Alert(f"waiting:{w.run_id}", text))
     cap = s.daily_cap_usd
     if cap and s.spend_usd >= SPEND_SHARE * cap:
         share = s.spend_usd / cap

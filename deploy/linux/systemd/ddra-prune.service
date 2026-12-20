@@ -3,7 +3,8 @@
 # workflows, audit rows and evidence stay. It frees space only if you add an export. Off by default:
 # enable ddra-prune.timer yourself, after one dry run (docs/LINUX.md, Database upkeep).
 # A fresh backup comes before every prune: starting this unit starts ddra-backup.service and waits for it; if the
-# backup fails, the prune does not run.
+# backup fails, the prune does not run. With an off-host copy configured, a failed copy also makes the backup unit
+# fail, so the prune does not run then either.
 [Unit]
 Description=durable-upgrade-agent prune
 Documentation=file:///opt/ddra/docs/LINUX.md
@@ -16,6 +17,7 @@ User=ddra
 Group=ddra
 WorkingDirectory=/var/lib/ddra
 Environment=HOME=/var/lib/ddra
+Environment=DDRA_ENV_FILES=none
 EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
 ExecStart=/opt/ddra/.venv/bin/ddra-admin prune --apply

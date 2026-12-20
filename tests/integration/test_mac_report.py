@@ -99,6 +99,29 @@ def test_a_recent_dbos_step_means_not_stuck(conn: Conn) -> None:
     assert [r.run_id for r in report.gather(conn).stuck] == [run_id]
 
 
+def test_a_run_waiting_to_start_too_long_alerts_and_is_reported(conn: Conn) -> None:
+    """A waiting run is never stuck (it has no workflow yet), so its own check catches a service that never
+    starts it."""
+    _beat(conn, 1)
+    old = _run(conn, 1, "RECEIVED", terminal=False)
+    _run(conn, 2, "RECEIVED", terminal=False)
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - interval '7 hours' WHERE run_id = %s",
+                 (old,))  # fmt: skip
+    conn.execute("UPDATE repair_runs SET waiting = true WHERE run_id <> %s", (old,))
+    conn.commit()
+    s = report.gather(conn)
+    assert s.stuck == []
+    assert s.waiting == 2
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == old
+    assert f"waiting to start: 2, the oldest for 7.0 h: {old}" in report.as_text(s)
+    assert _keys(conn) == ["waiting"]
+    assert [a.key for a in alerts.check(s, waiting_after_s=8 * 3600)] == []
+    conn.execute("UPDATE repair_runs SET created_at = now() WHERE run_id = %s", (old,))
+    conn.commit()
+    assert _keys(conn) == []
+
+
 def test_spend_over_80_percent_of_the_cap_alerts(conn: Conn) -> None:
     _beat(conn, 1)
     run_id = _run(conn, 1, "APPROVED_AWAITING_HUMAN_MERGE", terminal=True)
