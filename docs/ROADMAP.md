@@ -5,6 +5,8 @@ repairs safer and more reliable. Every item below needs a problem statement, acc
 success criterion, a defined failed or inconclusive state, regression tests, and its security implications written
 down before it ships. Estimates are planning numbers, not commitments.
 
+Which items go in which release: [RELEASES.md](RELEASES.md).
+
 ## Done
 
 | Area | Where to check |
@@ -34,15 +36,20 @@ down before it ships. Estimates are planning numbers, not commitments.
 
 ## In progress
 
-- v0.2.0 is out (17 Dec 2026): the fixes from the 17 Dec review on main, e2e run 2 and scenario 13 passed.
-- Step 4 (packaged deployment, remote sandbox) is merged (PR #43), after a rebase onto v0.2.0 and two more reviews.
-  Step 5 (isolation between repositories and installations) is merged (PR #42, 18 Dec 2026), after a rebase
-  onto main, two reviews and two rounds of checks on the fixes. Workflow version is now `ddra-11`.
+- v0.2.0 is out (17 Dec 2026). Since then steps 4 (PR #43) and 5 (PR #42, 18 Dec 2026) are merged; the workflow
+  version is `ddra-11`. e2e matrix run 2 (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no
+  second account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
+- Merged on 20 Dec 2026: the audit finds the egress proxy by a role label, not its name (#63); the two-host EC2 run
+  recorded (#64) and its runs added as site cases (#66); alert text on stdin ends with a newline (#65); two shadow
+  install failures fixed, a yarn pinned copy over npm's bundled folder and quiet image pulls (#67); burst test 1,
+  10 to 200 failing bot PRs at once, at $0 (#68, [RESULTS-burst-1.md](RESULTS-burst-1.md)); README and community
+  files (#69).
 - The packaged stack ran on two EC2 hosts (20 Dec 2026): the five planned checks passed, plus one real repair with
-  a restore and an engine outage on the way; the audit's proxy rule was fixed (PR #63). About $0.16 in all
+  a restore and an engine outage on the way. About $0.16 in all
   ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)).
-- e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
-  account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
+- In flight, not merged: branch `admission-limits` (an active-run limit, an install limit, a wait and retry when
+  Docker runs out of networks, and a burst test of 50 PRs at 1 and 4 slots); branch `offhost-backups` (encrypted
+  backup copies off the host, read back after each copy, alerted when stale). Neither is on main.
 
 ## Now: fixes from the 17 Dec 2026 review
 
@@ -80,8 +87,9 @@ On main:
   deletes them, and a run whose workflows changed during the export is kept (`admin/dbos_export.py`,
   [OPERATIONS.md](OPERATIONS.md#pruning)).
 - **Helper containers do not use gVisor.** The containers that copy files into and out of sandbox volumes run
-  under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Step 4 adds the runtime
-  flag; it has not run on real gVisor.
+  under runc even with `DDRA_SANDBOX_RUNTIME=runsc`; some run as root with chown rights. Done: step 4 runs them
+  under the sandbox runtime, and on 20 Dec 2026 the EC2 sandbox host's audit saw the alpine helpers under `runsc`
+  ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json), check 2).
 - **Webhook mode has no repository allowlist and the daily cap defaults to none.** Fixed by PR #42 (step 5, merged): an
   allowlist in every mode, and `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`.
 
@@ -124,13 +132,13 @@ The `ddra-10` to `ddra-11` bump retires in-flight runs with #44's notice on each
 Step 4 (PR #43) fixed three items found in review before it merged. The service waits when the sandbox engine
 is down at start, and starts no run until it answers (`app/sandbox_start.py`, `tests/app/test_engine_down_at_start.py`).
 Every runbook command names the compose profile, so recovery no longer starts only Postgres. The install steps turn
-on the alert timer, which warns 21 days before the sandbox TLS certificates expire (`alert/host_checks.py`). Still
-open: helper containers have never run on real gVisor (above). Compose mounts the repo-settings file; the loader
+on the alert timer, which warns 21 days before the sandbox TLS certificates expire (`alert/host_checks.py`). Helper
+containers ran under real gVisor on the EC2 sandbox host on 20 Dec 2026 (above). Compose mounts the repo-settings file; the loader
 accepted it in the service image as compose mounts it (root, group 10100, 0640, read-only), on 18 Dec 2026.
 
 ## What still stands between this and other operators
 
-Checked on 17 Dec 2026. The core design (approval bound to the patch hash, checks outside the model, the
+Checked on 17 Dec 2026, updated on 20 Dec 2026. The core design (approval bound to the patch hash, checks outside the model, the
 write ledger) held up under review. These are the gaps, with what closes each.
 
 | Gap | What closes it | Planned |
@@ -142,6 +150,11 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | Load was measured once, on a Mac at $0 ([RESULTS-burst-1.md](RESULTS-burst-1.md)); one check at a time by default | Built: an active-run limit (`DDRA_MAX_ACTIVE_RUNS`), an install limit (`DDRA_MAX_CONCURRENT_INSTALLS`), and a wait and retry when Docker runs out of networks ([OPERATIONS.md](OPERATIONS.md#load-limits)). Not done: a per-repo share; successor runs (after a head moved) still start at once, past the limit, and go through the admission only at the next workflow version bump; a load test on Linux or the two-host setup | Partly |
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No |
+
+In flight on 20 Dec 2026, not merged: the admission limits for the load row (branch `admission-limits`) and the
+off-host backup copies for the alerts and backups row (branch `offhost-backups`). The rows above describe main.
+Also open from the idea review below: the headline numbers come from runs on uncommitted code (item 1), and the
+recovery path after an outage skips the repo settings (item 14).
 
 ## Next
 
@@ -233,8 +246,8 @@ a scripted model and the fake GitHub. Its `publish` job commits each night's sum
 [`nightly-results`](https://github.com/ivgenich/durable-upgrade-agent/tree/nightly-results/results/nightly) branch,
 never to main. The pages workflow runs after each nightly run, fetches that branch, and the results page shows the
 latest summary in a "Nightly" section (`ddra-bench site --nightly DIR`, `src/ddra/bench/site/nightly.py`).
-Not yet seen on GitHub: no nightly run has happened yet, so the branch and the page section are untested live.
-The README and the "Crash tests" table still quote the committed local run.
+It runs on GitHub now: the `nightly-results` branch holds summaries from 17, 18 and 19 Dec 2026
+(`results/nightly/` on that branch). The README and the "Crash tests" table still quote the committed local run.
 
 ### 1. Verification evidence card
 Built: each proposal has a card of the checks that ran outside the model (`src/ddra/approval/evidence_card.py`).
@@ -400,6 +413,224 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
 - A check of test results made outside the process that runs the patched code (the pinned known limit in
   `tests/unit/auto_rule/test_known_limits.py`).
 - One more adversarial review round, then the owner's decision, on the scratch repositories only at the start.
+
+## From the idea review of 20 Dec 2026
+
+Four reviewers (two proposed, two tried to refute) produced the items below. Each fact was checked against the
+repo before it was written here; the file is named next to it. Order: 1, 2 and 3, then 7, then 13 and 5; the rest
+when they are needed. Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.
+Each item lists: the problem, done when (acceptance), the measure of success, failed or inconclusive, tests, and
+security.
+
+### Quick wins
+
+**1. Re-run the headline numbers in CI from a tagged commit (about two days, plus a paid run).**
+- Problem: "10 of 30 accepted patches were wrong" comes from Sonnet runs 2 to 4, all on uncommitted code
+  (`git:72efad4-dirty`, `git:90bd38f-dirty`, `git:258ee47-dirty`; [EVALUATION.md](EVALUATION.md#proof-full-generated), "Why a human
+  approves patches"; README proof block: "The runs used uncommitted code"). Paid calls already run in Actions:
+  `nightly-shadow.yml` does it when the variable `DDRA_SHADOW_PAID` is "1" and its secret is set.
+- Done when: a manual workflow runs `ddra-bench run --suite real` from a tag, commits the records, and every record's
+  `code_version` is that tag with no `-dirty`.
+- Measure: the README row cites the new run; the old runs stay committed and labelled.
+- Failed or inconclusive: the run stops at its cap, or a case cannot install; it is reported as such, never mixed with
+  the old runs.
+- Tests: the workflow refuses to run with no cap; a site test fails if the headline cites a `-dirty` run.
+- Security: the API key is a repo secret used by one job; the job runs on `workflow_dispatch` only. Owner: the OK and
+  the cap. Runs 2 to 4 cost $3.94 for 3 x 30 cases ([EVALUATION.md](EVALUATION.md#the-real-depbench-cases)).
+
+**2. Paid runs refuse uncommitted code (hours).**
+- Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree
+  (`src/ddra/bench/provenance.py`).
+- Done when: `ddra-bench run` with a paid agent exits before any call if the version ends in `-dirty`, unless
+  `--allow-dirty`; that flag is written into every record.
+- Measure: no new paid record has `-dirty` without `allow_dirty: true`.
+- Failed: a paid run starts on a dirty tree without the flag.
+- Tests: dirty tree refused; flag stamped; scripted agents (`reference`, `shallow`) not affected.
+- Security: none beyond honest records.
+
+**3. The false-reject rate next to the false-accept rate in the README (about a day).**
+- Problem: the README proof block shows wrong patches accepted, not correct fixes stopped. The block is generated
+  (`src/ddra/bench/site/headline.py`, `headline_rows`), so the change goes in the generator, not the README.
+- Correction to the review: "gates wrongly block 18 of 25 correct human fixes" is the gates of `git:c26c97d-dirty`
+  with the visible tests: they accepted 7 of 25, and 10 of the 18 stops came from old visible tests. Today's static
+  gates stop 4 of 25, in-sample ([EVALUATION.md](EVALUATION.md#proof-full-generated), "Correct patches the gates stop" and
+  "The same patches under today's gates"). The row shows both, each with its scope.
+- Done when: `ddra-bench site --readme` writes the row; `--check-readme` passes in CI.
+- Failed: the row lacks its denominator, its interval or the in-sample note.
+- Tests: `tests/unit/site/test_headline.py` for the row, its numbers and the banned words.
+- Security: none.
+
+**4. CITATION.cff and a Zenodo DOI per release (hours).**
+- Problem: there is no `CITATION.cff`, so the work cannot be cited by version.
+- Done when: `CITATION.cff` is in the repo and a release gets a DOI.
+- Measure: GitHub shows "Cite this repository"; the DOI resolves to the release.
+- Failed: the file does not validate, or no DOI appears after a release.
+- Tests: a check that the file parses and its version matches `pyproject.toml`.
+- Security: none. Owner: switching the repo on in Zenodo.
+
+**5. A signed image on GHCR with build provenance (about two days).**
+- Problem: no image is published; compose uses `${DDRA_IMAGE:-ddra:local}`, so each operator builds it
+  (`deploy/compose/compose.yaml`). No workflow pushes or signs an image.
+- Done when: a tag builds `deploy/image/Dockerfile`, pushes it to GHCR by digest, and attaches a provenance
+  attestation; the compose README says how to verify it.
+- Measure: `gh attestation verify` passes on the published digest.
+- Failed: the build is not repeatable from the tag, or the attestation does not verify.
+- Tests: the workflow runs on a test tag; compose starts from the pulled digest.
+- Security: the workflow gets `packages: write` and `id-token: write` only on tags. Owner: making the package public.
+
+**6. Repos name their own update bots (about two days).**
+- Problem: only `dependabot[bot]` and `renovate[bot]` are accepted (`src/ddra/github/event_router.py`,
+  `UPDATE_BOTS`; also `src/ddra/github/poll_events.py`).
+- Done when: the operator's settings file (`DDRA_REPO_SETTINGS`) can list more bot logins per repo.
+- Measure: a PR by a listed bot starts a run; a PR by anyone else is refused as today.
+- Failed: a human author passes as a bot.
+- Tests: a listed name without `[bot]` refused at load; a login that matches but whose user type is not `Bot`
+  refused; a list in a file inside the repo ignored.
+- Security: the list comes only from the operator's root-owned file, never from the repo. Entries must end in
+  `[bot]`, and the payload's user type must be `Bot`, so a human login cannot be listed as a bot.
+
+### Research
+
+**7. Measure the human approver (weeks, needs people).**
+- Problem: safety rests on a person approving each patch, and no one has measured how well people tell right from
+  wrong patches with the evidence card.
+- Done when: a blind study is pre-registered and run. Material: the 30 accepted patches on the 17 graded cases, 10
+  of them wrong, from 4 cases ([EVALUATION.md](EVALUATION.md#proof-full-generated)).
+- Who: developers who review dependency PRs, recruited by the owner. How many: set in the pre-registration, with
+  the reason, before anyone is asked; no number is assumed here.
+- Consent: written; says what is recorded (decision, time, short reason), that names are not published, and that
+  anyone may stop at any time.
+- Blinding: the participant does not know which patches are wrong or how many; cards are built from the recorded
+  runs, hidden-test results left out, in a random order fixed in advance; the person who scores sees only ids.
+- Measure: wrong patches approved and right patches rejected, each with its denominator and interval, per person
+  and pooled.
+- Inconclusive: too few people or too few wrong-patch cases for an interval that says anything; then counts only.
+- Tests: the card builder leaves out the grade; the order file is committed before the sessions.
+- Security: no repository secrets on the cards; results kept without names. Owner: recruiting and consent.
+
+**8. Compare models on the 17 graded cases, case by case (days, plus paid runs).**
+- Problem: real cases ran on Sonnet 5.5 only. Haiku 5.5 ran on the injection suite only
+  (`results/injection-haiku-5-5-run*`); Opus 5.5 is priced (`src/ddra/pricing/anthropic-2026-12-13.json`) but
+  never ran.
+- Done when: Opus and Haiku runs, from a tag (item 1), with per-case tables next to Sonnet's.
+- Measure: per case, accepted and wrong; no ranking, since 17 cases are too few.
+- Failed or inconclusive: a run stops at its cap; it is reported per case.
+- Tests: the site shows per-case rows for each model from committed records.
+- Security: none new. Owner: the OK and the cap for each paid run.
+
+**9. A signed approval attestation on each push (about a week).**
+- Problem: the approval of the patch hash is in the database and the PR comments, not in a record others can check.
+- Done when: each push carries an in-toto statement (patch hash, approver id, run id, the evidence card's hash),
+  signed and published.
+- Measure: an outside tool verifies the signature and the hash against the pushed commit.
+- Failed: a push without an attestation, or one that does not verify.
+- Tests: tamper with each field and the check fails.
+- Security: a self-hosted service has no ambient identity for keyless signing, so a key must be held and rotated;
+  that key becomes a new secret to protect.
+
+**10. "Bring your own agent" (`--agent cmd:<path>`) (days).**
+- Problem: `--agent` takes the two scripted agents and named Claude models only (`src/ddra/bench/run_cli.py`).
+- Done when: an outside program can propose the patch and the same gates grade it.
+- Measure: the reference agent wrapped as a command gives the same records as `--agent reference`.
+- Failed: the outside program can change what the gates see.
+- Tests: the wrapped reference agent; a program that writes outside its tree is refused.
+- Security: the program is untrusted code, so it runs in the sandbox, never on the host. No public leaderboard:
+  17 graded cases are too few to rank.
+
+**11. A standalone report-only `ddra-verify` (days).**
+- Problem: the gates run only inside the service and the benchmark.
+- Done when: `ddra-verify` runs the gates on a given patch and prints the evidence card; it never writes to GitHub.
+- Measure: the same findings as the benchmark on the committed records.
+- Failed: a finding differs from the benchmark's on the same patch.
+- Tests: parity on the committed records.
+- Security: same sandbox as the service. No GitHub Action until fewer correct fixes are stopped: today's static gates
+  stop 4 of 25 human fixes, in-sample ([EVALUATION.md](EVALUATION.md#proof-full-generated)).
+
+**12. Real Python cases and a paid run (weeks).**
+- Problem: there is no real Python case: all 10 DepBench pip tasks are out of scope, so the pytest gates have not
+  met a real model's patch ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)).
+- Correction to the review: Poetry support would not by itself add 3 cases. 3 of the 10 are refused for a poetry
+  lockfile (`lockfile_unsupported`); support would take them to the next screens (pins, hidden tests, install),
+  which they may still fail. Check that at $0 before building a third installer ([DECISIONS.md](DECISIONS.md)).
+- Done when: at least one real Python case passes `ddra-bench cases validate`, then a paid run on it.
+- Measure: per-case results with hidden tests; no rate from so few cases.
+- Failed: no case survives the screens; then this is reported and Poetry is not built.
+- Tests: the screen counts are reproduced by `cases validate --suite real/python`.
+- Security: a new installer would need the same no-network and `--ignore-scripts` rules. Owner: the paid run.
+
+### Production
+
+**13. `ddra-admin doctor owner/repo` (days).**
+- Problem: `ddra-admin` has `migrate` and `prune` only (`src/ddra/admin/cli.py`); an operator cannot ask why a
+  repo gets no run.
+- Done when: a read-only command reports: installed on the repo, the installation's permissions, on the allowlist,
+  lockfile kind supported, push policy and approvers in effect.
+- Measure: each refusal reason the service has maps to one doctor line.
+- Failed: doctor says ready and the service refuses the repo.
+- Tests: one per refusal reason, against the fake GitHub.
+- Security: read-only; prints no token or key.
+
+**14. `ddra-admin runs retry` (days).**
+- Problem: after an outage the RUNBOOK says to start each failed PR by hand with `ddra-live`
+  ([RUNBOOK.md](RUNBOOK.md)). `ddra-live` builds its runtime with no repo settings (`src/ddra/live/run_pr.py`,
+  `live_runtime`; `src/ddra/workflows/runtime.py`, `repo_policy`). So it skips the allowlist, the per-repo and
+  per-account caps, the repo's approver list and its push policy. It keeps the bot and fork rule, the per-run cap,
+  and the service-wide daily cap when one is set; `ddra-live` does not require one.
+- Done when: `runs retry` restarts failed runs from the database under the service's own settings, as the
+  service would.
+- Measure: a repo taken off the list gets no retry; a capped account stays capped; only listed approvers count.
+- Failed: a retry starts a run the service would refuse.
+- Tests: those three cases, plus a retry of a run that is still active refused.
+- Security: closes a hole in the recovery path, where any writer could approve on a repo with an approver list.
+
+**15. Status as a GitHub Check on the PR (days).**
+- Problem: the run's state is in comments only. The App asks for `checks: read` (`src/ddra/live/setup_app.py`).
+- Done when: each run writes a check run with its state and a link to the proposal.
+- Measure: the check matches the run's state at each step.
+- Failed: a stale or wrong check state after a crash.
+- Tests: crash between the state change and the check write, then reconcile.
+- Security: needs `checks: write`, a new permission every installation must accept. As a required check it blocks
+  merging the bot PR until the run ends, so a person who does not want the repair needs a way out.
+
+**16. Metrics scraped from another container, and per-gate counters (about a day).**
+- Correction to the review: the service refuses by Host header, not by source address (`src/ddra/app/ops_routes.py`,
+  `local_host_only`). The compose alert container already reads `/healthz` from another container by sending
+  `Host: 127.0.0.1` (`src/ddra/alert/healthz.py`).
+- Problem: a Prometheus scrape sends the service's own name as Host and gets 403. `/metrics` has no per-gate counters
+  (`src/ddra/app/metrics.py`).
+- Done when: an operator setting lists extra Host names allowed; counters per gate and finding.
+- Measure: a scrape from the compose network works; a rebinding Host still gets 403.
+- Tests: allowed and refused Host names; the counters against recorded runs.
+- Security: the Host check guards against DNS rebinding from a browser; extra names must be exact, never wildcards.
+
+**17. Upgrade path between releases (days).**
+- Problem: the v0.2.0 notes list no upgrade steps. Since v0.2.0, main added migration `0002_isolation.sql`, made an
+  allowlist and `DDRA_BUDGET_USD_PER_DAY` required at start (`src/ddra/core/config.py`, `missing_for_service`), and
+  moved to `ddra-11`, which retires runs in flight.
+- Done when: each release has upgrade notes ([RELEASES.md](RELEASES.md)) and CI upgrades a database made by the
+  last release.
+- Measure: the upgrade test passes from the last tag's schema.
+- Failed: a release needs a step the notes do not list.
+- Tests: the upgrade test today starts from the schema before numbered migrations
+  (`tests/integration/test_migrate_upgrade.py`); add one from the last tag.
+- Security: the notes say which new settings narrow access, so no one upgrades into an open service.
+
+**18. Monorepos and pnpm, measured before built ($0 to measure).**
+- Problem: pnpm is refused (`src/ddra/security/lockfile_kind.py`), and how often that matters is not known.
+- Done when: shadow discovery's drop counts (`src/ddra/shadow/discover.py`, `reasons`) and the refusal reasons
+  of real runs are summed over the nightly runs.
+- Measure: the share of failing bot PRs each refusal costs. Build only what the numbers justify.
+- Inconclusive: too few nights to say.
+- Tests: the count script over committed ledgers.
+- Security: a new package manager would need the same proxy and `--ignore-scripts` rules.
+
+### Dropped
+
+- **A warm-standby server.** Postgres is the single point of failure, not the service: a standby that shares the
+  database adds a second instance without removing it. Off-host backup copies (in flight) are the cheaper step.
+- **Independent re-labelling of wrong patches.** The false-accept count rests on the hidden tests, not on the
+  labels; the labels (7 behavioural mismatch, 3 incorrect patch) only sort the 10 wrong patches
+  ([EVALUATION.md](EVALUATION.md#proof-full-generated)), so a second labeller would not change the rate.
 
 ## Later (one at a time, each assessed separately)
 
