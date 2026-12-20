@@ -1,11 +1,15 @@
-"""Every reason the service has for giving a repo no run maps to one doctor line (admin/doctor/reasons.py).
+"""Every reason at the scanned sites of the service maps to one doctor line (admin/doctor/reasons.py).
 
-The reasons are read from the service's source, not listed by hand here: a new refusal in any of these places
-without an entry in REASONS fails this test. An f-string's fields read as `{}`.
+The reasons are read from the service's source, not listed by hand here: a new refusal at any scanned site without
+an entry in REASONS fails this test. An f-string's fields, and a log line's %-fields, read as `{}`. An expression
+at a scanned site that the scan cannot read fails the test too (Unreadable), unless DYNAMIC names it and says where
+its values are scanned instead.
 """
 
 import ast
+import enum
 import inspect
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -15,23 +19,111 @@ import pytest
 from ddra.admin.doctor.reasons import HOST, REASONS
 from ddra.admin.doctor.run import CHECK_IDS
 from ddra.agent import budget
-from ddra.app import drainer
-from ddra.core.reasons import Reason
+from ddra.app import drainer, poller, webhooks
 from ddra.ecosystems.python import layout
 from ddra.github import event_router
 from ddra.security import lockfile_kind
 from ddra.storage import admission, inbox_processor, reopen_guard
-from ddra.workflows import checkout_steps, pr_workflow, runtime
+from ddra.workflows import checkout_steps, pr_workflow, repair_round, runtime
 
 ACTIONS = {"start_run", "wake_run", "ignore"}
+# Expressions at scanned sites whose values are scanned elsewhere: the source text -> where.
+DYNAMIC = {
+    "pr['refused']": "event_router.refusal_code (router)",
+    "pre['findings'][0]": "python layout, lockfile kind, preflight; a PR's patch findings are out of scope",
+    "self.stopped": "Budget.stop() callers (repair_round)",
+    "action": "inbox _route: the router's own action (start_run, wake_run, ignore)",
+}
+_PERCENT = re.compile(r"%[-#0 +]*[0-9.]*[sdfr]")
 
 
-def _tree(module: ModuleType) -> ast.Module:
-    return ast.parse(Path(inspect.getfile(module)).read_text())
+class UnreadableError(AssertionError):
+    pass
 
 
-def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
-    return next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name)
+class Site:
+    """A module's source, for reading the strings at its call sites."""
+
+    def __init__(self, module: ModuleType, source: str | None = None) -> None:
+        self.module = module
+        self.tree = ast.parse(source if source is not None else Path(inspect.getfile(module)).read_text())
+
+    def function(self, name: str) -> ast.FunctionDef:
+        return next(n for n in ast.walk(self.tree) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+    def _enclosing(self, node: ast.AST) -> ast.FunctionDef | None:
+        for f in ast.walk(self.tree):
+            if isinstance(f, ast.FunctionDef) and any(n is node for n in ast.walk(f)):
+                inner = [g for g in ast.walk(f) if g is not f and isinstance(g, ast.FunctionDef)]
+                if not any(any(n is node for n in ast.walk(g)) for g in inner):
+                    return f
+        return None
+
+    def _attribute(self, node: ast.Attribute) -> object:
+        parts: list[str] = []
+        cur: ast.expr = node
+        while isinstance(cur, ast.Attribute):
+            parts.insert(0, cur.attr)
+            cur = cur.value
+        if not isinstance(cur, ast.Name):
+            return None
+        value: object = getattr(self.module, cur.id, None)
+        for part in parts:
+            value = getattr(value, part, None)
+        return value
+
+    def _local(self, node: ast.Name, func: ast.FunctionDef | None) -> list[str] | None:
+        """The values a local variable is given in its function: a string expression, or the returns of a
+        function of this module it is assigned from."""
+        if func is None:
+            return None
+        values: list[ast.expr] = []
+        for n in ast.walk(func):
+            if (isinstance(n, ast.NamedExpr) and n.target.id == node.id) or (
+                isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == node.id for t in n.targets)
+            ):
+                values.append(n.value)
+        if not values:
+            return None
+        found: list[str] = []
+        for v in values:
+            if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
+                found += self.returns(self.function(v.func.id))
+            else:
+                found += self.text(v)
+        return found
+
+    def text(self, node: ast.expr) -> list[str]:
+        """The string(s) a node can be: a literal, an f-string, a constant or enum member of the module, a local
+        variable, either side of an if. Anything else raises UnreadableError, unless DYNAMIC names it."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.JoinedStr):
+            return ["".join(str(v.value) if isinstance(v, ast.Constant) else "{}" for v in node.values)]
+        if isinstance(node, ast.IfExp):
+            return self.text(node.body) + self.text(node.orelse)
+        if isinstance(node, ast.Attribute) and isinstance(value := self._attribute(node), str):
+            return [value.value if isinstance(value, enum.Enum) else value]
+        if isinstance(node, ast.Name):
+            if isinstance(value := getattr(self.module, node.id, None), str):
+                return [value]
+            if (local := self._local(node, self._enclosing(node))) is not None:
+                return local
+        if ast.unparse(node) in DYNAMIC:
+            return []
+        raise UnreadableError(f"{self.module.__name__}: cannot read {ast.unparse(node)!r} at a scanned site")
+
+    def arg(self, call: ast.Call, i: int, keyword: str = "") -> list[str]:
+        if len(call.args) > i:
+            return self.text(call.args[i])
+        for k in call.keywords:
+            if k.arg == keyword:
+                return self.text(k.value)
+        raise UnreadableError(f"{self.module.__name__}: {ast.unparse(call)!r} has no argument {i} ({keyword})")
+
+    def returns(self, func: ast.FunctionDef) -> list[str]:
+        values = [n.value for n in ast.walk(func) if isinstance(n, ast.Return) and n.value is not None]
+        return [t for v in values if not (isinstance(v, ast.Constant) and v.value is None) for t in self.text(v)]
 
 
 def _calls(node: ast.AST, name: str) -> Iterator[ast.Call]:
@@ -42,113 +134,114 @@ def _calls(node: ast.AST, name: str) -> Iterator[ast.Call]:
                 yield n
 
 
-def _text(node: ast.AST, module: ModuleType) -> list[str]:
-    """The string(s) a node can be: a literal, an f-string (fields as {}), a module constant, either side of an if."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return [node.value]
-    if isinstance(node, ast.JoinedStr):
-        return ["".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)]  # type: ignore[misc]
-    if isinstance(node, ast.Name) and isinstance(value := getattr(module, node.id, None), str):
-        return [value]
-    if isinstance(node, ast.IfExp):
-        return _text(node.body, module) + _text(node.orelse, module)
-    return []
-
-
-def _returns(func: ast.FunctionDef, module: ModuleType) -> list[str]:
-    return [t for n in ast.walk(func) if isinstance(n, ast.Return) and n.value for t in _text(n.value, module)]
-
-
-def _arg(call: ast.Call, i: int, module: ModuleType) -> list[str]:
-    return _text(call.args[i], module) if len(call.args) > i else []
+def _strings(nodes: list[ast.expr], site: Site) -> set[str]:
+    return {t for n in nodes for t in site.text(n)}
 
 
 def router() -> set[str]:
-    tree = _tree(event_router)
-    m = event_router
-    ignores = {t for c in _calls(tree, "Decision") if _arg(c, 0, m) == ["ignore"] for t in _arg(c, 1, m)}
-    refusals = _returns(_function(tree, "refusal"), m) + _returns(_function(tree, "refusal_code"), m)
-    return ignores | set(refusals)
+    s = Site(event_router)
+    ignores = {t for c in _calls(s.tree, "Decision") if s.arg(c, 0) == ["ignore"] for t in s.arg(c, 1)}
+    return ignores | set(s.returns(s.function("refusal"))) | set(s.returns(s.function("refusal_code")))
 
 
 def inbox() -> set[str]:
+    s = Site(inbox_processor)
     found: set[str] = set()
-    for n in ast.walk(_function(_tree(inbox_processor), "_route")):
+    for n in ast.walk(s.function("_route")):
         if isinstance(n, ast.Return) and n.value is not None:
             tuples = [t for t in ast.walk(n.value) if isinstance(t, ast.Tuple) and t.elts]
-            found |= {s for t in tuples for s in _text(t.elts[0], inbox_processor)}
+            found |= _strings([t.elts[0] for t in tuples], s)
     return found - ACTIONS
 
 
 def reopen() -> set[str]:
-    return set(_returns(_function(_tree(reopen_guard), "refusal"), reopen_guard)) | {reopen_guard.REFUSED_AUDIT}
+    s = Site(reopen_guard)
+    return set(s.returns(s.function("refusal"))) | {reopen_guard.REFUSED_AUDIT}
 
 
 def admitted() -> set[str]:
-    whys = {
-        t
-        for n in ast.walk(_tree(admission))
+    s = Site(admission)
+    whys = [
+        v
+        for n in ast.walk(s.tree)
         if isinstance(n, ast.Dict)
         for k, v in zip(n.keys, n.values, strict=True)
         if isinstance(k, ast.Constant) and k.value == "why"
-        for t in _text(v, admission)
-    }
-    return set(admission.UNLISTED) | whys
+    ]
+    return set(admission.UNLISTED) | _strings(whys, s)
 
 
 def drained() -> set[str]:
-    tree = _tree(drainer)
-    found = {t for c in _calls(tree, "end_after_error") for t in _arg(c, 2, drainer)}
-    reasons = [k.value for c in _calls(tree, "transition") for k in c.keywords if k.arg == "reason"]
-    found |= {t for r in reasons for t in _text(r, drainer)}
+    s = Site(drainer)
+    found = {t for c in _calls(s.tree, "end_after_error") for t in s.arg(c, 2)}
+    found |= _strings([k.value for c in _calls(s.tree, "transition") for k in c.keywords if k.arg == "reason"], s)
     if "workflow_{}" in found:  # f"workflow_{status.lower()}" over the dead statuses
-        found = (found - {"workflow_{}"}) | {f"workflow_{s.lower()}" for s in drainer.DEAD_WORKFLOW}
+        found = (found - {"workflow_{}"}) | {f"workflow_{x.lower()}" for x in drainer.DEAD_WORKFLOW}
     return found
 
 
 def budgets() -> set[str]:
-    return {t for c in _calls(_tree(budget), "BudgetExceededError") for t in _arg(c, 0, budget)}
+    found: set[str] = set()
+    for module in (budget, repair_round):
+        s = Site(module)
+        found |= {t for c in _calls(s.tree, "BudgetExceededError") for t in s.arg(c, 0)}
+        found |= {t for c in _calls(s.tree, "stop") if c.args for t in s.arg(c, 0)}
+    return found
 
 
 def caps() -> set[str]:
-    return {f"cap:{t}" for c in _calls(_tree(runtime), "Cap") for t in _arg(c, 0, runtime)}
+    s = Site(runtime)
+    return {f"cap:{t}" for c in _calls(s.tree, "Cap") for t in s.arg(c, 0, "kind")}
 
 
 def before_repair() -> set[str]:
     """The run's own endings before it starts repairing: PR load and preflight (later endings are a run's)."""
+    s = Site(pr_workflow)
     found: set[str] = set()
-    for stmt in _function(_tree(pr_workflow), "_pr_run").body:
+    for stmt in s.function("_pr_run").body:
         if "REPAIRING" in ast.dump(stmt):
             break
-        found |= {t for c in _calls(stmt, "_end") for t in _arg(c, 2, pr_workflow)}
-        found |= {t for c in _calls(stmt, "_superseded") for t in _arg(c, 3, pr_workflow)}
+        found |= {t for c in _calls(stmt, "_end") for t in s.arg(c, 2, "reason")}
+        found |= {t for c in _calls(stmt, "_superseded") for t in s.arg(c, 3, "reason")}
     return found
 
 
 def preflight() -> set[str]:
+    s = Site(checkout_steps)
     found: set[str] = set()
-    for n in ast.walk(_function(_tree(checkout_steps), "preflight_step")):
+    for n in ast.walk(s.function("preflight_step")):
         if isinstance(n, ast.Dict):
             for k, v in zip(n.keys, n.values, strict=True):
                 if isinstance(k, ast.Constant) and k.value == "findings" and isinstance(v, ast.List):
-                    found |= {t for e in v.elts for t in _text(e, checkout_steps)}
+                    found |= _strings(v.elts, s)
     return found
 
 
 def layouts() -> set[str]:
-    found: set[str] = set()
-    for c in _calls(_tree(layout), "Refusal"):
-        if c.args and isinstance(code := c.args[0], ast.Attribute):
-            found.add(Reason[code.attr].value)
-    return found
+    s = Site(layout)
+    return {t for c in _calls(s.tree, "Refusal") for t in s.arg(c, 0, "code")}
 
 
 def lock_kinds() -> set[str]:
+    s = Site(lockfile_kind)
     found: set[str] = set()
-    for c in _calls(_tree(lockfile_kind), "Detected"):
+    for c in _calls(s.tree, "Detected"):
         if c.args and isinstance(c.args[0], ast.Constant) and c.args[0].value is None:
-            found |= set(_arg(c, 1, lockfile_kind))
+            found |= set(s.arg(c, 1, "detail"))
     return found
+
+
+def polled() -> set[str]:
+    """Why a poll pass skips a repo or a PR: its warnings (%-fields read as {})."""
+    s = Site(poller)
+    found = {t for c in _calls(s.tree, "warning") if isinstance(c.func, ast.Attribute) for t in s.arg(c, 0)}
+    return {_PERCENT.sub("{}", t) for t in found}
+
+
+def webhook() -> set[str]:
+    """Why the webhook endpoint refuses a delivery: its HTTP error details."""
+    s = Site(webhooks)
+    return {t for c in _calls(s.tree, "HTTPException") for t in s.arg(c, 1, "detail")}
 
 
 SOURCES = {
@@ -163,6 +256,8 @@ SOURCES = {
     "preflight": preflight,
     "python layout": layouts,
     "lockfile kind": lock_kinds,
+    "poller": polled,
+    "webhooks": webhook,
 }
 
 
@@ -191,9 +286,29 @@ def test_every_entry_names_a_doctor_check() -> None:
     assert not bad
 
 
-def test_scan_catches_a_new_reason(tmp_path: Path) -> None:
+def test_scan_catches_a_new_reason() -> None:
     """The scan reads a new ignore reason in the router; it has no entry, so the coverage test would fail."""
-    src = 'def route():\n    return Decision("ignore", f"draft PR {n}")\n'
-    found = {t for c in _calls(ast.parse(src), "Decision") for t in _arg(c, 1, event_router)}
+    s = Site(event_router, 'def route():\n    return Decision("ignore", f"draft PR {n}")\n')
+    found = {t for c in _calls(s.tree, "Decision") for t in s.arg(c, 1)}
     assert found == {"draft PR {}"}
     assert not found <= REASONS.keys()
+
+
+def test_scan_reads_an_enum_member() -> None:
+    """Escape 1: a reason written as Reason.X (not a literal) is read, not skipped."""
+    s = Site(layout, "def f():\n    return Refusal(Reason.MODULE_STUBBED, 'x')\n")
+    assert {t for c in _calls(s.tree, "Refusal") for t in s.arg(c, 0, "code")} == {"module_stubbed"}
+
+
+def test_scan_reads_a_local_variable() -> None:
+    """Escape 2: a reason held in a local variable is followed to its values."""
+    src = 'def g():\n    why = "draft_pr" if x else f"label {y}"\n    return Decision("ignore", why)\n'
+    s = Site(event_router, src)
+    assert {t for c in _calls(s.tree, "Decision") for t in s.arg(c, 1)} == {"draft_pr", "label {}"}
+
+
+def test_scan_fails_loudly_on_what_it_cannot_read() -> None:
+    """Escape 3: a reason built some other way (a call, a lookup) fails the scan instead of passing quietly."""
+    s = Site(event_router, 'def g():\n    return Decision("ignore", reasons[kind])\n')
+    with pytest.raises(UnreadableError, match="reasons\\[kind\\]"):
+        [s.arg(c, 1) for c in _calls(s.tree, "Decision")]

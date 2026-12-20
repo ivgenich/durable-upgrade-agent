@@ -1,9 +1,11 @@
-"""Every reason the service has for giving a repo no run, and the doctor line that covers it.
+"""Every reason at the scanned sites of the service for giving a repo no run, and the doctor line that covers it.
 
-Keys are the reason strings as the service writes them; an f-string's fields are written `{}`. A test
-(tests/unit/admin/test_doctor_reasons.py) reads the service's source for these reasons and fails when one has no
-entry here, so a new refusal cannot ship without a doctor line. HOST: the reason is about the host, not the repo;
-doctor leaves it to the start-up refusals, GET /healthz and ddra-alert.
+Keys are the reason strings as the service writes them; an f-string's (or a log line's %-) fields are written `{}`.
+A test (tests/unit/admin/test_doctor_reasons.py) reads every reason at the scanned sites of the service's source
+and fails when one has no entry here, or when it meets an expression there it cannot read.
+
+HOST: the reason is about the host, not the repo; doctor leaves it to the start-up refusals, GET /healthz and
+ddra-alert.
 
 Not here: findings about a PR's patch or its diff (install scripts, a changed .npmrc, an unpinned requirement in
 the head...). Those come after a run starts, and the run hands them to a person with a comment.
@@ -36,6 +38,9 @@ _WORKFLOW = "workflows/pr_workflow.py"
 _PREFLIGHT = "workflows/checkout_steps.py"
 _LAYOUT = "ecosystems/python/layout.py"
 _KIND = "security/lockfile_kind.py"
+_ROUND = "workflows/repair_round.py"
+_POLL = "app/poller.py"
+_HOOK = "app/webhooks.py"
 
 REASONS: dict[str, Entry] = {
     # Webhook routing: what a delivery means.
@@ -67,9 +72,22 @@ REASONS: dict[str, Entry] = {
     "LLM call limit {} reached": _e("caps", _BUDGET, "DDRA_MAX_LLM_CALLS per run"),
     "next call could pass ${} (spent ${})": _e("caps", _BUDGET, "DDRA_BUDGET_USD_PER_RUN"),
     "tool call limit {} reached": _e("caps", _BUDGET, "DDRA_MAX_TOOL_CALLS per run"),
+    "next call could pass {}": _e("caps", _ROUND, "a daily cap, read again at the call, has no room"),
+    "next call could pass the ${} spend cap of {} in 24 hours": _e("caps", _ROUND, "a daily cap has no room"),
+    "no price for model {}: stopped before spending more": _e(HOST, _ROUND, "the price table lacks the model"),
     "cap:all": _e("caps", _RUNTIME, "DDRA_BUDGET_USD_PER_DAY over all runs"),
     "cap:account": _e("caps", _RUNTIME, "the account's daily cap in the settings file"),
     "cap:repo": _e("caps", _RUNTIME, "the repo's daily cap in the settings file"),
+    # Poll mode (and the webhook catch-up): a repo or a PR skipped for one pass.
+    "poll {}: rate limited, backing off {}s": _e(HOST, _POLL, "the App's GitHub rate limit"),
+    "poll {}: {}; trying again next pass": _e("repo_access", _POLL, "GitHub refused or failed a list of the repo"),
+    "poll {}#{}: {}; skipping this PR for this pass": _e("bump_prs", _POLL, "one PR's lists failed"),
+    # The webhook endpoint: a delivery refused before it is stored. The webhook secret and the proxy are the host's.
+    "bad signature": _e(HOST, _HOOK, "DDRA_WEBHOOK_SECRET differs from the App's"),
+    "bad content-length": _e(HOST, _HOOK, "a malformed delivery"),
+    "payload too large": _e(HOST, _HOOK, "a delivery over the size limit"),
+    "body is not JSON": _e(HOST, _HOOK, "a malformed delivery"),
+    "body is not a JSON object": _e(HOST, _HOOK, "a malformed delivery"),
     # The run's own steps before any repair.
     "pr_not_open": _e("bump_prs", _WORKFLOW, "the PR closed before the run started"),
     "head_moved_before_start": _e("bump_prs", _WORKFLOW, "the bot pushed again before the run started"),

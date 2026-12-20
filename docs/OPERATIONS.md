@@ -715,10 +715,10 @@ Run it as the service's user, with its settings, as for `ddra-live`: the setting
 running user can write. Host checks (settings, database, sandbox engine, TLS) are not doctor's job: the start-up
 refusals, `GET /healthz` and `ddra-alert` cover them.
 
-Each reason the service has for giving a repo no run maps to one doctor line (`src/ddra/admin/doctor/reasons.py`).
-A test reads those reasons from the service's code, so a new one cannot ship without a doctor line. Findings about
-a PR's own patch (an install script, a changed `.npmrc`) are not in it: they come after a run starts, and the run
-hands them to a person.
+Each reason for giving a repo no run, at the places in the service's code the test reads, maps to one doctor line
+(`src/ddra/admin/doctor/reasons.py`). The test fails on a new reason there without a doctor line, and on any
+reason there it cannot read. Findings about a PR's own patch (an install script, a changed `.npmrc`) are not in
+it: they come after a run starts, and the run hands them to a person.
 
 ## One instance per database
 
