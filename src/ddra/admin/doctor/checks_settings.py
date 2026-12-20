@@ -35,6 +35,8 @@ def allowlist(f: Facts) -> Line:
 
 
 def allowlist_case(f: Facts) -> Line:
+    """Info only: the service matches names ignoring case and works under GitHub's spelling (event_router,
+    poller), so a listed spelling in another case still gets runs."""
     spelled = listed_spelling(f)
     if spelled is None:
         return ok("allowlist_case", "nothing to compare: the repo is not listed")
@@ -42,21 +44,7 @@ def allowlist_case(f: Facts) -> Line:
         return warn("allowlist_case", "GitHub's spelling not read", "fix the `repo_access` line above")
     if spelled == f.name:
         return ok("allowlist_case", f"listed exactly as GitHub spells it: {f.name}")
-    why = f"listed as {spelled}, GitHub spells it {f.name}"
-    fix = f"list it as {f.name} (letter case too), then restart the service"
-    if f.settings.ingest == "poll":
-        return fail(
-            "allowlist_case",
-            f"{why}: poll mode lists PRs under the listed spelling, and every bump PR then reads as a fork's"
-            " (head branch is in a fork): no run",
-            fix,
-        )
-    return warn(
-        "allowlist_case",
-        f"{why}: webhooks carry GitHub's spelling and pass, but the catch-up listing uses the listed one and its"
-        " deliveries read as a fork's",
-        fix,
-    )
+    return ok("allowlist_case", f"listed as {spelled}; served under GitHub's spelling {f.name}")
 
 
 def push_policy(f: Facts) -> Line:

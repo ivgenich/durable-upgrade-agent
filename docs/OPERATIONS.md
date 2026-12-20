@@ -697,9 +697,9 @@ It checks, for that one repo:
 
 - the App is installed on the repo, not suspended, and names its account;
 - the installation's permissions and events, against what the service needs (`src/ddra/live/setup_app.py`);
-- the repo is listed (`DDRA_REPO_SETTINGS` or `DDRA_REPOS`, read by the service's own loader), and listed with
-  GitHub's spelling, letter case too. In poll mode a listed spelling unlike GitHub's makes every bump PR read as a
-  fork's, so it is a FAIL there;
+- the repo is listed (`DDRA_REPO_SETTINGS` or `DDRA_REPOS`, read by the service's own loader). A listed name in
+  another letter case than GitHub's is fine: the service matches names ignoring case and works under GitHub's
+  spelling. Doctor shows both;
 - the lockfile kind on the default branch: npm, yarn v1, uv or pinned pip;
 - the push policy and the approvers in effect, and whether each listed approver still has write access;
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24

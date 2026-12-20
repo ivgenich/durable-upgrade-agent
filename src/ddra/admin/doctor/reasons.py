@@ -43,7 +43,7 @@ REASONS: dict[str, Entry] = {
     "comment on an issue, not a PR": _e("events", _ROUTER, "a comment wakes only a PR's run"),
     "pull_request.{}": _e("bump_prs", _ROUTER, "a PR action that starts no run (only opened, synchronize, reopened)"),
     "author {} is not an update bot": _e("bump_prs", _ROUTER, "only Dependabot and Renovate PRs get runs"),
-    "head branch is in a fork": _e("bump_prs", _ROUTER, "a fork's PR, or a listed spelling unlike GitHub's"),
+    "head branch is in a fork": _e("bump_prs", _ROUTER, "a PR whose head branch is in a fork"),
     "not_a_bump_pr": _e("bump_prs", _ROUTER, "the run's PR is not an update bot's"),
     "fork_pr": _e("bump_prs", _ROUTER, "the run's PR head is in a fork"),
     # The inbox and the allowlist.
