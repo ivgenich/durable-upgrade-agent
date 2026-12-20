@@ -536,6 +536,7 @@ Other limits:
   its wait and recovered (`tests/integration/test_auto_rule_replay.py`, SQLite system database).
 - The file match for collected tests goes by module name, and it also matches a shorter tail of the path. It can
   send a patch to a person when no test came from that file. That fails closed.
+| T33 | Backups off the host | Someone who can write the off-host bucket or folder (a leaked bucket key, the provider, another system with access) replaces a copy. Restoring it loads their DBOS state, which is pickled, so it runs their code in the service with its App and API keys. Or they delete copies. | Opt-in off-host copies are encrypted and authenticated with AES-256-GCM under a key kept outside the bucket (`src/ddra/offhost/envelope.py`). `ddra-offhost fetch` and `open` refuse a copy whose tag fails, or whose authenticated name is not the one asked for, and write no dump; `ddra-mac restore` refuses an encrypted file. Each copy is read back and compared when made. Not covered: anyone with the key (it is on the host, and in the operator's safe place) can make a copy that passes; an older genuine copy under its own name is accepted, so pick the copy by its time; deletion after the read-back is not seen until the next night's copy, so use versioning or object lock and a key with no delete right. |
 
 ## What stays exposed
 

@@ -5,7 +5,8 @@
 #   remote  the sandbox runs on another host's Docker over mutual TLS: no socket here (docs/REMOTE-SANDBOX.md).
 #   docker compose --env-file /etc/ddra/compose.env -f deploy/compose/compose.yaml --profile remote up -d --wait
 #   Every `docker compose` command for the service names its profile; without one, only postgres starts.
-# One-shot jobs, run by the systemd timers in deploy/compose/systemd: alert-local or alert-remote, backup, admin.
+# One-shot jobs, run by the systemd timers in deploy/compose/systemd: alert-local or alert-remote, backup,
+# backup-copy, admin.
 # No secret is in this file or the image. They come from root-only files under DDRA_ETC (default /etc/ddra):
 # the App key as a compose secret, the others as `*_FILE` paths to mounted files (src/ddra/core/secret_files.py),
 # so `docker inspect` shows paths, not values.
@@ -62,6 +63,7 @@ x-env: &env
   ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic-api-key
   DDRA_WEBHOOK_SECRET_FILE: /run/secrets/webhook-secret
   DDRA_WORK_DIR: /var/lib/ddra/work
+  DDRA_BACKUP_DIR: /backups  # read only: the off-host copy's record for /healthz and /metrics (offhost/status.py)
 
 # The per-repository settings file (allowlist, push policy, approvers, budgets). Optional (DDRA_REPOS is the other
 # allowlist): unset, an empty /dev/null is mounted and nothing reads it. To use it, set DDRA_REPO_SETTINGS_FILE in compose.env to a file owned by root,
@@ -104,6 +106,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ddra-state:/var/lib/ddra
+      - ddra-backups:/backups:ro  # the dumps are root 0600: uid 10100 reads only offhost-copy.json
       - *repo-settings
 
   ddra-remote:
@@ -118,6 +121,7 @@ services:
       # ca.pem, cert.pem, key.pem (key readable by uid 10100). Mount the folder; to rotate, replace the files in it.
       - ${DDRA_ETC:-/etc/ddra}/docker-tls:/run/docker-tls:ro
       - ddra-state:/var/lib/ddra
+      - ddra-backups:/backups:ro
       - *repo-settings
 
   # One alert pass: `docker compose ... run --rm --no-deps alert-<profile>` (systemd/ddra-compose-alert.timer,
@@ -178,6 +182,28 @@ services:
         mv "$$f.part" "$$f"
         ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
         echo "backup: $$f ($$(wc -c < "$$f") bytes)"
+
+  # The off-host copy of the newest dump (src/ddra/offhost/): encrypt with the key, copy, read back, compare,
+  # record /backups/offhost-copy.json. `docker compose ... run --rm --no-deps backup-copy`, run by
+  # systemd/ddra-compose-backup.service right after `backup`. Without backup-copy.env (or with DDRA_BACKUP_COPY_TO
+  # blank) it only records "not configured" and exits 0. Root without capabilities, as `backup`: the dumps are
+  # root 0600. The built-in S3 client is the one copy tool in this image (README, Off-host copies).
+  backup-copy:
+    <<: *hardened
+    profiles: [backup]
+    user: "0:0"
+    env_file:
+      - path: ${DDRA_ETC:-/etc/ddra}/backup-copy.env  # destination and S3 keys, root 0600
+        required: false
+    environment:
+      DDRA_ENV_FILES: none
+      DDRA_BACKUP_DIR: /backups
+      DDRA_BACKUP_COPY_KEY_FILE: /run/backup-copy.key
+    volumes:
+      - ddra-backups:/backups
+      # The key: 64 hex characters, root 0600. Unset, /dev/null is mounted and a configured copy refuses to run.
+      - ${DDRA_BACKUP_COPY_KEY:-/dev/null}:/run/backup-copy.key:ro
+    command: ["ddra-offhost", "copy"]
 
   # ddra-admin (migrate, prune). `docker compose ... run --rm --no-deps admin ddra-admin prune` (dry run;
   # --apply deletes). `--export-audit /exports/audit.jsonl` writes to the ddra-exports volume (README, Pruning).

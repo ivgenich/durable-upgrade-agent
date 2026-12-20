@@ -2,6 +2,7 @@
 
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from ddra.app.instance_lock import InstanceLock
@@ -26,6 +27,8 @@ class OpsState:
     settings_self_owned: bool = False  # DDRA_REPO_SETTINGS_SELF_OWNED on: the service can change its own limits
     started_at: float = field(default_factory=time.time)  # unix time, for process_start_time_seconds
     lock: InstanceLock | None = None  # set by the start-up once the lock is taken
+    backup_dir: Path | None = None  # where offhost-copy.json is (offhost/status.py); None: not shown
+    offhost_max_age_h: float = 36.0
 
     def drain_age_s(self, now: float) -> float | None:
         at = self.drainer.last_pass_at

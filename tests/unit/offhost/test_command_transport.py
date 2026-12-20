@@ -1,0 +1,42 @@
+"""The command hook: `<command> SOURCE DESTINATION` both ways, no shell, and no tool output in errors."""
+
+from pathlib import Path
+
+import pytest
+
+from ddra.offhost.command import CommandTransport
+from ddra.offhost.transport import CopyError
+
+
+def _record(calls: list[list[str]], argv: list[str]) -> int:
+    calls.append(argv)
+    return 0
+
+
+def test_copy_and_read_back_pass_source_then_destination(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    t = CommandTransport("rclone copyto --s3-no-check-bucket", "remote:bucket/ddra/", run=lambda a: _record(calls, a))
+    t.put(tmp_path / "x.enc", "x.enc")
+    t.get("x.enc", tmp_path / "back")
+    assert calls == [
+        ["rclone", "copyto", "--s3-no-check-bucket", str(tmp_path / "x.enc"), "remote:bucket/ddra/x.enc"],
+        ["rclone", "copyto", "--s3-no-check-bucket", "remote:bucket/ddra/x.enc", str(tmp_path / "back")],
+    ]
+    assert t.describe() == "command rclone"
+
+
+def test_a_failing_tool_names_its_exit_code_only(tmp_path: Path) -> None:
+    t = CommandTransport("/usr/bin/scp -q", "host:/b", run=lambda a: 7)
+    with pytest.raises(CopyError, match=r"copy command scp failed \(exit 7\)"):
+        t.put(tmp_path / "x.enc", "x.enc")
+
+
+def test_a_real_tool_runs_without_a_shell(tmp_path: Path) -> None:
+    src = tmp_path / "a; touch pwned"
+    src.write_bytes(b"data")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    CommandTransport("cp", str(dest)).put(src, "copy.enc")
+    assert (dest / "copy.enc").read_bytes() == b"data"
+    assert not (tmp_path / "pwned").exists()
+    assert not Path("pwned").exists()

@@ -1,0 +1,115 @@
+"""One off-host copy: encrypt the dump, copy it, read it back, compare size and SHA-256, record the result.
+
+Work files go to `.offhost/` in the backups folder (mode 0700) and are deleted after; nothing there matches the
+dump names that backups, prune and the "no backup" alert look at. The remote name is the dump's name plus `.enc`.
+Old copies are not deleted here: set a lifecycle rule on the bucket, or clean the destination with your own tool.
+"""
+
+import hashlib
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from ddra.offhost import envelope, status
+from ddra.offhost.config import CopyConfig
+from ddra.offhost.transport import CopyError
+
+WORK = ".offhost"
+SUFFIX = ".enc"
+
+
+@dataclass(frozen=True)
+class Copied:
+    name: str  # the remote name
+    size: int
+    sha256: str  # of the encrypted file
+
+
+def file_digest(path: Path) -> tuple[int, str]:
+    h = hashlib.sha256()
+    size = 0
+    with path.open("rb") as f:
+        while chunk := f.read(envelope.CHUNK):
+            h.update(chunk)
+            size += len(chunk)
+    return size, h.hexdigest()
+
+
+def work_dir(backup_dir: Path) -> Path:
+    work = backup_dir / WORK
+    work.mkdir(mode=0o700, exist_ok=True)
+    work.chmod(0o700)
+    return work
+
+
+def send(dump: Path, cfg: CopyConfig, backup_dir: Path, *, now: float | None = None) -> Copied:
+    """Copy `dump` off the host and record the result in the status file. Raises CopyError or EnvelopeError (also
+    recorded) when any step fails, the read-back included."""
+    try:
+        done = _send(dump, cfg, backup_dir)
+    except Exception as exc:  # recorded, so the alert says why; our own errors carry fixed texts only
+        ours = isinstance(exc, CopyError | envelope.EnvelopeError)
+        status.record_error(backup_dir, str(exc) if ours else f"unexpected error ({type(exc).__name__})", now=now)
+        raise
+    status.record_ok(backup_dir, name=done.name, size=done.size, sha256=done.sha256, now=now)
+    return done
+
+
+def _send(dump: Path, cfg: CopyConfig, backup_dir: Path) -> Copied:
+    key = envelope.load_key(cfg.key_file)
+    work = work_dir(backup_dir)
+    name = dump.name + SUFFIX
+    sealed = work / name
+    back = work / (name + ".readback")
+    try:
+        envelope.seal(dump, sealed, key, dump.name)
+        size, digest = file_digest(sealed)
+        cfg.transport.put(sealed, name)
+        back.unlink(missing_ok=True)
+        cfg.transport.get(name, back)
+        if not back.exists():
+            raise CopyError("read-back wrote no file")
+        if file_digest(back) != (size, digest):
+            raise CopyError("read-back differs from the copy sent (size or SHA-256)")
+    finally:
+        sealed.unlink(missing_ok=True)
+        back.unlink(missing_ok=True)
+    return Copied(name, size, digest)
+
+
+def newest_dump(backup_dir: Path) -> Path | None:
+    dumps = sorted(backup_dir.glob("ddra-*.dump"))
+    return dumps[-1] if dumps else None
+
+
+def fetch(cfg: CopyConfig, name: str, out_dir: Path) -> Path:
+    """Download `name` (a remote name, `...dump.enc`, or the dump name), check it and decrypt it into `out_dir`.
+    Writes `<out_dir>/<dump name>` (0600) only when the integrity check passed."""
+    remote = name if name.endswith(SUFFIX) else name + SUFFIX
+    if "/" in remote or remote.startswith("."):
+        raise CopyError("give the copy's file name only, as `ddra-<time>.dump.enc`")
+    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    got = out_dir / (remote + ".download")
+    got.unlink(missing_ok=True)
+    try:
+        cfg.transport.get(remote, got)
+        return open_file(got, cfg.key_file, out_dir, expect=remote.removesuffix(SUFFIX))
+    finally:
+        got.unlink(missing_ok=True)
+
+
+def open_file(sealed: Path, key_file: Path, out_dir: Path, *, expect: str | None = None) -> Path:
+    """Check and decrypt an encrypted copy you already have. Writes `<out_dir>/<dump name>` (0600)."""
+    key = envelope.load_key(key_file)
+    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = out_dir / (sealed.name + ".opening")
+    name = envelope.open_copy(sealed, tmp, key, expect_name=expect)
+    if "/" in name or name.startswith(".") or not name.endswith(".dump"):
+        tmp.unlink(missing_ok=True)
+        raise envelope.EnvelopeError("the copy carries an unexpected dump name")
+    target = out_dir / name
+    if target.exists():
+        tmp.unlink(missing_ok=True)
+        raise CopyError(f"{target} exists already: move it away or pick another --out folder")
+    shutil.move(tmp, target)
+    return target

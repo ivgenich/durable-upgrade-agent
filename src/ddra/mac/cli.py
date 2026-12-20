@@ -3,13 +3,15 @@
   install | uninstall | status   launchd agents: the service, nightly backup, daily summary, 5-minute alerts
   secrets set <name>             store a secret in the macOS Keychain from stdin (never echoed)
   secrets list                   which secrets the Keychain holds (names only)
-  backup                         pg_dump -Fc into ~/Library/Application Support/ddra/backups, keep 14
+  backup                         pg_dump -Fc into ~/Library/Application Support/ddra/backups, keep 14; then
+                                 the off-host copy when DDRA_BACKUP_COPY_TO is set (`ddra-offhost`)
   restore <file> --to <db-url>   into a new, empty database
   drill --target-db <name>       backup + restore + compare row counts, as JSON
   report                         the last 24 hours
   notify                         the same as a macOS notification
   alert                          notify at once on a stuck run, spend over 80% of the cap, the service down,
-                                 or the database not reachable or refusing our settings
+                                 the database not reachable or refusing our settings, or a missing or stale
+                                 off-host backup copy (when one is configured)
 
 Nothing runs at import. Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
@@ -28,6 +30,8 @@ import psycopg
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, drill, launchd, notify, paths, report
+from ddra.offhost import cli as offhost_cli
+from ddra.offhost import status as offhost_status
 from ddra.storage.db import connect
 from ddra.storage.db_errors import is_connection_loss
 
@@ -121,6 +125,7 @@ def main(
     osascript: notify.Run = notify.run_osascript,
     layout: Callable[[], launchd.Layout] = _layout,
     alert_log: Callable[[], Path] = lambda: paths.state_dir() / "alerts-sent.json",
+    backups_dir: Callable[[], Path] = paths.backups_dir,
 ) -> int:
     args = _parser().parse_args(argv)
     write = (out or sys.stdout).write
@@ -146,6 +151,8 @@ def main(
             write(report.service_line(_summary(settings())) + "\n")
         except Exception as exc:  # the database may be down: say so instead of a traceback
             write(f"service: database not reachable ({type(exc).__name__})\n")
+        copy_status = offhost_status.read(backups_dir())
+        write(f"off-host backup copy: {offhost_status.health(copy_status, settings().backup_copy_max_age_h)}\n")
         return 0
     if cmd == "secrets":
         if args.action == "list":
@@ -160,9 +167,10 @@ def main(
         url = args.database_url or settings().database_url
         tools = _tools(args.pg_docker)
         if cmd == "backup":
-            made = backup.backup(url, paths.backups_dir(), keep=args.keep, tools=tools)
+            made = backup.backup(url, backups_dir(), keep=args.keep, tools=tools)
             write(f"backup: {made} ({made.stat().st_size} bytes)\n")
-        elif cmd == "restore":
+            return offhost_cli.copy_after_backup(made, settings(), backups_dir(), write)
+        if cmd == "restore":
             backup.restore(args.file, args.to, tools=tools)
             write(f"restored {args.file.name} into {backup.parse(args.to).dbname}\n")
         else:
@@ -175,9 +183,12 @@ def main(
             write(text)
             return 0 if record["passed"] else 1
         return 0
-    summary, down = _summary_or_why(settings())
+    cfg = settings()
+    summary, down = _summary_or_why(cfg)
+    # The "not configured" warning is not printed here (every 5 minutes); `status` and `backup` show it.
+    offhost = offhost_cli.stale_alerts(cfg, backups_dir()) if cmd == "alert" else []
     if down is not None:  # no database: report, notify and alert still say so
-        return _unreachable(cmd, down, write, osascript, alert_log)
+        return _unreachable(cmd, [down, *offhost], write, osascript, alert_log)
     assert summary is not None
     if cmd == "report":
         write(report.as_text(summary) + "\n")
@@ -187,7 +198,7 @@ def main(
         write(("sent: " if ok else "notification failed: ") + report.one_line(summary) + "\n")
         return 0 if ok else 1
     # alert
-    fresh = alerts.due(alerts.check(summary), alert_log(), now=time.time())
+    fresh = alerts.due([*alerts.check(summary), *offhost], alert_log(), now=time.time())
     for a in fresh:
         notify.notify(a.text, title="ddra alert", run=osascript)
         write(f"alert: {a.text}\n")
@@ -195,10 +206,12 @@ def main(
 
 
 def _unreachable(
-    cmd: str, alert: alerts.Alert, write: Write, osascript: notify.Run, alert_log: Callable[[], Path]
+    cmd: str, found: list[alerts.Alert], write: Write, osascript: notify.Run, alert_log: Callable[[], Path]
 ) -> int:
     """report: print it (exit 1). notify: send it as the day's line. alert: send it through the same repeat limit as
-    every alert (the sent log is a local JSON file, so this works with the database down)."""
+    every alert (the sent log is a local JSON file, so this works with the database down). `found[0]` is the
+    database alert; an off-host copy alert may follow it."""
+    alert = found[0]
     if cmd == "report":
         write(alert.text + "\n")
         return 1
@@ -206,7 +219,7 @@ def _unreachable(
         ok = notify.notify(alert.text, run=osascript)
         write(("sent: " if ok else "notification failed: ") + alert.text + "\n")
         return 0 if ok else 1
-    for a in alerts.due([alert], alert_log(), now=time.time()):
+    for a in alerts.due(found, alert_log(), now=time.time()):
         notify.notify(a.text, title="ddra alert", run=osascript)
         write(f"alert: {a.text}\n")
     return 0

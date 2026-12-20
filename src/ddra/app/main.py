@@ -12,6 +12,7 @@ with a stub engine.
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -31,6 +32,7 @@ from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import repo_clients
+from ddra.offhost import status as offhost_status
 from ddra.sandbox import check_limits, docker_host
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
@@ -134,6 +136,8 @@ def create_app(
         require_sandbox_runtime=cfg.require_sandbox_runtime,
         daily_cap_usd=cfg.budget_usd_per_day,
         settings_self_owned=cfg.repo_settings is not None and cfg.repo_settings_self_owned,
+        backup_dir=offhost_status.backup_dir_from(os.environ),
+        offhost_max_age_h=cfg.backup_copy_max_age_h,
     )
 
     @asynccontextmanager

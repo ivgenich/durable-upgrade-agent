@@ -19,6 +19,7 @@ from ddra.app import health, health_probe, metrics
 from ddra.app.metrics_text import CONTENT_TYPE, gauge, render
 from ddra.app.ops_state import OpsState
 from ddra.app.single_flight import SingleFlight
+from ddra.offhost import status as offhost_status
 from ddra.storage.db import connect
 
 METRICS_TTL_S = 5.0
@@ -40,7 +41,12 @@ class Ops:
 
     def _health(self) -> tuple[bool, dict[str, object]]:
         found = health.checks(health_probe.inputs(self.state, self.sandbox))
-        return health.healthy(found), health.body(found)
+        body = health.body(found)
+        if self.state.backup_dir is not None:  # information only: never makes /healthz fail
+            body |= offhost_status.health_fields(
+                offhost_status.read(self.state.backup_dir), self.state.offhost_max_age_h
+            )
+        return health.healthy(found), body
 
     def _metrics_text(self) -> str:
         found = metrics.from_process(self.state)
@@ -52,6 +58,8 @@ class Ops:
         except psycopg.Error:  # the database is down or slow: still serve the process's own numbers
             up = 0.0
         found.append(gauge("ddra_database_up", "1 if the last metrics read reached the database.", up))
+        if self.state.backup_dir is not None:
+            found += offhost_status.metrics(offhost_status.read(self.state.backup_dir))
         return render(found)
 
 

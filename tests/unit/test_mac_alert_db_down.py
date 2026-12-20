@@ -16,7 +16,9 @@ def _settings() -> SimpleNamespace:
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    return SimpleNamespace(database_url=f"postgresql://x@127.0.0.1:{port}/ddra", budget_usd_per_day=2.0)
+    return SimpleNamespace(
+        database_url=f"postgresql://x@127.0.0.1:{port}/ddra", budget_usd_per_day=2.0, backup_copy_max_age_h=36.0
+    )
 
 
 def _run(cmd: str, log: Path, sent: list[list[str]]) -> tuple[int, str]:
@@ -27,7 +29,14 @@ def _run(cmd: str, log: Path, sent: list[list[str]]) -> tuple[int, str]:
         sent.append(argv)
         return 0
 
-    rc = cli.main([cmd], settings=lambda: settings, out=out, osascript=osascript, alert_log=lambda: log)  # type: ignore[arg-type,return-value]
+    rc = cli.main(
+        [cmd],
+        settings=lambda: settings,  # type: ignore[arg-type,return-value]
+        out=out,
+        osascript=osascript,
+        alert_log=lambda: log,
+        backups_dir=lambda: log.parent,  # no off-host record there: no copy alert
+    )
     return rc, out.getvalue()
 
 
