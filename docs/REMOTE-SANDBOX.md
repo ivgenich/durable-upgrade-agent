@@ -8,8 +8,9 @@ mutual TLS.
 This page says how it works, how to set it up, and what the change does and does not protect.
 
 **What was tested.** On one Mac, with a second Docker engine in a container (Docker in Docker) that the service
-could reach only over mutual TLS. Not yet on two real hosts: [PLAN-step4-ec2.md](PLAN-step4-ec2.md) is the plan
-for that, waiting for the owner's approval. Details in [What was tested](#what-was-tested).
+could reach only over mutual TLS; then on two AWS EC2 hosts, 20 December 2026
+([PLAN-step4-ec2.md](PLAN-step4-ec2.md)).
+Details in [What was tested](#what-was-tested).
 
 ## The shape
 
@@ -232,5 +233,18 @@ container (node and Python images) ran on `runsc`. On `runc`: the egress proxy, 
 start themselves to set up or inspect fixtures (`test_yarn_bypasses.py`, `test_egress_hostile.py`,
 `test_installed_manifests.py`, `test_requirements_parser_vs_pip.py`), not product code.
 
-Not tested: two real hosts, gVisor on a remote engine over TLS (the gVisor run above used the VM's local socket),
-latency over a real network, SSH, certificate rotation, the firewall steps.
+**Two EC2 hosts, 20 December 2026** ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)). A `t4g.medium` service host ran the compose `remote` profile; a
+`t4g.large` sandbox host ran Docker 29.10.2 with gVisor `release-20261214.0`, the TLS listener on its private
+address, this folder's `daemon.json`, `ufw` and security groups as above, and its metadata endpoint off.
+- `/healthz` 200 with `sandbox_runtime` `ok` under `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`.
+- `tests/e2e/test_pr_flow.py` and `tests/sandbox` from the service host against the sandbox engine with
+  `DDRA_SANDBOX_RUNTIME=runsc`: 251 passed. The service host's own engine recorded no `ddra=1` event.
+- `audit-containers.sh` every 20 seconds: install, check and helper containers on `runsc`. It also flagged every
+  egress proxy of a real run, because it found the proxy by its name and a long run id's name is cut before
+  `egress-proxy`. Fixed in PR #63 (a role label); with that code, `test_pr_flow` again had no finding.
+- From the sandbox host, ports 22, 8000 and 5432 on the service host timed out.
+- One real repair through the stack (the real App and model, one scratch PR). The sandbox engine was stopped
+  before the approval: the approval waited in the inbox, nothing was pushed, and the push came 35 seconds after
+  the engine was back.
+
+Not tested: latency under load, SSH, certificate rotation.

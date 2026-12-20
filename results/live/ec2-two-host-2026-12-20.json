@@ -1,0 +1,102 @@
+{
+  "check": "the step 4 setup on two AWS EC2 hosts: the compose stack (remote profile) on a service host, the sandbox engine with gVisor on a second host over mutual TLS (docs/PLAN-step4-ec2.md), then one real repair run with the real GitHub App and the real model",
+  "date": "2026-12-20",
+  "recorded": "2026-12-20, after both hosts were deleted. The GitHub facts were read from GitHub after the run. The host facts come from the operator's session (commands and their output) and from logs copied off the hosts before teardown.",
+  "code": "git bf4559d (main) for the stack and both test runs, except the second test_pr_flow run, which used egress_proxy.py and audit-containers.sh from PR #63 (merged as c8d4fcf).",
+  "setup": {
+    "region": "eu-central-1",
+    "service_host": "t4g.medium (2 vCPU, 4 GiB, arm64), Ubuntu 24.04 (ami-08d46512256604e03), 30 GB gp3, Docker 29.10.2, Compose v5.8.1, image ddra:local built on the host (573 MB)",
+    "sandbox_host": "t4g.large (2 vCPU, 8 GiB, arm64), the same image, Docker 29.10.2 listening on its private address only (tcp/2376, tlsverify), gVisor runsc release-20261214.0, daemon.json from deploy/remote-sandbox (no-new-privileges, icc false), ufw (SSH from the operator, 2376 from the service host only), instance metadata endpoint turned off after setup",
+    "network": "default VPC; security groups: SSH from the operator to both hosts, 2376 from the service host's group to the sandbox host, nothing from the sandbox host into the service host",
+    "certificates": "make-certs.sh with DAYS=10, so the 21-day expiry alert would fire",
+    "self_termination": "shutdown -h +300 with instance-initiated-shutdown-behavior terminate",
+    "launched": "2026-12-20T05:28:49Z",
+    "terminated": "2026-12-20T06:27:12Z"
+  },
+  "plan_checks": [
+    {
+      "id": 1,
+      "what": "compose remote profile healthy; sandbox_runtime ok with DDRA_REQUIRE_SANDBOX_RUNTIME=runsc (the check asks the remote engine)",
+      "result": "PASS",
+      "detail": "/healthz 200: database, instance_lock, drain_loop, sandbox_runtime ok"
+    },
+    {
+      "id": 2,
+      "what": "tests/e2e/test_pr_flow.py and tests/sandbox from the service host against the sandbox engine, DDRA_SANDBOX_RUNTIME=runsc; the service host's own engine shows no ddra=1 resource",
+      "result": "PASS",
+      "detail": "251 passed in 833 s; 0 ddra=1 events on the service host's engine"
+    },
+    {
+      "id": 3,
+      "what": "every container on the sandbox host but the egress proxy runs under runsc (audit-containers.sh every 20 s during the tests)",
+      "result": "PASS with one audit bug found and fixed",
+      "detail": "43 audit passes during check 2: 35 with no findings, 8 failing. Seen running under runsc: node:24 install and check containers, the ddra-python check images, alpine helpers. Under runc: egress proxies, and containers the test files start themselves (test_egress_hostile's host listener, flagged for runc and host network, as REMOTE-SANDBOX.md says). The audit flagged the 4 egress proxies of test_pr_flow's runs: it found the proxy by its name, and a long run id's name is cut before 'egress-proxy'. Fixed in PR #63 (a ddra.role=egress-proxy label). With that code, test_pr_flow again: 5 passed, 13 audit passes, all with no findings, while 5 of those proxies ran."
+    },
+    {
+      "id": 4,
+      "what": "the sandbox host cannot open a connection to the service host",
+      "result": "PASS",
+      "detail": "nc from the sandbox host to the service host's private address: ports 22, 8000 and 5432 timed out; from the service host, 2376 on the sandbox host connected"
+    },
+    {
+      "id": 5,
+      "what": "the alert timer sends through a stub command when the service is stopped",
+      "result": "PASS",
+      "detail": "ddra-compose-alert.timer installed from deploy/compose/systemd; with ddra-remote stopping, the 06:20:01 pass wrote 'ddra: /healthz did not answer (ConnectError)' through DDRA_ALERT_COMMAND; the 06:25 pass said 'nothing due' (one alert per 6 hours)"
+    }
+  ],
+  "extra_checks": [
+    {
+      "what": "certificate expiry alert",
+      "result": "PASS",
+      "detail": "one alert-remote pass with 10-day certificates: 'sandbox TLS cert.pem expires 2026-12-30 (9 days)' and the same for ca.pem, plus 'no backup in /backups' (true then)"
+    },
+    {
+      "what": "repo settings file mounted from the host",
+      "result": "PASS",
+      "detail": "/etc/ddra/repos.toml, root:10100 0640, DDRA_REPO_SETTINGS_FILE in compose.env; one repo (ivgenich/ddra-scratch), approve_first, one approver by user id, account cap $1, repo cap $0.50. The service started with it; both runs recorded the installing account's id (5586115)."
+    },
+    {
+      "what": "restore from backup, and a run that goes on from the restored database",
+      "result": "PASS",
+      "detail": "with the second run at AWAITING_APPROVAL: the backup job wrote a 158,461-byte 0600 dump; the RUNBOOK compose restore into ddra_restored; database-url switched; service recreated healthy. Heartbeats went to ddra_restored only. The run was approved, pushed and finished from the restored database."
+    },
+    {
+      "what": "the hold while the sandbox engine is down",
+      "result": "PASS",
+      "detail": "docker stopped on the sandbox host: /healthz 503 naming sandbox_runtime within a minute. The '/ddra approve' comment arrived and stayed unprocessed in the inbox for 3 minutes; the PR head did not move. Docker started again at 06:16:59; the run pushed at 06:17:34 and reached AWAITING_CI."
+    }
+  ],
+  "repair_runs": [
+    {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
+      "started_by": "a pull_request reopened webhook (the PR was closed and reopened), through a smee relay on the service host",
+      "result": "NEEDS_HUMAN test_count_reduced, no proposal",
+      "why": "the PR branch was 2 commits behind main; main had gained test/cli.test.js and test/ids.test.js since. Base ran 4 tests, the head 2. The gate is right: fewer tests ran than on the base branch."
+    },
+    {
+      "run_id": "ddra:v1:ivgenich/ddra-scratch:1:25091373a82682cd46147f96e6bc01360166b7cd",
+      "started_by": "a new head: Dependabot did not answer '@dependabot rebase' within 10 minutes, so the operator replayed Dependabot's commit onto main by hand (author dependabot[bot], committer ivgenich; package.json and the lockfile rebuilt for js-yaml 5.6.0 with npm --package-lock-only --ignore-scripts) and pushed it",
+      "result": "proposal at 06:11:48Z; approved at 06:13:34Z with the sandbox engine down; one commit 5de1f86 by ddra-scratch-6ac64e[bot] (verified, src/config.js) at 06:17:34Z after the engine came back; CI test: success; AWAITING_REVIEW at 06:19:40Z",
+      "not_checked": "the containers of this run were not inspected one by one for runsc (the audit loop was not running then); the service had DDRA_SANDBOX_RUNTIME=runsc and DDRA_REQUIRE_SANDBOX_RUNTIME=runsc"
+    }
+  ],
+  "usage": {
+    "model_calls": 6,
+    "model_usd": 0.0258,
+    "aws_estimate_usd": "about 0.13: 58 minutes of t4g.medium ($0.0384/h) and t4g.large ($0.0768/h), two public IPv4 addresses and two 30 GB gp3 volumes, at list prices; not read from a bill"
+  },
+  "findings": [
+    "audit-containers.sh flagged every real run's egress proxy (fixed: PR #63).",
+    "Poll mode starts no run on a PR opened more than DDRA_POLL_START_MAX_AGE_H ago or before the service first ran against its database (by design, poller.py). The PR was older, so the run used webhook mode.",
+    "The alert text sent to DDRA_ALERT_COMMAND has no line ending: three alerts ran together on one line of the stub file. Not fixed.",
+    "The service image also holds ddra-live; deploy/compose/README.md named only ddra-serve, ddra-admin and ddra-alert. Fixed in the same PR as this record."
+  ],
+  "cleanup": "the scratch PR branch was reset to 36e7876 (its head before the run). Both instances were terminated, their volumes deleted with them, and the security groups, the key pair and the local TLS files (the CA key too) deleted; a check found none left. The App key, the API key and the webhook secret were on the service host's volume: an attempt to shred them before teardown failed (the file pattern was expanded without root), so they were removed with the volume, not shredded.",
+  "not_tested_live": [
+    "SSH instead of TLS; certificate rotation; latency under load",
+    "webhook mode behind Caddy (a smee relay was used)",
+    "the backup and prune timers on the host (the backup job ran by hand)",
+    "the dead-man ping"
+  ]
+}

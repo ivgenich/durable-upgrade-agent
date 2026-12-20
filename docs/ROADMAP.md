@@ -37,8 +37,10 @@ down before it ships. Estimates are planning numbers, not commitments.
 - v0.2.0 is out (17 Dec 2026): the fixes from the 17 Dec review on main, e2e run 2 and scenario 13 passed.
 - Step 4 (packaged deployment, remote sandbox) is merged (PR #43), after a rebase onto v0.2.0 and two more reviews.
   Step 5 (isolation between repositories and installations) is merged (PR #42, 18 Dec 2026), after a rebase
-  onto main, two reviews and two rounds of checks on the fixes. Workflow version is now `ddra-11`. Next: one run
-  of the packaged stack on two EC2 hosts, with the owner's OK on the plan and the cost. See "Then" below.
+  onto main, two reviews and two rounds of checks on the fixes. Workflow version is now `ddra-11`.
+- The packaged stack ran on two EC2 hosts (20 Dec 2026): the five planned checks passed, plus one real repair with
+  a restore and an engine outage on the way; the audit's proxy rule was fixed (PR #63). About $0.16 in all
+  ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)).
 - e2e matrix run 2 is done (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second
   account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 
@@ -133,7 +135,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 
 | Gap | What closes it | Planned |
 |---|---|---|
-| Never run for real in the setup others would use (compose, a separate sandbox host, gVisor); e2e run 2 passed on real GitHub, but on a Mac with runc | The two-VM EC2 run (planned on the step 4 branch) | Yes |
+| Run once in the setup others would use (compose, a separate sandbox host, gVisor), on 20 Dec 2026, for one real repair; never for weeks | The two-host EC2 run is done; weeks of real use are not | Partly |
 | No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix, the install failures that are the sandbox's own, then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
 | Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |
@@ -325,8 +327,8 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   have not been run against a remote engine. Check: `src/ddra/sandbox/docker_endpoint.py`, `tests/unit/test_docker_endpoint.py`,
   `tests/unit/test_helper_runtime.py`, `deploy/remote-sandbox/`, `scripts/remote_sandbox/test_engine.sh`,
   [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md) (threat model change and known gaps).
-- Open: checked on two short-lived EC2 VMs, deleted afterwards. The plan, with its cost, waits for the owner's
-  approval: [PLAN-step4-ec2.md](PLAN-step4-ec2.md).
+- Done (20 Dec 2026): checked on two short-lived EC2 hosts, deleted afterwards ([PLAN-step4-ec2.md](PLAN-step4-ec2.md),
+  [ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)).
 - Done: alerts on Linux. `ddra-alert` runs the Mac checks plus `/healthz`, backup age, free disk and sandbox
   certificate expiry, sends through a webhook or a command, and can ping an outside dead-man URL; a systemd timer
   for the host install and one for the compose stack. Tested with a stub command and a stub webhook, and in the

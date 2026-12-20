@@ -17,7 +17,7 @@ host.
 [deploy/image/Dockerfile](../image/Dockerfile): Python 3.14 slim (the version CI and `requires-python` use),
 pinned by digest; the project installed from `uv.lock` with `uv sync --frozen --no-dev`; the `docker` CLI and
 `buildx` copied from the pinned `docker:cli` image; user `ddra` (uid 10100), not root. It holds `ddra-serve`,
-`ddra-admin` and `ddra-alert` (not the Mac's `ddra-mac`). No secret and no settings file is in it. Build it from the repository root:
+`ddra-admin`, `ddra-alert` and `ddra-live` (not the Mac's `ddra-mac`). No secret and no settings file is in it. Build it from the repository root:
 
 ```sh
 sudo docker build -f deploy/image/Dockerfile -t ddra:local .
@@ -226,5 +226,10 @@ webhook mode with the catch-up off, so the service made no GitHub or model call:
 - In an earlier run of the same day: the documented restore into `ddra_restored`, and the alert job sending "no
   backup" and "/healthz did not answer" through a stub command.
 
-Not tested: a Linux host, gVisor with the compose stack, webhook mode behind Caddy, the systemd timers on a real
-host (the units pass `systemd-analyze verify`), `--export-audit` in the compose stack.
+On two AWS EC2 hosts (Ubuntu 24.04, arm64), 20 December 2026, `remote` profile with gVisor on the sandbox host
+([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)): healthy; a repo settings file mounted from the host loaded; one real repair from proposal to push; the
+`backup` job and the restore above, with the run going on from the restored database; `alert-remote` sent the
+certificate-expiry alert (10-day certificates) and, from the alert timer, "/healthz did not answer".
+
+Not tested: webhook mode behind Caddy (a smee relay was used), the backup and prune timers on a real host (the
+backup job ran by hand), `--export-audit` in the compose stack.
