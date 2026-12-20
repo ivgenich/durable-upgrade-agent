@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence, headline_kills
 from ddra.bench.site.proof import SITE_URL, accepted_cost, human_fixes, interval, usd
+from ddra.bench.site.sources import SiteSourceError
 
 EVALUATION = "docs/EVALUATION.md"
 
@@ -24,7 +25,7 @@ def _uncommitted(ev: Evidence) -> str:
         (rec.code_version or "").endswith("-dirty") for run in ev.runs if run.name in members for _, rec in run.records
     ]
     if not dirty:
-        raise ValueError(f"no records found for the model runs {members}")
+        raise SiteSourceError(f"no records found for the model runs {members}")
     if all(dirty):
         return " The runs used uncommitted code."
     return " Some runs used uncommitted code." if any(dirty) else ""
@@ -50,15 +51,23 @@ def _short(version: str) -> str:
 
 def _correct_stopped(ev: Evidence) -> Row:
     """The other error: correct human fixes the gates block, at the run's commit and with today's static gates."""
-    h, today = human_fixes(ev), ev.graded.human_today
-    if today.n != h.correct:
-        raise ValueError(f"today's human-fix count covers {today.n} cases, the ablation's {h.correct}")
+    h, g = human_fixes(ev), ev.graded
+    if h.case_ids != set(g.trigger):
+        odd = sorted(h.case_ids ^ set(g.trigger))
+        raise SiteSourceError(f"the ablation's correct human fixes and today's trigger cases differ: {', '.join(odd)}")
+    today = g.human_today
     dirty = any(v.endswith("-dirty") for v in h.versions)
+    others = h.rejected - h.visible
+    rest = (
+        f"{others} by static gates"
+        if h.static_alone == others
+        else f"{others} by other checks, {h.static_alone} of them static gates"
+    )
     return Row(
         "Correct human fixes the gates stop",
-        f"Accepted {h.accepted} of {h.correct} correct human fixes with the gates at "
-        f"{', '.join(_short(v) for v in h.versions)} plus the visible tests ({h.visible} of the {h.rejected} stops "
-        f"came from old visible tests); today's static gates stop {today.k} of {today.n}, in-sample",
+        f"{h.rejected} of {h.correct} correct human fixes stopped with the gates at "
+        f"{', '.join(_short(v) for v in h.versions)} ({h.visible} of them by old visible tests, {rest}); "
+        f"today's static gates stop {today.k} of {today.n}, in-sample",
         "Old visible tests can contradict a correct fix. Today's figure skips them and was tuned on these cases."
         + (" That run used uncommitted code." if dirty else ""),
         [("ablation page", f"{SITE_URL}#ablation"), ("method", f"{EVALUATION}#results-human-fixes-kind-b")],

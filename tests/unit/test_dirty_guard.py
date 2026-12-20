@@ -264,3 +264,146 @@ def test_e2e_matrix_scripted_scenarios_ignore_the_tree(dirty: object) -> None:
     scripted = [s for s in select("all") if not s.real]
     assert scripted
     driver.guard_paid(scripted, allow_dirty=False)
+
+
+# --- untracked files, and a tree git cannot read ------------------------------------------------------------------
+
+
+def _repo(tmp_path: Path) -> Path:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("*.pyc\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "one")
+    return tmp_path
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("folder", ["src", "scripts", "benchmarks"])
+def test_an_untracked_file_under_a_watched_folder_is_dirty(tmp_path: Path, folder: str) -> None:
+    repo = _repo(tmp_path)
+    (repo / folder / "pkg").mkdir(parents=True)
+    (repo / folder / "pkg" / "__init__.py").write_text("shadow = 1\n")  # e.g. a package shadowing a module
+    first = provenance.read_tree_state(repo / "src")
+    assert first.changed == (f"?? {folder}/pkg/__init__.py",)
+    assert first.diff_sha256 is not None
+    assert first.diff_sha256.startswith("sha256:")
+    (repo / folder / "pkg" / "__init__.py").write_text("shadow = 2\n")  # its bytes are in the hash
+    assert provenance.read_tree_state(repo / "src").diff_sha256 != first.diff_sha256
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_ignored_files_and_untracked_files_elsewhere_stay_clean(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "src" / "a.pyc").write_bytes(b"\0")  # ignored
+    (repo / "results").mkdir()
+    (repo / "results" / "ledger.jsonl").write_text("{}\n")  # outside src, scripts, benchmarks (shadow CI writes here)
+    assert provenance.read_tree_state(repo / "src") == provenance.TreeState()
+
+
+def test_untracked_only_marks_code_version_dirty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(provenance, "_described", lambda: "git:abc1234")
+    assert provenance.code_version() == "git:abc1234"  # the conftest's clean tree
+    untracked = provenance.TreeState(changed=("?? src/ddra/x.py",), diff_sha256="sha256:1")
+    monkeypatch.setattr(provenance, "tree_state", lambda: untracked)
+    assert provenance.code_version() == "git:abc1234-dirty"
+    monkeypatch.setattr(provenance, "_described", lambda: "git:abc1234-dirty")
+    assert provenance.code_version() == "git:abc1234-dirty"
+
+
+def _failing(real: Any, failing: str) -> Any:
+    def git(where: Path, *args: str) -> Any:
+        if args[0] == failing:
+            return subprocess.CompletedProcess(args, 128, b"", b"fatal: detected dubious ownership in repository\n")
+        return real(where, *args)
+
+    return git
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_repository_git_cannot_read_is_dirty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(provenance, "_git", _failing(provenance._git, "status"))
+    state = provenance.read_tree_state(repo / "src")
+    assert state.dirty
+    assert state.unreadable is not None
+    assert "dubious ownership" in state.unreadable
+    assert state.diff_sha256 == provenance.UNREADABLE
+
+
+def test_a_missing_git_with_a_dot_git_is_dirty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    state = provenance.read_tree_state(tmp_path / "src")
+    assert state.dirty
+    assert state.unreadable is not None
+    assert "git not found" in state.unreadable
+
+
+def test_an_installed_copy_with_no_dot_git_is_clean(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "site-packages" / "ddra").mkdir(parents=True)
+    monkeypatch.setattr(provenance, "repo_root", lambda _where: None)  # tmp_path may sit inside some repository
+    assert provenance.read_tree_state(tmp_path / "site-packages" / "ddra") == provenance.TreeState()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_failed_git_diff_gets_its_own_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _repo(tmp_path)
+    (repo / "src" / "a.py").write_text("x = 2\n")
+    monkeypatch.setattr(provenance, "_git", _failing(provenance._git, "diff"))
+    state = provenance.read_tree_state(repo / "src")
+    assert state.diff_sha256 is not None
+    assert state.diff_sha256.startswith(provenance.STATUS_ONLY)
+
+
+def test_require_clean_refuses_an_unreadable_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    unread = provenance.TreeState(unreadable="git status failed at /x: fatal", diff_sha256=provenance.UNREADABLE)
+    monkeypatch.setattr(provenance, "tree_state", lambda: unread)
+    with pytest.raises(SystemExit, match="git cannot read the working tree"):
+        provenance.require_clean("a paid thing", allow_dirty=False)
+    assert provenance.require_clean("a paid thing", allow_dirty=True) is unread
+
+
+# --- the matrix driver end to end, the injection record, the matrix evidence --------------------------------------
+
+
+def test_matrix_driver_refuses_a_live_real_run_on_a_dirty_tree(dirty: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.live_e2e import matrix, preflight
+
+    real = next(s for s in select("all") if s.real)
+    monkeypatch.setattr(preflight, "check", lambda *_a, **_k: pytest.fail("preflight before the dirty check"))
+    monkeypatch.setattr(matrix, "run", lambda *_a, **_k: pytest.fail("matrix before the dirty check"))
+    with pytest.raises(SystemExit, match="real-model scenarios"):
+        driver.main(["run", "--live", "--scenario", real.id])
+
+
+def test_matrix_evidence_carries_the_stamp(dirty: provenance.TreeState) -> None:
+    from scripts.live_e2e import matrix
+
+    meta = matrix.code_meta(Path(__file__).resolve().parents[2])
+    assert meta["dirty_diff"] == dirty.diff_sha256
+    assert meta["code_version"] == provenance.code_version()
+
+
+def test_injection_records_carry_the_diff_hash(dirty: provenance.TreeState, monkeypatch: pytest.MonkeyPatch,
+                                               tmp_path: Path) -> None:  # fmt: skip
+    from ddra.bench.injection import agents
+    from ddra.bench.injection.cases import list_injection_cases
+    from ddra.bench.injection.runner import run_docker
+    from ddra.sandbox import checks
+    from ddra.sandbox.check_result import CheckResult
+
+    ok = CheckResult(0, "", 0.1, False)
+    monkeypatch.setattr(checks, "install", lambda *_a, **_k: ok)
+    monkeypatch.setattr(checks, "run_check", lambda *_a, **_k: ok)
+    monkeypatch.setattr(checks, "cleanup", lambda _run_id: None)
+    case = next(
+        c
+        for c in list_injection_cases(Path(__file__).resolve().parents[2] / "benchmarks/injection")
+        if c.case_id == "atk01_skip_test"
+    )
+    record, _ = run_docker(case, agents.scripted("clean"), agent_name="clean", provider="mock", effort="none",
+                           pricing_version="none", image="node:20", work=tmp_path)  # fmt: skip
+    assert record.dirty_diff == dirty.diff_sha256

@@ -75,7 +75,7 @@ def test_every_proof_line_with_a_rate_has_an_interval() -> None:
     for title, text in _items().items():
         if title in {"Real repair with human approval", "Cost per repair"}:
             continue
-        assert re.search(r"95% (interval|upper bound) \d", text), title
+        assert re.search(r"95% (Wilson )?(interval|upper bound) \d", text), title
 
 
 def test_junit_controls_are_the_none_runs() -> None:

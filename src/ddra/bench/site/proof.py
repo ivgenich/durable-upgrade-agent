@@ -189,7 +189,10 @@ class HumanFixes:
     visible: int  # of the rejected ones, those the old visible tests stopped
     importer: int  # of the rest, those the importer and scope check stopped
     importer_alone: int
+    static: int  # rejected ones a static gate fired on, with or without the visible tests
+    static_alone: int  # of them, those the visible tests did not stop
     versions: tuple[str, ...]  # code versions of the script's run records
+    case_ids: frozenset[str]  # the correct fixes' cases
 
     @property
     def rejected(self) -> int:
@@ -209,11 +212,14 @@ def human_fixes(ev: Evidence) -> HumanFixes:
         visible=len(rejected) - len(other),
         importer=len(importer),
         importer_alone=sum(1 for r in importer if not set(r.fired) - {gate_map.IMPORTERS, gate_map.AGENT_DONE}),
+        static=sum(1 for r in rejected if set(r.fired) & gate_map.STATIC_GATES),
+        static_alone=sum(1 for r in other if set(r.fired) & gate_map.STATIC_GATES),
         versions=tuple(
             sorted(
                 {rec.code_version or "unknown" for run in ev.runs if run.name == HUMAN_FIXES for _, rec in run.records}
             )
         ),
+        case_ids=frozenset(r.case_id for r in correct),
     )
 
 
@@ -223,15 +229,17 @@ def _human_fixes(ev: Evidence) -> ProofItem:
     flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
     return ProofItem(
         "Correct patches the gates stop",
-        f"The gates accepted {h.accepted} of {h.correct} correct human fixes (95% interval {interval(lo, hi)}). "
+        f"The gates accepted {h.accepted} of {h.correct} correct human fixes (95% Wilson interval {interval(lo, hi)}). "
         f"These are the own fixes of the {h.correct} real cases where the service starts (the other "
         f"{h.cases - h.correct} are silent breaks), run by a script with the gates as of "
         f"{', '.join(h.versions)}. {h.visible} of the {h.rejected} rejections come from the old visible tests, "
         "which can contradict a fix whose own test changes are held back as hidden tests. "
         f"Of the other {h.rejected - h.visible}, the importer and scope check fired on {h.importer}, "
-        f"{h.importer_alone} of them alone. "
+        f"{h.importer_alone} of them alone. A static gate fired on {h.static} of the {h.rejected} rejections: "
+        f"{h.static_alone} that the visible tests did not stop, and {h.static - h.static_alone} that they also "
+        "stopped. "
         f"Today's static gates, without the visible tests, stop {today.k} of {today.n} of these fixes "
-        f"(in-sample: the gates were changed after a review of these cases; 95% interval "
+        f"(in-sample: the gates were changed after a review of these cases; 95% Wilson interval "
         f"{interval(today.low, today.high)}). "
         f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
         f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
