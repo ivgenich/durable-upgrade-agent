@@ -167,7 +167,8 @@ The service log had no warning or error in any run but 50pr-real-4slots.
 
 ## Recommended admission limits
 
-Recommendations only. None of these is built.
+Written before any limit was built. Items 1 and 2 are now built; see "After the limits" for the runs with them.
+The rest are not built.
 
 1. **Limit active runs, and keep the rest in the inbox in arrival order.** A starting point to test: about 5
    active runs per check slot on this Mac. The 5 comes from the 10-PR run, where about 10 runs shared one slot
@@ -191,6 +192,66 @@ Recommendations only. None of these is built.
    App-auth calls and the polling of waiting runs were not counted; measure them before running many hundreds of
    waiting runs.
 
+## After the limits (20 Dec 2026)
+
+Items 1 and 2 above are now built (OPERATIONS.md, "Load limits"): at most `DDRA_MAX_ACTIVE_RUNS` runs do work
+at once (default 5 per check slot), the rest wait in arrival order, and at most `DDRA_MAX_CONCURRENT_INSTALLS`
+installs (default 4) hold a Docker network. A used-up network pool is now waited out, not a final `FAILED`.
+The same harness ran the same 50-PR case again on the same Mac, once at 1 slot and once at 4, with the defaults
+(5 and 20 active runs, 4 installs). The numbers are from `results/load/2026-12-20-burst-50pr-real-limits.json` and
+`results/load/2026-12-20-burst-50pr-real-4slots-limits.json`. One run each, so the spread between runs is not known;
+the "before" rows show how much two runs with the same settings differed.
+
+| Run | Slots / active runs | Drain (s) | Proposals per min | Earliest proposal (s) | Proposal p50 / max (s) | Waiting to start p50 / max (s) | Slot wait per run p50 (s) | Ended as expected |
+|---|---|---|---|---|---|---|---|---|
+| 50pr-real (before) | 1 / no limit | 338 | 8.9 | 126 | 282 / 291 | 0.16 / 1.3 | 254 | 50 of 50 |
+| 50pr-real-b (before) | 1 / no limit | 315 | 9.5 | 138 | 257 / 263 | 0.20 / 1.2 | 232 | 50 of 50 |
+| 50pr-real-limits | 1 / 5 | 327 | 9.2 | 28 | 147 / 267 | 117 / 241 | 6.2 | 50 of 50 |
+| 50pr-real-4slots (before) | 4 / no limit | 253 | 11.4 | 76 | 197 / 212 | 0.41 / 7.4 | 95 | 48 of 50 |
+| 50pr-real-4slots-b (before) | 4 / no limit | 302 | 10.0 | 65 | 245 / 260 | 0.33 / 7.4 | 133 | 50 of 50 |
+| 50pr-real-4slots-limits | 4 / 20 | 212 | 14.1 | 53 | 130 / 155 | 50 / 117 | 0.0 | 50 of 50 |
+
+"Waiting to start" is the harness's `workflow_started_s`: from the delivery to the workflow's start. With the limit
+it holds the time a run waits for its turn.
+
+| Run | by 60 s | by 120 s | by 180 s | by 240 s | by 300 s |
+|---|---|---|---|---|---|
+| 50pr-real-limits | 7 | 19 | 30 | 42 | 50 |
+| 50pr-real-4slots-limits | 3 | 23 | 50 | 50 | 50 |
+
+| Run | Check hold p50 (s) | Slot busy | `docker` CLI RSS peak (MiB) | PENDING workflows peak | Threads peak | ddra Docker networks / containers peak |
+|---|---|---|---|---|---|---|
+| 50pr-real-b (before) | 1.09 | 98% | 278 | 95 | not sampled | 6 / 8 |
+| 50pr-real-limits | 1.16 | 93% | 145 | 53 | 70 | 4 / 8 |
+| 50pr-real-4slots-b (before) | 3.88 | 3.8 of 4 | 766 | 84 | 118 | 21 / 20 |
+| 50pr-real-4slots-limits | 1.98 | 2.5 of 4 | 345 | 56 | 81 | 4 / 10 |
+
+What changed:
+
+- **At 1 slot the earliest PRs get their proposal early, at about the same throughput.** The earliest proposal
+  came after 28 s (126 and 138 s before), 7 by 60 s (0 before), and half by 147 s (257 and 282 s before). The
+  drain (327 s) and the rate (9.2 a minute) are inside the range of the two runs before (315 to 338 s, 8.9 to
+  9.5). The slowest PR waited about as long as before (267 s against 263 and 291 s): the total work is the same.
+- **At 4 slots every proposal came within 155 s** (212 and 260 s before) and the drain was 212 s (253 and 302 s).
+  14.1 proposals a minute against 10.0 and 11.4. Each check held its slot for less time (median 1.98 s, against
+  3.55 and 3.88 s), most likely because fewer runs did Docker work at once. That is a guess; the Docker VM was not
+  measured.
+- **At 4 slots the slots were not full** (2.5 of 4 busy on average, no wait for a slot). Something else bounded
+  the pace. The install limit (4) is one candidate: the network peak was 4, the limit. This was not tested
+  (no run with another install limit). The earliest proposal came later than at 1 slot (53 s against 28 s): 20
+  runs started at once and shared the Mac.
+- **Installs stayed well under the network pool.** The peak was 4 ddra networks in both runs (6 and 21 before).
+  No run failed in either. Neither run ran out of networks, so the new wait on a used-up pool was not reached
+  here; it is tested in unit tests only (`tests/unit/test_install_limits.py`).
+- **Less in flight.** PENDING workflows peaked at 53 and 56 (84 to 95 before), threads at 70 and 81 (118 before
+  at 4 slots), and the `docker` CLI processes at 145 and 345 MiB (278 and 766 MiB before). The service's own RSS
+  was the same (197 MiB peak).
+- **Every PR ended as before**: one run, one proposal, nothing pushed, every delivery stored once. The service
+  log had no warning or error in either run.
+
+Recommendation 3 above (keep 1 or 2 slots on a Mac) was written for runs with no limit. With the limits, 4 slots
+gave the best numbers here. One run is not enough to change the default; it stays 1.
+
 ## Not measured
 
 - The approval, push, CI and review path under load (no human approved anything).
@@ -199,4 +260,5 @@ Recommendations only. None of these is built.
 - The Docker VM's memory and CPU.
 - Calls and database load from runs waiting for approval over hours.
 - GitHub App auth (token mints, installation lookup, the per-account cap).
-- Any admission limit (none is built).
+- The limits with a pool that does run out: the wait on a used-up Docker network pool was not reached in a burst.
+- The limits with a single noisy repo (all 50 PRs from one repo), and other values of the two limits.

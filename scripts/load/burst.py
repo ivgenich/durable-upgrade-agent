@@ -20,6 +20,8 @@ from typing import Any
 
 import psycopg
 
+from ddra.core.config import ACTIVE_RUNS_PER_CHECK
+from ddra.sandbox.check_limits import DEFAULT_MAX_INSTALLS
 from scripts.load import collect, deliveries, fake, machine, procs, slot_log, summary
 from scripts.load.sampler import HARNESS, Sampler
 
@@ -36,6 +38,8 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--sandbox", choices=["real", "stub"], default="real")
     p.add_argument("--stub-check-s", type=float, default=0.5)
     p.add_argument("--slots", type=int, default=1, help="DDRA_MAX_CONCURRENT_CHECKS")
+    p.add_argument("--active-runs", type=int, default=None, help="DDRA_MAX_ACTIVE_RUNS (unset: the service default)")
+    p.add_argument("--installs", type=int, default=None, help="DDRA_MAX_CONCURRENT_INSTALLS (unset: the default)")
     p.add_argument("--port", type=int, default=8041)
     p.add_argument("--fake-port", type=int, default=8042)
     p.add_argument("--timeout-s", type=float, default=3600.0)
@@ -87,6 +91,10 @@ def run(a: argparse.Namespace, admin_url: str) -> dict[str, Any]:
                 "DDRA_MAX_CONCURRENT_CHECKS": str(a.slots),
                 "DDRA_LOAD_SLOT_LOG": str(work / "slots.jsonl"),
             }
+            if a.active_runs is not None:
+                env["DDRA_MAX_ACTIVE_RUNS"] = str(a.active_runs)
+            if a.installs is not None:
+                env["DDRA_MAX_CONCURRENT_INSTALLS"] = str(a.installs)
             svc = procs.start_service(a.port, fake_url, env, a.sandbox, a.stub_check_s, work / "service.log")
             sampler = Sampler(db_url, db_name, svc.pid, service_url, docker=a.sandbox == "real")
             sampler.start()
@@ -131,6 +139,8 @@ def run(a: argparse.Namespace, admin_url: str) -> dict[str, Any]:
             "sandbox": a.sandbox,
             "stub_check_s": a.stub_check_s if a.sandbox == "stub" else None,
             "slots": a.slots,
+            "active_runs": a.active_runs or ACTIVE_RUNS_PER_CHECK * a.slots,  # the service's default when unset
+            "installs": a.installs or DEFAULT_MAX_INSTALLS,
             "webhook_catch_up_s": 900,
             "wait_poll_s": 900,
         },

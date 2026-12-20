@@ -69,11 +69,15 @@ uv run python -m scripts.load.burst --prs 50 --repos 10 --slots 4 --label 50pr-r
 uv run python -m scripts.load.burst --prs 50 --repos 10 --slots 4 --label 50pr-real-4slots-b
 uv run python -m scripts.load.burst --prs 50 --repos 10 --sandbox stub --label 50pr-stub
 uv run python -m scripts.load.burst --prs 200 --repos 20 --sandbox stub --label 200pr-stub
+# With the load limits (the service's defaults: 5 active runs per slot, 4 installs)
+uv run python -m scripts.load.burst --prs 50 --repos 10 --label 50pr-real-limits
+uv run python -m scripts.load.burst --prs 50 --repos 10 --slots 4 --label 50pr-real-4slots-limits
 ```
 
 Other flags: `--window-s` (default 60; 0 sends all at once), `--repeats` (default 5), `--port` (service, default
 8041), `--fake-port` (default 8042), `--timeout-s`, `--baseline-s`, `--steady-s`. `--slots` sets
-`DDRA_MAX_CONCURRENT_CHECKS`.
+`DDRA_MAX_CONCURRENT_CHECKS`, `--active-runs` sets `DDRA_MAX_ACTIVE_RUNS` and `--installs` sets
+`DDRA_MAX_CONCURRENT_INSTALLS` (unset: the service's defaults, recorded under `config`).
 
 After the stop, the driver removes the Docker volumes of the burst's own runs (a run waiting for approval keeps
 its deps volume). It touches no other container or volume.
