@@ -119,6 +119,21 @@ A run needing a check opens Docker Desktop and waits 120 s. Then it waits about 
    Docker, so nothing is lost.
 5. Then restart the failed PRs with `uv run ddra-live owner/repo <pr>`.
 
+## Docker has no free network
+
+The service log says `all predefined address pools have been fully subnetted` (or `could not find an available,
+non-overlapping` address pool). Each install makes its own Docker network, and Docker has run out of address
+ranges for new ones. A run waits about half an hour for one to free up, then ends `FAILED docker_unavailable`.
+
+1. See what holds networks: `docker network ls`. Ours carry the label `ddra=1`.
+2. Remove networks nothing uses: `docker network prune` (it keeps the ones a container is on). Other projects'
+   compose networks count too.
+3. Keep `DDRA_MAX_CONCURRENT_INSTALLS` (default 4) well under the number of networks Docker can make. A
+   `ddra-live` run has its own 4 on top of the service's.
+4. If the host needs more networks, give Docker more or smaller ranges: `default-address-pools` in
+   `daemon.json` (Docker Desktop: Settings, Docker Engine), then restart Docker.
+5. Then reopen the failed PRs, or restart them with `uv run ddra-live owner/repo <pr>`.
+
 ## Linux and the compose stack
 
 On a server, `$c` below is

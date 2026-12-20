@@ -67,6 +67,25 @@ def _choose(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None
     return chosen
 
 
+def wait_again(conn: Conn, run_id: str) -> bool:
+    """Put an admitted run whose workflow never started back to waiting, and commit. For a run whose repo left the
+    allowlist: it would otherwise count as doing work for good. True if it changed. The caller has checked that no
+    workflow exists; a run that moved past RECEIVED has one, so only RECEIVED rows change."""
+    with conn.transaction():
+        row = conn.execute(
+            "UPDATE repair_runs SET waiting = true WHERE run_id = %s AND NOT waiting AND NOT terminal AND state = %s"
+            " RETURNING run_id",
+            (run_id, State.RECEIVED.value),
+        ).fetchone()
+        if row is not None:
+            conn.execute(
+                "INSERT INTO audit_events (run_id, kind, data) VALUES (%s, 'waiting_again', %s)",
+                (run_id, json.dumps({"why": "repo_not_allowed"})),
+            )
+    conn.commit()
+    return row is not None
+
+
 def is_waiting(conn: Conn, run_id: str) -> bool:
     row = conn.execute("SELECT waiting FROM repair_runs WHERE run_id = %s", (run_id,)).fetchone()
     return bool(row and row[0])

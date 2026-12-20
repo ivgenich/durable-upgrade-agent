@@ -30,10 +30,17 @@ def _worker(conn: Conn, failpoint: str | None = None) -> int:
     return done.returncode
 
 
-def _starts(conn: Conn) -> dict[str, int]:
-    rows = conn.execute("SELECT run_id, count(*) FROM admission_starts GROUP BY run_id").fetchall()
+def _starts(conn: Conn) -> set[str]:
+    rows = conn.execute("SELECT run_id FROM admission_starts").fetchall()
     conn.commit()
-    return {str(r): int(str(n)) for r, n in rows}
+    return {str(r[0]) for r in rows}
+
+
+def _workflows(conn: Conn) -> dict[str, str]:
+    """run id -> DBOS status of its one workflow (the run id is the workflow id, so a run has at most one)."""
+    rows = conn.execute("SELECT workflow_uuid, status FROM dbos.workflow_status").fetchall()
+    conn.commit()
+    return {str(w): str(s) for w, s in rows}
 
 
 def _waiting(conn: Conn) -> list[str]:
@@ -43,7 +50,7 @@ def _waiting(conn: Conn) -> list[str]:
 
 
 def test_a_kill_in_the_admission_loses_no_run_and_starts_none_twice(conn: Conn) -> None:
-    conn.execute("CREATE TABLE admission_starts (run_id text NOT NULL, at timestamptz NOT NULL DEFAULT now())")
+    conn.execute("CREATE TABLE admission_starts (run_id text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())")
     ids = []
     for pr in range(1, 7):
         run = runs.create(conn, repo=REPO, pr_number=pr, head_sha=f"h{pr}", base_sha="b", waiting=True)
@@ -54,10 +61,12 @@ def test_a_kill_in_the_admission_loses_no_run_and_starts_none_twice(conn: Conn) 
     # Killed after the admission committed, before any start: two runs admitted, none started.
     assert _worker(conn, "admission.after_commit") == -signal.SIGKILL
     assert _waiting(conn) == ids[2:]
-    assert _starts(conn) == {}
+    assert _starts(conn) == set()
+    assert _workflows(conn) == {}
     # The restart starts both (they are not waiting and have no workflow) and admits no one else.
     _worker(conn)
-    assert _starts(conn) == {ids[0]: 1, ids[1]: 1}
+    assert _starts(conn) == {ids[0], ids[1]}
+    assert _workflows(conn) == {ids[0]: "SUCCESS", ids[1]: "SUCCESS"}
     assert _waiting(conn) == ids[2:]
 
     # Two places free up: one run reaches its proposal, one ends.
@@ -67,6 +76,11 @@ def test_a_kill_in_the_admission_loses_no_run_and_starts_none_twice(conn: Conn) 
     conn.commit()
     # Killed after one of the two starts: the restart attaches to that one and starts the other.
     assert _worker(conn, "admission.after_start") == -signal.SIGKILL
+    between = _workflows(conn)
+    assert ids[2] in between  # started before the kill
+    assert ids[3] not in between  # never started
+    assert _waiting(conn) == ids[4:]  # both were admitted before the kill
     _worker(conn)
-    assert _starts(conn) == {ids[0]: 1, ids[1]: 1, ids[2]: 1, ids[3]: 1}
+    assert _starts(conn) == {ids[0], ids[1], ids[2], ids[3]}
+    assert _workflows(conn) == {i: "SUCCESS" for i in ids[:4]}  # one workflow per run, each finished
     assert _waiting(conn) == ids[4:]

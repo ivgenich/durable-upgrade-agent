@@ -21,7 +21,9 @@ DATABASE_URL = sys.argv[1] if __name__ == "__main__" else ""
 @DBOS.step()
 def note_start(run_id: str) -> None:
     with connect(DATABASE_URL) as conn:
-        conn.execute("INSERT INTO admission_starts (run_id) VALUES (%s)", (run_id,))
+        # Idempotent: a step that ran but was not recorded before a kill runs again on recovery (DBOS steps run at
+        # least once). The table holds which runs' workflows ran, one row each.
+        conn.execute("INSERT INTO admission_starts (run_id) VALUES (%s) ON CONFLICT DO NOTHING", (run_id,))
         conn.commit()
 
 

@@ -216,7 +216,15 @@ why each is needed.
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
 - **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
-  run start at once. They count against the limit, so a few more runs than the limit can do work for a while.
+  run start at once. They count against the limit but are not held back by it. This can be many runs: if
+  Dependabot rebases 30 PRs whose runs wait for approval, each of the 30 runs ends `SUPERSEDED` and starts its
+  successor at once, so 30 runs do work together, whatever the limit. Routing successors through the admission
+  needs a workflow version change (ROADMAP).
+- **Install slots are per process.** `ddra-serve` and a `ddra-live` run on the same host each have their own
+  `DDRA_MAX_CONCURRENT_INSTALLS`, so together they can hold 8 install networks at the default.
+- **A repo taken off the list.** A run admitted but not started yet (a crash between the two) whose repo is no
+  longer allowed is put back to waiting by the resume pass, so it holds no place. It starts if the repo is listed
+  again.
 - **Crash and restart.** The waiting state is a column of the run row (`repair_runs.waiting`, migration 0003).
   The admission marks runs not waiting and commits before it starts their workflows. A crash in between leaves
   runs that are not waiting and have no workflow; the resume pass starts them. Waiting runs keep their order across
@@ -285,7 +293,9 @@ Sources: [gVisor install](https://gvisor.dev/docs/user_guide/install),
 
 **The load limits (migration 0003, still `ddra-11`):** no workflow version change, so runs in flight resume. The
 migration adds `repair_runs.waiting`; every run from before it is not waiting and starts or resumes as before. New
-runs from the inbox wait for `DDRA_MAX_ACTIVE_RUNS` (see "Load limits").
+runs from the inbox wait for `DDRA_MAX_ACTIVE_RUNS` (see "Load limits"). Going back to code from before
+migration 0003 on a database that has waiting runs starts the whole queue at once: the older code starts every
+run that has no workflow. Before going back, let the queue drain (`ddra_runs_waiting` at 0).
 
 1. Look at what is in flight: `uv run ddra-mac report`.
 2. Read the diff of `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`.

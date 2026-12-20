@@ -58,8 +58,9 @@ class NetworkPoolExhaustedError(EgressError):
     some are removed (another run's install ends), so the workflow waits and tries again (durable_retry.sandbox)."""
 
 
-# What Docker says when its address pools are used up: the text from the burst test (docs/RESULTS-burst-1.md),
-# and the text other Docker versions give for the same case.
+# What Docker says when its address pools are used up. One is the text from the burst test (Docker 29.9.3,
+# docs/RESULTS-burst-1.md). The other is not from our runs: issue and forum reports quote it for the same case
+# from older Docker releases. Which releases was not checked against Docker's source.
 POOL_EXHAUSTED = (
     "all predefined address pools have been fully subnetted",
     "could not find an available, non-overlapping",

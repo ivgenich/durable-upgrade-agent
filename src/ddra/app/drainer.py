@@ -149,12 +149,17 @@ class Drainer:
     def _resume_one(self, conn: Conn, run_id: str, held: bool = False) -> int:
         """1 if it started (or attached to) the run's workflow, 0 if it ended a dead one or left a never-started one
         for a later pass: while `held`, while it waits for the active-run limit (_admit starts it), or while its
-        repo is off the allowlist (a never-started run is a new run; it starts if the repo is listed again)."""
+        repo is off the allowlist (a never-started run is a new run; it starts if the repo is listed again). Such a
+        run that was admitted is put back to waiting, so it holds no place under the limit meanwhile."""
         info = self._workflows.info(run_id, idle_after_s=STALL_S)
         if info is not None and (why := self._unhealthy(info)) is not None:
             self._end_dead(conn, run_id, why, info)
             return 0
-        if info is None and (held or self._waiting(conn, run_id) or not self._listed(conn, run_id)):
+        if info is None and (held or self._waiting(conn, run_id)):
+            return 0
+        if info is None and not self._listed(conn, run_id):
+            if admission.wait_again(conn, run_id):
+                log.info("run %s: never started and its repo is off the list; waiting again", run_id)
             return 0
         self._engine.start(run_id)
         return 1

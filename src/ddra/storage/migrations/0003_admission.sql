@@ -1,4 +1,4 @@
--- Migration 0003: the active-run limit (DDRA_MAX_ACTIVE_RUNS, app/admission.py).
+-- Migration 0003: the active-run limit (DDRA_MAX_ACTIVE_RUNS, storage/admission.py).
 --
 -- A run made from an inbox delivery starts out waiting: its row exists, its workflow does not. The drainer starts
 -- waiting runs in the order they were made, while fewer than the limit are doing work. Rows from before this

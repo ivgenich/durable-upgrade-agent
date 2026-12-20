@@ -93,6 +93,24 @@ def test_the_drainer_starts_deliveries_in_arrival_order_under_the_limit(conn: Co
     assert [r for r, _ in admission.waiting(conn)] == made[3:]
 
 
+def test_a_never_started_run_of_a_repo_taken_off_the_list_holds_no_place(conn: Conn) -> None:
+    """Admitted, then a crash before its start, then its repo left the list: the resume pass puts it back to
+    waiting, so it does not count as doing work, and it starts once the repo is listed again."""
+    off = _waiting(conn, 1, "old/repo")
+    nxt = _waiting(conn, 2)
+    assert admission.admit(conn, 1) == [off]  # the start never happened (a crash)
+    engine = StubEngine()
+    Drainer(_db_url(conn), engine, max_active=1, allowed=lambda repo: repo == REPO).resume_active()
+    assert admission.is_waiting(conn, off)
+    assert engine.started == [nxt]  # its place went to the next run
+    conn.commit()
+    listed = StubEngine(statuses={nxt: "PENDING"})
+    runs.transition(conn, nxt, State.CANCELLED, reason="pr_closed")
+    conn.commit()
+    Drainer(_db_url(conn), listed, max_active=1).resume_active()
+    assert listed.started == [off]
+
+
 def test_an_admitted_run_whose_start_failed_is_started_by_the_resume_pass(conn: Conn) -> None:
     """A crash (or a failed start) between the admission's commit and the start: the run is not waiting and has no
     workflow, so the resume pass starts it, and the admission does not admit a second one in its place."""

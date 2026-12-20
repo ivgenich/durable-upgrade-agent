@@ -243,9 +243,10 @@ What changed:
 - **Installs stayed well under the network pool.** The peak was 4 ddra networks in both runs (6 and 21 before).
   No run failed in either. Neither run ran out of networks, so the new wait on a used-up pool was not reached
   here; it is tested in unit tests only (`tests/unit/test_install_limits.py`).
-- **Less in flight.** PENDING workflows peaked at 53 and 56 (84 to 95 before), threads at 70 and 81 (118 before
-  at 4 slots), and the `docker` CLI processes at 145 and 345 MiB (278 and 766 MiB before). The service's own RSS
-  was the same (197 MiB peak).
+- **Less in flight.** PENDING workflows peaked at 53 and 56 (84 to 95 in the four runs before). Threads peaked
+  at 70 and 81 (118 in 50pr-real-4slots-b, the only run before that sampled them with real Docker). The `docker`
+  CLI processes peaked at 145 MiB at 1 slot (278 and 333 MiB in 50pr-real-b and 50pr-real) and 345 MiB at 4 slots
+  (766 and 979 MiB in 50pr-real-4slots-b and 50pr-real-4slots). The service's own RSS was the same (197 MiB peak).
 - **Every PR ended as before**: one run, one proposal, nothing pushed, every delivery stored once. The service
   log had no warning or error in either run.
 

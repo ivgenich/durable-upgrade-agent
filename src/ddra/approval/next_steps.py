@@ -64,7 +64,8 @@ NEXT_STEP: dict[str, str] = {
         "ddra's database was not reachable during this run: once it is back, reopen the PR to get a new run."
     ),
     "docker_unavailable": (
-        "Docker stayed unavailable for about half an hour: start Docker, then reopen the PR to get a new run."
+        "Docker stayed unavailable, or had no free network for the install, for about half an hour: once Docker "
+        "runs and has room for networks, reopen the PR to get a new run."
     ),
     "internal_error_after_push": (
         "ddra hit an error after its commit was pushed: review that commit on the PR, then merge or revert it."

@@ -77,3 +77,11 @@ def test_a_huge_patch_still_fits_one_comment() -> None:
     body = handover.render(RUN, "NEEDS_HUMAN", "patch_too_large", DIFF + "+x\n" * 100_000, "n" * 300)
     assert len(body) <= outcome_steps.COMMENT_MAX_CHARS
     assert body.rstrip().endswith("</details>")
+
+
+def test_the_docker_ending_also_covers_a_used_up_network_pool() -> None:
+    """docker_unavailable also ends a run whose installs found no free Docker network (durable_retry.sandbox):
+    "start Docker" alone would send the maintainer the wrong way."""
+    text = NEXT_STEP["docker_unavailable"]
+    assert "no free network" in text
+    assert "start Docker" not in text
