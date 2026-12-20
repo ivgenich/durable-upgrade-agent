@@ -162,7 +162,7 @@ Never restore a copy that `fetch` or `open` refused: a changed dump can run code
    `~/.config/ddra/ddra.env`; Linux: `/etc/ddra/backup-copy.env`).
 2. Pick a copy, by its UTC time: list the bucket with your provider's console or tool. Names are
    `ddra-<UTC time>.dump.enc`.
-3. Download, check and decrypt it into a new folder (not the backups folder):
+3. Download, check and decrypt it into a new folder (not the backups folder). On the Mac:
 
    ```sh
    uv run ddra-offhost fetch ddra-<time>.dump.enc --out ~/ddra-restore
@@ -172,7 +172,32 @@ Never restore a copy that `fetch` or `open` refused: a changed dump can run code
    refused. "the copy failed its integrity
    check" means the copy was changed or this is not its key: stop, and treat the bucket as compromised. If you
    downloaded the file yourself: `uv run ddra-offhost open <file>.enc --out ~/ddra-restore`.
-4. Restore the dump as in "Restore from backup", above (Mac), or [LINUX.md](LINUX.md#backups) (Linux).
+
+   On Linux the settings are in `/etc/ddra/backup-copy.env` (root only) and the key belongs to `ddra`. Run the tool
+   as the backup unit does: systemd reads the file as root and runs the tool as `ddra`:
+
+   ```sh
+   sudo install -d -o ddra -g ddra -m 0700 /var/lib/ddra/restore
+   sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p UMask=0077 \
+     -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
+     -p EnvironmentFile=/etc/ddra/backup-copy.env \
+     /opt/ddra/.venv/bin/ddra-offhost fetch ddra-<time>.dump.enc --out /var/lib/ddra/restore
+   ```
+
+   It writes `/var/lib/ddra/restore/ddra-<time>.dump`. If you downloaded the file yourself, put it there and open
+   it the same way:
+
+   ```sh
+   sudo install -o ddra -g ddra -m 0600 <file>.enc /var/lib/ddra/restore/
+   sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p UMask=0077 \
+     -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
+     -p EnvironmentFile=/etc/ddra/backup-copy.env \
+     /opt/ddra/.venv/bin/ddra-offhost open /var/lib/ddra/restore/<file>.enc --out /var/lib/ddra/restore
+   ```
+
+4. Restore the dump as in "Restore from backup", above (Mac), or [LINUX.md](LINUX.md#backups) (Linux), with
+   `/var/lib/ddra/restore/ddra-<time>.dump` as the dump. Then delete it: `sudo rm -rf /var/lib/ddra/restore`. The
+   encrypted copy stays in the bucket.
 
 Compose stack: with `/etc/ddra/backup-copy.env` and `DDRA_BACKUP_COPY_KEY` in place, download into the backups
 volume, then restore it as in "Backups and restore (compose)", below, with `/backups/restore/<file>.dump`:
