@@ -16,6 +16,13 @@ Start with the [README](../README.md). Each file here, in one line:
 - [THREAT_MODEL.md](THREAT_MODEL.md): assets, trust boundaries, controls, and what stays exposed
 - [ROADMAP.md](ROADMAP.md): what is done, in progress and next, and how each step is measured
 
+## Releases
+
+- [RELEASES.md](RELEASES.md): what each coming release holds, what 1.0 means, and the release rules and checklist
+- [CHANGELOG.md](../CHANGELOG.md): what changed in each release, with PR numbers
+- [UPGRADING.md](UPGRADING.md): how to move from one release to the next, on a Mac and on Linux
+- [release-notes/](release-notes/v0.3.0.md): the GitHub release text, drafted in the repository (v0.3.0 so far)
+
 ## Running it
 
 - [OPERATIONS.md](OPERATIONS.md): running it on one Mac, settings, and test and benchmark runs

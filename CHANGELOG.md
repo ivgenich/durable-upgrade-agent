@@ -1,0 +1,274 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow the rules in
+[docs/RELEASES.md](docs/RELEASES.md#release-rules). How to move from one release to the next is in
+[docs/UPGRADING.md](docs/UPGRADING.md).
+
+Numbers in this file come from the PR or the record named next to them. A line here never says more than its
+source.
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-20
+
+Workflow version `ddra-11` (was `ddra-10`): runs in flight end at the upgrade. New schema migrations
+`0002_isolation` and `0003_admission`. `ddra-serve` now needs a daily budget and a repo list, and `ddra-live` needs
+a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) before you upgrade.
+
+### Added
+
+- Per-repository settings file (`DDRA_REPO_SETTINGS`, [docs/SETTINGS.md](docs/SETTINGS.md)): an allowlist, push
+  policy, daily caps per repository and per GitHub account, and approvers matched by user id. The file must be
+  owned by root or a named owner, with no group or other write (#42).
+- The id of the GitHub account that installed the App is stored on each run when its repair begins (migration
+  `0002_isolation`). The installation id is looked up again on each token renewal and after a 401 (#42).
+- A metric `ddra_repo_settings_self_owned`, and an upgrade checklist in docs/OPERATIONS.md (#42).
+- A service image (`deploy/image/Dockerfile`, base pinned by digest) and a compose stack with `local` and `remote`
+  profiles: the service, Postgres, backups on an external volume, alert jobs, and secrets read from files
+  (`*_FILE`) (#43).
+- The sandbox on a second Docker host over mutual TLS (`deploy/remote-sandbox/`: certificates, daemon settings,
+  a container audit script) ([docs/REMOTE-SANDBOX.md](docs/REMOTE-SANDBOX.md)) (#43).
+- `ddra-alert` for Linux, and systemd timers for alerts and prune (`ddra-alert.timer`, `ddra-prune.timer`; the
+  prune timer is off until you enable it) (#43).
+- RUNBOOK sections for the sandbox engine being down, certificate rotation, Postgres password rotation and
+  compromise (#43).
+- A $0 burst-test harness (`scripts/load/`) and its results: 10 to 200 failing bot PRs at once on one Mac
+  ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md)) (#68).
+- CONTRIBUTING.md, CODE_OF_CONDUCT.md, issue templates with a security contact link, and a PR template (#69).
+- Admission limits ([docs/OPERATIONS.md](docs/OPERATIONS.md#load-limits)). At most `DDRA_MAX_ACTIVE_RUNS` runs
+  from the inbox start work at once (default 5 per check slot); the rest wait and start in arrival order. A
+  successor run and a `ddra-live` run start at once, past the limit. At most `DDRA_MAX_CONCURRENT_INSTALLS`
+  installs at once (default 4), each with its own Docker network. Migration `0003_admission` adds
+  `repair_runs.waiting`; the workflow version stays `ddra-11`. New gauges `ddra_runs_waiting`,
+  `ddra_install_slots` and `ddra_install_slots_in_use` (#70).
+- Off-host backup copies, off unless `DDRA_BACKUP_COPY_TO` is set. After each backup the dump is encrypted with
+  AES-256-GCM under a key file, copied to S3-compatible storage (a small built-in client) or through
+  `DDRA_BACKUP_COPY_COMMAND`, read back and compared by size and SHA-256, and recorded in `offhost-copy.json`. A
+  new command, `ddra-offhost` (`copy`, `fetch`, `open`). An alert when a configured copy is missing or older than
+  36 hours; `/healthz` and `/metrics` show the copy's state. A compose `backup-copy` job, and an optional
+  `/etc/ddra/backup-copy.env` for the Linux backup unit (#71).
+- `--allow-dirty` on the paid benchmark paths: it runs on uncommitted code, prints a banner and
+  stamps `dirty_diff` (a hash of the changes) into each record. Shadow ledger rows also record `code_version`
+  (#73).
+- An alert for a run that has waited to start for more than `DDRA_ALERT_WAITING_H` hours (default 6). Runs
+  parked because their repo left the allowlist are not counted; `ddra-mac report` lists them apart. Admission
+  writes the audit events `waiting_unlisted` and `waiting_listed` when a run's state changes (#75).
+- A `settings:invalid` alert when a service setting does not validate, sent through the working channel (#75).
+- A `db:timeout` alert when the database takes the connection but does not answer within the alert pass's
+  limits, and an alert when the alert state file cannot be written (#78).
+- An `offhost:unreadable` alert and a gauge, `ddra_backup_offhost_record_unreadable`, for an off-host copy record
+  that is there but cannot be read (#78).
+- A RUNBOOK form for restoring an off-host copy on Linux (`systemd-run` as `ddra`, with
+  `/etc/ddra/backup-copy.env`); checked in a systemd container with a stub tool only
+  ([docs/RUNBOOK.md](docs/RUNBOOK.md#restore-from-an-off-host-copy)) (#74).
+- The off-host e2e tests now run in CI, against a pinned S3-compatible server; before, they always skipped
+  there (#74).
+- A README row, "Correct human fixes the gates stop", next to the wrong-patches row and generated from the
+  committed data: 18 of 25 stopped with the gates at `c26c97d-dirty`; today's static gates stop 4 of 25,
+  in-sample (#73).
+
+### Changed
+
+- `ddra-serve` refuses to start without `DDRA_BUDGET_USD_PER_DAY`, and without a repo list (`DDRA_REPOS` or
+  `DDRA_REPO_SETTINGS`), in webhook mode too. Webhook mode now serves only listed repos; before, it served every
+  repo the App could see. Successor runs check the allowlist (#42).
+- The daily cap is checked on every model-call attempt, so a crash loop cannot pay again unchecked. Caps are
+  keyed by the GitHub account that installed the App, so a reinstall keeps its cap (#42).
+- An edited or hidden `/ddra approve` no longer counts. A repo removed from the list cannot be approved (#42).
+- A publish retry reads the approval again and writes only after it reads `approved`. A GitHub outage or a moved
+  head only reconciles, for up to 24 h (#42).
+- With `DDRA_ENV_FILES=none` (set in the Linux units and in compose) no env file is read, only the environment (#42).
+- The service starts with the sandbox engine down. `/healthz` probes the engine off the request path. While it is
+  down no new run starts; deliveries wait in the inbox (#43).
+- Settings errors about the sandbox engine refuse the start and name the setting (`DOCKER_SOCKET_GID`,
+  `DOCKER_CERT_PATH`) (#43).
+- The README opening is simpler, with badges and four short bullets (#69).
+- On Linux, `ddra-alert` records an alert in its sent log only after its send worked, per channel, so a failing
+  channel no longer makes the other repeat, and a pass stopped mid-send loses nothing. Each send has 10 s; a pass
+  stops sending at 90 s and leaves the rest for the next pass (#75).
+- The alert command no longer gets ddra's own settings (`DDRA_*`, the secret names and their `_FILE` forms); the
+  rest of the environment passes through (#75).
+- `DDRA_ENV_FILES=none` is now set in the `ddra-alert` and `ddra-prune` units too (#75). The v0.3.0 Linux units
+  no longer read `/var/lib/ddra/.env` or `/var/lib/ddra/.config/ddra/ddra.env`; move settings from those files
+  into `/etc/ddra/` (#42, #75).
+- Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent,
+  `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario. A changed tracked file
+  counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before any
+  model call. `ddra-serve` and `ddra-live` are not checked: they write no benchmark record (#73).
+
+### Fixed
+
+- The container audit found the egress proxy by its name, which is cut short for long run ids, so it flagged
+  every real run's proxy. It now finds it by the label `ddra.role=egress-proxy`, together with every earlier
+  check. Found on the two-host EC2 run (#63).
+- Alert text sent to `DDRA_ALERT_COMMAND` now ends with a newline, so alerts no longer run together on one line
+  of a log file. Found on the two-host EC2 run (#65).
+- The yarn pin check refused a pinned copy that yarn unpacks over a folder npm bundles. It now passes only when
+  the copy is proved by its tarball hash and the lockfile. Found in shadow run 49987789927 (#67).
+- `docker run --quiet` on every sandbox and helper run, so Docker's pull progress no longer hides the install
+  error (#67).
+- README, docs/README.md and docs/LINUX.md no longer say that no real repair ran on Linux; LINUX.md's "not
+  tested" list is scoped to its systemd setup. A broken link in deploy/compose/README.md (#69).
+- The results site build failed on the 20 Dec record, which had no `cases`; they are added (#66).
+- When Docker has no free network address pool, a run waits and retries, as when Docker is down, instead of
+  ending `FAILED` at once. It ends `FAILED docker_unavailable` after about half an hour. Found by the burst test
+  (#70).
+- A bad `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL muted alerts for 6 hours and then reported healthy. It
+  now stops the pass with one line that names the setting, and exit 1; the value is never printed (#75).
+- A mistyped `DDRA_BACKUP_MAX_AGE_H` falls back to the default with a warning, and one failing check no longer
+  stops the others. The setting is now documented (#75).
+- `ddra-live` takes a waiting run out of the queue before it starts it, so the active-run count is right (#74).
+- `ddra-offhost open` no longer deletes its input when the input sits in `--out` under a leftover's name. A failed
+  `fetch` says "download", not "read-back" (#74).
+- Docs: the command hook's size check runs after the tool ends; the EC2 record names its code (`bf4559d`); the
+  compose "Not tested" list names the backup-copy job; LINUX.md links UPGRADING.md (#74).
+- A repo listed in another case than GitHub's (`Acme/Widget` for `acme/widget`) was never served: poll mode and
+  `ddra-live` called every PR a fork. The fork check now compares repo ids. Polls, the webhook catch-up,
+  `ddra-live` and the inbox use GitHub's spelling, so a webhook and a poll in different spellings make one run.
+  `DDRA_REPOS` drops a repeat in another case (#77).
+- A request answered 401, as after an App reinstall, is sent once more with a fresh token, instead of ending the
+  run `internal_error` (#77).
+- A superseded run no longer starts a successor while the sandbox engine is down. The reaper makes it once the
+  engine answers, if that is within 24 hours (#77).
+- SETTINGS.md: a stop between the approval re-read and the push replays "approved" (#77).
+- When the alert state file cannot be written (a full disk), every due alert is still sent, then one alert that
+  says so; the pass exits 1 and sends no dead-man ping. On the Mac an alert is recorded only after it is shown
+  (#78).
+- A hung database can no longer hang the alert pass. `ddra-alert check` and `ddra-mac alert` allow 10 s to
+  connect, 10 s per lock wait, 25 s per query and 30 s in all. Past the lock, query or total limit they send
+  `db:timeout`; a connect that fails sends the database-down alert as before (#78).
+- A malformed alert state file is read as empty, with a warning. A bad `DDRA_HEALTHZ_URL` is one failed /healthz
+  check; the other alerts still go out (#78).
+- An unreadable off-host copy record raised no alert: it read as "not configured". Now it gives
+  `offhost:unreadable`. Copies that drop out of the settings give a warning that names the record's path (#78).
+- The uncommitted-code guard names an installed copy (under `site-packages` or `dist-packages`) by its content
+  hash, instead of checking whatever repository encloses it (#78).
+- `cryptography` is declared as a dependency; it was imported but came in only through another package. The
+  resolved version is unchanged (#78).
+- Docs: SECURITY.md (publish retries read the approval again), THREAT_MODEL.md (the active-run limit and what
+  does not wait), the compose README (`--locked`, `ddra-offhost`, `backup-copy` runs as root) (#78).
+
+### Security
+
+- `ddra-live` reads the repo settings. Before, it built its runtime with none, so a run started with it skipped
+  the allowlist, the per-repo and per-account caps, the repo's approver list and its push policy. Now it reads
+  `DDRA_REPO_SETTINGS` or `DDRA_REPOS` as `ddra-serve` does, refuses a repo that is not listed before it calls
+  GitHub or the model, and does not start with neither set, or with both
+  ([docs/RUNBOOK.md](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)) (#72).
+- An off-host copy is checked before anything is written: `ddra-offhost fetch` and `open` refuse a copy that was
+  changed, cut, swapped or renamed, and `ddra-mac restore` refuses an encrypted file. Restoring a tampered dump
+  would run code, since it holds DBOS state ([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), T33) (#71).
+
+### Evidence
+
+- The packaged stack on two AWS EC2 hosts (compose `remote` profile; a gVisor sandbox host over mutual TLS),
+  20 Dec 2026: the five planned checks passed, plus one real repair with a restore from backup and a sandbox
+  engine outage between approval and push. 6 model calls, $0.0258; AWS about $0.13 at list prices
+  ([results/live/ec2-two-host-2026-12-20.json](results/live/ec2-two-host-2026-12-20.json)) (#64, #66).
+- Burst test on one Mac at $0: up to 200 PRs at 1 check slot, nothing lost, no duplicate run or proposal. With 4
+  slots, 2 of 50 runs ended `FAILED` when Docker ran out of network address pools; the repeat passed
+  ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md)) (#68).
+- The same 50-PR burst with the admission limits, one run each at 1 and 4 slots: 50 of 50 ended as expected in
+  both. At 1 slot the earliest proposal came after 28 s (126 and 138 s before), at about the same throughput. At 4
+  slots every proposal came within 155 s (212 and 260 s before)
+  ([docs/RESULTS-burst-1.md](docs/RESULTS-burst-1.md#after-the-limits-20-dec-2026)) (#70).
+- Off-host copies at $0 on one Mac: a real `pg_dump` sent to a local S3-compatible server and through the command
+  hook with `cp`, read back, opened and restored into a new database; a replaced copy was refused. Not tested
+  against a real cloud bucket (#71).
+
+## [0.2.0] - 2026-12-17
+
+Workflow version `ddra-10` (was `ddra-9`). New: numbered schema migrations (`0001_baseline`).
+
+### Added
+
+- `ddra-serve` takes an instance lock: one per database. `/healthz` and `/metrics` (#36).
+- Numbered schema migrations and `ddra-admin migrate`. A database from before them is adopted (#37).
+- `ddra-admin prune`, default retention 90 days. Audit rows, evidence rows and DBOS workflows (which hold the
+  model turns) are deleted only with `--export-audit FILE`, and only after they are in the file (#37, #38, #53).
+- When the drainer ends a run (a dead workflow, a version bump or a stall), the PR is told: the proposal is edited,
+  or one hand-over comment is posted. Not shown live against real GitHub when it merged (#44).
+- `auto` push can be put behind pristine test files and a canary (`DDRA_AUTO_RULE=pristine_canary`). Off by
+  default (#25).
+- A release-notes gate: it cleans what the model reads and derives edge inputs. Evidence only. Called from the
+  workflow as a recorded step, which is the `ddra-10` bump (#26, #29).
+- A verification evidence card in each proposal (#24).
+- A live end-to-end matrix on real GitHub, pre-registered (#30, #31, #34, #46, #49), and scenario 13, an old
+  approval after the owner resets the head (#52, #54).
+
+### Changed
+
+- Workflows stop after 20 recoveries. The Anthropic client always uses api.anthropic.com and ignores
+  `ANTHROPIC_BASE_URL` (#41).
+- Shadow mode books real spend and reserves each call's worst case. Install failures are never graded (#33).
+- Shadow ledger lines are ASCII only, and the publish step checks every added line (#40).
+- A shadow case needs a failed test job. One case per repository. A lockfile that resolves from a blocked host ends
+  the case at $0 (#45).
+- CI pulls Postgres from Google's Docker Hub mirror, same digest (#27).
+
+### Fixed
+
+- The sandbox honours `legacy-peer-deps`, and accepts yarn bundled dependencies proved by their parent's tarball
+  (#48).
+- The live e2e harness reads the PR's comments once when it waits for a proposal (#47).
+
+### Evidence
+
+- e2e matrix run 2: 10 PASS, 1 PASS-PARTIAL (as pre-registered), 1 SKIPPED (no second account), $0.03, on a Mac
+  with Docker Desktop (runc) ([docs/RESULTS-e2e-matrix-2.md](docs/RESULTS-e2e-matrix-2.md)) (#50).
+- Scenario 13: PASS, all 18 checks, $0
+  ([docs/RESULTS-e2e-stale-approval.md](docs/RESULTS-e2e-stale-approval.md)) (#55).
+- Live checks of Issues read and the activity-log check, $0 (#28).
+- The 16 Dec EC2 run, recorded with what evidence remains
+  ([results/live/ec2-real-app-2026-12-16.json](results/live/ec2-real-app-2026-12-16.json)) (#51). This corrects
+  the 0.1.0 notes; see below.
+
+## [0.1.0] - 2026-12-16
+
+Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `schema.sql`.
+
+### Added
+
+- Repair of failing Dependabot and Renovate PRs for npm, yarn v1 and Python (pip, uv). The repair runs in a
+  Docker sandbox (gVisor on Linux), with an egress proxy and no secrets inside.
+- Approval before push by default: nothing is pushed before a person approves the exact patch hash.
+- Crash-safe DBOS workflows on Postgres, with GitHub writes reconciled after a crash.
+- The Python per-test check (built before the repository took PRs, so no PR number).
+- The npm per-test check for jest, vitest, mocha and node:test (#7, #8, #9, #10, #15, #21). Both per-test checks
+  are evidence for the approver only.
+- A Linux server setup: systemd units, root-only secret files, gVisor required (#16).
+- A webhook catch-up poll for lost run-starting deliveries (commit 48cee90, before the repository took PRs). A live
+  check showed a lost webhook comment recovered by it (#22).
+- Shadow mode: new public Dependabot PRs registered before repair and graded later. Its paid repair is off by
+  default (#23).
+- A nightly kill matrix, kept on a `nightly-results` branch (#11).
+
+### Changed
+
+- `auto` push turned off for every ecosystem: a short pytest test file can forge the per-test check (#13).
+
+### Fixed
+
+- Approvals and reviews count only for the run's own proposal; an old approval no longer counts after a branch
+  reset (#18).
+- The webhook checks the signature before it touches the database; invalid Unicode in tool input is handled
+  (#20).
+
+### Evidence
+
+- 25 real cases where the upgrade breaks the visible tests: 12, 11 and 11 repaired across three paid runs of one
+  model, with the caveats in the README of that release.
+- 58 of 58 scripted prompt-injection attacks stopped; a crash matrix; live checks against the real GitHub App.
+
+### Correction
+
+- The 0.1.0 release notes said the Linux setup was "tested on AWS EC2 with real repairs". The record (#51,
+  [results/live/ec2-real-app-2026-12-16.json](results/live/ec2-real-app-2026-12-16.json)) shows less: four runs
+  started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
+  days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
+
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/ivgenich/durable-upgrade-agent/releases/tag/v0.1.0
