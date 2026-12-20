@@ -9,11 +9,14 @@
 
 `problem()` says which setting cannot be used, before anything is sent. `send` returns False when a configured
 channel failed, or when none is configured; `send_to` sends through one channel, so each is retried on its own.
+Each send gives up after SEND_S (10 s) in all, so a pass with a few alerts ends well inside the unit's 120 s.
 """
 
+import contextlib
 import os
 import shlex
 import subprocess
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -21,7 +24,7 @@ import httpx
 
 from ddra.core import secret_files
 
-TIMEOUT_S = 30.0
+SEND_S = 10.0  # one send, in all: connect, upload and answer, or the command's whole run
 TITLE = "ddra alert"
 COMMAND = "command"
 WEBHOOK = "webhook"
@@ -45,7 +48,7 @@ def run_command(argv: list[str], stdin: bytes, extra_env: Mapping[str, str]) -> 
             input=stdin,
             env={**command_env(os.environ), **extra_env},
             capture_output=True,
-            timeout=TIMEOUT_S,
+            timeout=SEND_S,
             check=False,
         )
     except OSError, subprocess.TimeoutExpired:
@@ -53,11 +56,19 @@ def run_command(argv: list[str], stdin: bytes, extra_env: Mapping[str, str]) -> 
     return done.returncode
 
 
-def post_json(url: str, body: dict[str, str]) -> int:
-    try:
-        return httpx.post(url, json=body, timeout=TIMEOUT_S, follow_redirects=False).status_code
-    except httpx.HTTPError, httpx.InvalidURL:
-        return -1
+def post_json(url: str, body: dict[str, str], *, deadline_s: float = SEND_S) -> int:
+    """The HTTP status, or -1 for no answer within `deadline_s` in all. httpx's own timeout is per phase (a server
+    that answers one byte at a time never trips it), so the request runs in a daemon thread that is left behind."""
+    status = [-1]
+
+    def post() -> None:
+        with contextlib.suppress(httpx.HTTPError, httpx.InvalidURL):
+            status[0] = httpx.post(url, json=body, timeout=deadline_s, follow_redirects=False).status_code
+
+    worker = threading.Thread(target=post, daemon=True)
+    worker.start()
+    worker.join(deadline_s)
+    return status[0] if not worker.is_alive() else -1
 
 
 def url_ok(url: str) -> bool:

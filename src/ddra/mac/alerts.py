@@ -12,6 +12,7 @@ The same alert is not repeated within REPEAT_S; the sent log is a small JSON fil
 """
 
 import json
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,16 +74,32 @@ def database_down(why: str, *, lost: bool, restart: str = "run ddra-mac install"
     )
 
 
-def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
-    """The alerts not sent within REPEAT_S, and record them as sent now. Entries older than FORGET_S are dropped."""
+def _read(log: Path, now: float) -> dict[str, float]:
     try:
         sent: dict[str, float] = json.loads(log.read_text())
     except FileNotFoundError, ValueError:
         sent = {}
-    sent = {k: t for k, t in sent.items() if now - t < FORGET_S}
-    fresh = [a for a in alerts if now - sent.get(a.key, -REPEAT_S - 1) > REPEAT_S]
-    for a in fresh:
-        sent[a.key] = now
+    return {k: t for k, t in sent.items() if now - t < FORGET_S}
+
+
+def pending(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
+    """The alerts not sent within REPEAT_S. Records nothing: call `record` for each one once it is sent."""
+    sent = _read(log, now)
+    return [a for a in alerts if now - sent.get(a.key, -REPEAT_S - 1) > REPEAT_S]
+
+
+def record(log: Path, keys: list[str], *, now: float) -> None:
+    """Mark `keys` as sent now, and drop entries older than FORGET_S. The file is replaced in one step, so a pass
+    stopped while writing leaves the old log, never a broken one."""
+    sent = {**_read(log, now), **dict.fromkeys(keys, now)}
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(json.dumps(sent, indent=1, sort_keys=True))
+    tmp = log.with_name(f".{log.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(sent, indent=1, sort_keys=True))
+    tmp.replace(log)
+
+
+def due(alerts: list[Alert], log: Path, *, now: float) -> list[Alert]:
+    """The alerts not sent within REPEAT_S, and record them as sent now (the Mac agent: a local notification)."""
+    fresh = pending(alerts, log, now=now)
+    record(log, [a.key for a in fresh], now=now)
     return fresh

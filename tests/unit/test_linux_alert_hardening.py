@@ -133,12 +133,19 @@ def test_the_alert_command_does_not_get_ddras_settings(tmp_path: Path, monkeypat
     assert seen["DDRA_ALERT_TITLE"] == "ddra alert"
 
 
-def test_settings_that_do_not_validate_are_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_that_do_not_validate_are_one_line_and_one_alert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("DDRA_BUDGET_USD_PER_DAY", "-1")
+    sent = tmp_path / "sent.txt"
     state = tmp_path / "sent.json"
-    code, out = _run({"DDRA_ALERT_COMMAND": "true", "DDRA_ALERT_STATE": str(state)})
-    assert (code, out) == (1, "ddra-alert: bad setting: DDRA_BUDGET_USD_PER_DAY: Input should be greater than 0\n")
-    assert not state.exists()
+    env = {"DDRA_ALERT_COMMAND": f"sh -c 'cat >> {sent}'", "DDRA_ALERT_STATE": str(state)}
+    why = "bad setting: DDRA_BUDGET_USD_PER_DAY: Input should be greater than 0"
+    code, out = _run(env)
+    assert code == 1
+    assert out.splitlines() == [f"ddra-alert: {why}", f"alert: ddra: ddra-alert cannot run its checks, {why}"]
+    assert _run(env, now=1300.0)[0] == 1  # the next pass: the line again, the alert not repeated
+    assert sent.read_text().count("cannot run") == 1
     off = StringIO()
     assert offhost_cli.main(["copy"], settings=_settings, out=off) == 1
-    assert off.getvalue() == "ddra-offhost: bad setting: DDRA_BUDGET_USD_PER_DAY: Input should be greater than 0\n"
+    assert off.getvalue() == f"ddra-offhost: {why}\n"

@@ -11,12 +11,14 @@ The checks are the Mac's (ddra/mac/alerts.py) and so is the repeat limit: the sa
 recorded in a small JSON file (DDRA_ALERT_STATE), per channel: with both a command and a webhook set, a failed one
 is tried again at the next pass and the one that worked is not repeated. The channel is DDRA_ALERT_COMMAND and/or
 DDRA_ALERT_WEBHOOK_URL (alert/channel.py). Exit 1 when a channel failed or none is set, so the systemd unit shows as
-failed. A channel or setting that cannot be used stops the pass before anything is recorded: one line, exit 1.
+failed. An alert is recorded only once its send worked, so a pass stopped half-way (systemd's TimeoutStartSec, a
+SIGTERM) leaves the unsent ones for the next pass. A pass stops sending after PASS_BUDGET_S (90 s, under the unit's
+120 s); what is left goes out at the next pass. A channel that cannot be used stops the pass before anything is
+sent: one line, exit 1. Settings that do not validate: one line, exit 1, and one alert that says so (same limit).
 Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
 
 import argparse
-import json
 import os
 import sys
 import time
@@ -28,7 +30,7 @@ import psycopg
 from pydantic import ValidationError
 
 from ddra.alert import deadman, healthz, host_checks
-from ddra.alert.channel import Channel, url_ok
+from ddra.alert.channel import SEND_S, Channel, url_ok
 from ddra.core import secret_files, settings_error
 from ddra.core.config import Settings
 from ddra.mac import alerts, report
@@ -38,6 +40,7 @@ from ddra.storage.db_errors import is_connection_loss
 
 DEFAULT_STATE = Path("/var/lib/ddra/alerts-sent.json")
 TEST_TEXT = "ddra: test alert from ddra-alert test"
+PASS_BUDGET_S = 90.0  # ddra-alert.service stops a pass at 120 s; the sends stop here, with time to spare
 RESTART = "restart ddra-serve (systemctl restart ddra-serve, or compose up with its profile)"
 
 
@@ -68,7 +71,9 @@ def main(
     collect: Callable[[Settings, Mapping[str, str]], list[Alert]] = gather,
     now: Callable[[], float] = time.time,
     ping: Callable[[str], bool] = deadman.ping,
+    clock: Callable[[], float] = time.monotonic,
 ) -> int:
+    started = clock()
     p = argparse.ArgumentParser(prog="ddra-alert", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("command", choices=("check", "test"))
     args = p.parse_args(argv)
@@ -95,26 +100,19 @@ def main(
         ok = channel.send(TEST_TEXT)
         write(f"{'sent' if ok else 'failed'} ({channel.describe()}): {TEST_TEXT}\n")
         return 0 if ok else 1
+    state = Path(env.get("DDRA_ALERT_STATE", "").strip() or DEFAULT_STATE)
     try:
         cfg = settings()
     except ValidationError as exc:
-        write(f"ddra-alert: bad setting: {settings_error.line(exc)}\n")
+        why = f"bad setting: {settings_error.line(exc)}"
+        write(f"ddra-alert: {why}\n")
+        bad = Alert("settings:invalid", f"ddra: ddra-alert cannot run its checks, {why}")
+        _deliver(channel, [bad], state, now(), write, lambda: clock() - started)
         return 1
-    state = Path(env.get("DDRA_ALERT_STATE", "").strip() or DEFAULT_STATE)
     for line in [*host_checks.warnings(env), *host_checks.setting_warnings(env)]:
         write(f"warning: {line}\n")
     found = collect(cfg, env)
-    # One entry per alert and channel, so a channel that failed is retried alone (`<alert key>|<channel>`).
-    due = alerts.due([Alert(f"{a.key}|{n}", a.text) for a in found for n in channel.names], state, now=now())
-    due_keys = {d.key for d in due}
-    failed: list[str] = []
-    for a in found:
-        names = [n for n in channel.names if f"{a.key}|{n}" in due_keys]
-        if names:
-            failed += [f"{a.key}|{n}" for n in _send(channel, a, names, write)]
-    unrecord(state, failed)  # tried again at the next check, not 6 hours later
-    if not due:
-        write("ddra-alert: nothing due\n")
+    failed = _deliver(channel, found, state, now(), write, lambda: clock() - started)
     pinged = True
     if heartbeat and failed:  # the channel is broken: let the dead-man check fire instead of saying "all well"
         write("dead-man ping: skipped, an alert could not be sent\n")
@@ -122,6 +120,37 @@ def main(
         pinged = ping(heartbeat)
         write("dead-man ping: " + ("sent\n" if pinged else "FAILED\n"))
     return 1 if failed or not pinged else 0
+
+
+def _deliver(
+    channel: Channel,
+    found: list[Alert],
+    state: Path,
+    at: float,
+    write: Callable[[str], object],
+    elapsed: Callable[[], float],
+) -> list[str]:
+    """Send each alert that is due, through each channel it is due on, and record each send once it worked. One
+    entry per alert and channel (`<alert key>|<channel>`), so a channel that failed is retried alone. Returns the
+    entries not sent: failed, or left for the next pass when the time budget ran out."""
+    due = {d.key for d in alerts.pending([Alert(f"{a.key}|{n}", a.text) for a in found for n in channel.names],
+                                         state, now=at)}  # fmt: skip
+    if not due:
+        write("ddra-alert: nothing due\n")
+        return []
+    failed: list[str] = []
+    for a in found:
+        names = [n for n in channel.names if f"{a.key}|{n}" in due]
+        if not names:
+            continue
+        if elapsed() + SEND_S > PASS_BUDGET_S:
+            write(f"alert left for the next pass (time budget): {a.text}\n")
+            failed += [f"{a.key}|{n}" for n in names]
+            continue
+        bad = _send(channel, a, names, write)
+        alerts.record(state, [f"{a.key}|{n}" for n in names if n not in bad], now=at)
+        failed += [f"{a.key}|{n}" for n in bad]
+    return failed
 
 
 def _send(channel: Channel, alert: Alert, names: list[str], write: Callable[[str], object]) -> list[str]:
@@ -135,11 +164,3 @@ def _send(channel: Channel, alert: Alert, names: list[str], write: Callable[[str
         sent = ", ".join(n for n in names if n not in bad)
         write(f"alert sent ({sent}), NOT sent ({', '.join(bad)}): {alert.text}\n")
     return bad
-
-
-def unrecord(log: Path, keys: list[str]) -> None:
-    """Drop `keys` from the sent log that alerts.due just wrote."""
-    if not keys:
-        return
-    sent = json.loads(log.read_text())
-    log.write_text(json.dumps({k: t for k, t in sent.items() if k not in keys}, indent=1, sort_keys=True))

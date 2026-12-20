@@ -613,7 +613,8 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
 - `com.ddra.alert` checks every 5 minutes and notifies at once on:
   - a stuck run: not finished, and no step recorded for 2 hours;
   - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H`): the service is not starting runs, or
-    `DDRA_MAX_ACTIVE_RUNS` is too low for the load. `ddra-mac report` shows the oldest waiting run;
+    `DDRA_MAX_ACTIVE_RUNS` is too low for the load. `ddra-mac report` shows the oldest waiting run. A run whose
+    repo left the allowlist is not counted; the report lists those apart;
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
   - the service down: no heartbeat for over 30 minutes;
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without

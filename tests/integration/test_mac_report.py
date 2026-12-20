@@ -12,7 +12,7 @@ import pytest
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, cli, report
 from ddra.mac.backup import BackupError
-from ddra.storage import heartbeat
+from ddra.storage import admission, heartbeat
 from ddra.storage.db import Conn
 from tests.helpers import db_url
 
@@ -120,6 +120,33 @@ def test_a_run_waiting_to_start_too_long_alerts_and_is_reported(conn: Conn) -> N
     conn.execute("UPDATE repair_runs SET created_at = now() WHERE run_id = %s", (old,))
     conn.commit()
     assert _keys(conn) == []
+
+
+def test_a_run_parked_for_an_unlisted_repo_does_not_hide_a_real_stall(conn: Conn) -> None:
+    """Parked (its repo left the allowlist) for 7 h, and a listed run stalled for 6.5 h: only the stall alerts. Once
+    the repo is listed again, the parked run's wait counts from then."""
+    _beat(conn, 1)
+    parked = _run(conn, 1, "RECEIVED", terminal=False)
+    stall = _run(conn, 2, "RECEIVED", terminal=False)
+    conn.execute("UPDATE repair_runs SET waiting = true, repo = 'gone/repo', created_at = now() - interval '7 hours'"
+                 " WHERE run_id = %s", (parked,))  # fmt: skip
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - interval '390 minutes'"
+                 " WHERE run_id = %s", (stall,))  # fmt: skip
+    conn.commit()
+    assert admission.admit(conn, 0, lambda repo: repo != "gone/repo") == []  # the limit is full: both keep waiting
+    s = report.gather(conn)
+    assert (s.waiting, s.waiting_unlisted) == (1, 1)
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == stall
+    assert [a.key for a in alerts.check(s)] == [f"waiting:{stall}"]
+    assert "waiting, repo not listed: 1" in report.as_text(s)
+    admission.admit(conn, 0, lambda _repo: True)  # listed again
+    s = report.gather(conn)
+    assert (s.waiting, s.waiting_unlisted) == (2, 0)
+    assert s.oldest_waiting is not None
+    assert s.oldest_waiting.run_id == stall  # the parked run's wait starts again now, not 7 h ago
+    admission.admit(conn, 0, lambda _repo: True)
+    assert conn.execute("SELECT count(*) FROM audit_events WHERE run_id = %s", (parked,)).fetchone() == (2,)
 
 
 def test_spend_over_80_percent_of_the_cap_alerts(conn: Conn) -> None:
