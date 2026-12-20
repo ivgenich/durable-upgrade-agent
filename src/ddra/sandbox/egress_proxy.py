@@ -42,6 +42,10 @@ READY_TIMEOUT_S = 30
 PYPI_HOSTS = ("pypi.org", "files.pythonhosted.org")  # a Python install's only way out: the index and its files
 _HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z]{2,63}$")
 LOG_LIMIT = 8 * 1024 * 1024  # bytes of `docker logs` read back; the oldest lines go first
+# How deploy/remote-sandbox/audit-containers.sh tells the proxy apart: not by name, since resource_name cuts a
+# long run id's name before "egress-proxy". The audit still checks every other setting, so the label alone allows
+# nothing.
+ROLE_LABEL = "ddra.role=egress-proxy"
 
 
 class EgressError(RuntimeError):
@@ -97,7 +101,7 @@ def proxy_argv(
     `hosts`: the host names it may tunnel to (port 443); empty means its default, registry.npmjs.org."""
     if any(not _HOST_RE.fullmatch(h) for h in hosts):
         raise ValueError(f"invalid allowed host in {hosts!r}")
-    argv = ["run", "-d", "--name", names.proxy, *labels(run_id)]
+    argv = ["run", "-d", "--name", names.proxy, *labels(run_id), "--label", ROLE_LABEL]
     argv += ["--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only"]
     argv += ["--pids-limit", "64", "--memory", "128m", "--memory-swap", "128m", "--cpus", "1"]
     argv += ["--log-driver", "json-file", "--log-opt", "max-size=20m", "--network", "bridge", PROXY_IMAGE]
