@@ -259,7 +259,8 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
- Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.
+
+Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.
 Each idea lists: the problem, done when (acceptance), the measure of success, failed or inconclusive, tests, and
 security.
 

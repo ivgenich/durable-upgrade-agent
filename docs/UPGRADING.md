@@ -108,8 +108,8 @@ The systemd units did not change in this release.
 - **The settings file's owner** must be root, or the user named in `DDRA_REPO_SETTINGS_OWNER`, with no group or
   other write on the file and its folders. The service's own user is refused, unless
   `DDRA_REPO_SETTINGS_SELF_OWNED=true`, the override for one Mac ([SETTINGS.md](SETTINGS.md)).
-- **`ddra-live` does not read the repo settings.** It skips the allowlist, the per-repo and per-account caps and
-  the approver list. The RUNBOOK uses it to restart failed PRs; read
+- **`ddra-live` does not read the repo settings.** It skips the allowlist, the per-repo and per-account caps,
+  the repo's push policy and the approver list. The RUNBOOK uses it to restart failed PRs; read
   [its warning](RUNBOOK.md#ddra-live-skips-the-repo-settings) before you do.
 - **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The Linux units and
   compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
@@ -157,11 +157,13 @@ The launchd templates did not change in this release, so `ddra-mac install` is n
 2. Stop the service: `sudo systemctl stop ddra-serve`.
 3. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
 4. Settings. Add `DDRA_BUDGET_USD_PER_DAY`, and `DDRA_REPOS` if it is not already set (or `DDRA_REPO_SETTINGS`
-   with a root-owned file), to `/etc/ddra/ddra.env`. Create the alert settings, then fill in your webhook or
-   heartbeat URL ([LINUX.md](LINUX.md#alerts)):
+   with a root-owned file), to `/etc/ddra/ddra.env`. Create the alert settings from the v0.3.0 example (the
+   checkout below has not happened yet), then fill in your webhook or heartbeat URL
+   ([LINUX.md](LINUX.md#alerts)):
 
    ```sh
-   sudo install -m 0600 /opt/ddra/deploy/compose/env/alert.env.example /etc/ddra/alert.env
+   cd /opt/ddra && sudo git fetch --tags
+   sudo git -C /opt/ddra show v0.3.0:deploy/compose/env/alert.env.example | sudo install -m 0600 /dev/stdin /etc/ddra/alert.env
    ```
 
 5. Get the release and the new units. The `cp` overwrites the units in `/etc/systemd/system`: if you edited
@@ -212,9 +214,10 @@ release migrated, so you cannot just check out the old tag. From v0.3.0 to v0.2.
 3. Restore the backup into a new database and point `DDRA_DATABASE_URL` at it: on a Mac,
    [RUNBOOK.md](RUNBOOK.md#restore-from-backup); on Linux, the "Restore" part of
    [LINUX.md](LINUX.md#backups).
-4. Start the service and check it, as in the steps above. On Linux, copy the v0.2.0 units back too
+4. On Linux, before the start: copy the v0.2.0 units back
    (`sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload`), and disable the timers
    v0.2.0 does not have (`sudo systemctl disable --now ddra-alert.timer ddra-prune.timer`).
+5. Start the service and check it, as in the steps above.
 
 What a rollback does not undo:
 

@@ -150,7 +150,8 @@ Open items from [ROADMAP.md](ROADMAP.md) that ship in whichever release is next 
 - Step 6: a measured repair rate from shadow mode (weeks to months of nightly runs).
 - Step 7: `auto` back on, behind the evidence and the owner's decision.
 - Runs that finish across an upgrade (1.0 criterion 4).
-- Later: the dependency risk gate.
+- Step 4: the host-install timers (`deploy/linux/systemd` backup and prune) on a real host.
+- Later: the dependency risk gate, the public injection benchmark, behavioural differential testing.
 
 ## What 1.0 means
 
