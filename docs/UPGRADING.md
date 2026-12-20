@@ -133,9 +133,17 @@ The systemd units did not change in this release.
   `/etc/ddra/backup-copy.env`, read by the new `ddra-backup.service` (step 5 copies in the new unit; the example
   is `deploy/linux/env/backup-copy.env.example`). The compose job needs
   Docker Compose 2.24 or later.
-- **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The `ddra-serve`,
-  `ddra-backup` and `ddra-report` units and compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
-  needs it too ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
+- **Alerts** (#75). The sent log now keeps one entry per channel, so each alert still active is sent once more
+  after the upgrade. A bad `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL now stops the alert pass with exit 1,
+  where before it muted alerts for 6 hours: run the alert test of [LINUX.md](LINUX.md#alerts) after the upgrade.
+  The alert command no longer gets `DDRA_*` or ddra's secrets in its environment; if your command read one of
+  them, give it its own setting. New optional settings: `DDRA_ALERT_WAITING_H` (default 6), an alert for a run
+  waiting that long to start; `DDRA_BACKUP_MAX_AGE_H` (default 30) is now documented, and a bad value falls back
+  with a warning.
+- **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. Every Linux unit
+  (`ddra-serve`, `ddra-backup`, `ddra-report`, `ddra-alert`, `ddra-prune`) and compose set it. Unset, both files
+  are read as before. On Linux, a ddra tool you run by hand as the `ddra` user needs it too
+  ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
 - **New on Linux** (#43): `ddra-alert.timer` (alerts every 5 minutes) and `ddra-prune.timer` (off until you enable
   it). `ddra-alert.service` reads `/etc/ddra/alert.env`, which must exist.
 - **New and optional** (#43): the compose stack ([deploy/compose/README.md](../deploy/compose/README.md)) and the

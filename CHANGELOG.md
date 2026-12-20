@@ -51,6 +51,15 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - `--allow-dirty` on the paid benchmark paths: it runs on uncommitted code, prints a banner and
   stamps `dirty_diff` (a hash of the changes) into each record. Shadow ledger rows also record `code_version`
   (#73).
+- An alert for a run that has waited to start for more than `DDRA_ALERT_WAITING_H` hours (default 6). Runs
+  parked because their repo left the allowlist are not counted; `ddra-mac report` lists them apart. Admission
+  writes the audit events `waiting_unlisted` and `waiting_listed` when a run's state changes (#75).
+- A `settings:invalid` alert when a service setting does not validate, sent through the working channel (#75).
+- A RUNBOOK form for restoring an off-host copy on Linux (`systemd-run` as `ddra`, with
+  `/etc/ddra/backup-copy.env`); checked in a systemd container with a stub tool only
+  ([docs/RUNBOOK.md](docs/RUNBOOK.md#restore-from-an-off-host-copy)) (#74).
+- The off-host e2e tests now run in CI, against a pinned S3-compatible server; before, they always skipped
+  there (#74).
 - A README row, "Correct human fixes the gates stop", next to the wrong-patches row and generated from the
   committed data: 18 of 25 stopped with the gates at `c26c97d-dirty`; today's static gates stop 4 of 25,
   in-sample (#73).
@@ -65,13 +74,18 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - An edited or hidden `/ddra approve` no longer counts. A repo removed from the list cannot be approved (#42).
 - A publish retry reads the approval again and writes only after it reads `approved`. A GitHub outage or a moved
   head only reconciles, for up to 24 h (#42).
-- With `DDRA_ENV_FILES=none` (set in the `ddra-serve`, `ddra-backup` and `ddra-report` units and in compose) no
-  env file is read, only the environment (#42).
+- With `DDRA_ENV_FILES=none` (set in the Linux units and in compose) no env file is read, only the environment (#42).
 - The service starts with the sandbox engine down. `/healthz` probes the engine off the request path. While it is
   down no new run starts; deliveries wait in the inbox (#43).
 - Settings errors about the sandbox engine refuse the start and name the setting (`DOCKER_SOCKET_GID`,
   `DOCKER_CERT_PATH`) (#43).
 - The README opening is simpler, with badges and four short bullets (#69).
+- Alerts are recorded in the sent log only after their send worked, per channel, so a failing channel no longer
+  makes the other repeat, and a pass stopped mid-send loses nothing. Each send has 10 s; a pass stops sending at
+  90 s and leaves the rest for the next pass (#75).
+- The alert command no longer gets ddra's own settings (`DDRA_*`, the secret names and their `_FILE` forms); the
+  rest of the environment passes through (#75).
+- `DDRA_ENV_FILES=none` is now set in the `ddra-alert` and `ddra-prune` units too (#75).
 - Paid runs refuse uncommitted code: `ddra-bench run` and `ddra-bench injection` with a `claude-*` agent,
   `ddra-bench shadow repair` when paid, and the live e2e matrix with a real-model scenario. A changed tracked file
   counts, and so does an untracked file under `src/`, `scripts/` or `benchmarks/`. The check runs before any
@@ -94,6 +108,15 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
 - When Docker has no free network address pool, a run waits and retries, as when Docker is down, instead of
   ending `FAILED` at once. It ends `FAILED docker_unavailable` after about half an hour. Found by the burst test
   (#70).
+- A bad `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL muted alerts for 6 hours and then reported healthy. It
+  now stops the pass with one line that names the setting, and exit 1; the value is never printed (#75).
+- A mistyped `DDRA_BACKUP_MAX_AGE_H` falls back to the default with a warning, and one failing check no longer
+  stops the others. The setting is now documented (#75).
+- `ddra-live` takes a waiting run out of the queue before it starts it, so the active-run count is right (#74).
+- `ddra-offhost open` no longer deletes its input when the input sits in `--out` under a leftover's name. A failed
+  `fetch` says "download", not "read-back" (#74).
+- Docs: the command hook's size check runs after the tool ends; the EC2 record names its code (`bf4559d`); the
+  compose "Not tested" list names the backup-copy job; LINUX.md links UPGRADING.md (#74).
 
 ### Security
 

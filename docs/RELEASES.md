@@ -58,6 +58,14 @@ Out, 20 Dec 2026. It holds every item below. Notes:
   `ddra-live` are not checked: they write no benchmark record.
 - The README row "Correct human fixes the gates stop" next to the wrong-patches row, generated from the committed
   data (#73, idea 3).
+- Fixes from the pre-release review (#74). A Linux form for restoring an off-host copy in the RUNBOOK; the
+  off-host e2e tests run in CI; `ddra-offhost open` keeps its input; `ddra-live` takes a waiting run out of the
+  queue before it starts it, so the active-run count is right.
+- Alert fixes from the same review (#75). A bad alert channel setting stops the pass with exit 1 instead of
+  muting alerts for 6 hours. An alert is recorded only after its send works, per channel. 10 s per send, 90 s
+  per pass. The alert command no longer gets `DDRA_*` or the secrets. New: an alert for a run waiting over
+  `DDRA_ALERT_WAITING_H` (default 6), with parked runs (repo off the allowlist) reported apart, and a
+  `settings:invalid` alert.
 
 ## v0.4.0: trust the numbers and try it
 
@@ -84,6 +92,8 @@ build and find out quickly what is wrong with their setup.
   `ddra-live`. Since v0.3.0 `ddra-live` reads the repo settings (#72), but each PR is still started by hand.
   `runs retry` restarts failed runs from the database under the service's own settings, as the service would: a
   repo taken off the list gets no retry, a capped account stays capped, only listed approvers count.
+- **An index on `audit_events.run_id`.** The alert pass's waiting-runs query (#75) reads `audit_events` once per
+  pass, and the table has no `run_id` index. Add one in a migration. It changes no workflow version.
 - **Upgrade notes as a release rule (idea 17).** Every release ships with a section in
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 already follows this rule by hand;
   v0.4.0 makes CI fail when a migration or a workflow version changes without an UPGRADING entry.

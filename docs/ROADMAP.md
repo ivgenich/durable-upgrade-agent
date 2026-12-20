@@ -49,9 +49,10 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 
 ## In progress
 
-- v0.3.0 is out (20 Dec 2026). v0.2.0 came out on 17 Dec 2026. Since then steps 4 (PR #43) and 5 (PR #42, 18 Dec 2026) are merged; the workflow
-  version is `ddra-11`. e2e matrix run 2 (17 Dec 2026): 10 PASS, 1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no
-  second account), on a Mac with runc, for $0.03 ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
+- v0.3.0 is out (20 Dec 2026). v0.2.0 came out on 17 Dec 2026. Since then steps 4 (PR #43) and 5 (PR #42,
+  18 Dec 2026) are merged; the workflow version is `ddra-11`. e2e matrix run 2 (17 Dec 2026): 10 PASS,
+  1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second account), on a Mac with runc, for $0.03
+  ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
 - Merged on 20 Dec 2026: the audit finds the egress proxy by a role label, not its name (#63); the two-host EC2 run
   recorded (#64) and its runs added as site cases (#66); alert text on stdin ends with a newline (#65); two shadow
   install failures fixed, a yarn pinned copy over npm's bundled folder and quiet image pulls (#67); burst test 1,
@@ -64,7 +65,11 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
   Docker has no free network, and a burst test of 50 PRs at 1 and 4 slots); off-host backup copies (#71:
   encrypted, read back after each copy, alerted when stale); `ddra-live` reads the repo settings and refuses an
   unlisted repo (#72); paid runs refuse uncommitted code, and the README row on correct fixes the gates stop
-  (#73, ideas 2 and 3).
+  (#73, ideas 2 and 3); fixes from the pre-release review (#74: the Linux restore of an off-host copy, off-host
+  e2e tests in CI, `ddra-live` takes a waiting run out of the queue; #75: alert channels checked before a pass,
+  recorded per channel after the send, an alert for runs waiting over `DDRA_ALERT_WAITING_H`).
+- Left from #75: the waiting-runs query reads `audit_events` once per pass, and that table has no `run_id` index.
+  An index needs a migration; it is planned for v0.4.0.
 
 ## What still stands between this and other operators
 
@@ -260,7 +265,8 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0, in this order: ideas 1, 13, 5, 14; ideas 4 and 17 alongside.
+- v0.4.0, in this order: ideas 1, 13, 5, 14; ideas 4 and 17 alongside; an index on `audit_events.run_id` (a
+  migration) for the waiting-runs query of the alert pass (#75).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
