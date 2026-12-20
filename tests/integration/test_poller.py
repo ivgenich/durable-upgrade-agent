@@ -317,3 +317,35 @@ def test_one_event_that_fails_to_store_is_skipped(setup: Setup, conn: Conn, monk
     setup.gh.add_comment(7, "/ddra approve abc", user="maintainer")
     assert setup.cycle() == 1
     assert setup.engine.woken == setup.engine.started
+
+
+def _listed_as(setup: Setup, conn: Conn, listed: str) -> Poller:
+    url = db_url(conn)
+    return Poller(url, (listed,), lambda _repo: GitHubClient(setup.gh.client()), interval_s=180, clock=setup.clock)
+
+
+def test_a_repo_listed_in_another_case_is_served_under_github_s_spelling(setup: Setup, conn: Conn) -> None:
+    """Listed as Acme/Widget, GitHub's acme/widget: the bump PR gets its run, under the name a webhook carries, and
+    the run's comments still reach it."""
+    setup.poller = _listed_as(setup, conn, "Acme/Widget")
+    head = setup.gh.repo(REPO).pulls[7].head_sha
+    assert setup.cycle() == 1
+    assert setup.engine.started == [f"ddra:v1:{REPO}:7:{head}"]
+    setup.gh.add_comment(7, "/ddra approve abc123", user="maintainer")
+    assert setup.cycle() == 1
+    assert setup.engine.woken == setup.engine.started
+
+
+def test_a_webhook_and_a_poll_in_other_spellings_make_one_run(setup: Setup, conn: Conn) -> None:
+    """The webhook (GitHub's spelling) is drained first, then the poll of the repo listed as Acme/Widget: the poll's
+    delivery is the same PR and head, so it makes no second run (no second paid repair)."""
+    pull = setup.gh.client().get(f"/repos/{REPO}/pulls/7").json()
+    webhook = {"action": "opened", "number": 7, "pull_request": pull, "repository": {"full_name": REPO}}
+    inbox.store(conn, delivery_id="gh-delivery-1", event="pull_request", payload=webhook)
+    setup.poller = _listed_as(setup, conn, "Acme/Widget")
+    setup.cycle()
+    setup.cycle()
+    count = conn.execute("SELECT count(*) FROM repair_runs").fetchone()
+    conn.commit()
+    assert count == (1,)
+    assert setup.engine.started == [f"ddra:v1:{REPO}:7:{pull['head']['sha']}"]

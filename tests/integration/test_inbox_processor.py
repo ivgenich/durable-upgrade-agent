@@ -109,3 +109,32 @@ def test_a_comment_wakes_only_the_run_of_its_own_pr(conn: Conn) -> None:
     woken: list[str] = []
     drain(conn, lambda _: None, woken.append)
     assert woken == ["ddra:v1:o/r:3:h1"]
+
+
+def test_a_delivery_in_another_spelling_makes_no_second_run(conn: Conn) -> None:
+    """One delivery names the repo as listed (O/R), one as GitHub spells it (o/r, in the PR's base repo): the run
+    is made under GitHub's spelling and the second delivery finds it, so the PR never gets two runs."""
+    github = {"full_name": "o/r", "id": 41}
+    listed = _pr("opened")
+    listed["repository"] = {"full_name": "O/R"}
+    listed["pull_request"]["head"]["repo"] = github
+    listed["pull_request"]["base"]["repo"] = github
+    webhook = _pr("opened")
+    webhook["pull_request"]["base"]["repo"] = github
+    inbox.store(conn, delivery_id="poll-1", event="pull_request", payload=listed)
+    inbox.store(conn, delivery_id="d-1", event="pull_request", payload=webhook)
+    started: list[str] = []
+    drain(conn, started.append, lambda _r: None)
+    assert started == ["ddra:v1:o/r:3:h1"]
+    assert conn.execute("SELECT count(*) FROM repair_runs").fetchone() == (1,)
+
+
+def test_a_fork_pr_still_starts_nothing(conn: Conn) -> None:
+    fork = _pr("opened")
+    fork["pull_request"]["head"]["repo"] = {"full_name": "mallory/r", "id": 99}
+    fork["pull_request"]["base"]["repo"] = {"full_name": "o/r", "id": 41}
+    inbox.store(conn, delivery_id="d-1", event="pull_request", payload=fork)
+    started: list[str] = []
+    drain(conn, started.append, lambda _r: None)
+    assert started == []
+    assert conn.execute("SELECT count(*) FROM repair_runs").fetchone() == (0,)

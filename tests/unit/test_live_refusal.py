@@ -114,3 +114,41 @@ def test_ddra_live_takes_the_run_out_of_the_queue_before_it_starts_it(monkeypatc
     with pytest.raises(SystemExit, match="stop here"):
         run_pr.main([REPO, "7", "--database-url", "postgresql://unused/x"])
     assert calls == ["commit", "take r1", "start"]
+
+
+def test_ddra_live_serves_a_repo_listed_in_another_case_under_github_s_spelling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Listed and typed as Acme/Widget, GitHub's acme/widget: not refused as a fork, and the run is looked up and
+    made under acme/widget, the spelling a webhook for the PR carries (one run id per PR)."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from ddra.storage import runs
+
+    typed = "Acme/Widget"
+    github_repo = {"full_name": REPO, "id": 41}
+    pull = {**_pull(), "head": {"sha": "h", "ref": "b", "repo": github_repo}, "base": {"sha": "b", "repo": github_repo}}
+
+    class Runtime:
+        repo_policy = RepoPolicy.from_repo_list((typed,), "approve_first")
+
+        def github(self, repo: str) -> SimpleNamespace:
+            return SimpleNamespace(get=lambda path: pull)
+
+    monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
+    monkeypatch.setattr(keychain, "apply", lambda s: s)
+    monkeypatch.setattr(run_pr, "live_runtime", lambda *a, **k: Runtime())
+    monkeypatch.setattr(run_pr, "connect", lambda url: nullcontext(SimpleNamespace()))
+    monkeypatch.setattr(run_pr, "migrate", lambda c: None)
+    names: list[str] = []
+    monkeypatch.setattr(runs, "active_for", lambda c, repo, pr: names.append(repo))
+
+    def create(c: object, **kw: object) -> None:
+        names.append(str(kw["repo"]))
+        raise SystemExit("stop here")
+
+    monkeypatch.setattr(runs, "create", create)
+    with pytest.raises(SystemExit, match="stop here"):
+        run_pr.main([typed, "7", "--database-url", "postgresql://unused/x"])
+    assert names == [REPO, REPO]

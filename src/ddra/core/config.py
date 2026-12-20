@@ -135,9 +135,15 @@ class Settings(BaseSettings):
 
     @property
     def repo_list(self) -> tuple[str, ...]:
-        """DDRA_REPOS as a tuple, blanks and repeats dropped, order kept."""
+        """DDRA_REPOS as a tuple, blanks and repeats dropped, order kept. GitHub names ignore case, so a repeat in
+        another case (`acme/widget,Acme/Widget`) is a repeat too: the first spelling is kept, and the repo is
+        polled once."""
         names = (r.strip() for r in self.repos.split(","))
-        return tuple(dict.fromkeys(r for r in names if r))
+        first: dict[str, str] = {}
+        for name in names:
+            if name:
+                first.setdefault(name.lower(), name)
+        return tuple(first.values())
 
     @field_validator("repos")
     @classmethod

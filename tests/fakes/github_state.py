@@ -145,7 +145,11 @@ class GitHubState:
         return digest.hexdigest()
 
     def repo(self, full_name: str) -> Repo | None:
-        return self.repos.get(full_name)
+        """Like GitHub, a name in another case finds the same repo."""
+        found = self.repos.get(full_name)
+        if found is None:
+            found = next((r for name, r in self.repos.items() if name.lower() == full_name.lower()), None)
+        return found
 
     def add_repo(self, full_name: str) -> Repo:
         owner, name = full_name.split("/", 1)

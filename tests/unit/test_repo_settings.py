@@ -295,3 +295,10 @@ def test_the_owners_mac_chain_passes_with_the_override(tmp_path: Path) -> None:
     path.write_text(GOOD)
     path.chmod(0o600)
     assert load(path, self_owned=True).allows("acme/widget")
+
+
+def test_ddra_repos_listed_twice_in_another_case_counts_once() -> None:
+    """GitHub names ignore case: the same repo in two spellings is polled and allowed once, first spelling kept."""
+    settings = _settings(repos="acme/widget, Acme/Widget,other/repo,ACME/WIDGET")
+    assert settings.repo_list == ("acme/widget", "other/repo")
+    assert from_settings(settings).names == ("acme/widget", "other/repo")

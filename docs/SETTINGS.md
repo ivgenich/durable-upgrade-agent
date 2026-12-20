@@ -12,7 +12,8 @@ Set one of these two, not both:
 - `DDRA_REPO_SETTINGS`: the path of a TOML file, described below. Use it when you want per-repo or
   per-account settings.
 - `DDRA_REPOS`: a comma list of `owner/name`. Every listed repo uses `DDRA_PUSH_POLICY` and only the service-wide
-  daily cap. This is how the service worked before the settings file.
+  daily cap. This is how the service worked before the settings file. Case does not matter here either: a repo
+  listed twice in different case (`acme/widget,Acme/Widget`) counts once.
 
 `ddra-serve` refuses to start when both are empty, or both are set, or `DDRA_BUDGET_USD_PER_DAY` is not set (see
 Budgets). It reads the list once, at start. To change it,
@@ -79,7 +80,8 @@ Rules, each checked at start:
   `push_policy` is `approve_first` or `auto`.
 - Repo names are `owner/name`. Accounts are keyed by their numeric id, not by their login.
 - GitHub names ignore case, so `acme/Widget` and `ACME/widget` are the same repo. Listing both is refused. The same
-  holds for approver logins. An approver id listed twice is refused too.
+  holds for approver logins. A repo listed in another case than GitHub's is served: polls, the webhook catch-up and
+  `ddra-live` read GitHub's spelling and use it, as webhooks do. An approver id listed twice is refused too.
 - `approvers` holds at least one user, each with a `login` and its numeric `id`. A bot login (ending in `[bot]`) is
   refused there: a bot never approves.
 

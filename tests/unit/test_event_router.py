@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from ddra.github.event_router import route
+from ddra.github.event_router import FORK, canonical_repo, refusal, route
 from ddra.github.signature import valid_signature
 
 
@@ -92,3 +92,30 @@ def test_signature() -> None:
 @pytest.mark.parametrize("tail", [chr(0xE9) * 64, "a" * 63 + chr(0x2603), chr(0xDC80), ""])
 def test_non_ascii_signature_is_simply_invalid(tail: str) -> None:
     assert valid_signature("s3cret", b"{}", "sha256=" + tail) is False
+
+
+def _bump(head: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    return {"user": {"login": "dependabot[bot]"}, "head": {"sha": "abc", "repo": head}, "base": {"repo": base}}
+
+
+def test_a_repo_listed_in_another_case_is_not_a_fork() -> None:
+    """GitHub names ignore case: a PR of acme/widget is served when the repo is listed as Acme/Widget."""
+    named = {"full_name": "acme/widget"}
+    assert refusal("Acme/Widget", _bump(named, named)) is None
+    with_ids = {"full_name": "acme/widget", "id": 41}
+    assert refusal("Acme/Widget", _bump(with_ids, with_ids)) is None
+
+
+def test_a_fork_is_told_by_its_repo_id() -> None:
+    fork = _bump({"full_name": "mallory/widget", "id": 99}, {"full_name": "acme/widget", "id": 41})
+    assert refusal("acme/widget", fork) == FORK
+    assert refusal("acme/widget", _bump({"full_name": "mallory/widget"}, {})) == FORK  # no ids: by name
+    assert refusal("acme/widget", _bump({}, {"full_name": "acme/widget", "id": 41})) == FORK  # a deleted fork
+
+
+def test_the_canonical_name_is_github_s_spelling() -> None:
+    pr = _bump({"full_name": "acme/widget"}, {"full_name": "acme/widget"})
+    assert canonical_repo("Acme/Widget", pr) == "acme/widget"
+    assert canonical_repo("Acme/Widget", {}) == "Acme/Widget"  # nothing from GitHub: as given
+    renamed = _bump({}, {"full_name": "acme/gadget"})
+    assert canonical_repo("acme/widget", renamed) == "acme/widget"  # only a change of case is adopted

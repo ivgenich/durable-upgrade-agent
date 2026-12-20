@@ -31,7 +31,7 @@ from typing import Any
 
 import psycopg
 
-from ddra.github.event_router import Action, route
+from ddra.github.event_router import Action, canonical_repo, route
 from ddra.storage import own_commits, reopen_guard, runs
 from ddra.storage.db import Conn
 
@@ -88,6 +88,7 @@ def _ci_targets(conn: Conn, event: str, repo: str, payload: dict[str, Any]) -> l
 
 def _start(conn: Conn, repo: str, pr_number: int, head: str, payload: dict[str, Any]) -> tuple[Action, list[str]]:
     pull = payload["pull_request"]
+    repo = canonical_repo(repo, pull)  # GitHub's spelling, as a webhook has it: one run id and index key per PR
     reopened = payload.get("action") == "reopened"
     event_at = pull.get("updated_at")
     seen = reopened and runs.has_run_for_head(conn, repo, pr_number, head)
