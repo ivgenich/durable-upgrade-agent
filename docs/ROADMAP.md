@@ -67,9 +67,13 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
   unlisted repo (#72); paid runs refuse uncommitted code, and the README row on correct fixes the gates stop
   (#73, ideas 2 and 3); fixes from the pre-release review (#74: the Linux restore of an off-host copy, off-host
   e2e tests in CI, `ddra-live` takes a waiting run out of the queue; #75: alert channels checked before a pass,
-  recorded per channel after the send, an alert for runs waiting over `DDRA_ALERT_WAITING_H`).
+  recorded per channel after the send, an alert for runs waiting over `DDRA_ALERT_WAITING_H`); fixes from a
+  third-party review (#77: repo name case, a 401 retried with a fresh token, no successor while the sandbox
+  engine is down; #78: alerts on a full disk or a hung database, an unreadable off-host record, installed copies
+  named by content hash, `cryptography` declared).
 - Left from #75: the waiting-runs query reads `audit_events` once per pass, and that table has no `run_id` index.
-  An index needs a migration; it is planned for v0.4.0.
+  An index needs a migration; it is planned for v0.4.0. Left from #77 and #78, also for v0.4.0: a `lower(repo)`
+  one-run-per-PR index, the poller on a 301 for a renamed repo, and a faster `report.stuck_runs`.
 
 ## What still stands between this and other operators
 
@@ -266,7 +270,9 @@ here; the file is named next to it.
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
 - v0.4.0, in this order: ideas 1, 13, 5, 14; ideas 4 and 17 alongside; an index on `audit_events.run_id` (a
-  migration) for the waiting-runs query of the alert pass (#75).
+  migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
+  `0004`, for a case-only rename during an active run, #77); the poller on a 301 for a renamed repo (needs a
+  check against real GitHub); a faster `report.stuck_runs` (#78).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.

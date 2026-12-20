@@ -55,6 +55,10 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
   parked because their repo left the allowlist are not counted; `ddra-mac report` lists them apart. Admission
   writes the audit events `waiting_unlisted` and `waiting_listed` when a run's state changes (#75).
 - A `settings:invalid` alert when a service setting does not validate, sent through the working channel (#75).
+- A `db:timeout` alert when the database takes the connection but does not answer within the alert pass's
+  limits, and an alert when the alert state file cannot be written (#78).
+- An `offhost:unreadable` alert and a gauge, `ddra_backup_offhost_record_unreadable`, for an off-host copy record
+  that is there but cannot be read (#78).
 - A RUNBOOK form for restoring an off-host copy on Linux (`systemd-run` as `ddra`, with
   `/etc/ddra/backup-copy.env`); checked in a systemd container with a stub tool only
   ([docs/RUNBOOK.md](docs/RUNBOOK.md#restore-from-an-off-host-copy)) (#74).
@@ -119,6 +123,30 @@ a repo list too. See [docs/UPGRADING.md](docs/UPGRADING.md#from-v020-to-v030) be
   `fetch` says "download", not "read-back" (#74).
 - Docs: the command hook's size check runs after the tool ends; the EC2 record names its code (`bf4559d`); the
   compose "Not tested" list names the backup-copy job; LINUX.md links UPGRADING.md (#74).
+- A repo listed in another case than GitHub's (`Acme/Widget` for `acme/widget`) was never served: poll mode and
+  `ddra-live` called every PR a fork. The fork check now compares repo ids. Polls, the webhook catch-up,
+  `ddra-live` and the inbox use GitHub's spelling, so a webhook and a poll in different spellings make one run.
+  `DDRA_REPOS` drops a repeat in another case (#77).
+- A request answered 401, as after an App reinstall, is sent once more with a fresh token, instead of ending the
+  run `internal_error` (#77).
+- A superseded run no longer starts a successor while the sandbox engine is down. The reaper makes it once the
+  engine answers, if that is within 24 hours (#77).
+- SETTINGS.md: a stop between the approval re-read and the push replays "approved" (#77).
+- When the alert state file cannot be written (a full disk), every due alert is still sent, then one alert that
+  says so; the pass exits 1 and sends no dead-man ping. On the Mac an alert is recorded only after it is shown
+  (#78).
+- A hung database can no longer hang the alert pass. `ddra-alert check` and `ddra-mac alert` allow 10 s to
+  connect, 10 s per lock wait, 25 s per query and 30 s in all, and send `db:timeout` past a limit (#78).
+- A malformed alert state file is read as empty, with a warning. A bad `DDRA_HEALTHZ_URL` is one failed /healthz
+  check; the other alerts still go out (#78).
+- An unreadable off-host copy record raised no alert: it read as "not configured". Now it gives
+  `offhost:unreadable`. Copies that drop out of the settings give a warning that names the record's path (#78).
+- The uncommitted-code guard names an installed copy (under `site-packages` or `dist-packages`) by its content
+  hash, instead of checking whatever repository encloses it (#78).
+- `cryptography` is declared as a dependency; it was imported but came in only through another package. The
+  resolved version is unchanged (#78).
+- Docs: SECURITY.md (publish retries read the approval again), THREAT_MODEL.md (the active-run limit and what
+  does not wait), the compose README (`--locked`, `ddra-offhost`, `backup-copy` runs as root) (#78).
 
 ### Security
 

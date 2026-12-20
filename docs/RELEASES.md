@@ -66,6 +66,12 @@ Out, 20 Dec 2026. It holds every item below. Notes:
   per pass. The alert command no longer gets `DDRA_*` or the secrets. New: an alert for a run waiting over
   `DDRA_ALERT_WAITING_H` (default 6), with parked runs (repo off the allowlist) reported apart, and a
   `settings:invalid` alert.
+- Fixes from a third-party review (#77). A repo listed in another case than GitHub's is served (the fork check
+  compares repo ids); a 401 is retried once with a fresh token; no successor run starts while the sandbox engine
+  is down.
+- Alert fixes from the same review (#78). Alerts still go out when the state file cannot be written; the alert
+  passes have time limits on the database and send `db:timeout`; an unreadable off-host record gives
+  `offhost:unreadable` and a new gauge; installed copies are named by content hash; `cryptography` is declared.
 
 ## v0.4.0: trust the numbers and try it
 
@@ -94,6 +100,13 @@ build and find out quickly what is wrong with their setup.
   repo taken off the list gets no retry, a capped account stays capped, only listed approvers count.
 - **An index on `audit_events.run_id`.** The alert pass's waiting-runs query (#75) reads `audit_events` once per
   pass, and the table has no `run_id` index. Add one in a migration. It changes no workflow version.
+- **One run per PR, whatever the repo's case.** The one-run-per-PR index compares the exact repo spelling, so a
+  repo whose owner changes only its case during an active run could get a second run (#77). A `lower(repo)`
+  index, in migration `0004`.
+- **The poller and a renamed repo.** GitHub answers 301 for a renamed repo; the poller does not follow it and
+  may fail. Check it against real GitHub, then fix it.
+- **A faster stuck-run check.** `report.stuck_runs` scans `dbos.operation_outputs` once per active run (#78).
+  Make it one query, so the alert pass stays inside its time limits under more load.
 - **Upgrade notes as a release rule (idea 17).** Every release ships with a section in
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 already follows this rule by hand;
   v0.4.0 makes CI fail when a migration or a workflow version changes without an UPGRADING entry.

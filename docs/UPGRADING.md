@@ -133,12 +133,21 @@ The systemd units did not change in this release.
   is `deploy/linux/env/backup-copy.env.example`). The compose job needs
   Docker Compose 2.24 or later.
 - **Alerts** (#75). On Linux, the `ddra-alert` sent log now keeps one entry per channel, so each alert still active is
-  sent once more after the upgrade. The Mac alert agent (`ddra-mac alert`) keeps its log as before. A bad
+  sent once more after the upgrade. The Mac alert agent (`ddra-mac alert`) keeps one entry per alert, as before. A bad
   `DDRA_ALERT_COMMAND`, webhook URL or heartbeat URL now stops the alert pass with exit 1, where before it muted
   alerts for 6 hours: run the alert test of [LINUX.md](LINUX.md#alerts) after the upgrade. The alert command no longer
   gets `DDRA_*` or ddra's secrets in its environment; if your command read one of them, give it its own setting. New
   optional settings: `DDRA_ALERT_WAITING_H` (default 6), an alert for a run waiting that long to start;
   `DDRA_BACKUP_MAX_AGE_H` (default 30) is now documented, and a bad value falls back with a warning.
+- **Alert time limits and a new gauge** (#78). The alert passes (`ddra-alert check`, `ddra-mac alert`) give the
+  database 10 s to connect, 10 s per lock wait, 25 s per query and 30 s in all, then send `db:timeout`.
+  `ddra-mac report`, `status` and `notify` keep only the connect limit, so they can still wait on a hung
+  database. New alerts `offhost:unreadable` and one for an alert state file that cannot be written. New gauge
+  `ddra_backup_offhost_record_unreadable`: add it to your scrape rules if you alert from `/metrics`.
+- **Repo name case** (#77). A repo listed in another case than GitHub's (`Acme/Widget` for `acme/widget`) is now
+  served. In poll mode, open bump PRs that were refused as forks before the upgrade get a run only on a new head,
+  or by hand with `ddra-live`: the poller gives a head the same delivery id each time, and a processed delivery
+  is kept for 14 days.
 - **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. Every Linux unit
   (`ddra-serve`, `ddra-backup`, `ddra-report`, `ddra-alert`, `ddra-prune`) and compose set it. Unset, both files
   are read as before. The v0.2.0 units did not set it and ran in `/var/lib/ddra`, so they read
