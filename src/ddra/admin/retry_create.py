@@ -50,8 +50,8 @@ def _make(conn: Conn, old: Candidate, *, head_sha: str, base_sha: str) -> Made:
 
 def _changed(conn: Conn, old: Candidate) -> str | None:
     row = conn.execute(
-        "SELECT run_id FROM repair_runs WHERE repo = %s AND pr_number = %s ORDER BY created_at DESC, run_id DESC"
-        " LIMIT 1",
+        "SELECT run_id FROM repair_runs WHERE lower(repo) = lower(%s) AND pr_number = %s"
+        " ORDER BY created_at DESC, run_id DESC LIMIT 1",
         (old.repo, old.pr_number),
     ).fetchone()
     if row is not None and str(row[0]) != old.run_id:
