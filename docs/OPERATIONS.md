@@ -361,7 +361,9 @@ Each transfer (upload, read-back, download) is stopped after 30 minutes in total
 server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
 body and the answer's headers and body. The TCP connect and the TLS handshake are each limited by the client's
 60-second connect timeout; the name lookup has no limit of ours. For the command hook, the tool is stopped.
-A download is stopped past the size it should have: the read-back at the size sent, `fetch` at 16 GiB. The Linux
+A download has a size limit: the read-back the size sent, `fetch` 16 GiB. The built-in S3 client stops a download
+that goes past it. A copy command is not stopped for size: when the tool ends, the file is checked, and a file over
+the limit is deleted and refused. Only the 30-minute stop limits what the tool writes before that. The Linux
 units allow 2 hours for the dump and its copy. launchd has no such limit; it does not start the next night's backup
 while one is still running, and the 30-minute limits end a stuck copy.
 

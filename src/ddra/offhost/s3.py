@@ -126,7 +126,7 @@ class S3Transport:
         if not 200 <= status < 300:
             raise CopyError(f"S3 upload answered HTTP {status}")
 
-    def get(self, name: str, local: Path, *, max_bytes: int) -> None:
+    def get(self, name: str, local: Path, *, max_bytes: int, what: str = "download") -> None:
         url, headers = self._headers("GET", name, sigv4.EMPTY_SHA256, {})
         headers["Accept-Encoding"] = "identity"  # not signed; S3 ignores it, a gzip answer is refused below
         local.unlink(missing_ok=True)

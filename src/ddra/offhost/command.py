@@ -75,8 +75,8 @@ class CommandTransport:
     def put(self, local: Path, name: str) -> None:
         self._call([*self.argv, str(local), self.remote(name)], "copy")
 
-    def get(self, name: str, local: Path, *, max_bytes: int) -> None:
-        self._call([*self.argv, self.remote(name), str(local)], "read-back")
+    def get(self, name: str, local: Path, *, max_bytes: int, what: str = "download") -> None:
+        self._call([*self.argv, self.remote(name), str(local)], what)
         check_size(local, max_bytes)
 
     def describe(self) -> str:
