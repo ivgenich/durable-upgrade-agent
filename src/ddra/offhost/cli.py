@@ -112,6 +112,9 @@ def _open(sealed: Path, out_dir: Path, settings: Settings, write: Write) -> int:
     except (CopyError, envelope.EnvelopeError) as exc:
         write(f"open REFUSED: {exc}\n")
         return 1
+    except OSError as exc:  # a folder or file we cannot use: say so, no traceback
+        write(f"open FAILED: local file error ({type(exc).__name__})\n")
+        return 1
     write(f"checked and decrypted: {made} ({RESTORE})\n")
     return 0
 
@@ -129,6 +132,9 @@ def _fetch(name: str, out_dir: Path, settings: Settings, write: Write) -> int:
         made = copy.fetch(cfg, name, out_dir)
     except (CopyError, envelope.EnvelopeError) as exc:
         write(f"fetch REFUSED: {exc}\n")
+        return 1
+    except OSError as exc:
+        write(f"fetch FAILED: local file error ({type(exc).__name__})\n")
         return 1
     write(f"downloaded, checked and decrypted: {made} ({RESTORE})\n")
     return 0

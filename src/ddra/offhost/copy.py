@@ -7,8 +7,10 @@ lifecycle rule on the bucket, or clean the destination with your own tool.
 """
 
 import hashlib
+import os
 import re
 import shutil
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +22,9 @@ WORK = ".offhost"
 SUFFIX = ".enc"
 FETCH_MAX_BYTES = 16 * 1024**3  # a fetched copy over this is refused: a bad destination cannot fill the disk
 COPY_NAME = re.compile(r"ddra-\d{8}T\d{6}Z\.dump\.enc")
-LEFTOVERS = ("*.partial", "*.opening", "*.download")
+# Only the work files ddra itself makes in an --out folder; never anything else that is there.
+LEFTOVER = re.compile(r"(ddra-\d{8}T\d{6}Z\.dump\.enc|\.ddra-open)\.(download|opening)(\.partial)?")
+OPEN_TMP = ".ddra-open"
 
 
 @dataclass(frozen=True)
@@ -40,20 +44,35 @@ def file_digest(path: Path) -> tuple[int, str]:
     return size, h.hexdigest()
 
 
+def _unlink_file(path: Path) -> None:
+    """Remove a regular file or a symbolic link (the link, never what it points to); leave anything else."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+        path.unlink(missing_ok=True)
+
+
 def work_dir(backup_dir: Path) -> Path:
     work = backup_dir / WORK
-    work.mkdir(mode=0o700, exist_ok=True)
+    try:
+        mode = os.lstat(work).st_mode
+    except FileNotFoundError:
+        work.mkdir(mode=0o700)
+        mode = os.lstat(work).st_mode
+    if not stat.S_ISDIR(mode):  # a symbolic link included: never follow it out of the backups folder
+        raise CopyError(f"{work} is not a plain folder (a symbolic link?): remove it")
     work.chmod(0o700)
     for old in work.iterdir():  # a killed run's sealed copy or read-back
-        if old.is_file() or old.is_symlink():
-            old.unlink()
+        _unlink_file(old)
     return work
 
 
 def _clean(out_dir: Path) -> None:
-    for pattern in LEFTOVERS:
-        for old in out_dir.glob(pattern):
-            old.unlink(missing_ok=True)
+    for old in out_dir.iterdir():
+        if LEFTOVER.fullmatch(old.name):
+            _unlink_file(old)
 
 
 def send(dump: Path, cfg: CopyConfig, backup_dir: Path, *, now: float | None = None) -> Copied:
@@ -124,7 +143,8 @@ def open_file(sealed: Path, key_file: Path, out_dir: Path, *, expect: str | None
     out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     if clean:
         _clean(out_dir)
-    tmp = out_dir / (sealed.name.removesuffix(".download") + ".opening")
+    own = sealed.name.removesuffix(".download")
+    tmp = out_dir / ((own if COPY_NAME.fullmatch(own) else OPEN_TMP) + ".opening")
     name = envelope.open_copy(sealed, tmp, key, expect_name=expect or expected_name(sealed))
     if "/" in name or name.startswith(".") or not name.endswith(".dump"):
         tmp.unlink(missing_ok=True)

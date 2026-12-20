@@ -102,7 +102,7 @@ def _write(backup_dir: Path, raw: dict[str, Any]) -> None:
 def _current(backup_dir: Path) -> dict[str, Any]:
     try:
         raw = json.loads(path(backup_dir).read_text())
-    except OSError, ValueError:
+    except OSError, ValueError, RecursionError:  # a broken record must not block the next write
         return {}
     return raw if isinstance(raw, dict) else {}
 

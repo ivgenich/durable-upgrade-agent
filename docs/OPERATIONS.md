@@ -358,6 +358,8 @@ runs (or `ddra-offhost copy`), because the record is written by the backup. A fa
 exit 1; the local dump is kept. `ddra-offhost copy` copies the newest dump again by hand.
 
 Each transfer (upload, read-back, download) is stopped after 30 minutes in total, whatever the server or tool does.
+For the built-in S3 client that covers the whole request: connecting, TLS, the body, and the answer's headers and
+body; a timer shuts the connection down at the deadline. For the command hook, the tool is stopped.
 A download is stopped past the size it should have: the read-back at the size sent, `fetch` at 16 GiB. The Linux
 units allow 2 hours for the dump and its copy. launchd has no such limit; it does not start the next night's backup
 while one is still running, and the 30-minute limits end a stuck copy.
@@ -384,8 +386,9 @@ while one is still running, and the 30-minute limits end a stuck copy.
   For example `rclone copyto` with `myremote:bucket/ddra`, `aws s3 cp --only-show-errors` with `s3://bucket/ddra`,
   `scp -q -o BatchMode=yes` with `nas:/backups/ddra`, or `cp` with a mounted disk. The tool reads its own
   credentials (its config file, ssh keys). It gets a reduced environment, without the service's settings and
-  secrets: only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `SSH_AUTH_SOCK`, and variables
-  starting with `AWS_`, `RCLONE_`, `B2_` or `GOOGLE_APPLICATION_CREDENTIALS`. Its output goes nowhere, since a tool
+  secrets: only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `XDG_CONFIG_HOME`, `SSH_AUTH_SOCK`,
+  `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (either case), `SSL_CERT_FILE`, `CLOUDSDK_CONFIG`, and variables starting
+  with `AWS_`, `RCLONE_`, `B2_`, `AZURE_` or `GOOGLE_APPLICATION_CREDENTIALS`. Its output goes nowhere, since a tool
   may print a secret; a failure gives the exit code, so run the same command by hand to see why. The launchd
   agent's `PATH` must find the tool.
 

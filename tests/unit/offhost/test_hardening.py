@@ -73,12 +73,75 @@ def test_leftovers_of_a_killed_run_are_removed(tmp_path: Path) -> None:
     (work / "x.dump.enc").write_bytes(b"old sealed copy")
     out = tmp_path / "out"
     out.mkdir()
-    for name in ("a.dump.partial", "b.dump.enc.opening", "c.dump.enc.download"):
+    ours = (
+        "ddra-20261218T031500Z.dump.enc.download",
+        "ddra-20261218T031500Z.dump.enc.opening",
+        "ddra-20261218T031500Z.dump.enc.opening.partial",
+        ".ddra-open.opening.partial",
+    )
+    for name in ours:
         (out / name).write_bytes(b"half a dump")
     copy.send(tmp_path / "b" / OLD, cfg, tmp_path / "b")
     assert list(work.iterdir()) == []
     copy.fetch(cfg, OLD, out)
     assert sorted(p.name for p in out.iterdir()) == [OLD]
+
+
+def test_cleanup_never_touches_the_users_own_files(tmp_path: Path) -> None:
+    cfg, _ = _copied(tmp_path)
+    out = tmp_path / "Downloads"
+    out.mkdir()
+    (out / "thesis.partial").write_bytes(b"my thesis")
+    (out / "movie.mp4.download").mkdir()  # a Safari download is a folder
+    (out / "notes.opening").write_bytes(b"mine")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep me")
+    (out / "ddra-20261218T031500Z.dump.enc.download").symlink_to(outside)
+    copy.fetch(cfg, OLD, out)
+    names = sorted(p.name for p in out.iterdir())
+    assert names == sorted([OLD, "thesis.partial", "movie.mp4.download", "notes.opening"])
+    assert outside.read_bytes() == b"keep me"  # the link went, not its target
+
+
+def test_an_offhost_work_folder_that_is_a_link_is_refused(tmp_path: Path) -> None:
+    backups = tmp_path / "b"
+    backups.mkdir()
+    (backups / OLD).write_bytes(b"PGDMP")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "precious").write_bytes(b"keep")
+    (backups / ".offhost").symlink_to(elsewhere)
+    cfg = CopyConfig(FolderDest(tmp_path / "remote"), key_file(tmp_path))
+    with pytest.raises(CopyError, match="not a plain folder"):
+        copy.send(backups / OLD, cfg, backups)
+    assert (elsewhere / "precious").read_bytes() == b"keep"
+
+
+def test_fetch_and_open_report_a_local_file_error_without_a_traceback(tmp_path: Path) -> None:
+    cfg, sealed = _copied(tmp_path)
+    blocked = tmp_path / "blocked"
+    blocked.mkdir(mode=0o500)
+    hooked = settings(
+        backup_copy_to=str(tmp_path / "remote"), backup_copy_command="cp", backup_copy_key_file=cfg.key_file
+    )
+    try:
+        for argv, word in (
+            (["fetch", OLD + ".enc", "--out", str(blocked / "sub")], "fetch"),
+            (["open", str(sealed), "--out", str(blocked / "sub")], "open"),
+        ):
+            out = io.StringIO()
+            assert offhost_cli.main(argv, settings=lambda: hooked, out=out) == 1
+            assert out.getvalue() == f"{word} FAILED: local file error (PermissionError)\n"
+    finally:
+        blocked.chmod(0o700)
+
+
+def test_a_nested_record_does_not_block_the_next_write(tmp_path: Path) -> None:
+    status.path(tmp_path).write_text("[" * 100_000 + "]" * 100_000)
+    status.record_ok(tmp_path, name="a.enc", size=1, sha256="x", now=1_000_000.0)
+    found = status.read(tmp_path)
+    assert found is not None
+    assert found.last_ok_at == 1_000_000.0
 
 
 def test_plain_http_to_another_machine_is_a_warning() -> None:

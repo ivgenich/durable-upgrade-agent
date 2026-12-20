@@ -4,8 +4,8 @@
 <local file>`. Each run is stopped after TRANSFER_S (30 minutes).
 
 The tool gets a reduced environment: not the service's own settings and secrets (DDRA_*, the database URL, the API
-key). It keeps PATH, HOME, USER, LOGNAME, LANG, LC_ALL, TMPDIR and SSH_AUTH_SOCK, and every variable starting with
-AWS_, RCLONE_, B2_ or GOOGLE_APPLICATION_CREDENTIALS, so the tool finds its own config file, ssh keys or credentials.
+key). It keeps KEEP below (paths, locale, the ssh agent, proxies and CA files, in both cases for the proxies) and
+every variable starting with KEEP_PREFIXES, so the tool finds its own config file, ssh keys or credentials.
 
 Its output goes nowhere: a tool may print a URL or a key. A failure says the exit code; run the same command by hand
 to see why.
@@ -19,8 +19,26 @@ from pathlib import Path
 
 from ddra.offhost.transport import TRANSFER_S, CopyError, check_size
 
-KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SSH_AUTH_SOCK")
-KEEP_PREFIXES = ("AWS_", "RCLONE_", "B2_", "GOOGLE_APPLICATION_CREDENTIALS")
+KEEP = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "XDG_CONFIG_HOME",
+    "SSH_AUTH_SOCK",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "CLOUDSDK_CONFIG",
+)
+KEEP_PREFIXES = ("AWS_", "RCLONE_", "B2_", "AZURE_", "GOOGLE_APPLICATION_CREDENTIALS")
 
 Run = Callable[[list[str]], int]  # argv -> exit code (-1: did not start or timed out)
 
