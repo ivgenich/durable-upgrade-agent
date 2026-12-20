@@ -3,8 +3,9 @@ S3-compatible server (versitygw, started by scripts/offhost_e2e.sh) with the bui
 decrypted and restored into a new database with the same row counts. A copy changed in the bucket by someone
 without the key is refused. The command hook (`cp` into a folder) runs the same path.
 
-Needs DDRA_TEST_DATABASE_URL, the Postgres container DDRA_TEST_PG_CONTAINER (default ddra-spike-pg) for
-pg_dump/pg_restore, and DDRA_TEST_S3_ENDPOINT, DDRA_TEST_S3_ACCESS_KEY, DDRA_TEST_S3_SECRET for the S3 part.
+Needs DDRA_TEST_DATABASE_URL, the Postgres container DDRA_TEST_PG_CONTAINER (a name or id; default ddra-spike-pg)
+for pg_dump/pg_restore, and DDRA_TEST_S3_ENDPOINT, DDRA_TEST_S3_ACCESS_KEY, DDRA_TEST_S3_SECRET for the S3 part.
+CI sets all of them (.github/workflows/ci.yml: the Postgres service container's id and an s3 service).
 """
 
 import os
@@ -37,14 +38,16 @@ CONTAINER = os.environ.get("DDRA_TEST_PG_CONTAINER", "ddra-spike-pg")
 
 
 def _has_container() -> bool:
-    """pg_dump runs inside the named Postgres container; CI's service container has no such name."""
+    """pg_dump and pg_restore run inside the Postgres container DDRA_TEST_PG_CONTAINER (CI: the service's id)."""
     if shutil.which("docker") is None:
         return False
     done = subprocess.run(["docker", "inspect", CONTAINER], capture_output=True, check=False)
     return done.returncode == 0
 
 
-NO_CONTAINER = pytest.mark.skipif(not _has_container(), reason=f"no Postgres container {CONTAINER} for pg_dump")
+NO_CONTAINER = pytest.mark.skipif(
+    not _has_container(), reason=f"Postgres container {CONTAINER!r} not found: set DDRA_TEST_PG_CONTAINER"
+)
 TOOLS = backup.Tools(prefix=("docker", "exec", "-i", "-e", "PGPASSWORD", CONTAINER), host="127.0.0.1:5432")
 
 
@@ -99,7 +102,7 @@ def _make_bucket(bucket: str) -> None:
 
 
 @NO_CONTAINER
-@pytest.mark.skipif(not (ENDPOINT and ACCESS and SECRET), reason="no local S3 server (scripts/offhost_e2e.sh)")
+@pytest.mark.skipif(not (ENDPOINT and ACCESS and SECRET), reason="DDRA_TEST_S3_* not set: run scripts/offhost_e2e.sh")
 def test_s3_copy_read_back_fetch_and_restore(conn: Conn, target: str, tmp_path: Path) -> None:
     bucket = f"ddra-e2e-{uuid.uuid4().hex[:8]}"
     _make_bucket(bucket)

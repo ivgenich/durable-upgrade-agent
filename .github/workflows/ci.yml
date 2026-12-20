@@ -25,6 +25,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # An S3-compatible server for tests/integration/test_offhost_e2e.py, the image and digest scripts/offhost_e2e.sh
+      # uses (via Google's mirror, as above). Set up by its env: services take no command arguments. Test-only keys.
+      s3:
+        image: mirror.gcr.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+        env:
+          ROOT_ACCESS_KEY: ddra-ci-test
+          ROOT_SECRET_KEY: ddra-ci-test-secret-not-a-real-key
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /data
+          VGW_ARGS: --port :7070
+        ports:
+          - 7070:7070
+        options: --tmpfs /data
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +75,12 @@ jobs:
           DDRA_TEST_DATABASE_URL: postgresql://postgres:ddra@localhost:5432/postgres
           DDRA_REQUIRE_DOCKER: "1"  # a missing Docker daemon fails the sandbox, e2e and kill tests instead of skipping
           DDRA_REQUIRE_NPM_REPORTERS: "1"  # a missing runner fails the live npm reporter tests instead of skipping
+          # The off-host e2e: pg_dump and pg_restore run inside the Postgres service container (docker exec, where
+          # Postgres listens on 127.0.0.1:5432), and the S3 part talks to the s3 service.
+          DDRA_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+          DDRA_TEST_S3_ENDPOINT: http://127.0.0.1:7070
+          DDRA_TEST_S3_ACCESS_KEY: ddra-ci-test
+          DDRA_TEST_S3_SECRET: ddra-ci-test-secret-not-a-real-key
         run: uv run pytest -q
 
       # The optional LangGraph loop: install its group and run the parity tests the docs cite (they skip without it).
