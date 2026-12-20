@@ -9,7 +9,7 @@ wanted runtime, and only a container that matches all of the proxy's settings ma
 import os
 import subprocess
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -78,3 +78,53 @@ def test_proxy_settings_with_a_near_miss_role_label_are_flagged(created: list[st
     argv[argv.index(egress_proxy.ROLE_LABEL)] = "ddra.role=egress-proxy|x"  # the value must match whole
     name = _create(argv, created)
     assert any("runtime" in line for line in _findings(name))
+
+
+def _image_id() -> str:
+    proc = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", egress_proxy.PROXY_IMAGE],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr[-500:]
+    return proc.stdout.strip()
+
+
+def _unpinned(argv: list[str]) -> None:  # the same image, named by its ID: not the pinned reference
+    argv[argv.index(egress_proxy.PROXY_IMAGE)] = _image_id()
+
+
+def _other_ddra_label(argv: list[str]) -> None:
+    argv[argv.index("ddra=1")] = "ddra=2"
+
+
+def _one_cap_dropped(argv: list[str]) -> None:
+    argv[argv.index("--cap-drop") + 1] = "NET_RAW"
+
+
+def _no_nnp(argv: list[str]) -> None:
+    i = argv.index("no-new-privileges")
+    del argv[i - 1 : i + 1]
+
+
+@pytest.mark.parametrize("change", [_unpinned, _other_ddra_label, _one_cap_dropped, _no_nnp])
+def test_role_label_with_one_proxy_setting_wrong_is_flagged(
+    change: Callable[[list[str]], None], created: list[str]
+) -> None:
+    argv = _proxy_argv(f"audit-test-{uuid.uuid4().hex[:8]}")
+    change(argv)
+    name = _create(argv, created)
+    assert any("runtime" in line for line in _findings(name))
+
+
+@pytest.mark.parametrize(
+    ("extra", "finding"), [(["--privileged"], "privileged"), (["-v", f"{Path(__file__).parent}:/h:ro"], "bind mount")]
+)
+def test_general_checks_still_apply_to_the_proxy_shape(extra: list[str], finding: str, created: list[str]) -> None:
+    argv = _proxy_argv(f"audit-test-{uuid.uuid4().hex[:8]}")
+    i = argv.index(egress_proxy.PROXY_IMAGE)
+    argv[i:i] = extra
+    name = _create(argv, created)
+    assert any(line.endswith(f": {finding}") for line in _findings(name))

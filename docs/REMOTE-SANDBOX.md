@@ -127,7 +127,7 @@ It does not get:
   or a volume of a non-local driver; a runtime other than `runsc`. It reads each field as JSON, so a label such as
   `ddra=x|y` cannot hide a bind mount. The egress proxy may run on runc only when its image, its `ddra=1` and
   `ddra.role=egress-proxy` labels, user, read-only root, dropped capabilities and `no-new-privileges` all match.
-  The audit finds the proxy by that role label, not by name. A long run id makes a short name that no longer says
+  The audit finds the proxy by that role label, not by name. A long run id's name is cut before
   `egress-proxy`. Any client with the certificate can set that label or copy all those settings. The label alone
   passes nothing: the copy must still be a non-root, capability-free, read-only container on runc. Run the audit by
   hand or from a timer on the sandbox host. It was tried against the test engine: each of those settings was
