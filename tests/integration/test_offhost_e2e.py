@@ -113,7 +113,7 @@ def test_s3_copy_read_back_fetch_and_restore(conn: Conn, target: str, tmp_path: 
 def test_command_hook_copy_fetch_and_restore(conn: Conn, target: str, tmp_path: Path) -> None:
     remote = tmp_path / "remote"
     remote.mkdir()
-    cfg = CopyConfig(CommandTransport("cp", str(remote)), _key(tmp_path))
+    cfg = CopyConfig(CommandTransport(("cp",), str(remote)), _key(tmp_path))
     backups, dump = _dump(conn, tmp_path)
     done = copy.send(dump, cfg, backups)
     assert (remote / done.name).stat().st_size == done.size

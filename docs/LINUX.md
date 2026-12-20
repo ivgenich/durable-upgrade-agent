@@ -250,7 +250,8 @@ copies it, reads it back and compares size and SHA-256, and records the result i
 dumps. The destination is an S3 bucket through the built-in client, or any `SOURCE DESTINATION` copy tool
 (`DDRA_BACKUP_COPY_COMMAND`, run as the `ddra` user: rclone, the aws CLI, scp). How it works, the bucket rights to
 give, and why the copy is encrypted and checked: [OPERATIONS.md](OPERATIONS.md#off-host-backup-copies). Old copies
-are not deleted: set a lifecycle rule on the bucket. Without `backup-copy.env`, the unit logs "no off-host copy
+are not deleted: set a lifecycle rule on the bucket. The unit stops after 2 hours (`TimeoutStartSec`); each transfer stops after 30
+minutes. Without `backup-copy.env`, the unit logs "no off-host copy
 configured", `ddra-alert` prints the same warning each pass (not sent), and `/healthz` lists it under `warnings`.
 `/metrics` has `ddra_backup_offhost_configured` and `ddra_backup_offhost_last_ok_timestamp_seconds`. Set
 `DDRA_BACKUP_COPY_MAX_AGE_H` in `ddra.env` to change the 36-hour alert limit. Restore from a copy:

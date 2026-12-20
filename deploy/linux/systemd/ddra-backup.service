@@ -20,6 +20,9 @@ EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
 EnvironmentFile=-/etc/ddra/backup-copy.env
 ExecStart=/opt/ddra/.venv/bin/ddra-mac backup $DDRA_BACKUP_ARGS
+# pg_dump, then the off-host copy: each transfer stops at 30 minutes (src/ddra/offhost/transport.py), and a copy
+# is two (put, read-back). The whole run is stopped after 2 hours.
+TimeoutStartSec=7200
 StateDirectory=ddra
 StateDirectoryMode=0700
 UMask=0077

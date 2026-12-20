@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+from ddra.core import secret_files
 from ddra.core.config import Settings
 from ddra.mac.alerts import Alert
 from ddra.offhost import config, copy, envelope, status
@@ -56,10 +57,15 @@ def copy_after_backup(dump: Path, settings: Settings, where: Path, write: Write)
         status.record_off(where)
         write(f"off-host copy: warning, {status.NOT_CONFIGURED}\n")
         return 0
+    if cfg.warning:
+        write(f"off-host copy: warning, {cfg.warning}\n")
     try:
         done = copy.send(dump, cfg, where)
     except (CopyError, envelope.EnvelopeError) as exc:
         write(f"off-host copy FAILED ({cfg.transport.describe()}): {exc}\n")
+        return 1
+    except Exception as exc:  # recorded by send; the local dump stays
+        write(f"off-host copy FAILED ({cfg.transport.describe()}): unexpected error ({type(exc).__name__})\n")
         return 1
     write(
         f"off-host copy: {done.name} ({done.size} bytes, sha256 {done.sha256}) via {cfg.transport.describe()}, "
@@ -70,7 +76,7 @@ def copy_after_backup(dump: Path, settings: Settings, where: Path, write: Write)
 
 def stale_alerts(settings: Settings, where: Path) -> list[Alert]:
     """For the alert agent: a missing or stale copy, when one is configured."""
-    stale = status.alert(status.read(where), settings.backup_copy_max_age_h)
+    stale = status.safe_alert(where, settings.backup_copy_max_age_h)
     return [stale] if stale else []
 
 
@@ -79,6 +85,11 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     write = (out or sys.stdout).write
+    try:
+        secret_files.load()  # DDRA_BACKUP_S3_SECRET_ACCESS_KEY_FILE (the compose job)
+    except secret_files.SecretFileError as exc:
+        write(f"ddra-offhost: {exc}\n")
+        return 1
     cfg = settings()
     if args.command == "open":
         return _open(args.file, args.out, cfg, write)

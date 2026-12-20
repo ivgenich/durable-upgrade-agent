@@ -4,12 +4,17 @@
 Used when DDRA_BACKUP_COPY_TO starts with `s3://` and no DDRA_BACKUP_COPY_COMMAND is set. The PUT signs the
 body's SHA-256, so the server refuses a body that changed on the way. One PUT holds at most 5 GiB (S3's limit for a
 single request); larger dumps need the command hook with a tool that uploads in parts (`aws s3 cp`, `rclone`).
+Each request has a 60 s limit per network read or write, and the whole transfer a total deadline (TRANSFER_S),
+checked between chunks: a server that sends a byte a minute is cut off. A download asks for no content encoding,
+is read raw (never decompressed) and is stopped past `max_bytes`, so a small compressed answer cannot fill the disk.
 Credentials: DDRA_BACKUP_S3_ACCESS_KEY_ID and DDRA_BACKUP_S3_SECRET_ACCESS_KEY; they are never printed. A failure
 names the HTTP status, never the response body.
 """
 
 import hashlib
+import ipaddress
 import os
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,7 +24,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ddra.offhost import sigv4
-from ddra.offhost.transport import CopyError
+from ddra.offhost.transport import TRANSFER_S, CopyError
 
 TIMEOUT = httpx.Timeout(60.0)
 CHUNK = 1 << 20
@@ -34,10 +39,28 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _chunks(path: Path) -> Iterator[bytes]:
+def _chunks(path: Path, deadline: float) -> Iterator[bytes]:
     with path.open("rb") as f:
         while chunk := f.read(CHUNK):
+            if time.monotonic() > deadline:
+                raise CopyError(f"S3 upload took over {TRANSFER_S:.0f} s")
             yield chunk
+
+
+def plain_http_warning(endpoint: str) -> str | None:
+    """A warning for an http:// endpoint that is not this machine: the copy is encrypted, the credentials' signature
+    and the bucket name are not."""
+    parts = urlsplit(endpoint)
+    if parts.scheme != "http":
+        return None
+    host = parts.hostname or ""
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return None
+    except ValueError:
+        if host == "localhost":
+            return None
+    return "DDRA_BACKUP_S3_ENDPOINT is plain http to another machine: use https"
 
 
 def parse_dest(dest: str) -> tuple[str, str]:
@@ -60,7 +83,11 @@ class S3Transport:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), compare=False)
 
     def _target(self, name: str) -> tuple[str, str, str]:
-        url = urlsplit(self.endpoint.rstrip("/"))
+        try:
+            url = urlsplit(self.endpoint.rstrip("/"))
+            _ = url.port  # a bad port raises here
+        except ValueError:
+            raise CopyError("DDRA_BACKUP_S3_ENDPOINT is not a valid URL") from None
         if url.scheme not in ("https", "http") or not url.netloc:
             raise CopyError("DDRA_BACKUP_S3_ENDPOINT must be an http(s) URL")
         key = f"{self.prefix}/{name}" if self.prefix else name
@@ -87,26 +114,41 @@ class S3Transport:
         if size > MAX_PUT_BYTES:
             raise CopyError("the copy is over 5 GiB: use DDRA_BACKUP_COPY_COMMAND with a multipart tool")
         url, headers = self._headers("PUT", name, _sha256(local), {"content-length": str(size)})
+        deadline = time.monotonic() + TRANSFER_S
         try:
             with self.client() as c:
-                status = c.put(url, headers=headers, content=_chunks(local)).status_code
-        except httpx.HTTPError as exc:
+                status = c.put(url, headers=headers, content=_chunks(local, deadline)).status_code
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:  # UnicodeError: a bad IDNA host
             raise CopyError(f"S3 upload did not complete ({type(exc).__name__})") from None
         if not 200 <= status < 300:
             raise CopyError(f"S3 upload answered HTTP {status}")
 
-    def get(self, name: str, local: Path) -> None:
+    def get(self, name: str, local: Path, *, max_bytes: int) -> None:
         url, headers = self._headers("GET", name, sigv4.EMPTY_SHA256, {})
+        headers["Accept-Encoding"] = "identity"  # not signed; S3 ignores it, a gzip answer is refused below
+        deadline = time.monotonic() + TRANSFER_S
+        local.unlink(missing_ok=True)
         try:
             with self.client() as c, c.stream("GET", url, headers=headers) as r:
                 if r.status_code != 200:
                     raise CopyError(f"S3 download answered HTTP {r.status_code}")
-                local.unlink(missing_ok=True)
+                if r.headers.get("content-encoding", "identity").lower() not in ("", "identity"):
+                    raise CopyError("S3 download came with a content encoding; expected the bytes as stored")
+                got = 0
                 with os.fdopen(os.open(local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
-                    for chunk in r.iter_bytes(CHUNK):
+                    for chunk in r.iter_raw():
+                        got += len(chunk)
+                        if got > max_bytes:
+                            raise CopyError(f"S3 download is larger than expected (over {max_bytes} bytes)")
+                        if time.monotonic() > deadline:
+                            raise CopyError(f"S3 download took over {TRANSFER_S:.0f} s")
                         out.write(chunk)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:  # UnicodeError: a bad IDNA host
+            local.unlink(missing_ok=True)
             raise CopyError(f"S3 download did not complete ({type(exc).__name__})") from None
+        except BaseException:
+            local.unlink(missing_ok=True)
+            raise
 
     def describe(self) -> str:
         return "S3 (built-in client)"

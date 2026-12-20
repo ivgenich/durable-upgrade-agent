@@ -1,17 +1,18 @@
 """`<NAME>_FILE`: read a secret from a file instead of the environment, for the compose stack's secrets.
 
-For ANTHROPIC_API_KEY, DDRA_DATABASE_URL and DDRA_WEBHOOK_SECRET, a `<NAME>_FILE` path is read at start and its
-content (trimmed) put into this process's environment, before the settings are read. A value set in an env file
-is part of the container's configuration, which `docker inspect` shows to anyone with the Docker socket; a mounted
-file is not. Setting both `<NAME>` and `<NAME>_FILE` is refused. An empty file counts as unset.
-Called by ddra-serve, ddra-admin and ddra-alert before they read their settings.
+For ANTHROPIC_API_KEY, DDRA_DATABASE_URL, DDRA_WEBHOOK_SECRET and DDRA_BACKUP_S3_SECRET_ACCESS_KEY, a
+`<NAME>_FILE` path is read at start and its content (trimmed) put into this process's environment, before the
+settings are read. A value set in an env file is part of the container's configuration, which `docker inspect`
+shows to anyone with the Docker socket; a mounted file is not. Setting both `<NAME>` and `<NAME>_FILE` is
+refused. An empty file counts as unset.
+Called by ddra-serve, ddra-admin, ddra-alert and ddra-offhost before they read their settings.
 """
 
 import os
 from collections.abc import MutableMapping
 from pathlib import Path
 
-NAMES = ("ANTHROPIC_API_KEY", "DDRA_DATABASE_URL", "DDRA_WEBHOOK_SECRET")
+NAMES = ("ANTHROPIC_API_KEY", "DDRA_DATABASE_URL", "DDRA_WEBHOOK_SECRET", "DDRA_BACKUP_S3_SECRET_ACCESS_KEY")
 
 
 class SecretFileError(RuntimeError):

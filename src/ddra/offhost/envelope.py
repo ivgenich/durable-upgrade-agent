@@ -32,17 +32,24 @@ class EnvelopeError(RuntimeError):
 
 
 def load_key(path: Path) -> bytes:
-    """64 hex characters (`openssl rand -hex 32`). Refused when others may read the file (any group or other bit)."""
+    """64 hex characters (`openssl rand -hex 32`). The file is opened once and checked on that open file: it must be
+    a regular file that no group or other user may read. /dev/null (the compose default) is refused as not set."""
     try:
-        mode = path.stat().st_mode
-        text = path.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError) as exc:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # NONBLOCK: a FIFO cannot hang the open
+    except OSError as exc:
         raise EnvelopeError(f"backup copy key file {path}: cannot read it ({type(exc).__name__})") from None
-    if stat.S_ISREG(mode) and mode & 0o077:
-        raise EnvelopeError(f"backup copy key file {path}: mode {mode & 0o777:o}, make it 0600")
     try:
-        key = bytes.fromhex(text)
-    except ValueError:
+        mode = os.fstat(fd).st_mode
+        if not stat.S_ISREG(mode):
+            raise EnvelopeError(f"backup copy key file {path}: not a regular file (is the key set?)")
+        if mode & 0o077:
+            raise EnvelopeError(f"backup copy key file {path}: mode {mode & 0o777:o}, make it 0600")
+        raw = os.read(fd, 1024)
+    finally:
+        os.close(fd)
+    try:
+        key = bytes.fromhex(raw.decode("ascii").strip())
+    except ValueError:  # UnicodeDecodeError included
         key = b""
     if len(key) != KEY_BYTES:
         raise EnvelopeError(f"backup copy key file {path}: expected {KEY_BYTES * 2} hex characters")

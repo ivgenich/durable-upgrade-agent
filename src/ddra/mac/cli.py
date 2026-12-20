@@ -151,8 +151,11 @@ def main(
             write(report.service_line(_summary(settings())) + "\n")
         except Exception as exc:  # the database may be down: say so instead of a traceback
             write(f"service: database not reachable ({type(exc).__name__})\n")
-        copy_status = offhost_status.read(backups_dir())
-        write(f"off-host backup copy: {offhost_status.health(copy_status, settings().backup_copy_max_age_h)}\n")
+        try:
+            fields = offhost_status.safe_health_fields(backups_dir(), settings().backup_copy_max_age_h)
+            write(f"off-host backup copy: {fields['offhost_backup']}\n")
+        except Exception as exc:  # settings that do not load: say so instead of a traceback
+            write(f"off-host backup copy: unknown ({type(exc).__name__})\n")
         return 0
     if cmd == "secrets":
         if args.action == "list":

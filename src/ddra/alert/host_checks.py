@@ -82,7 +82,7 @@ def check(env: Mapping[str, str], *, usage: Usage = shutil.disk_usage) -> list[A
         max_age = float(env.get("DDRA_BACKUP_MAX_AGE_H", "").strip() or BACKUP_MAX_AGE_H)
         if (found := backup_alert(backup_dir, max_age)) is not None:
             out.append(found)
-        if (stale := offhost_status.alert(offhost_status.read(Path(backup_dir)), _offhost_max_age(env))) is not None:
+        if (stale := offhost_status.safe_alert(Path(backup_dir), _offhost_max_age(env))) is not None:
             out.append(stale)
     paths = [p for p in env.get("DDRA_ALERT_DISK_PATHS", "").split(":") if p.strip()]
     return out + disk_alerts(paths, usage)
@@ -97,5 +97,5 @@ def warnings(env: Mapping[str, str]) -> list[str]:
     backup_dir = env.get("DDRA_BACKUP_DIR", "").strip()
     if not backup_dir:
         return []
-    found = offhost_status.warning(offhost_status.read(Path(backup_dir)))
+    found = offhost_status.safe_warning(Path(backup_dir))
     return [found] if found else []

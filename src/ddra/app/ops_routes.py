@@ -43,9 +43,7 @@ class Ops:
         found = health.checks(health_probe.inputs(self.state, self.sandbox))
         body = health.body(found)
         if self.state.backup_dir is not None:  # information only: never makes /healthz fail
-            body |= offhost_status.health_fields(
-                offhost_status.read(self.state.backup_dir), self.state.offhost_max_age_h
-            )
+            body |= offhost_status.safe_health_fields(self.state.backup_dir, self.state.offhost_max_age_h)
         return health.healthy(found), body
 
     def _metrics_text(self) -> str:
@@ -59,7 +57,7 @@ class Ops:
             up = 0.0
         found.append(gauge("ddra_database_up", "1 if the last metrics read reached the database.", up))
         if self.state.backup_dir is not None:
-            found += offhost_status.metrics(offhost_status.read(self.state.backup_dir))
+            found += offhost_status.safe_metrics(self.state.backup_dir)
         return render(found)
 
 

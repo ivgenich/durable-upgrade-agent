@@ -193,16 +193,19 @@ services:
     profiles: [backup]
     user: "0:0"
     env_file:
-      - path: ${DDRA_ETC:-/etc/ddra}/backup-copy.env  # destination and S3 keys, root 0600
+      - path: ${DDRA_ETC:-/etc/ddra}/backup-copy.env  # destination and S3 key id, root 0600 (needs Compose 2.24+)
         required: false
     environment:
       DDRA_ENV_FILES: none
       DDRA_BACKUP_DIR: /backups
       DDRA_BACKUP_COPY_KEY_FILE: /run/backup-copy.key
+      DDRA_BACKUP_S3_SECRET_ACCESS_KEY_FILE: /run/backup-s3-secret  # a path, so docker inspect shows no secret
     volumes:
       - ddra-backups:/backups
       # The key: 64 hex characters, root 0600. Unset, /dev/null is mounted and a configured copy refuses to run.
       - ${DDRA_BACKUP_COPY_KEY:-/dev/null}:/run/backup-copy.key:ro
+      # The S3 secret access key, alone in a root 0600 file. Unset: /dev/null, which counts as no secret.
+      - ${DDRA_BACKUP_S3_SECRET:-/dev/null}:/run/backup-s3-secret:ro
     command: ["ddra-offhost", "copy"]
 
   # ddra-admin (migrate, prune). `docker compose ... run --rm --no-deps admin ddra-admin prune` (dry run;

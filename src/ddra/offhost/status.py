@@ -11,6 +11,7 @@ and the service, running as another user in the compose stack, reads it.
 """
 
 import json
+import math
 import os
 import time
 from collections.abc import Mapping
@@ -25,6 +26,9 @@ from ddra.mac.alerts import Alert
 
 FILE = "offhost-copy.json"
 MAX_AGE_H = 36.0
+UNREADABLE = "off-host copy record unreadable"
+MAX_TS = 4_102_444_800.0  # 2100-01-01: a larger time is not one we wrote
+CLOCK_SKEW_S = 300.0
 NOT_CONFIGURED = "no off-host copy configured (DDRA_BACKUP_COPY_TO)"
 
 
@@ -51,7 +55,7 @@ def read(backup_dir: Path) -> Status | None:
     """None when there is no record (no backup has run since the copy was added) or it cannot be read."""
     try:
         raw: dict[str, Any] = json.loads(path(backup_dir).read_text())
-    except OSError, ValueError:
+    except OSError, ValueError, RecursionError:  # RecursionError: deeply nested JSON
         return None
     if not isinstance(raw, dict):
         return None
@@ -60,9 +64,9 @@ def read(backup_dir: Path) -> Status | None:
     return Status(
         configured=raw.get("configured") is True,
         last_ok_at=_num(ok.get("at_ts")),
-        last_ok_name=str(ok["name"]) if "name" in ok else None,
+        last_ok_name=ok["name"][:200] if isinstance(ok.get("name"), str) else None,
         last_error_at=_num(err.get("at_ts")),
-        last_error=str(err["what"])[:200] if "what" in err else None,
+        last_error=err["what"][:200] if isinstance(err.get("what"), str) else None,
     )
 
 
@@ -72,7 +76,14 @@ def _part(raw: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def _num(v: object) -> float | None:
-    return float(v) if isinstance(v, int | float) else None
+    """A Unix time we could have written: a finite int or float (not a bool) between 0 and 2100."""
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) and 0 < f < MAX_TS else None
 
 
 def _stamp(ts: float) -> str:
@@ -124,6 +135,10 @@ def alert(s: Status | None, max_age_h: float = MAX_AGE_H, *, now: float | None =
     why = f" Last failure: {s.last_error}." if s.last_error and (s.last_error_at or 0) >= (s.last_ok_at or 0) else ""
     if s.last_ok_at is None:
         return Alert("offhost:none", f"ddra: no off-host backup copy has been made yet.{why}")
+    if s.last_ok_at > now + CLOCK_SKEW_S:  # a clock jump or an edited record must not hide a stale copy forever
+        return Alert(
+            "offhost:future", "ddra: the last good off-host backup copy is dated in the future: check the clock."
+        )
     age_h = (now - s.last_ok_at) / 3600
     if age_h <= max_age_h:
         return None
@@ -142,15 +157,57 @@ def health(s: Status | None, max_age_h: float = MAX_AGE_H, *, now: float | None 
     if found is not None:
         return found.text.removeprefix("ddra: ").split(" Last failure")[0].rstrip(".")
     assert s.last_ok_at is not None
-    age_h = ((time.time() if now is None else now) - s.last_ok_at) / 3600
+    age_h = max(0.0, (time.time() if now is None else now) - s.last_ok_at) / 3600
     return f"ok, last good copy {age_h:.0f} h ago"
+
+
+def recent_failure(s: Status | None) -> str | None:
+    """The last attempt's failure, when it came after the last good copy (shown before the copy is stale)."""
+    if s is None or not s.configured or s.last_error is None or s.last_error_at is None:
+        return None
+    return s.last_error if s.last_error_at > (s.last_ok_at or 0) else None
 
 
 def health_fields(s: Status | None, max_age_h: float = MAX_AGE_H, *, now: float | None = None) -> dict[str, object]:
     """Added to the /healthz body. Never a failing check: a stale copy does not stop the service from working, and
     ddra-alert sends its own alert for it. "warnings" lists what to look at."""
     line = health(s, max_age_h, now=now)
-    return {"offhost_backup": line, "warnings": [] if line.startswith("ok") else [f"offhost_backup: {line}"]}
+    warnings = [] if line.startswith("ok") else [f"offhost_backup: {line}"]
+    if line.startswith("ok") and (failed := recent_failure(s)) is not None:
+        warnings.append(f"offhost_backup: last attempt failed: {failed}")
+    return {"offhost_backup": line, "warnings": warnings}
+
+
+# The callers below run inside /healthz, /metrics and the alert passes: a record that breaks the code above must
+# never break those. Each answers "record unreadable" instead.
+
+
+def safe_health_fields(backup_dir: Path, max_age_h: float) -> dict[str, object]:
+    try:
+        return health_fields(read(backup_dir), max_age_h)
+    except Exception:
+        return {"offhost_backup": UNREADABLE, "warnings": [f"offhost_backup: {UNREADABLE}"]}
+
+
+def safe_metrics(backup_dir: Path) -> list[Metric]:
+    try:
+        return metrics(read(backup_dir))
+    except Exception:
+        return []
+
+
+def safe_alert(backup_dir: Path, max_age_h: float) -> Alert | None:
+    try:
+        return alert(read(backup_dir), max_age_h)
+    except Exception as exc:
+        return Alert("offhost:unreadable", f"ddra: {UNREADABLE} ({type(exc).__name__}) in {backup_dir}")
+
+
+def safe_warning(backup_dir: Path) -> str | None:
+    try:
+        return warning(read(backup_dir))
+    except Exception:
+        return UNREADABLE
 
 
 def metrics(s: Status | None) -> list[Metric]:

@@ -34,7 +34,7 @@ class FolderDest:
             raise CopyError("copy command cp failed (exit 1); run it by hand to see why")
         shutil.copyfile(local, self.root / name)
 
-    def get(self, name: str, local: Path) -> None:
+    def get(self, name: str, local: Path, *, max_bytes: int) -> None:
         shutil.copyfile(self.root / name, local)
         if self.corrupt:
             with local.open("ab") as f:

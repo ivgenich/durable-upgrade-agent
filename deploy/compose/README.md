@@ -180,12 +180,16 @@ which also says how a dump moves between Postgres majors.
 capabilities, since the dumps are root 0600). It encrypts the newest dump with your key, copies it to an S3 bucket
 with the built-in client (AWS S3, Backblaze B2, Cloudflare R2, MinIO), reads it back, compares size and SHA-256,
 and writes `offhost-copy.json` into the backups volume. The image has no other copy tool, so
-`DDRA_BACKUP_COPY_COMMAND` does not work here. Off until you set it up:
+`DDRA_BACKUP_COPY_COMMAND` does not work here. The optional `backup-copy.env` needs Docker Compose 2.24 or later.
+The S3 secret is a mounted file, like the other secrets, so `docker inspect` shows a path, not the value. Off until
+you set it up:
 
 ```sh
 sudo install -m 0600 deploy/compose/env/backup-copy.env.example /etc/ddra/backup-copy.env && sudo -e /etc/ddra/backup-copy.env
 sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/ddra/credentials/backup-copy.key'   # root 0600
+sudo sh -c 'umask 077; cat > /etc/ddra/credentials/backup-s3-secret'   # paste the S3 secret, then Ctrl-D
 sudo -e /etc/ddra/compose.env      # DDRA_BACKUP_COPY_KEY=/etc/ddra/credentials/backup-copy.key
+                                   # DDRA_BACKUP_S3_SECRET=/etc/ddra/credentials/backup-s3-secret
 $c run --rm --no-deps backup-copy  # copies the newest dump now
 ```
 

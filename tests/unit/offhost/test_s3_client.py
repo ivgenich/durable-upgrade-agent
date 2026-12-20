@@ -14,6 +14,11 @@ from ddra.offhost.transport import CopyError
 SECRET = "s3cret-Key/with+chars"
 
 
+def _raw(status: int, body: bytes, headers: dict[str, str] | None = None) -> httpx.Response:
+    """An answer whose body is still a stream, as from the network (iter_raw reads it)."""
+    return httpx.Response(status, headers=headers, stream=httpx.ByteStream(body))
+
+
 def _client(handler: httpx.MockTransport) -> S3Transport:
     return S3Transport(
         "https://r2.example.test",
@@ -59,14 +64,14 @@ def test_a_refused_upload_names_the_status_only(tmp_path: Path) -> None:
 
 
 def test_get_writes_a_private_file_and_a_missing_object_is_an_error(tmp_path: Path) -> None:
-    ok = _client(httpx.MockTransport(lambda r: httpx.Response(200, content=b"stored")))
+    ok = _client(httpx.MockTransport(lambda r: _raw(200, b"stored")))
     out = tmp_path / "back"
-    ok.get("x.enc", out)
+    ok.get("x.enc", out, max_bytes=100)
     assert out.read_bytes() == b"stored"
     assert out.stat().st_mode & 0o777 == 0o600
     missing = _client(httpx.MockTransport(lambda r: httpx.Response(404)))
     with pytest.raises(CopyError, match="HTTP 404"):
-        missing.get("x.enc", tmp_path / "none")
+        missing.get("x.enc", tmp_path / "none", max_bytes=100)
 
 
 def test_a_network_error_names_its_type_only(tmp_path: Path) -> None:
@@ -74,7 +79,7 @@ def test_a_network_error_names_its_type_only(tmp_path: Path) -> None:
         raise httpx.ConnectError(f"cannot reach {SECRET}")
 
     with pytest.raises(CopyError) as info:
-        _client(httpx.MockTransport(boom)).get("x.enc", tmp_path / "b")
+        _client(httpx.MockTransport(boom)).get("x.enc", tmp_path / "b", max_bytes=100)
     assert str(info.value) == "S3 download did not complete (ConnectError)"
 
 

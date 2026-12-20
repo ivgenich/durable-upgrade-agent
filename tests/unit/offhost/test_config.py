@@ -29,7 +29,7 @@ def test_a_command_wins_for_any_destination() -> None:
         settings(backup_copy_to="s3://b/p", backup_copy_command="aws s3 cp", backup_copy_key_file=KEY)
     )
     assert cfg is not None
-    assert cfg.transport == CommandTransport("aws s3 cp", "s3://b/p")
+    assert cfg.transport == CommandTransport(("aws", "s3", "cp"), "s3://b/p")
 
 
 def test_s3_without_a_command_uses_the_built_in_client() -> None:

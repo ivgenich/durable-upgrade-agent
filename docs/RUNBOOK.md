@@ -122,7 +122,8 @@ Never restore a copy that `fetch` or `open` refused: a changed dump can run code
    uv run ddra-offhost fetch ddra-<time>.dump.enc --out ~/ddra-restore
    ```
 
-   It writes `~/ddra-restore/ddra-<time>.dump` only if the integrity check passed. "the copy failed its integrity
+   It writes `~/ddra-restore/ddra-<time>.dump` only if the integrity check passed. A download over 16 GiB is
+   refused. "the copy failed its integrity
    check" means the copy was changed or this is not its key: stop, and treat the bucket as compromised. If you
    downloaded the file yourself: `uv run ddra-offhost open <file>.enc --out ~/ddra-restore`.
 4. Restore the dump as in "Restore from backup", above (Mac), or [LINUX.md](LINUX.md#backups) (Linux).
@@ -132,6 +133,12 @@ volume, then restore it as in "Backups and restore (compose)", below, with `/bac
 
 ```sh
 $c run --rm --no-deps backup-copy ddra-offhost fetch ddra-<time>.dump.enc --out /backups/restore
+```
+
+After the restore, delete the decrypted dump; the encrypted copy stays in the bucket:
+
+```sh
+$c run --rm --no-deps --entrypoint rm backup-copy -rf /backups/restore
 ```
 
 ## Docker won't start

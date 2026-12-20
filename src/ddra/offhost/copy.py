@@ -1,11 +1,13 @@
 """One off-host copy: encrypt the dump, copy it, read it back, compare size and SHA-256, record the result.
 
 Work files go to `.offhost/` in the backups folder (mode 0700) and are deleted after; nothing there matches the
-dump names that backups, prune and the "no backup" alert look at. The remote name is the dump's name plus `.enc`.
-Old copies are not deleted here: set a lifecycle rule on the bucket, or clean the destination with your own tool.
+dump names that backups, prune and the "no backup" alert look at. Leftovers of a run that was killed are removed at
+the start of the next. The remote name is the dump's name plus `.enc`. Old copies are not deleted here: set a
+lifecycle rule on the bucket, or clean the destination with your own tool.
 """
 
 import hashlib
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +18,9 @@ from ddra.offhost.transport import CopyError
 
 WORK = ".offhost"
 SUFFIX = ".enc"
+FETCH_MAX_BYTES = 16 * 1024**3  # a fetched copy over this is refused: a bad destination cannot fill the disk
+COPY_NAME = re.compile(r"ddra-\d{8}T\d{6}Z\.dump\.enc")
+LEFTOVERS = ("*.partial", "*.opening", "*.download")
 
 
 @dataclass(frozen=True)
@@ -39,7 +44,16 @@ def work_dir(backup_dir: Path) -> Path:
     work = backup_dir / WORK
     work.mkdir(mode=0o700, exist_ok=True)
     work.chmod(0o700)
+    for old in work.iterdir():  # a killed run's sealed copy or read-back
+        if old.is_file() or old.is_symlink():
+            old.unlink()
     return work
+
+
+def _clean(out_dir: Path) -> None:
+    for pattern in LEFTOVERS:
+        for old in out_dir.glob(pattern):
+            old.unlink(missing_ok=True)
 
 
 def send(dump: Path, cfg: CopyConfig, backup_dir: Path, *, now: float | None = None) -> Copied:
@@ -66,7 +80,7 @@ def _send(dump: Path, cfg: CopyConfig, backup_dir: Path) -> Copied:
         size, digest = file_digest(sealed)
         cfg.transport.put(sealed, name)
         back.unlink(missing_ok=True)
-        cfg.transport.get(name, back)
+        cfg.transport.get(name, back, max_bytes=size)
         if not back.exists():
             raise CopyError("read-back wrote no file")
         if file_digest(back) != (size, digest):
@@ -82,28 +96,36 @@ def newest_dump(backup_dir: Path) -> Path | None:
     return dumps[-1] if dumps else None
 
 
-def fetch(cfg: CopyConfig, name: str, out_dir: Path) -> Path:
+def fetch(cfg: CopyConfig, name: str, out_dir: Path, *, max_bytes: int = FETCH_MAX_BYTES) -> Path:
     """Download `name` (a remote name, `...dump.enc`, or the dump name), check it and decrypt it into `out_dir`.
     Writes `<out_dir>/<dump name>` (0600) only when the integrity check passed."""
     remote = name if name.endswith(SUFFIX) else name + SUFFIX
     if "/" in remote or remote.startswith("."):
         raise CopyError("give the copy's file name only, as `ddra-<time>.dump.enc`")
     out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _clean(out_dir)
     got = out_dir / (remote + ".download")
-    got.unlink(missing_ok=True)
     try:
-        cfg.transport.get(remote, got)
-        return open_file(got, cfg.key_file, out_dir, expect=remote.removesuffix(SUFFIX))
+        cfg.transport.get(remote, got, max_bytes=max_bytes)
+        return open_file(got, cfg.key_file, out_dir, expect=remote.removesuffix(SUFFIX), clean=False)
     finally:
         got.unlink(missing_ok=True)
 
 
-def open_file(sealed: Path, key_file: Path, out_dir: Path, *, expect: str | None = None) -> Path:
-    """Check and decrypt an encrypted copy you already have. Writes `<out_dir>/<dump name>` (0600)."""
+def expected_name(sealed: Path) -> str | None:
+    """The dump name a copy must carry, when its file name is one we gave it (`ddra-<time>.dump.enc`)."""
+    return sealed.name.removesuffix(SUFFIX) if COPY_NAME.fullmatch(sealed.name) else None
+
+
+def open_file(sealed: Path, key_file: Path, out_dir: Path, *, expect: str | None = None, clean: bool = True) -> Path:
+    """Check and decrypt an encrypted copy you already have. Writes `<out_dir>/<dump name>` (0600). A file named
+    `ddra-<time>.dump.enc` must carry that dump's name, so an older copy renamed to a newer name is refused."""
     key = envelope.load_key(key_file)
     out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = out_dir / (sealed.name + ".opening")
-    name = envelope.open_copy(sealed, tmp, key, expect_name=expect)
+    if clean:
+        _clean(out_dir)
+    tmp = out_dir / (sealed.name.removesuffix(".download") + ".opening")
+    name = envelope.open_copy(sealed, tmp, key, expect_name=expect or expected_name(sealed))
     if "/" in name or name.startswith(".") or not name.endswith(".dump"):
         tmp.unlink(missing_ok=True)
         raise envelope.EnvelopeError("the copy carries an unexpected dump name")

@@ -13,4 +13,6 @@ Type=oneshot
 EnvironmentFile=/etc/ddra/compose.env
 ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps backup
 ExecStart=/usr/bin/docker compose --env-file /etc/ddra/compose.env -f /opt/ddra/deploy/compose/compose.yaml run --rm --no-deps backup-copy
-TimeoutStartSec=3600
+# pg_dump, then the copy: each transfer stops at 30 minutes (src/ddra/offhost/transport.py), and a copy is two
+# (put, read-back). The whole run is stopped after 2 hours.
+TimeoutStartSec=7200
