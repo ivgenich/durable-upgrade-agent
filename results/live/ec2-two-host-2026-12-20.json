@@ -67,6 +67,22 @@
       "detail": "docker stopped on the sandbox host: /healthz 503 naming sandbox_runtime within a minute. The '/ddra approve' comment arrived and stayed unprocessed in the inbox for 3 minutes; the PR head did not move. Docker started again at 06:16:59; the run pushed at 06:17:34 and reached AWAITING_CI."
     }
   ],
+  "cases": [
+    {
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/1",
+      "test": "real repair on two EC2 hosts (compose + gVisor sandbox host), PR branch behind main",
+      "action": "close and reopen (webhook)",
+      "run": "NEEDS_HUMAN test_count_reduced: base ran 4 tests, the head 2 (the branch was behind main); no proposal; 3 model calls, $0.0128",
+      "commits_by_app": 0
+    },
+    {
+      "pr": "https://github.com/ivgenich/ddra-scratch/pull/1",
+      "test": "real repair on two EC2 hosts, after a restore from backup and with the sandbox engine down at approval",
+      "action": "proposal at 06:11:48Z, `/ddra approve 637ee6d3f8c5` at 06:13:34Z with the engine stopped",
+      "run": "pushed 5de1f86 at 06:17:34Z, 35 s after the engine came back; CI test success; AWAITING_REVIEW; 3 model calls, $0.0130",
+      "commits_by_app": 1
+    }
+  ],
   "repair_runs": [
     {
       "run_id": "ddra:v1:ivgenich/ddra-scratch:1:36e7876065eb6e799dfd6e172bd5e4552f7449db",
