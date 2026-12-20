@@ -37,15 +37,18 @@ for `ddra-admin`):
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect \
   -p User=ddra -p Group=ddra -p SupplementaryGroups=docker \
-  -p WorkingDirectory=/var/lib/ddra -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
+  -p UMask=0077 -p WorkingDirectory=/var/lib/ddra -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
   -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
   /bin/sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" exec /opt/ddra/.venv/bin/ddra-live "$0" "$1"' \
   owner/repo <pr>
 ```
 
-The properties match `deploy/linux/systemd/ddra-serve.service`. The key path is set inside the shell because the
-credential folder is known only once the command runs. This exact command has not been run on a VM yet. The
+The user, groups, folder, umask, environment and key match `deploy/linux/systemd/ddra-serve.service`; the unit's
+other hardening (such as `ProtectSystem=strict`) is not copied. The key path is set inside the shell because the
+credential folder is known only once the command runs. The command was run on 20 Dec 2026 in systemd 252 and 255
+containers with a stub in place of `ddra-live`: the user, groups, env files, readable key, arguments and exit code
+were as expected. It has not been run on a VM. The
 compose stack has no ready `ddra-live` command yet. Run it in the service image with the same env files and key as
 the service ([deploy/compose/README.md](../deploy/compose/README.md)), never with an inline list.
 
