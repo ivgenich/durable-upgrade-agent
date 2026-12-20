@@ -2,8 +2,9 @@
 
   check   send each alert that is due: a stuck run, spend over 80% of the daily cap, the service down (no
           heartbeat), the database not reachable or refusing our settings, /healthz not answering 200
-          and, when set: a sandbox TLS certificate near expiry, no recent backup, a disk nearly full
-          (alert/host_checks.py); then the dead-man ping (DDRA_ALERT_HEARTBEAT_URL, alert/deadman.py)
+          and, when set: a sandbox TLS certificate near expiry, no recent backup, a missing or stale off-host
+          backup copy, a disk nearly full (alert/host_checks.py); then the dead-man ping
+          (DDRA_ALERT_HEARTBEAT_URL, alert/deadman.py). "No off-host copy configured" is printed, not sent.
   test    send one test alert at once (no repeat limit), to check the channel
 
 The checks are the Mac's (ddra/mac/alerts.py) and so is the repeat limit: the same alert at most every 6 hours,
@@ -81,6 +82,8 @@ def main(
         write(f"{'sent' if ok else 'failed'} ({channel.describe()}): {TEST_TEXT}\n")
         return 0 if ok else 1
     state = Path(env.get("DDRA_ALERT_STATE", "").strip() or DEFAULT_STATE)
+    for line in host_checks.warnings(env):
+        write(f"warning: {line}\n")
     fresh = alerts.due(collect(settings(), env), state, now=now())
     failed = [a for a in fresh if not _send(channel, a, write)]
     unrecord(state, [a.key for a in failed])  # tried again at the next check, not 6 hours later

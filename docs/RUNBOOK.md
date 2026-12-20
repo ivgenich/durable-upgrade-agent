@@ -153,6 +153,40 @@ Work done after the dump is not in it. The ledger may then miss a commit we push
 again checks GitHub first and finds its own commit by its op key, so it does not push twice. Read the open PRs
 anyway.
 
+## Restore from an off-host copy
+
+Use this when the host and its local dumps are gone. You need the key file (your second copy) and the bucket.
+Never restore a copy that `fetch` or `open` refused: a changed dump can run code in the service.
+
+1. On the new host, install as usual, and set the same `DDRA_BACKUP_COPY_*` settings and key file (Mac:
+   `~/.config/ddra/ddra.env`; Linux: `/etc/ddra/backup-copy.env`).
+2. Pick a copy, by its UTC time: list the bucket with your provider's console or tool. Names are
+   `ddra-<UTC time>.dump.enc`.
+3. Download, check and decrypt it into a new folder (not the backups folder):
+
+   ```sh
+   uv run ddra-offhost fetch ddra-<time>.dump.enc --out ~/ddra-restore
+   ```
+
+   It writes `~/ddra-restore/ddra-<time>.dump` only if the integrity check passed. A download over 16 GiB is
+   refused. "the copy failed its integrity
+   check" means the copy was changed or this is not its key: stop, and treat the bucket as compromised. If you
+   downloaded the file yourself: `uv run ddra-offhost open <file>.enc --out ~/ddra-restore`.
+4. Restore the dump as in "Restore from backup", above (Mac), or [LINUX.md](LINUX.md#backups) (Linux).
+
+Compose stack: with `/etc/ddra/backup-copy.env` and `DDRA_BACKUP_COPY_KEY` in place, download into the backups
+volume, then restore it as in "Backups and restore (compose)", below, with `/backups/restore/<file>.dump`:
+
+```sh
+$c run --rm --no-deps backup-copy ddra-offhost fetch ddra-<time>.dump.enc --out /backups/restore
+```
+
+After the restore, delete the decrypted dump; the encrypted copy stays in the bucket:
+
+```sh
+$c run --rm --no-deps --entrypoint rm backup-copy -rf /backups/restore
+```
+
 ## Docker won't start
 
 A run needing a check opens Docker Desktop and waits 120 s. Then it waits about half an hour more, then ends

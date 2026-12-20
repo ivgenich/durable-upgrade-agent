@@ -2,6 +2,7 @@
 # ddra-backup.timer. Files go to /var/lib/ddra/Library/Application Support/ddra/backups (the Mac layout under the
 # service user's home). DDRA_BACKUP_ARGS in ddra.env: "--pg-docker ddra-postgres" for the local compose Postgres
 # (pg_dump runs inside that container); empty for RDS (pg_dump 19 from the host's postgresql-client-19).
+# Then the off-host copy when /etc/ddra/backup-copy.env sets DDRA_BACKUP_COPY_TO (docs/LINUX.md, Off-host copies).
 [Unit]
 Description=durable-upgrade-agent nightly database backup
 Documentation=file:///opt/ddra/docs/LINUX.md
@@ -17,7 +18,11 @@ Environment=HOME=/var/lib/ddra
 Environment=DDRA_ENV_FILES=none
 EnvironmentFile=/etc/ddra/ddra.env
 EnvironmentFile=/etc/ddra/db.env
+EnvironmentFile=-/etc/ddra/backup-copy.env
 ExecStart=/opt/ddra/.venv/bin/ddra-mac backup $DDRA_BACKUP_ARGS
+# pg_dump, then the off-host copy: each transfer stops at 30 minutes (src/ddra/offhost/transport.py), and a copy
+# is two (put, read-back). The whole run is stopped after 2 hours.
+TimeoutStartSec=7200
 StateDirectory=ddra
 StateDirectoryMode=0700
 UMask=0077

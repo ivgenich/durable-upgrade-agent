@@ -27,6 +27,7 @@ ddra-serve = "ddra.app.serve:main"
 ddra-mac = "ddra.mac.cli:main"
 ddra-admin = "ddra.admin.cli:main"
 ddra-alert = "ddra.alert.cli:main"
+ddra-offhost = "ddra.offhost.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

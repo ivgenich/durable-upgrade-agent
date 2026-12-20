@@ -4,7 +4,9 @@ free disk space. Each check is off unless its setting is there, and each reads o
 - DOCKER_CERT_PATH (set for a remote sandbox engine): alert when `cert.pem` or `ca.pem` expires within
   CERT_WARN_DAYS (21), or cannot be read. After expiry the service cannot reach the engine (docs/REMOTE-SANDBOX.md).
 - DDRA_BACKUP_DIR: alert when the newest `*.dump` there is older than DDRA_BACKUP_MAX_AGE_H (default 30 hours),
-  or there is none: the nightly backup failed or did not run.
+  or there is none: the nightly backup failed or did not run. In the same folder, the off-host copy's record
+  (offhost/status.py): alert when a copy is configured and the last good one is older than
+  DDRA_BACKUP_COPY_MAX_AGE_H (36 hours) or there is none; only a warning (printed, not sent) when none is configured.
 - DDRA_ALERT_DISK_PATHS (colon-separated): alert when a file system has less than DISK_MIN_FREE (10%) free.
 """
 
@@ -17,6 +19,7 @@ from pathlib import Path
 from cryptography import x509
 
 from ddra.mac.alerts import Alert
+from ddra.offhost import status as offhost_status
 
 CERT_WARN_DAYS = 21
 CERT_FILES = ("cert.pem", "ca.pem")
@@ -79,5 +82,20 @@ def check(env: Mapping[str, str], *, usage: Usage = shutil.disk_usage) -> list[A
         max_age = float(env.get("DDRA_BACKUP_MAX_AGE_H", "").strip() or BACKUP_MAX_AGE_H)
         if (found := backup_alert(backup_dir, max_age)) is not None:
             out.append(found)
+        if (stale := offhost_status.safe_alert(Path(backup_dir), _offhost_max_age(env))) is not None:
+            out.append(stale)
     paths = [p for p in env.get("DDRA_ALERT_DISK_PATHS", "").split(":") if p.strip()]
     return out + disk_alerts(paths, usage)
+
+
+def _offhost_max_age(env: Mapping[str, str]) -> float:
+    return float(env.get("DDRA_BACKUP_COPY_MAX_AGE_H", "").strip() or offhost_status.MAX_AGE_H)
+
+
+def warnings(env: Mapping[str, str]) -> list[str]:
+    """Printed by each pass, never sent: today only "no off-host copy configured"."""
+    backup_dir = env.get("DDRA_BACKUP_DIR", "").strip()
+    if not backup_dir:
+        return []
+    found = offhost_status.safe_warning(Path(backup_dir))
+    return [found] if found else []

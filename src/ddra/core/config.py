@@ -114,6 +114,17 @@ class Settings(BaseSettings):
     # The App private key itself (PEM). Only filled from the Keychain; DDRA_GITHUB_PRIVATE_KEY_PATH is the file form.
     github_private_key: SecretStr | None = None
 
+    # --- Off-host backup copies (src/ddra/offhost/, docs/OPERATIONS.md "Off-host backup copies"). Off when
+    # backup_copy_to is blank. Each backup is encrypted with the key file, copied, read back and compared.
+    backup_copy_to: str | None = None  # s3://bucket/prefix, or a destination your copy command understands
+    backup_copy_command: str | None = None  # `SOURCE DESTINATION` tool, run without a shell (offhost/command.py)
+    backup_copy_key_file: Path | None = None  # 64 hex characters, mode 0600; keep a second copy off the host
+    backup_s3_endpoint: str | None = None  # blank: https://s3.<region>.amazonaws.com
+    backup_s3_region: str = "us-east-1"
+    backup_s3_access_key_id: str | None = None
+    backup_s3_secret_access_key: SecretStr | None = None
+    backup_copy_max_age_h: float = Field(default=36.0, gt=0)  # older last good copy: an alert
+
     @property
     def active_runs_limit(self) -> int:
         """DDRA_MAX_ACTIVE_RUNS, or ACTIVE_RUNS_PER_CHECK per check slot when it is unset."""
@@ -148,6 +159,12 @@ class Settings(BaseSettings):
         "github_private_key",
         "repo_settings",
         "repo_settings_owner",
+        "backup_copy_to",
+        "backup_copy_command",
+        "backup_copy_key_file",
+        "backup_s3_endpoint",
+        "backup_s3_access_key_id",
+        "backup_s3_secret_access_key",
         mode="before",
     )
     @classmethod

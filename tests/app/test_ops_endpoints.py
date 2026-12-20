@@ -17,7 +17,9 @@ from ddra.app import health_probe, metrics, ops_routes
 from ddra.app.instance_lock import InstanceLockHeldError
 from ddra.app.main import create_app
 from ddra.app.ops_state import OpsState
+from ddra.app.single_flight import SingleFlight
 from ddra.core.config import Settings
+from ddra.offhost import status as offhost_status
 from ddra.storage import inbox, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
@@ -48,7 +50,8 @@ def _settings(conn: Conn) -> Settings:
 
 
 @pytest.fixture
-def served(conn: Conn) -> Iterator[Served]:
+def served(conn: Conn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Served]:
+    monkeypatch.setenv("DDRA_BACKUP_DIR", str(tmp_path))  # no off-host record there: "not configured"
     lost: list[str] = []
     fired = threading.Event()
 
@@ -76,7 +79,48 @@ def test_healthz_is_200_with_every_check_named(served: Served) -> None:
             "poll_loop": "off",
             "sandbox_runtime": "off",
         },
+        "offhost_backup": offhost_status.NOT_CONFIGURED,
+        "warnings": [f"offhost_backup: {offhost_status.NOT_CONFIGURED}"],
     }
+
+
+def test_healthz_and_metrics_show_a_good_off_host_copy(served: Served, tmp_path: Path) -> None:
+    offhost_status.record_ok(tmp_path, name="ddra-x.dump.enc", size=10, sha256="ab", now=time.time() - 3600)
+    served.routes.health_cache = SingleFlight(served.routes._health, 0.0)
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    r = served.client.get("/healthz")
+    assert r.status_code == 200
+    assert (r.json()["offhost_backup"], r.json()["warnings"]) == ("ok, last good copy 1 h ago", [])
+    text = served.client.get("/metrics").text
+    assert "ddra_backup_offhost_configured 1" in text
+    assert "ddra_backup_offhost_last_ok_timestamp_seconds " in text
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        '{"configured": true, "last_ok": {"at_ts": NaN}}',
+        '{"configured": true, "last_ok": {"at_ts": -1e300}}',
+        "[" * 50_000,
+    ],
+)
+def test_a_broken_off_host_record_never_breaks_healthz_or_metrics(served: Served, tmp_path: Path, record: str) -> None:
+    offhost_status.path(tmp_path).write_text(record)
+    served.routes.health_cache = SingleFlight(served.routes._health, 0.0)
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    r = served.client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json()["failing"] == []
+    assert served.client.get("/metrics").status_code == 200
+
+
+def test_a_stale_off_host_copy_warns_but_never_fails_healthz(served: Served, tmp_path: Path) -> None:
+    offhost_status.record_ok(tmp_path, name="ddra-x.dump.enc", size=10, sha256="ab", now=time.time() - 40 * 3600)
+    served.routes.health_cache = SingleFlight(served.routes._health, 0.0)
+    r = served.client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json()["failing"] == []
+    assert r.json()["warnings"] == ["offhost_backup: last good off-host backup copy is 40 h old (limit 36 h)"]
 
 
 def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, conn: Conn) -> None:

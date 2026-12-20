@@ -171,17 +171,44 @@ sudo systemctl enable --now ddra-compose-backup.timer
 ```
 
 The alert job reads the same volume: no dump, or a newest dump over 30 hours old, is an alert. The volume is on
-this host, so it does not survive the host. Copy the files off it yourself, for example
-`sudo docker run --rm -v ddra-backups:/b:ro <image with your copy tool> ...` to object storage; no copy is
-built in. Restore: [RUNBOOK.md](../../docs/RUNBOOK.md#backups-and-restore-compose), which also says how a dump
-moves between Postgres majors.
+this host, so it does not survive the host. Restore: [RUNBOOK.md](../../docs/RUNBOOK.md#backups-and-restore-compose),
+which also says how a dump moves between Postgres majors.
+
+### Off-host copies
+
+`ddra-compose-backup.service` runs a second job after `backup`: `backup-copy` (the service image, root without
+capabilities, since the dumps are root 0600). It encrypts the newest dump with your key, copies it to an S3 bucket
+with the built-in client (AWS S3, Backblaze B2, Cloudflare R2, MinIO), reads it back, compares size and SHA-256,
+and writes `offhost-copy.json` into the backups volume. The image has no other copy tool, so
+`DDRA_BACKUP_COPY_COMMAND` does not work here. The optional `backup-copy.env` needs Docker Compose 2.24 or later.
+The S3 secret is a mounted file, like the other secrets, so `docker inspect` shows a path, not the value. Off until
+you set it up:
+
+```sh
+sudo install -m 0600 deploy/compose/env/backup-copy.env.example /etc/ddra/backup-copy.env && sudo -e /etc/ddra/backup-copy.env
+sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/ddra/credentials/backup-copy.key'   # root 0600
+sudo sh -c 'umask 077; cat > /etc/ddra/credentials/backup-s3-secret'   # paste the S3 secret, then Ctrl-D
+sudo -e /etc/ddra/compose.env      # DDRA_BACKUP_COPY_KEY=/etc/ddra/credentials/backup-copy.key
+                                   # DDRA_BACKUP_S3_SECRET=/etc/ddra/credentials/backup-s3-secret
+$c run --rm --no-deps backup-copy  # copies the newest dump now
+```
+
+Keep a second copy of the key off this host; without it no copy can be opened. Without `backup-copy.env` the job
+only records "no off-host copy configured" and exits 0; the alert job prints that warning each pass and sends
+nothing. Once configured, the alert job sends "no off-host backup copy has been made yet" or "last good off-host
+backup copy is N h old (limit 36 h)" (`DDRA_BACKUP_COPY_MAX_AGE_H` in `ddra.env`). The service mounts the backups
+volume read-only to show the copy's state in `/healthz` (`offhost_backup`, `warnings`) and `/metrics`; as uid 10100
+it can read that record but not the root 0600 dumps. Old copies are not deleted: set a lifecycle rule on the
+bucket. Why the copy is encrypted and checked, and the bucket rights to give:
+[OPERATIONS.md](../../docs/OPERATIONS.md#off-host-backup-copies). Restore from a copy:
+[RUNBOOK.md](../../docs/RUNBOOK.md#restore-from-an-off-host-copy).
 
 ## Alerts
 
 `ddra-alert check` sends the Mac alert agent's alerts (a stuck run, spend over 80% of the daily cap, no heartbeat
 for 30 minutes, the database not reachable or refusing our settings) and more: `/healthz` not answering 200, no
-backup in 30 hours, less than 10% free on the volumes' disk, and, with the `remote` profile, a sandbox TLS
-certificate that expires within 21 days.
+backup in 30 hours, a configured off-host copy missing or over 36 hours old, less than 10% free on the volumes'
+disk, and, with the `remote` profile, a sandbox TLS certificate that expires within 21 days.
 It sends through `DDRA_ALERT_WEBHOOK_URL` (a POST of `{"text": ...}`) and/or `DDRA_ALERT_COMMAND` (the text on
 stdin) from `/etc/ddra/alert.env`. The same alert goes out at most every 6 hours; one that could not be sent is
 tried again at the next pass. The `alert-local` and `alert-remote` services in `compose.yaml` run one pass;

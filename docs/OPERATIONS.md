@@ -12,7 +12,7 @@ To run it on a Linux server instead (systemd, gVisor, no Keychain), see [LINUX.m
 | `ddra-serve` | launchd agent `com.ddra.serve`. Restarts after a crash, at most once a minute; stops after 5 failed starts, or 5 hard exits while running, within 30 minutes. | Yes |
 | Postgres 17 | Homebrew, `brew services`. On macOS itself, not in Docker. | Yes (about 50 MB idle) |
 | Docker Desktop | Started by the service when a run needs a check (`open -a Docker`). | No. You may quit it. |
-| Nightly backup | launchd agent `com.ddra.backup`, 03:15. | Runs and exits |
+| Nightly backup | launchd agent `com.ddra.backup`, 03:15; then the off-host copy, if set. | Runs and exits |
 | Daily summary | launchd agent `com.ddra.notify`, 09:00. A macOS notification. | Runs and exits |
 | Alerts | launchd agent `com.ddra.alert`, every 5 minutes. | Runs and exits |
 
@@ -338,8 +338,94 @@ If the templates changed, run `uv run ddra-mac install` again instead of step 4.
   workflow state. Files go to `~/Library/Application Support/ddra/backups/ddra-<UTC time>.dump`, mode 0600.
   The newest 14 are kept.
 - The password, if any, is passed in `PGPASSWORD`, never on the command line.
-- For an extra copy, copy that folder to iCloud Drive or a disk. That is up to you.
+- For a copy off this Mac, set up the off-host copy below.
 - Restore: see [RUNBOOK.md](RUNBOOK.md#restore-from-backup).
+
+### Off-host backup copies
+
+The dumps above live on this Mac. If the Mac is lost, they are lost with it. With `DDRA_BACKUP_COPY_TO` set, each
+`ddra-mac backup` also does this with the new dump (`src/ddra/offhost/`):
+
+1. Encrypts it with your key (AES-256-GCM).
+2. Copies it to the destination as `ddra-<UTC time>.dump.enc`.
+3. Downloads it again and compares the size and SHA-256 with what it sent.
+4. Writes the result to `offhost-copy.json` in the backups folder: when the last good copy was made, which dump,
+   its size and SHA-256, and the last failure.
+
+It is off by default. Then `ddra-mac status` and the backup log say "no off-host copy configured". That is a
+warning: no alert is sent for it. After you set it up, `status` still says "not configured" until the next backup
+runs (or `ddra-offhost copy`), because the record is written by the backup. A failed copy makes `ddra-mac backup`
+exit 1; the local dump is kept. `ddra-offhost copy` copies the newest dump again by hand.
+
+Each transfer (upload, read-back, download) is stopped after 30 minutes in total once it is connected, whatever the
+server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
+body and the answer's headers and body. The TCP connect and the TLS handshake are each limited by the client's
+60-second connect timeout; the name lookup has no limit of ours. For the command hook, the tool is stopped.
+A download is stopped past the size it should have: the read-back at the size sent, `fetch` at 16 GiB. The Linux
+units allow 2 hours for the dump and its copy. launchd has no such limit; it does not start the next night's backup
+while one is still running, and the 30-minute limits end a stuck copy.
+
+**Settings** (in `~/.config/ddra/ddra.env`):
+
+| Setting | What |
+|---|---|
+| `DDRA_BACKUP_COPY_TO` | Where. `s3://bucket/prefix` for the built-in S3 client, or a destination your copy command understands. Blank: off. |
+| `DDRA_BACKUP_COPY_COMMAND` | Optional. A copy tool run as `<command> SOURCE DESTINATION`, without a shell. |
+| `DDRA_BACKUP_COPY_KEY_FILE` | Required when on. A file of 64 hex characters, mode 0600. |
+| `DDRA_BACKUP_S3_ENDPOINT`, `DDRA_BACKUP_S3_REGION` | Built-in client only. Region default `us-east-1`. Blank endpoint: `https://s3.<region>.amazonaws.com`. A plain `http://` endpoint that is not this machine gets a warning with each copy. |
+| `DDRA_BACKUP_S3_ACCESS_KEY_ID`, `DDRA_BACKUP_S3_SECRET_ACCESS_KEY` | Built-in client only. Never printed. On the Mac the secret sits in `ddra.env` (mode 0600); there is no Keychain option for it. |
+| `DDRA_BACKUP_COPY_MAX_AGE_H` | Alert when the last good copy is older than this. Default 36 hours. |
+
+**Two ways to copy.**
+
+- *S3 bucket, built-in client.* AWS S3, Backblaze B2, Cloudflare R2 and MinIO take the same requests. The client
+  sends one signed PUT and one GET over HTTPS (path-style URLs, `src/ddra/offhost/s3.py`). Nothing to install. One
+  PUT holds up to 5 GiB. Endpoints: B2 `https://s3.<region>.backblazeb2.com`; R2
+  `https://<account id>.r2.cloudflarestorage.com` with region `auto`.
+- *Command hook.* `DDRA_BACKUP_COPY_COMMAND` is any tool that copies `SOURCE DESTINATION`, both ways. The copy runs
+  `<command> <file> <DDRA_BACKUP_COPY_TO>/<name>`; the read-back runs `<command> <DDRA_BACKUP_COPY_TO>/<name> <file>`.
+  For example `rclone copyto` with `myremote:bucket/ddra`, `aws s3 cp --only-show-errors` with `s3://bucket/ddra`,
+  `scp -q -o BatchMode=yes` with `nas:/backups/ddra`, or `cp` with a mounted disk. The tool reads its own
+  credentials (its config file, ssh keys). It gets a reduced environment, without the service's settings and
+  secrets: only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `XDG_CONFIG_HOME`, `SSH_AUTH_SOCK`,
+  `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (either case), `SSL_CERT_FILE`, `CLOUDSDK_CONFIG`, and variables starting
+  with `AWS_`, `RCLONE_`, `B2_`, `AZURE_` or `GOOGLE_APPLICATION_CREDENTIALS`. Its output goes nowhere, since a tool
+  may print a secret; a failure gives the exit code, so run the same command by hand to see why. The launchd
+  agent's `PATH` must find the tool.
+
+**The key.** Make it once:
+
+```sh
+umask 077; openssl rand -hex 32 > ~/.config/ddra/backup-copy.key
+```
+
+Keep a second copy of the key somewhere off this Mac, for example in your password manager. Without it, no copy
+can be opened. Anyone with the key can also make a copy that passes the check, so guard it like the database
+([THREAT_MODEL.md](THREAT_MODEL.md), T33).
+
+**Why encrypt and check.** The dump holds PR data, model transcripts and the DBOS workflow state, which DBOS stores
+with Python pickle ([DECISIONS.md](DECISIONS.md), "DBOS state is trusted"). Restoring a changed dump could run code
+in the service. So a copy is opened only by `ddra-offhost fetch` or `open`, which refuse it unless the key's
+integrity check passes, and `ddra-mac restore` refuses an encrypted file. The copy's name is part of what is
+checked, so an older copy put under a newer name is refused: by `fetch` always, and by `open` when the file has a
+name we give copies (`ddra-<time>.dump.enc`). A file you renamed to something else opens under the name it
+carries; `open` prints that name.
+
+**Bucket rights.** Give the key put and get on the prefix only: no delete, no list. Turn on versioning or object
+lock if your provider has it, so a stolen bucket key cannot remove old copies.
+
+**Old copies are not deleted.** Set a lifecycle rule on the bucket, for example "delete objects under the prefix
+after 30 days". With the command hook, clean the destination with your own tool.
+
+**Alerts.** Once a copy is configured, `com.ddra.alert` sends "no off-host backup copy has been made yet" or "last
+good off-host backup copy is N h old (limit 36 h)", with the last failure's reason.
+
+**Tested** (2026-12-20): unit tests for each part; and on this Mac, a real `pg_dump` of a migrated database sent
+with the built-in client to a local S3-compatible server (versitygw v1.12.0, pinned by digest; MinIO no longer
+publishes images), read back, fetched, decrypted and restored into a new database with equal row counts; a copy
+replaced in the bucket without the key was refused. The same with the command hook and `cp`
+(`scripts/offhost_e2e.sh`). **Not tested:** real AWS S3, Backblaze B2 or Cloudflare R2; rclone, scp or the aws CLI
+as the hook; a dump near the 5 GiB limit; the launchd agent running the copy at night.
 
 Restore drill, 2026-12-14 (`results/ops/restore-drill-2026-12-14.json`): a copy of a database from the live
 runs (5 runs, 1,651 workflow steps) was backed up with `ddra-mac drill`, restored into a new database
@@ -527,7 +613,8 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
     the database, so it is sent while Postgres is down (`db:unreachable` "database not reachable ... Start
     Postgres", or `db:error` "database error ... check DDRA_DATABASE_URL"). `ddra-mac notify` sends the same line,
-    and `ddra-mac report` prints it and exits 1.
+    and `ddra-mac report` prints it and exits 1;
+  - an off-host backup copy that is configured but missing, or older than 36 hours (Off-host backup copies, above).
 
   The same alert is repeated at most every 6 hours.
 - The service writes its heartbeat every minute to the `service_heartbeat` table.
@@ -668,6 +755,13 @@ The limits are design choices, not measured pass times: a drain pass that also r
 run, and a poll pass lists every repo. A failing check names a short reason, for example `"drain_loop": "last pass
 412 s ago (limit 300 s)"` or `"database": "no answer"`.
 
+The body also has `offhost_backup` and `warnings`. `offhost_backup` reads the off-host copy's record in the backups
+folder (`DDRA_BACKUP_DIR`, else the Mac layout's): `"ok, last good copy 5 h ago"`, `"no off-host copy configured
+(DDRA_BACKUP_COPY_TO)"`, the stale-copy text, a time in the future, or "off-host copy record unreadable".
+Anything but ok is also listed in `warnings`, and so is a failed attempt after the last good copy, before the copy
+is 36 hours old. It never makes `/healthz` fail: a stale copy does not stop the service, and the alert jobs send
+their own alert for it. A broken record cannot break `/healthz` or `/metrics` either.
+
 ### GET /metrics
 
 Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no delivery) is left out, not shown as
@@ -694,6 +788,8 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
+| `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured |
+| `ddra_backup_offhost_last_ok_timestamp_seconds` | gauge | when the last off-host copy that was read back and matched was made, Unix time (absent when none) |
 
 The two counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
 runs the start-up itself creates count too.

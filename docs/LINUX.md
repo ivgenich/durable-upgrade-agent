@@ -232,7 +232,30 @@ run `sudo systemctl reload caddy`, and open ports 80 and 443 in the VM's securit
 command: `pg_dump -Fc`, newest 14 kept, mode 0600. With the local Postgres, `DDRA_BACKUP_ARGS=--pg-docker
 ddra-postgres` runs `pg_dump` inside that container. Files go to
 `/var/lib/ddra/Library/Application Support/ddra/backups/` (the Mac's layout under the service user's home).
-Copy them off the VM yourself, for example to S3.
+
+**Off-host copies.** The dumps are on this VM's disk and do not survive the VM. To copy each one off it, create
+`/etc/ddra/backup-copy.env` from `deploy/linux/env/backup-copy.env.example` (root:root 0600; only
+`ddra-backup.service` reads it) and a key the `ddra` user can read:
+
+```sh
+sudo install -d -o root -g root -m 0755 /etc/ddra/credentials
+sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/ddra/credentials/backup-copy.key'
+sudo chown ddra:ddra /etc/ddra/credentials/backup-copy.key      # mode stays 0600
+sudo cp deploy/linux/systemd/ddra-backup.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl start ddra-backup.service && journalctl -u ddra-backup.service -n 5
+```
+
+Keep a second copy of the key off this VM; without it no copy can be opened. After the dump, the unit encrypts it,
+copies it, reads it back and compares size and SHA-256, and records the result in `offhost-copy.json` next to the
+dumps. The destination is an S3 bucket through the built-in client, or any `SOURCE DESTINATION` copy tool
+(`DDRA_BACKUP_COPY_COMMAND`, run as the `ddra` user: rclone, the aws CLI, scp). How it works, the bucket rights to
+give, and why the copy is encrypted and checked: [OPERATIONS.md](OPERATIONS.md#off-host-backup-copies). Old copies
+are not deleted: set a lifecycle rule on the bucket. The unit stops after 2 hours (`TimeoutStartSec`); each transfer stops after 30
+minutes. Without `backup-copy.env`, the unit logs "no off-host copy
+configured", `ddra-alert` prints the same warning each pass (not sent), and `/healthz` lists it under `warnings`.
+`/metrics` has `ddra_backup_offhost_configured` and `ddra_backup_offhost_last_ok_timestamp_seconds`. Set
+`DDRA_BACKUP_COPY_MAX_AGE_H` in `ddra.env` to change the 36-hour alert limit. Restore from a copy:
+[RUNBOOK.md](RUNBOOK.md#restore-from-an-off-host-copy).
 
 **Restore.** Restore into a new database, check it, then point the service at it. The dump file name is the one
 you pick from the backups folder:
@@ -260,6 +283,7 @@ alerts and one more:
 - `/healthz` not answering 200 (`DDRA_HEALTHZ_URL`, default `http://127.0.0.1:8000/healthz`). The alert names the
   failing checks, for example `failing: drain_loop`;
 - no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit);
+- with an off-host copy configured: none made yet, or the last good one older than 36 hours (Backups, above);
 - less than 10% free on `/var/lib/ddra` or `/var/lib/docker` (`DDRA_ALERT_DISK_PATHS`, set by the unit);
 - with a remote sandbox engine (`DOCKER_CERT_PATH`), a TLS certificate that expires within 21 days.
 

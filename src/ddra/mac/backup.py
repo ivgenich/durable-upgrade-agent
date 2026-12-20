@@ -22,6 +22,8 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 import psycopg
 from psycopg import sql
 
+from ddra.offhost import envelope
+
 KEEP = 14
 PREFIX = "ddra-"
 SUFFIX = ".dump"
@@ -147,6 +149,8 @@ def _user_tables(conn: psycopg.Connection[tuple[object, ...]]) -> list[tuple[str
 
 def restore(dump: Path, to_url: str, *, tools: Tools = LOCAL, run: Run = run_tool) -> None:
     """Restore `dump` into the database `to_url` names, creating it if needed. Refuses a database with tables."""
+    if envelope.is_sealed(dump):  # never hand an unchecked off-host copy to pg_restore
+        raise BackupError(f"{dump.name} is an encrypted off-host copy: check and decrypt it with `ddra-offhost open`")
     target = parse(to_url)
     if not target.dbname:
         raise BackupError("the target URL names no database")

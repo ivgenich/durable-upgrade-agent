@@ -138,7 +138,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | Run once in the setup others would use (compose, a separate sandbox host, gVisor), on 20 Dec 2026, for one real repair; never for weeks | The two-host EC2 run is done; weeks of real use are not | Partly |
 | No repair yet of a real PR that was not prepared for it; in shadow mode only 3 of 11 cases reached the model | The shadow ledger fix and the install failures that were the sandbox's own (both done), then weeks to months of nightly runs (step 6) | Yes |
 | Upgrades end work in progress, silently | A comment when a run is retired (above); runs that finish across an upgrade | Comment yes, the rest no |
-| Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (not built) | Partly |
+| Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (built 20 Dec 2026, opt-in: encrypted, read back, alerted when stale; tested against a local S3-compatible server, not on a cloud bucket or a real host's timer) | Partly |
 | Load was measured once, on a Mac at $0 ([RESULTS-burst-1.md](RESULTS-burst-1.md)); one check at a time by default | Built: an active-run limit (`DDRA_MAX_ACTIVE_RUNS`), an install limit (`DDRA_MAX_CONCURRENT_INSTALLS`), and a wait and retry when Docker runs out of networks ([OPERATIONS.md](OPERATIONS.md#load-limits)). Not done: a per-repo share; successor runs (after a head moved) still start at once, past the limit, and go through the admission only at the next workflow version bump; a load test on Linux or the two-host setup | Partly |
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No |
@@ -335,6 +335,14 @@ problem statement, acceptance criteria and failed state, as above. Sizes are pla
   compose stack; the timers pass `systemd-analyze verify` but have not run on a Linux host. Check:
   `src/ddra/alert/`, `tests/unit/test_linux_alert.py`, `tests/unit/test_linux_alert_host.py`,
   `deploy/linux/systemd/ddra-alert.*`, [LINUX.md](LINUX.md#alerts), [RUNBOOK.md](RUNBOOK.md#linux-and-the-compose-stack).
+- Done (20 Dec 2026): off-host backup copies, opt-in (`DDRA_BACKUP_COPY_TO`). After each backup the dump is encrypted
+  and authenticated with a key file (AES-256-GCM), copied to an S3 bucket (built-in client) or through a
+  `SOURCE DESTINATION` command, read back and compared; the result is recorded, shown in `/healthz` and `/metrics`,
+  and alerted on after 36 hours. A copy is restored only after its integrity check passes. Mac, systemd and compose.
+  Tested with unit tests, a local S3-compatible server (versitygw) and `cp`, and the compose `backup-copy` job on a
+  Mac; not on AWS S3, B2 or R2, nor by a timer on a Linux host. Old copies are left to the bucket's lifecycle rules.
+  Check: `src/ddra/offhost/`, `tests/unit/offhost/`, `tests/integration/test_offhost_e2e.py`,
+  `scripts/offhost_e2e.sh`, [OPERATIONS.md](OPERATIONS.md#off-host-backup-copies), [THREAT_MODEL.md](THREAT_MODEL.md) T33.
 
 ### 5. Isolation between repositories and installations (about a week)
 - Done: per-repository settings: push policy, daily budget, and an allowlist that applies in webhook mode and poll
