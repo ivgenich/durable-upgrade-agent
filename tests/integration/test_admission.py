@@ -125,3 +125,21 @@ def test_an_admitted_run_whose_start_failed_is_started_by_the_resume_pass(conn: 
     Drainer(_db_url(conn), engine, max_active=1).resume_active()
     assert engine.started == [ids[0]]
     assert [r for r, _ in admission.waiting(conn)] == ids[1:]
+
+
+def test_ddra_live_taking_a_waiting_run_makes_it_count_as_work(conn: Conn) -> None:
+    run_id = _waiting(conn, 1)
+    for state in (State.PREFLIGHT, State.REPAIRING):
+        runs.transition(conn, run_id, state)
+    conn.commit()
+    assert admission.working(conn) == 0  # waiting: not counted, though its state is a work state
+    assert admission.take(conn, run_id)
+    assert admission.working(conn) == 1
+    assert admission.admit(conn, 5) == []  # no longer waiting: never admitted (and started) a second time
+    assert not admission.take(conn, run_id)  # a second take changes nothing
+    row = conn.execute(
+        "SELECT count(*), max(data::text) FROM audit_events WHERE run_id = %s AND kind = 'admitted'", (run_id,)
+    ).fetchone()
+    assert row is not None
+    assert row[0] == 1
+    assert '"by": "ddra-live"' in str(row[1])

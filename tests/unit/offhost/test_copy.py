@@ -116,3 +116,15 @@ def test_newest_dump_ignores_other_files(tmp_path: Path) -> None:
     (tmp_path / "ddra-20261220T031500Z.dump").write_bytes(b"b")
     (tmp_path / status.FILE).write_text("{}")
     assert copy.newest_dump(tmp_path) == tmp_path / "ddra-20261220T031500Z.dump"
+
+
+def test_open_keeps_its_input_when_it_sits_in_the_out_folder(tmp_path: Path) -> None:
+    backups, dump, cfg, remote = _setup(tmp_path)
+    copy.send(dump, cfg, backups)
+    restore = tmp_path / "restore"
+    restore.mkdir()
+    sealed = restore / (DUMP + ".enc.download")  # named like a killed fetch's leftover
+    sealed.write_bytes((remote.root / (DUMP + ".enc")).read_bytes())
+    out = copy.open_file(sealed, cfg.key_file, restore)
+    assert out.read_bytes() == dump.read_bytes()
+    assert sealed.exists()

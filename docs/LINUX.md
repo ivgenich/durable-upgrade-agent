@@ -327,7 +327,8 @@ process's lock; [OPERATIONS.md](OPERATIONS.md) "One instance per database" has t
 ## Upgrades
 
 As on the Mac ([OPERATIONS.md](OPERATIONS.md#upgrade)): a new `APPLICATION_VERSION` ends every run still in
-flight, so let those runs end before you upgrade. Then:
+flight, so let those runs end before you upgrade. Read [UPGRADING.md](UPGRADING.md) first: its notes for each
+version list the new files and units to set up, for example `/etc/ddra/alert.env` and `ddra-alert.timer`. Then:
 
 ```sh
 cd /opt/ddra && sudo git pull && sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev

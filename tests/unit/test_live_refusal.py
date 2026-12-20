@@ -86,3 +86,31 @@ def test_load_pr_step_carries_the_refusal(
     )
     loaded = inspect.unwrap(checkout_steps.load_pr_step)("r1")
     assert loaded["refused"] == code
+
+
+def test_ddra_live_takes_the_run_out_of_the_queue_before_it_starts_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run ddra-serve created waiting must count as doing work once ddra-live starts it (storage/admission.py)."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from ddra.storage import admission, runs
+    from ddra.workflows import runtime
+
+    monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
+    monkeypatch.setattr(keychain, "apply", lambda s: s)
+    monkeypatch.setattr(run_pr, "live_runtime", lambda *a, **k: _Runtime(_pull()))
+    calls: list[str] = []
+    conn = SimpleNamespace(commit=lambda: calls.append("commit"))
+    monkeypatch.setattr(run_pr, "connect", lambda url: nullcontext(conn))
+    monkeypatch.setattr(run_pr, "migrate", lambda c: None)
+    monkeypatch.setattr(runs, "active_for", lambda c, repo, pr: SimpleNamespace(run_id="r1"))
+    monkeypatch.setattr(admission, "take", lambda c, run_id: calls.append(f"take {run_id}"))
+
+    def start_here(_rt: object) -> None:  # runtime.configure comes right before DBOS starts the workflow
+        calls.append("start")
+        raise SystemExit("stop here")
+
+    monkeypatch.setattr(runtime, "configure", start_here)
+    with pytest.raises(SystemExit, match="stop here"):
+        run_pr.main([REPO, "7", "--database-url", "postgresql://unused/x"])
+    assert calls == ["commit", "take r1", "start"]

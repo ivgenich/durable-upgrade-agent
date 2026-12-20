@@ -69,10 +69,18 @@ def work_dir(backup_dir: Path) -> Path:
     return work
 
 
-def _clean(out_dir: Path) -> None:
+def _clean(out_dir: Path, keep: Path | None = None) -> None:
+    """Remove leftovers of a killed fetch or open in `out_dir`, never `keep` (the file being opened)."""
     for old in out_dir.iterdir():
-        if LEFTOVER.fullmatch(old.name):
+        if LEFTOVER.fullmatch(old.name) and not (keep is not None and _same(old, keep)):
             _unlink_file(old)
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:
+        return False
 
 
 def send(dump: Path, cfg: CopyConfig, backup_dir: Path, *, now: float | None = None) -> Copied:
@@ -99,7 +107,7 @@ def _send(dump: Path, cfg: CopyConfig, backup_dir: Path) -> Copied:
         size, digest = file_digest(sealed)
         cfg.transport.put(sealed, name)
         back.unlink(missing_ok=True)
-        cfg.transport.get(name, back, max_bytes=size)
+        cfg.transport.get(name, back, max_bytes=size, what="read-back")
         if not back.exists():
             raise CopyError("read-back wrote no file")
         if file_digest(back) != (size, digest):
@@ -142,7 +150,7 @@ def open_file(sealed: Path, key_file: Path, out_dir: Path, *, expect: str | None
     key = envelope.load_key(key_file)
     out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     if clean:
-        _clean(out_dir)
+        _clean(out_dir, keep=sealed)
     own = sealed.name.removesuffix(".download")
     tmp = out_dir / ((own if COPY_NAME.fullmatch(own) else OPEN_TMP) + ".opening")
     name = envelope.open_copy(sealed, tmp, key, expect_name=expect or expected_name(sealed))

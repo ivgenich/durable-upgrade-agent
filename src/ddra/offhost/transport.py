@@ -17,8 +17,9 @@ class CopyError(RuntimeError):
 class Transport(Protocol):
     def put(self, local: Path, name: str) -> None: ...
 
-    def get(self, name: str, local: Path, *, max_bytes: int) -> None:
-        """Download `name` into `local`. More than `max_bytes`: CopyError, and no `local` left behind."""
+    def get(self, name: str, local: Path, *, max_bytes: int, what: str = "download") -> None:
+        """Download `name` into `local`. More than `max_bytes`: CopyError, and no `local` left behind. `what` names
+        the transfer in errors: "download" (fetch) or "read-back" (after a copy)."""
         ...
 
     def describe(self) -> str:

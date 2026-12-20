@@ -216,7 +216,9 @@ why each is needed.
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
 - **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
-  run start at once. They count against the limit but are not held back by it. This can be many runs: if
+  run start at once. They count against the limit but are not held back by it. When `ddra-live` picks up a run
+  that `ddra-serve` made and that still waits, it marks the run not waiting first (an `admitted` audit event with
+  `"by": "ddra-live"`), so it counts from then on and no admission pass picks it again. Successors can be many: if
   Dependabot rebases 30 PRs whose runs wait for approval, each of the 30 runs ends `SUPERSEDED` and starts its
   successor at once, so 30 runs do work together, whatever the limit. Routing successors through the admission
   needs a workflow version change (ROADMAP).
@@ -361,7 +363,9 @@ Each transfer (upload, read-back, download) is stopped after 30 minutes in total
 server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
 body and the answer's headers and body. The TCP connect and the TLS handshake are each limited by the client's
 60-second connect timeout; the name lookup has no limit of ours. For the command hook, the tool is stopped.
-A download is stopped past the size it should have: the read-back at the size sent, `fetch` at 16 GiB. The Linux
+A download has a size limit: the read-back the size sent, `fetch` 16 GiB. The built-in S3 client stops a download
+that goes past it. A copy command is not stopped for size: when the tool ends, the file is checked, and a file over
+the limit is deleted and refused. Only the 30-minute stop limits what the tool writes before that. The Linux
 units allow 2 hours for the dump and its copy. launchd has no such limit; it does not start the next night's backup
 while one is still running, and the 30-minute limits end a stuck copy.
 

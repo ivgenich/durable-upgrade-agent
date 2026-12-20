@@ -23,7 +23,7 @@ from ddra.live import repo_gate
 from ddra.live.github_app import app_from
 from ddra.pricing import load_prices
 from ddra.sandbox import check_limits
-from ddra.storage import runs
+from ddra.storage import admission, runs
 from ddra.storage.db import connect
 from ddra.storage.migrate import migrate
 from ddra.workflows import runtime
@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
         if run is None:
             raise SystemExit("could not create or find a run for this PR")
         run_id = run.run_id
+        # A run ddra-serve made from an inbox delivery may still wait for a place: this process starts it now, so it
+        # must count as doing work, or the admission limit lets one more run in.
+        admission.take(conn, run_id)
     runtime.configure(rt)
     DBOS(config=dbos_config(args.database_url, name="ddra-live"))
     DBOS.launch()
