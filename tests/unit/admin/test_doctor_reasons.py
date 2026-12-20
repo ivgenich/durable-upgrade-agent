@@ -27,13 +27,17 @@ from ddra.storage import admission, inbox_processor, reopen_guard
 from ddra.workflows import checkout_steps, pr_workflow, repair_round, runtime
 
 ACTIONS = {"start_run", "wake_run", "ignore"}
-# Expressions at scanned sites whose values are scanned elsewhere: the source text -> where.
-DYNAMIC = {
-    "pr['refused']": "event_router.refusal_code (router)",
-    "pre['findings'][0]": "python layout, lockfile kind, preflight; a PR's patch findings are out of scope",
-    "self.stopped": "Budget.stop() callers (repair_round)",
-    "action": "inbox _route: the router's own action (start_run, wake_run, ignore)",
+# Expressions at scanned sites whose values are scanned elsewhere, keyed by (module, function, source text), with
+# how many sites each has. A new use of the same text (another function, or one more site) fails the scan.
+DYNAMIC: dict[tuple[str, str, str], int] = {
+    ("ddra.workflows.pr_workflow", "_pr_run", "pr['refused']"): 1,  # event_router.refusal_code (router)
+    # python layout, lockfile kind, preflight; a PR's patch findings are out of scope
+    ("ddra.workflows.pr_workflow", "_pr_run", "pre['findings'][0]"): 1,
+    ("ddra.agent.budget", "check_llm_call", "self.stopped"): 1,  # Budget.stop() callers (repair_round)
+    ("ddra.agent.budget", "reserve_tool_call", "self.stopped"): 1,
+    ("ddra.storage.inbox_processor", "_route", "action"): 1,  # the router's own action (start_run, ...)
 }
+USED: dict[tuple[str, str, str], int] = {}  # filled by Site.text during a scan
 _PERCENT = re.compile(r"%[-#0 +]*[0-9.]*[sdfr]")
 
 
@@ -109,7 +113,10 @@ class Site:
                 return [value]
             if (local := self._local(node, self._enclosing(node))) is not None:
                 return local
-        if ast.unparse(node) in DYNAMIC:
+        func = self._enclosing(node)
+        key = (self.module.__name__, func.name if func else "", ast.unparse(node))
+        if key in DYNAMIC:
+            USED[key] = USED.get(key, 0) + 1
             return []
         raise UnreadableError(f"{self.module.__name__}: cannot read {ast.unparse(node)!r} at a scanned site")
 
@@ -262,7 +269,33 @@ SOURCES = {
 
 
 def service_reasons() -> set[str]:
+    USED.clear()
     return set().union(*(read() for read in SOURCES.values()))
+
+
+def test_dynamic_sites_are_exactly_the_known_ones() -> None:
+    """Each DYNAMIC entry is met at exactly its known number of sites: no new use hides behind an old one."""
+    service_reasons()
+    assert USED == DYNAMIC
+
+
+def test_a_new_use_of_a_dynamic_text_is_caught() -> None:
+    """The escape: a reason routed through `pre["findings"][0]` before REPAIRING adds a site, and fails."""
+    src = Path(inspect.getfile(pr_workflow)).read_text()
+    marker = "    s.transition_step(run_id, State.PREFLIGHT.value)\n"
+    assert marker in src
+    escape = (
+        '    pre = {"findings": ["draft_pr_refused"]}\n    return _end(run_id, State.NEEDS_HUMAN, pre["findings"][0])\n'
+    )
+    site = Site(pr_workflow, src.replace(marker, escape + marker, 1))
+    USED.clear()
+    for stmt in site.function("_pr_run").body:
+        if "REPAIRING" in ast.dump(stmt):
+            break
+        for c in _calls(stmt, "_end"):
+            site.arg(c, 2, "reason")
+    assert USED[("ddra.workflows.pr_workflow", "_pr_run", "pre['findings'][0]")] == 2
+    assert {k: v for k, v in DYNAMIC.items() if k[0] == "ddra.workflows.pr_workflow"} != USED
 
 
 @pytest.mark.parametrize("source", sorted(SOURCES))
