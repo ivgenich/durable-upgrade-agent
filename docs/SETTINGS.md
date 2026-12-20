@@ -168,6 +168,10 @@ the run stops retrying and ends `NEEDS_HUMAN approval_withdrawn_during_publish`.
 so check the PR's commits. If GitHub does not answer that read, the retries go on as before: a write that may have
 landed is still reconciled, for up to 24 hours, then the run ends `publish_unknown`.
 
+One gap: the read is a recorded step. If the service stops between that read and the push, the run replays the
+recorded "approved" on restart and pushes. A `/ddra reject` posted while it was down is not seen for that push.
+The pushed bytes and head are still the approved ones ([THREAT_MODEL.md](THREAT_MODEL.md), T17).
+
 ## Budgets
 
 Every model call must fit every cap that applies to it, before the call:
