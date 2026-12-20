@@ -1,0 +1,163 @@
+# Burst test 1: many failing bot PRs at once (20 Dec 2026)
+
+ROADMAP gap: "Load has never been measured; one check at a time by default". This page has the numbers from
+one Mac. Every number comes from `results/load/2026-12-20-burst-*.json`. The harness is `scripts/load/` (its
+README says how to run it).
+
+## Short answer
+
+- Nothing broke at 1 check slot. 10, 50 and 200 PRs all ended as one PR alone does. Each PR got one run and one
+  proposal comment. Nothing was pushed. Every delivery was stored once, including 5 redeliveries per burst.
+- The check slot sets the pace: about 9 to 10 proposals a minute with the real sandbox, about 24 with the stub.
+  The slot was busy 98 to 99% of the drain.
+- All runs start at once and share the slot, so they finish together. With 50 PRs the earliest proposal came
+  after 126 to 138 seconds and the median after 257 to 282 seconds. With 10 PRs every proposal came within 24
+  seconds. This is the main reason for an admission limit.
+- Installs do not take a check slot. Each install makes a Docker network and an egress proxy. With 4 slots, one
+  run of 50 PRs ran out of Docker network address space. Two runs ended `FAILED` with
+  `internal_error:EgressError` and were not retried.
+- The service process itself stayed small: about 200 MiB RSS at peak, the same before and during the burst, up to
+  200 PRs. Postgres used 9 to 16 connections.
+
+## Setup
+
+- Machine: MacBook Pro (MacBookPro18,1), Apple M1 Pro, 10 cores, 16 GiB RAM, macOS 27.2.1.
+- Docker Desktop 4.100.0 (Docker 29.9.3); the Docker VM had 10 CPUs and 13.6 GiB. Postgres 19.0 in the
+  `ddra-spike-pg` container. Python 3.14.10.
+- The service: the real app factory, DBOS engine, uvicorn and Postgres, in webhook mode, as `ddra-serve` runs it.
+  GitHub is the fake from `tests/fakes` over HTTP; the model is scripted. $0, no GitHub writes.
+- The case: the `rename_api` fixture from `tests/e2e/test_pr_flow.py`. The PR's tests fail, and the scripted fix
+  is one edit.
+- The burst: one signed `pull_request` `opened` delivery per PR, spread evenly over 60 seconds, round-robin over
+  the repos. Then 5 deliveries sent again with the same delivery id.
+- "real": the Docker sandbox. "stub": no Docker; each check holds the slot for 0.5 s and each install sleeps
+  0.5 s without a slot. Stub numbers measure the service around the sandbox, not sandbox work.
+- Settings: wait poll 15 min, webhook catch-up 15 min (both defaults). A fresh database per run.
+- The expected end state is `AWAITING_APPROVAL`: the proposal is posted and the run waits for `/ddra approve`.
+  No human approved anything, so the push path was not part of this test.
+
+## Numbers
+
+Times are seconds from each PR's own delivery. "p50/max" is the median and the slowest PR.
+
+| Run | PRs / repos | Sandbox | Slots | Drain (s) | Proposals per min | Proposal p50 / max (s) | Earliest proposal (s) | Slot wait per run p50 (s) | Slot busy | Ended as expected |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10pr-real | 10 / 10 | real | 1 | 80 | 7.5 | 20 / 24 | 19 | 1.5 | 65% | 10 of 10 |
+| 50pr-real | 50 / 10 | real | 1 | 338 | 8.9 | 282 / 291 | 126 | 254 | 99% | 50 of 50 |
+| 50pr-real-b | 50 / 10 | real | 1 | 315 | 9.5 | 257 / 263 | 138 | 232 | 98% | 50 of 50 |
+| 50pr-real-4slots | 50 / 10 | real | 4 | 253 | 11.4 | 197 / 212 | 76 | 95 | 3.8 of 4 | 48 of 50 |
+| 50pr-real-4slots-b | 50 / 10 | real | 4 | 302 | 10.0 | 245 / 260 | 65 | 133 | 3.8 of 4 | 50 of 50 |
+| 50pr-stub | 50 / 10 | stub | 1 | 127 | 23.7 | 68 / 76 | 7 | 63 | 99% | 50 of 50 |
+| 200pr-stub | 200 / 20 | stub | 1 | 504 | 23.8 | 424 / 454 | 50 | 418 | 100% | 200 of 200 |
+
+Drain: from the earliest delivery to the last proposal. Deliveries alone take 60 seconds.
+
+How many proposals were posted by a given time after delivery (`summary.proposals_by`):
+
+| Run | by 60 s | by 120 s | by 180 s | by 240 s | by 300 s |
+|---|---|---|---|---|---|
+| 10pr-real | 10 | 10 | 10 | 10 | 10 |
+| 50pr-real | 0 | 0 | 2 | 5 | 50 |
+| 50pr-real-b | 0 | 0 | 3 | 10 | 50 |
+| 50pr-real-4slots | 0 | 2 | 12 | 48 | 48 (2 failed) |
+| 50pr-real-4slots-b | 0 | 4 | 9 | 15 | 50 |
+| 50pr-stub | 17 | 50 | 50 | 50 | 50 |
+| 200pr-stub | 1 | 3 | 6 | 9 | 19 (all 200 by 480 s) |
+
+Intake and resources:
+
+| Run | Stored in inbox p50 / max (s) | Workflow started p50 / max (s) | Webhook answer p50 / max (s) | Service RSS before / peak / after (MiB) | Child processes RSS peak (MiB) | Threads peak | Postgres connections peak / after | PENDING workflows peak | ddra Docker networks / containers peak |
+|---|---|---|---|---|---|---|---|---|---|
+| 10pr-real | 0.011 / 0.125 | 0.046 / 0.145 | 0.021 / 0.128 | 178 / 199 / 79 | 88 | not sampled | 9 / 7 | 12 | not sampled |
+| 50pr-real | 0.027 / 0.125 | 0.162 / 1.263 | 0.046 / 0.269 | 200 / 201 / 66 | 333 | not sampled | 12 / 9 | 95 | not sampled |
+| 50pr-real-b | 0.051 / 0.176 | 0.203 / 1.175 | 0.071 / 0.227 | 167 / 198 / 76 | 278 | not sampled | 12 / 9 | 95 | 6 / 8 |
+| 50pr-real-4slots | 0.067 / 0.830 | 0.412 / 7.429 | 0.104 / 1.079 | 201 / 203 / 68 | 979 | not sampled | 18 / 14 | 86 | not sampled |
+| 50pr-real-4slots-b | 0.053 / 0.209 | 0.330 / 7.437 | 0.092 / 0.301 | 198 / 198 / 67 | 766 | 118 | 16 / 12 | 84 | 21 / 20 |
+| 50pr-stub | 0.008 / 0.013 | 0.030 / 0.049 | 0.011 / 0.020 | 200 / 201 / 78 | 0 | 64 | 9 / 8 | 71 | (no Docker) |
+| 200pr-stub | 0.008 / 0.154 | 0.043 / 2.148 | 0.014 / 0.440 | 168 / 189 / 73 | 0 | 214 | 15 / 12 | 372 | (no Docker) |
+
+- "After" RSS is the median over the 60 seconds after the drain. It fell to 66 to 79 MiB in every run. The service
+  was idle then, with every run waiting for approval. Why macOS reports less once idle was not looked into.
+- Child processes are the `docker` CLI calls the service starts; they are host memory outside the service. The
+  Docker VM's own memory was not measured.
+- Threads, Docker networks and Docker containers were added to the sampler after the 50pr-real run, so the
+  earlier runs do not have them. Samples are one a second, so a short peak between two samples is missed.
+
+GitHub API calls (the fake's journal). The same for every PR:
+
+| Route | Calls per PR |
+|---|---|
+| GET pull request | 3 |
+| GET tarball | 2 |
+| GET comments | 2 |
+| GET contents (`.github/workflows`; 404, the fake repos have none) | 1 |
+| POST comment (the proposal) | 1 |
+| GET pulls list (catch-up at start) | 1 per repo |
+
+- 50 PRs: 460 calls. Peak 10 to 24 a second and 190 to 258 a minute.
+- 200 PRs: 1,820 calls. Peak 43 a second and 803 a minute.
+- No call failed and none was rate limited (the fake does not limit unless told to).
+- The calls made while runs wait for approval (every 15 min) were not measured: the window after the drain was 60
+  seconds.
+
+DBOS: one `pr_run` and one `repair_round` workflow per PR; 43 recorded steps per PR (2,150 for 50 PRs, 8,600 for
+200). After the drain every `pr_run` is PENDING, waiting for approval. No workflow needed a recovery, except the
+two failed runs below (1 recovery attempt each).
+
+The service log had no warning or error in any run but 50pr-real-4slots.
+
+## What broke or looked wrong
+
+1. **Docker ran out of network address space (50pr-real-4slots).** Two runs ended `FAILED`, reason
+   `internal_error:EgressError`. The log says: `docker network create failed (rc 1): Error response from daemon:
+   all predefined address pools have been fully subnetted`. One run failed in its repair round's install, the
+   other in the verify install of `base` (`.cache/load/…-50pr-real-4slots/service.log`, lines 264 and 370 on
+   that machine). Each install creates its own internal network and egress proxy (`sandbox/egress_proxy.py`
+   `session`), and installs take no check slot (`sandbox/checks.py`: only `_plain_check` and `_guarded_check`
+   hold `check_limits.slot()`). So `DDRA_MAX_CONCURRENT_CHECKS` does not bound them. The rerun with the same
+   settings (50pr-real-4slots-b) passed, with a sampled peak of 21 ddra networks. At 1 slot the peak was 6. So
+   failure depends on timing and on what else holds Docker networks on the host.
+2. **The failure is final.** `EgressError` is not a transient error for the run (`durable_retry.sandbox` retries
+   only `DockerUnavailableError`). The PR's run ended `FAILED`; a person has to start it again.
+3. **No run finishes early.** All admitted runs move through the slot in turn, so a burst of 50 gives no proposal
+   for about 2 minutes and most of them at the end. With 200 (stub), 9 proposals in 4 minutes, then all 200 within 8.
+4. **4 slots did not help much on this Mac.** Throughput went from 8.9 and 9.5 to 10.0 and 11.4 proposals a minute. Each
+   check got slower: the median hold went from 1.1 or 1.2 s to 3.6 or 3.9 s. Workflow start got slower too (max
+   7.4 s against 1.3 s), and the `docker` CLI processes used 766 to 979 MiB against 278 to 333 MiB.
+5. **Each run waiting for approval keeps one Docker volume** (its deps volume; 50 after a 50-PR burst). In this
+   case each is tiny (911 bytes), but a real project's `node_modules` is not. The harness removes its own after
+   the stop.
+6. **Small harness notes.** The service exits with code -15 after SIGTERM: uvicorn sends the signal on to itself
+   after a clean shutdown. In an early trial run the repos did not exist when the service started, and the
+   start-up catch-up logged a 404 per repo; the harness now creates the repos before the service starts.
+
+## Recommended admission limits
+
+Recommendations only. None of these is built.
+
+1. **Limit active runs, and keep the rest in the inbox in arrival order.** About 5 active runs per check slot on
+   this Mac. Throughput stays about the same (it is set by the slot), but the earliest PRs get their proposal in
+   about 20 to 30 seconds, as in the 10-PR run, instead of all after 4 to 5 minutes. It also bounds workflow
+   threads (64 at 50 PRs, 214 at 200 with the stub), PENDING workflows and Docker work in flight. The inbox
+   already holds deliveries durably, so a queued PR loses nothing.
+2. **Bound installs too.** Either installs take a check slot, or they get their own limit. Keep the number of
+   egress sessions well under the Docker network pool (on this Mac 21 at once was fine and an unknown higher
+   number was not). Treat `all predefined address pools have been fully subnetted` as a reason to wait and
+   retry, not to end the run.
+3. **Keep `DDRA_MAX_CONCURRENT_CHECKS` at 1 or 2 on a Mac.** 4 slots added little and made each check slower.
+   A larger Linux sandbox host may differ; measure there before raising it.
+4. **Per-repo or per-account fairness if one repo can send 50 PRs.** In these runs PRs were spread evenly over
+   10 repos; a single noisy repo would take every slot. (Not measured.)
+5. **No limit is needed at the webhook endpoint for these sizes.** It stored each delivery in 8 to 70 ms (max
+   0.83 s) while the service was busy. GitHub waits 10 s.
+6. **GitHub API: no limit needed for one installation at these sizes.** About 9 calls per PR up to the proposal.
+   A 200-PR burst used 1,820 calls, a third of an installation's 5,000 an hour. The polling of waiting runs was not
+   measured; measure it before running many hundreds of waiting runs.
+
+## Not measured
+
+- The approval, push, CI and review path under load (no human approved anything).
+- A real project's install (the case installs nothing from the registry) and its disk use.
+- Linux, gVisor, or the two-host setup.
+- The Docker VM's memory and CPU.
+- Calls and database load from runs waiting for approval over hours.

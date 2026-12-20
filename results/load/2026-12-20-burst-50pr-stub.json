@@ -1,0 +1,255 @@
+{
+ "label": "50pr-stub",
+ "date": "2026-12-20",
+ "machine": {
+  "model": "MacBookPro18,1",
+  "cpu": "Apple M1 Pro",
+  "cpus": "10",
+  "ram_gib": 16.0,
+  "os": "macOS 27.2.1",
+  "python": "3.14.10",
+  "docker_server": "29.9.3",
+  "docker_platform": "Docker Desktop 4.100.0 (246961)",
+  "docker_vm_cpus": "10",
+  "docker_vm_mem_gib": 13.6,
+  "postgres": "postgres (PostgreSQL) 19.0 (Debian 19.0-2.pgdg13+1)"
+ },
+ "config": {
+  "prs": 50,
+  "repos": 10,
+  "window_s": 60.0,
+  "repeats": 5,
+  "sandbox": "stub",
+  "stub_check_s": 0.5,
+  "slots": 1,
+  "webhook_catch_up_s": 900,
+  "wait_poll_s": 900
+ },
+ "summary": {
+  "drained": true,
+  "drain": {
+   "earliest_send": 1797751017.1968598,
+   "latest_send": 1797751077.196836,
+   "last_proposal": 1797751143.998414,
+   "total_s": 126.802,
+   "proposals": 50,
+   "per_min": 23.66
+  },
+  "stages": {
+   "stored_s": {
+    "count": 50,
+    "min": 0.006,
+    "p50": 0.008,
+    "p90": 0.01,
+    "p95": 0.011,
+    "max": 0.013,
+    "mean": 0.008
+   },
+   "run_created_s": {
+    "count": 50,
+    "min": 0.017,
+    "p50": 0.021,
+    "p90": 0.025,
+    "p95": 0.026,
+    "max": 0.029,
+    "mean": 0.021
+   },
+   "workflow_started_s": {
+    "count": 50,
+    "min": 0.024,
+    "p50": 0.03,
+    "p90": 0.034,
+    "p95": 0.04,
+    "max": 0.049,
+    "mean": 0.03
+   },
+   "repairing_s": {
+    "count": 50,
+    "min": 0.091,
+    "p50": 0.108,
+    "p90": 0.128,
+    "p95": 0.155,
+    "max": 0.199,
+    "mean": 0.113
+   },
+   "proposal_s": {
+    "count": 50,
+    "min": 6.65,
+    "p50": 68.399,
+    "p90": 75.172,
+    "p95": 75.389,
+    "max": 75.706,
+    "mean": 58.437
+   },
+   "workflow_to_proposal_s": {
+    "count": 50,
+    "min": 6.61,
+    "p50": 68.373,
+    "p90": 75.146,
+    "p95": 75.345,
+    "max": 75.678,
+    "mean": 58.407
+   }
+  },
+  "proposals_by": {
+   "60s": 17,
+   "120s": 50,
+   "180s": 50,
+   "240s": 50,
+   "300s": 50,
+   "480s": 50,
+   "900s": 50
+  },
+  "resources": {
+   "samples": 189,
+   "rss_mib_before": 200.3,
+   "rss_mib_peak": 200.5,
+   "rss_mib_steady": 78.3,
+   "children_rss_mib_peak": 0.0,
+   "pg_connections_peak": 9,
+   "pg_connections_steady": 8.0,
+   "workflows_pending_peak": 71,
+   "slots_in_use_peak": 1.0,
+   "inbox_unprocessed_peak": 1,
+   "threads_peak": 64.0,
+   "ddra_networks_peak": null,
+   "ddra_containers_peak": null
+  },
+  "api": {
+   "total": 460,
+   "by_route": {
+    "rest.get_pull": 150,
+    "rest.tarball": 100,
+    "rest.list_comments": 100,
+    "rest.get_contents": 50,
+    "rest.create_comment": 50,
+    "rest.list_pulls": 10
+   },
+   "by_outcome": {
+    "200": 360,
+    "404": 50,
+    "201": 50
+   },
+   "by_route_outcome": {
+    "rest.get_pull 200": 150,
+    "rest.tarball 200": 100,
+    "rest.list_comments 200": 100,
+    "rest.get_contents 404": 50,
+    "rest.create_comment 201": 50,
+    "rest.list_pulls 200": 10
+   },
+   "errors_or_limits": 0,
+   "peak_per_s": 14,
+   "peak_per_min": 258,
+   "in_drain_span": 446,
+   "mean_per_min_in_drain": 211.0,
+   "writes_by_kind": {
+    "comment": 50
+   }
+  },
+  "slots": {
+   "holds": 250,
+   "unmatched_holds": 0,
+   "wait_s": {
+    "count": 250,
+    "min": 0.0,
+    "p50": 11.553,
+    "p90": 16.888,
+    "p95": 17.352,
+    "max": 18.374,
+    "mean": 10.666
+   },
+   "held_s": {
+    "count": 250,
+    "min": 0.5,
+    "p50": 0.502,
+    "p90": 0.505,
+    "p95": 0.505,
+    "max": 0.505,
+    "mean": 0.502
+   },
+   "per_run_holds": {
+    "count": 50,
+    "min": 5,
+    "p50": 5,
+    "p90": 5,
+    "p95": 5,
+    "max": 5,
+    "mean": 5.0
+   },
+   "per_run_wait_s": {
+    "count": 50,
+    "min": 1.466,
+    "p50": 63.324,
+    "p90": 70.114,
+    "p95": 70.264,
+    "max": 70.625,
+    "mean": 53.332
+   },
+   "per_run_held_s": {
+    "count": 50,
+    "min": 2.503,
+    "p50": 2.511,
+    "p90": 2.517,
+    "p95": 2.518,
+    "max": 2.521,
+    "mean": 2.511
+   },
+   "slot_seconds_per_drain_second": 0.99
+  },
+  "end_states": {
+   "prs": 50,
+   "runs": 50,
+   "states": {
+    "AWAITING_APPROVAL": 50
+   },
+   "deliveries_sent": 55,
+   "repeats_sent": 5,
+   "inbox_rows": 50,
+   "inbox_max_attempts": 1,
+   "webhook_status": {
+    "202": 55
+   },
+   "webhook_answer_s": {
+    "count": 55,
+    "min": 0.009,
+    "p50": 0.011,
+    "p90": 0.014,
+    "p95": 0.016,
+    "max": 0.02,
+    "mean": 0.012
+   },
+   "problems": []
+  },
+  "workflows": {
+   "by_name_status": [
+    {
+     "name": "pr_run",
+     "status": "PENDING",
+     "count": 50
+    },
+    {
+     "name": "repair_round",
+     "status": "SUCCESS",
+     "count": 50
+    }
+   ],
+   "steps_recorded": 2150
+  },
+  "ledger": [],
+  "log": {
+   "levels": {
+    "INFO": 513
+   },
+   "tracebacks": 0,
+   "problems": []
+  },
+  "service_exit_code": -15,
+  "docker_leftovers_after_stop": {
+   "containers": 0,
+   "volumes": 0
+  },
+  "sampler_errors": []
+ },
+ "work_dir": ".cache/load/20261220T071644Z-50pr-stub"
+}

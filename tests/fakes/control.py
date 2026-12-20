@@ -1,4 +1,4 @@
-"""Control routes under /_fake/ for the out-of-process fake: seed, journal, faults, push_external, pull, act."""
+"""Control routes under /_fake/ for the out-of-process fake: seed, repo, journal, faults, push_external, pull, act."""
 
 from dataclasses import asdict
 from typing import Any
@@ -16,6 +16,16 @@ def _seed(fake: FakeGitHub, body: dict[str, Any]) -> tuple[int, Any]:
     pr = fake.seed_pr(**{k: v for k, v in body.items() if k in keys})
     repo = fake.repo(body.get("repo", "acme/widget"))
     return 201, {"repo": repo.full_name, **asdict(pr), "base_sha": repo.branches[pr.base_ref]}
+
+
+def _repo(fake: FakeGitHub, body: dict[str, Any]) -> tuple[int, Any]:
+    """A repo with only its base branch (one root commit), so a poller can list it before any PR exists."""
+    r = fake.state.add_repo(str(body["repo"]))
+    base = str(body.get("base", "main"))
+    if base not in r.branches:
+        files = body.get("files") or {"package.json": '{"dependencies": {}}\n'}
+        fake.state.create_commit(r, branch=base, message="initial", author="octocat", additions=files)
+    return 201, {"repo": r.full_name, "base_sha": r.branches[base]}
 
 
 def _journal(fake: FakeGitHub) -> tuple[int, Any]:
@@ -48,6 +58,8 @@ def handle(fake: FakeGitHub, method: str, path: str, body: Any, query: dict[str,
     match method, action:
         case "POST", "seed":
             return _seed(fake, payload)
+        case "POST", "repo":
+            return _repo(fake, payload)
         case "GET", "journal":
             return _journal(fake)
         case "GET", "faults":

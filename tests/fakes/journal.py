@@ -4,8 +4,9 @@ Tests count duplicates from here, never from the service's own ledger.
 """
 
 import re
+import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 OP_TRAILER = "Ddra-Op"
 _TRAILER_RE = re.compile(rf"^{OP_TRAILER}: (\S+)\s*$", re.MULTILINE)
@@ -23,6 +24,7 @@ class RequestEntry:
     path: str
     route: str
     outcome: str  # "applied", "fault:<kind>", "not_found", "error"
+    at: float = field(default_factory=time.time)  # wall clock, for request rates (scripts/load)
 
 
 @dataclass(frozen=True)
