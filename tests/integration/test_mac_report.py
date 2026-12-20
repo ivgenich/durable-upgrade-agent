@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -147,6 +148,45 @@ def test_a_run_parked_for_an_unlisted_repo_does_not_hide_a_real_stall(conn: Conn
     assert s.oldest_waiting.run_id == stall  # the parked run's wait starts again now, not 7 h ago
     admission.admit(conn, 0, lambda _repo: True)
     assert conn.execute("SELECT count(*) FROM audit_events WHERE run_id = %s", (parked,)).fetchone() == (2,)
+
+
+# The per-run lookup 06afc65 shipped: the new query must give the same rows.
+_LATERAL = (
+    "SELECT r.run_id, EXTRACT(EPOCH FROM now() - greatest(r.created_at,"
+    " CASE WHEN e.kind = 'waiting_listed' THEN e.created_at END)), coalesce(e.kind = ANY(%s), false)"
+    " FROM repair_runs r LEFT JOIN LATERAL (SELECT a.kind, a.created_at FROM audit_events a"
+    "  WHERE a.run_id = r.run_id AND a.kind = ANY(%s) ORDER BY a.id DESC LIMIT 1) e ON true"
+    " WHERE r.waiting AND NOT r.terminal"
+)
+
+
+def test_waiting_runs_is_fast_on_a_large_audit_table_and_agrees_with_the_per_run_lookup(conn: Conn) -> None:
+    ids = [_run(conn, n, "RECEIVED", terminal=False) for n in range(1, 101)]
+    conn.execute("UPDATE repair_runs SET waiting = true, created_at = now() - pr_number * interval '1 hour'")
+    kinds = ["admitted", "waiting_unlisted", "waiting_listed", "waiting_again", "proposal", "check"]
+    conn.execute(
+        "INSERT INTO audit_events (run_id, kind, created_at) SELECT (%s::text[])[1 + i %% 100],"
+        " (%s::text[])[1 + (i * 7) %% 6], now() - i * interval '1 second' FROM generate_series(1, 200000) i",
+        (ids, kinds),
+    )
+    conn.execute("ANALYZE audit_events")
+    conn.commit()
+    conn.execute("SET max_parallel_workers_per_gather = 0")  # one process, so `loops` counts scans, not workers
+    plan = conn.execute(f"EXPLAIN (ANALYZE, COSTS OFF) {report.WAITING_SQL}", report.waiting_params()).fetchall()
+    scans = [str(line[0]) for line in plan if "on audit_events" in str(line[0])]
+    assert scans, plan
+    assert all("loops=1)" in line for line in scans), scans  # read once, not once per waiting run
+    began = time.monotonic()
+    count, oldest, unlisted = report.waiting_runs(conn)
+    took = time.monotonic() - began
+    rows = conn.execute(_LATERAL, (list(admission.UNLISTED), list(admission.PARKING))).fetchall()
+    ready = {str(r): float(str(w)) for r, w, u in rows if not u}
+    assert (count, unlisted) == (len(ready), len(rows) - len(ready))
+    assert 0 < count < 100
+    assert oldest is not None
+    assert oldest.run_id == max(ready, key=lambda r: (ready[r], r))
+    assert oldest.waited_s == pytest.approx(ready[oldest.run_id], abs=5)
+    assert took < 1.0, f"waiting_runs took {took:.2f} s over 200k audit rows and 100 waiting runs"
 
 
 def test_spend_over_80_percent_of_the_cap_alerts(conn: Conn) -> None:

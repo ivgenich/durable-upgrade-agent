@@ -312,7 +312,8 @@ Where they go is set in `/etc/ddra/alert.env` (root 0600), read by systemd as ro
 The same alert goes out at most every 6 hours (the sent log is `/var/lib/ddra/alerts-sent.json`). An alert is
 written to the log only after its send worked, so one that could not be sent, or a pass that systemd stopped, is
 tried again at the next pass. Each send gives up after 10 seconds, and a pass stops sending after 90 seconds (the
-unit allows 120); the rest go out at the next pass. With both channels set, each is tracked on its own: when the webhook
+unit allows 120); the rest go out at the next pass. A webhook that answers only after the 10 seconds counts as
+failed, so its alert may arrive twice. With both channels set, each is tracked on its own: when the webhook
 fails and the command works, only the webhook is tried again. The unit exits 1, and shows in `systemctl --failed`,
 when a send failed or no channel is set. A setting that cannot be used (a command with an open quote, a webhook
 URL that is not an http(s) URL, a service setting that does not validate, such as `DDRA_BUDGET_USD_PER_DAY=-1`)

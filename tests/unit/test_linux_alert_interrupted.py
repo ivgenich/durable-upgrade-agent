@@ -1,6 +1,7 @@
 """ddra-alert: an alert is recorded only after its send worked, so a pass stopped half-way (Ctrl-C, systemd's SIGTERM
 at TimeoutStartSec) leaves it for the next pass; and the sends stay inside the pass's time budget."""
 
+import contextlib
 import json
 import os
 import signal
@@ -47,10 +48,11 @@ def test_an_interrupted_send_leaves_that_alert_unrecorded(tmp_path: Path, monkey
 
 
 def test_sigterm_during_a_send_records_nothing(tmp_path: Path) -> None:
-    """The real tool in its own process, stopped as systemd stops it: SIGTERM, which ends Python at once."""
+    """The real tool in its own process group, stopped as systemd stops a unit: SIGTERM to every process in it (the
+    notifier too), which ends Python at once."""
     started, state = tmp_path / "started", tmp_path / "sent.json"
     notifier = tmp_path / "slow.sh"
-    notifier.write_text(f'#!/bin/sh\ntouch "{started}"\nsleep 30\n')
+    notifier.write_text(f'#!/bin/sh\ntouch "{started}"\nexec sleep 5\n')
     notifier.chmod(0o755)
     env = {
         "PATH": os.environ["PATH"],
@@ -62,16 +64,17 @@ def test_sigterm_during_a_send_records_nothing(tmp_path: Path) -> None:
         "DDRA_ALERT_STATE": str(state),
     }
     code = "import sys; from ddra.alert.cli import main; sys.exit(main(['check']))"
-    proc = subprocess.Popen([sys.executable, "-c", code], env=env, cwd=tmp_path)
+    proc = subprocess.Popen([sys.executable, "-c", code], env=env, cwd=tmp_path, start_new_session=True)
     try:
         deadline = time.monotonic() + 30
         while not started.exists() and time.monotonic() < deadline and proc.poll() is None:
             time.sleep(0.05)
         assert started.exists(), "the notifier never started"
-        proc.send_signal(signal.SIGTERM)
+        os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(timeout=10)
     finally:
-        proc.kill()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
     assert _recorded(state) == set()
 
 

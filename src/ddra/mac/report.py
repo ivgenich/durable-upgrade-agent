@@ -79,18 +79,27 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
 
 
+# One scan of audit_events for all waiting runs (it has no index on run_id; one would need a migration, left for a
+# later release). A per-run lookup would scan it once per waiting run.
+WAITING_SQL = (
+    "WITH w AS (SELECT run_id, created_at FROM repair_runs WHERE waiting AND NOT terminal),"
+    " e AS (SELECT DISTINCT ON (a.run_id) a.run_id, a.kind, a.created_at FROM audit_events a"
+    "  WHERE a.run_id IN (SELECT run_id FROM w) AND a.kind = ANY(%s) ORDER BY a.run_id, a.id DESC)"
+    " SELECT w.run_id, EXTRACT(EPOCH FROM now() - greatest(w.created_at,"
+    "  CASE WHEN e.kind = 'waiting_listed' THEN e.created_at END)), coalesce(e.kind = ANY(%s), false)"
+    " FROM w LEFT JOIN e USING (run_id)"
+)
+
+
+def waiting_params() -> tuple[list[str], list[str]]:
+    return list(admission.PARKING), list(admission.UNLISTED)
+
+
 def waiting_runs(conn: Conn) -> tuple[int, WaitingRun | None, int]:
     """Runs waiting for a place under the active-run limit: how many could start, the one of those that has waited
     longest (from its creation, or from when its repo was listed again), and how many are parked because their repo
     is off the allowlist (storage/admission.py records both)."""
-    rows = conn.execute(
-        "SELECT r.run_id, EXTRACT(EPOCH FROM now() - greatest(r.created_at,"
-        " CASE WHEN e.kind = 'waiting_listed' THEN e.created_at END)), coalesce(e.kind = ANY(%s), false)"
-        " FROM repair_runs r LEFT JOIN LATERAL (SELECT a.kind, a.created_at FROM audit_events a"
-        "  WHERE a.run_id = r.run_id AND a.kind = ANY(%s) ORDER BY a.id DESC LIMIT 1) e ON true"
-        " WHERE r.waiting AND NOT r.terminal",
-        (list(admission.UNLISTED), list(admission.PARKING)),
-    ).fetchall()
+    rows = conn.execute(WAITING_SQL, waiting_params()).fetchall()
     ready = [WaitingRun(str(run_id), _to_float(waited)) for run_id, waited, unlisted in rows if not unlisted]
     oldest = max(ready, key=lambda w: (w.waited_s, w.run_id), default=None)
     return len(ready), oldest, len(rows) - len(ready)
