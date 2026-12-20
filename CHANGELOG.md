@@ -138,10 +138,12 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   Docker sandbox (gVisor on Linux), with an egress proxy and no secrets inside.
 - Approval before push by default: nothing is pushed before a person approves the exact patch hash.
 - Crash-safe DBOS workflows on Postgres, with GitHub writes reconciled after a crash.
-- The Python per-test check, and the npm per-test check for jest, vitest, mocha and node:test, both evidence for
-  the approver only (#7, #8, #9, #10, #15, #21).
+- The Python per-test check (built before the repository took PRs, so no PR number).
+- The npm per-test check for jest, vitest, mocha and node:test (#7, #8, #9, #10, #15, #21). Both per-test checks
+  are evidence for the approver only.
 - A Linux server setup: systemd units, root-only secret files, gVisor required (#16).
-- A webhook catch-up poll; a lost webhook comment is recovered by it, checked live (#22).
+- A webhook catch-up poll for lost run-starting deliveries (commit 48cee90, before the repository took PRs). A live
+  check showed a lost webhook comment recovered by it (#22).
 - Shadow mode: new public Dependabot PRs registered before repair and graded later. Its paid repair is off by
   default (#23).
 - A nightly kill matrix, kept on a `nightly-results` branch (#11).

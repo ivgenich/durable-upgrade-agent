@@ -12,9 +12,11 @@ record for every claim.
 | v0.1.0 | Repair, approval before push, crash-safe writes | Out, 16 Dec 2026 |
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
 | [v0.3.0](#v030) | Packaged deployment, isolation between repositories, tested on two hosts | Next |
+| [v0.3.1](#v031-ddra-live-reads-the-repo-settings) | `ddra-live` reads the repo settings | Planned, patch |
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Planned |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
 | [Later](#later-or-research) | Research items | Not planned |
+| [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
 ## v0.3.0
 
@@ -38,7 +40,7 @@ Ships once the two in-flight branches below are merged or dropped. Draft notes:
   [RESULTS-burst-1.md](RESULTS-burst-1.md)).
 - README opening, badges and community files (#69). Roadmap updates (#61, #62).
 
-**Planned for v0.3.0, if merged** (not on main yet):
+**Planned for v0.3.0, if merged** (local branches, not on GitHub yet):
 
 - *Admission limits*, from the burst test. A limit on active runs (`DDRA_MAX_ACTIVE_RUNS`, default 5 per check
   slot; the rest wait in arrival order), a limit on installs at once (`DDRA_MAX_CONCURRENT_INSTALLS`, default 4),
@@ -52,7 +54,24 @@ Ships once the two in-flight branches below are merged or dropped. Draft notes:
 
 If either branch is not ready, v0.3.0 ships without it and it moves to v0.4.0.
 
+## v0.3.1: `ddra-live` reads the repo settings
+
+A security fix. The RUNBOOK restarts failed PRs with `ddra-live`, and `ddra-live` builds its runtime with no repo
+settings (`live_runtime` in `src/ddra/live/run_pr.py`). So it skips the allowlist, the per-repo and per-account
+caps, the repo's approver list and its push policy ([ROADMAP.md](ROADMAP.md), idea 14).
+
+- Done when: `live_runtime` loads the same repo settings as `ddra-serve` (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) and
+  refuses a repo that is not listed; the caps and the approver list apply as in the service.
+- Tests: an unlisted repo refused; a capped account stays capped; only listed approvers count.
+- A patch release: no migration, no workflow version and no new setting. One thing changes for operators:
+  `ddra-live` refuses a repo that is not on the list.
+- Until then, the RUNBOOK warns next to each `ddra-live` step
+  ([RUNBOOK.md](RUNBOOK.md#ddra-live-skips-the-repo-settings)).
+
 ## v0.4.0: trust the numbers and try it
+
+Order inside the release: ideas 1, 2, 3, 13, 5, 14; ideas 4 and 17 alongside (hours each). Idea 7 starts its
+pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
@@ -61,22 +80,26 @@ build and find out quickly what is wrong with their setup.
   human fixes ran from trees with uncommitted changes (`code_version` ending in `-dirty`,
   [EVALUATION.md](EVALUATION.md)). Rerun them in CI from a tag, and say in the README which figure came from
   which run. Paid: needs the owner's OK on the cost.
-- **Paid runs refuse uncommitted code (idea 2).** A paid benchmark or shadow run stops when the tree is dirty,
-  unless `--allow-dirty` is given. Records made with it keep the `-dirty` mark.
+- **Paid runs refuse uncommitted code (idea 2).** `ddra-bench run` with a paid agent exits before any call when
+  the code version ends in `-dirty`, unless `--allow-dirty` is given; the flag is written into every record.
+  Scripted agents are not affected.
 - **False rejects next to false accepts (idea 3).** The README shows how often a patch is wrong. It does not show
-  how often the gates stop a correct fix: they accepted 7 of 25 correct human fixes
-  ([EVALUATION.md](EVALUATION.md), as of `git:c26c97d-dirty`). Put that figure, with its interval and caveats, in
-  the same table.
+  how often the gates stop a correct fix. With the gates of `git:c26c97d-dirty` and the visible tests they
+  accepted 7 of 25 correct human fixes; today's static gates stop 4 of 25, in-sample
+  ([EVALUATION.md](EVALUATION.md#proof-full-generated)). Put both, each with its interval and scope, in the same
+  table. The table is generated, so the change goes in the generator.
 - **CITATION.cff (idea 4).** So the work can be cited. A Zenodo DOI per release is the owner's switch to turn on.
 - **A signed image on GHCR with provenance (idea 5).** Today the image is built locally (`ddra:local`,
   [deploy/compose/README.md](../deploy/compose/README.md)). Publish it from CI for each tag, signed, with a build
   provenance attestation, and document how to verify it before `docker pull`.
-- **`ddra-admin doctor` (idea 13).** One command that checks what start-up checks, and more, and says what to fix:
-  required settings, the database and its migrations, the sandbox engine and its runtime, TLS files and their
-  expiry, the settings file's owner and mode.
-- **`ddra-admin runs retry` (idea 14).** A failed run's head gets no second run from a webhook today; a new
-  commit, a close and reopen, or `ddra-live` is needed ([OPERATIONS.md](OPERATIONS.md)). Let the operator start
-  a new run for a PR whose run ended `FAILED` for an infrastructure reason, with the same caps and allowlist.
+- **`ddra-admin doctor owner/repo` (idea 13).** A read-only command that says why a repo gets no run: installed on
+  the repo, the installation's permissions, on the allowlist, lockfile kind supported, push policy and approvers
+  in effect. Each refusal reason the service has maps to one doctor line. Host checks (settings, database,
+  sandbox engine, TLS expiry) stay where they are: the start-up refusals, `/healthz` and `ddra-alert`.
+- **`ddra-admin runs retry` (idea 14).** After an outage the RUNBOOK restarts each failed PR by hand with
+  `ddra-live`, which skips the repo settings (v0.3.1 closes that part). `runs retry` restarts failed runs from the
+  database under the service's own settings, as the service would: a repo taken off the list gets no retry, a
+  capped account stays capped, only listed approvers count.
 - **Upgrade notes as a release rule (idea 17).** Every release ships with a section in
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 already follows this rule by hand;
   v0.4.0 makes CI fail when a migration or a workflow version changes without an UPGRADING entry.
@@ -88,7 +111,8 @@ cover.
 
 - **A blind test of the human approver (idea 7).** Show approvers a mix of right and wrong patches, graded by
   hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
-  Pre-register the design before the run, as the other runs were.
+  Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records, not
+  the `-dirty` runs, so it waits for idea 1.
 - **Model comparison, case by case (idea 8).** Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid: needs the owner's OK.
 - **Real Python cases; Poetry (idea 12).** The real cases are npm and yarn v1. None of DepBench's 10 `pip` tasks
@@ -98,8 +122,10 @@ cover.
 - **Repos name their own update bots (idea 6).** The bots are fixed in code (`UPDATE_BOTS` in
   `src/ddra/github/event_router.py`: Dependabot and Renovate). Let the settings file name others per repo.
 - **A GitHub Check (idea 15).** Show the run's state as a check on the PR, next to the proposal comment.
-- **Prometheus scrape and per-gate counters (idea 16).** `/metrics` exists. Add an example scrape setup and a
-  counter for each gate: how often it fired, warned or passed.
+- **Prometheus scrape and per-gate counters (idea 16).** `/metrics` exists, but the service refuses by Host
+  header, not by source address (`local_host_only` in `src/ddra/app/ops_routes.py`), so a scrape that sends the
+  service's own name gets 403. Add an operator setting for extra exact Host names (never wildcards, which would
+  undo the guard against DNS rebinding), and a counter for each gate and finding.
 
 ## Later or research
 
@@ -113,6 +139,19 @@ Not planned for a release. Each is assessed on its own before any work starts.
 - **Monorepos and pnpm (idea 18).** Count how many failing bot PRs are in monorepos or use pnpm, and build
   only if the count says it is worth it.
 
+## Ongoing, not tied to a release
+
+Open items from [ROADMAP.md](ROADMAP.md) that ship in whichever release is next when they are ready:
+
+- 0a: hold-out cases for the changed gates, with predictions committed before the run.
+- 0b: the rest of the live checks (a lost `opened` or `synchronize`).
+- Items 1 and 2: the open parts of the evidence card and the release-notes edge-input gate.
+- Step 5: fairness between installations for the check slot, and e2e scenario 06 (needs a second account).
+- Step 6: a measured repair rate from shadow mode (weeks to months of nightly runs).
+- Step 7: `auto` back on, behind the evidence and the owner's decision.
+- Runs that finish across an upgrade (1.0 criterion 4).
+- Later: the dependency risk gate.
+
 ## What 1.0 means
 
 1.0 means another operator can run it and trust what the docs say about it. It is reached when all of these
@@ -121,12 +160,13 @@ hold, each shown by a record in the repository. There is no date.
 1. **A stated repair rate with its interval.** From shadow mode on real bot PRs nobody prepared for it, graded
    against the human fixes: at least 50 graded cases ([ROADMAP.md](ROADMAP.md), step 6). No rate is stated
    before then.
-2. **A real PR repaired that was not prepared for it**, approved and pushed, on a repository the author does not
-   own or did not set up for the test.
-3. **Weeks of uptime on a real host** in the setup others would use (compose, a separate sandbox host, gVisor),
-   with the alert and backup timers running there. Today: one run on two EC2 hosts, 20 Dec 2026.
+2. **A real PR repaired that was not prepared for it**, approved and pushed, on a repository outside the
+   author's own, with its maintainer's consent.
+3. **4 weeks of continuous uptime on a real host** in the setup others would use (compose, a separate sandbox
+   host, gVisor), with the alert and backup timers running there. Today: one run on two EC2 hosts, 20 Dec 2026.
 4. **Upgrades without lost runs.** Runs in flight finish across an upgrade that changes the workflow version,
-   instead of ending with a notice. Shown on a real host.
+   instead of ending with a notice ([ROADMAP.md](ROADMAP.md), "Runs that finish across an upgrade"). Shown on a
+   real host.
 5. **Backups and alerts off the host they watch**: off-host copies and the dead-man ping, both run on a real host,
    and a restore from an off-host copy.
 6. **Load limits measured on Linux.** The burst test (or its successor) on a Linux host, with admission limits
@@ -135,19 +175,20 @@ hold, each shown by a record in the repository. There is no date.
    back. Their questions become doc fixes.
 8. **Headline numbers from clean commits** (v0.4.0, ideas 1 and 2).
 
-`auto` push is not part of 1.0. It stays off unless the evidence of ROADMAP step 7 and the owner's decision turn
-it on.
+Not 1.0 criteria: `auto` push (it stays off unless the evidence of ROADMAP step 7 and the owner's decision turn
+it on), per-tenant API keys and sandbox hosts, a Bedrock or Vertex option, and private registries. They matter
+only if the service is offered to many tenants.
 
 ## Release rules
 
 ### What the version number means
 
-Before 1.0 the minor number carries breaking changes, and the patch number carries the rest. After 1.0 the same
-changes move up one place (minor becomes major, patch becomes minor or patch).
+Before 1.0: minor means breaking changes and new features; patch means fixes only. After 1.0, breaking changes
+move up to major.
 
 | Change | Before 1.0 | After 1.0 |
 |---|---|---|
-| A new workflow version (`APPLICATION_VERSION`): runs in flight end at the upgrade | minor | major |
+| A new workflow version (`APPLICATION_VERSION`) | minor | major while runs in flight end at the upgrade; minor once they survive it |
 | A new schema migration (no way back but a restore) | minor | minor, or major if it removes data |
 | A setting becomes required, or a default changes what the service does | minor | major |
 | A new optional setting whose default keeps today's behaviour | minor | minor |
@@ -176,9 +217,11 @@ changes move up one place (minor becomes major, patch becomes minor or patch).
    - UPGRADING.md: the section for this release, checked against `src/ddra/storage/migrations/`,
      `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`, and `git log -p vPREV..HEAD --
      src/ddra/core/config.py`.
-   - The release notes in `docs/release-notes/vX.Y.Z.md`, each claim checked against its PR or record.
+   - The release notes in `docs/release-notes/vX.Y.Z.md`, each claim checked against its PR or record. Remove
+     the draft HTML comment at the top.
    - ROADMAP.md "In progress".
 3. CI green on that PR, then merge.
 4. Tag the merge commit: `git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z`.
-5. Publish: `gh release create vX.Y.Z --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
+5. Check that no draft note is left: `grep -n '<!--' docs/release-notes/vX.Y.Z.md` prints nothing. Then
+   publish: `gh release create vX.Y.Z --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
 6. Read the release page once more, and check that its links open.

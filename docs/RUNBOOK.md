@@ -74,14 +74,16 @@ You get the alert "ddra-serve is down", or `status` shows no recent heartbeat.
    process: every workflow in flight stops at once and is replayed after the restart. Fix the cause above, then
    run `uv run ddra-mac install`.
    A run whose proposal post lost its database connection ends `FAILED database_unavailable` and posts no
-   hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`.
+   hand-over comment; once Postgres is back, start a new run with `uv run ddra-live owner/repo <pr>`
+   ([warning](#ddra-live-skips-the-repo-settings)).
    If GitHub had already accepted that proposal comment, it stays on the PR as "proposed repair (not pushed yet)" with
    no outcome note, and nothing acts on an approval of it: ignore or delete it.
 5. Still down: run it by hand to see the error, `uv run ddra-serve`. Stop it with Ctrl-C, then start the agent.
 
 Runs resume on their own once it is back. Nothing a run waits for is lost while it is down: the first poll
 catches up. A bump PR opened over 72 hours before (`DDRA_POLL_START_MAX_AGE_H`) that has never had a run is not
-started; use `ddra-live`. A PR that has had a run gets a new one when Dependabot pushes a new head to it.
+started; use `ddra-live` ([warning](#ddra-live-skips-the-repo-settings)). A PR that has had a run gets a new one when
+Dependabot pushes a new head to it.
 
 ## GitHub or Anthropic is out
 
@@ -90,7 +92,8 @@ Do nothing at first. A run waits out an outage with durable sleeps for about hal
 GitHub's Retry-After time.
 
 After the outage, a failed run's PR does not get a new run by itself. Start one with
-`uv run ddra-live owner/repo <pr>`, or wait for a new head from Dependabot.
+`uv run ddra-live owner/repo <pr>` ([warning](#ddra-live-skips-the-repo-settings)), or wait for a new head from
+Dependabot.
 
 ## A key leaked
 
@@ -222,7 +225,7 @@ A run needing a check opens Docker Desktop and waits 120 s. Then it waits about 
 3. Disk full: Docker Desktop, Troubleshoot, "Clean / Purge data". Our images download again.
 4. Still broken: restart the Mac, or "Reset to factory defaults" in Docker Desktop. The database is not in
    Docker, so nothing is lost.
-5. Then restart the failed PRs with `uv run ddra-live owner/repo <pr>`.
+5. Then restart the failed PRs with `uv run ddra-live owner/repo <pr>` ([warning](#ddra-live-skips-the-repo-settings)).
 
 ## Docker has no free network
 
@@ -273,9 +276,10 @@ successor for a superseded run, and no start of a run whose workflow never began
 inbox, the events for runs already going too (a `/ddra reject` comment, a closed PR, a CI result), and none is
 lost: they are handled within about a minute of the engine answering. A run that had already started waits about
 half an hour, then ends `FAILED docker_unavailable`; give its PR a new run once the engine is back (`uv run
-ddra-live owner/repo <pr>`, or a new head). Bring the engine back: on the sandbox host, `sudo systemctl status
-docker`; for TLS, Rotate the sandbox TLS certificates (below). A PR superseded more than 24 hours before the
-engine answers again gets no successor run: push a new commit, or start one with `ddra-live`.
+ddra-live owner/repo <pr>`, or a new head; [warning](#ddra-live-skips-the-repo-settings)).
+Bring the engine back: on the sandbox host, `sudo systemctl status docker`; for TLS, Rotate the sandbox TLS
+certificates (below). A PR superseded more than 24 hours before the engine answers again gets no successor run:
+push a new commit, or start one with `ddra-live` ([warning](#ddra-live-skips-the-repo-settings)).
 
 ### Rotate the GitHub App key
 

@@ -7,11 +7,15 @@ are in [RELEASES.md](RELEASES.md); the list of changes is in [CHANGELOG.md](../C
 Two things hold for every upgrade:
 
 - **Take a backup before.** Restoring it is the only way back. A release with numbered migrations refuses a
-  database that a newer release migrated ([OPERATIONS.md](OPERATIONS.md#upgrade)).
+  database that a newer release migrated ([OPERATIONS.md](OPERATIONS.md#upgrade)). See [Rolling back](#rolling-back).
 - **A new workflow version ends runs in flight.** When `APPLICATION_VERSION` in
   `src/ddra/workflows/dbos_setup.py` changes, the new process ends every run still in flight under the old version
   as `FAILED workflow_version_retired`, including runs waiting for your approval. Approve or reject what is
   waiting before you upgrade, or accept the loss and nudge those PRs after.
+
+The order is the same each time: look at what is in flight, let it finish, stop the service, back up, change the
+settings, get the new code, migrate if needed, start, check. A backup taken while the service is stopped holds
+everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0. A jump from v0.1.0 straight to v0.3.0
 applies both migrations at one start; that path is not tested as one step.
@@ -21,7 +25,7 @@ applies both migrations at one start; that path is not tested as one step.
 | From → to | Workflow version | Schema migrations | Settings you must add | Deploy changes |
 |---|---|---|---|---|
 | v0.1.0 → v0.2.0 | `ddra-9` → `ddra-10` | `0001_baseline` (adopts the old schema) | none | none |
-| v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation` | `DDRA_BUDGET_USD_PER_DAY`, and `DDRA_REPOS` or `DDRA_REPO_SETTINGS` | new Linux units and `/etc/ddra/alert.env`; compose stack and remote sandbox are new and optional |
+| v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack and remote sandbox are new and optional |
 
 ## From v0.1.0 to v0.2.0
 
@@ -45,28 +49,37 @@ applies both migrations at one start; that path is not tested as one step.
 
 ### Mac
 
-1. See what is in flight: `uv run ddra-mac report`. Approve or reject what waits.
-2. Back up: `uv run ddra-mac backup`.
-3. Get the release: `git fetch --tags && git checkout v0.2.0 && uv sync`.
-4. Restart: `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`.
-5. Check: `uv run ddra-mac status`. The heartbeat should be under a minute old and show `ddra-10`.
+1. See what is in flight: `uv run ddra-mac report`. Approve or reject what waits, and wait until `runs in flight`
+   is `none`, or accept that those runs end.
+2. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`. The alert agent may report it down meanwhile.
+3. Back up: `uv run ddra-mac backup`.
+4. Get the release: `git fetch --tags && git checkout v0.2.0 && uv sync`.
+5. Migrate: the start does it. If `DDRA_DATABASE_URL` names a user that cannot create tables, run
+   `uv run ddra-admin migrate` once as the database owner before you start.
+6. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+7. Check: `uv run ddra-mac status`. The heartbeat should be under a minute old and show `ddra-10`.
    `curl -s http://127.0.0.1:8000/healthz` gives 200.
 
 The launchd templates did not change in this release, so `ddra-mac install` is not needed.
 
 ### Linux
 
-1. See what is in flight: `sudo systemctl start ddra-report.service && journalctl -u ddra-report -n 50`.
-2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
-3. Get the release and restart:
+1. See what is in flight: `sudo systemctl start ddra-report.service && journalctl -u ddra-report -n 50`. Approve
+   or reject what waits, or accept that those runs end.
+2. Stop the service: `sudo systemctl stop ddra-serve`.
+3. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+4. Get the release:
 
    ```sh
    cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.2.0
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
-   sudo systemctl restart ddra-serve
    ```
 
-4. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no
+5. Migrate: the start does it, if the user in `/etc/ddra/db.env` can create tables. Otherwise run
+   `ddra-admin migrate` as the owner, in the `systemd-run` form of
+   [LINUX.md](LINUX.md#database-upkeep-ddra-admin).
+6. Start: `sudo systemctl start ddra-serve`.
+7. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no
    adoption error.
 
 The systemd units did not change in this release.
@@ -81,10 +94,11 @@ The systemd units did not change in this release.
 - **Migration `0002_isolation`** (#42) adds the installing account's id to each run. It runs by itself at the
   restart. A database user that has only `SELECT`, `INSERT`, `UPDATE` and `DELETE` cannot apply it: start once as
   the owner, or run `ddra-admin migrate` as the owner.
-- **`ddra-serve` refuses to start without these** (#42), in poll and webhook mode:
-  - `DDRA_BUDGET_USD_PER_DAY`: a daily cap over all runs. There is no default amount.
+- **`ddra-serve` refuses to start without these** (#42):
+  - `DDRA_BUDGET_USD_PER_DAY`: a daily cap over all runs. There is no default amount. New for every mode.
   - A repo list: `DDRA_REPOS` (comma list of `owner/name`), or `DDRA_REPO_SETTINGS` (a TOML file,
-    [SETTINGS.md](SETTINGS.md)). Set one, not both: with both set it refuses too. A repo not listed is ignored.
+    [SETTINGS.md](SETTINGS.md)). Poll mode already needed `DDRA_REPOS` in v0.2.0; webhook mode needs a list now.
+    Set one, not both: with both set it refuses too. A repo not listed is ignored.
 - **Webhook mode serves only listed repos.** Before, it served every repo the App could see.
 - **Approvals:** an edited or hidden `/ddra approve` no longer counts; post a new one. If you list approvers in the
   settings file, each is `{ login = "...", id = ... }`, with the numeric user id
@@ -94,6 +108,9 @@ The systemd units did not change in this release.
 - **The settings file's owner** must be root, or the user named in `DDRA_REPO_SETTINGS_OWNER`, with no group or
   other write on the file and its folders. The service's own user is refused, unless
   `DDRA_REPO_SETTINGS_SELF_OWNED=true`, the override for one Mac ([SETTINGS.md](SETTINGS.md)).
+- **`ddra-live` does not read the repo settings.** It skips the allowlist, the per-repo and per-account caps and
+  the approver list. The RUNBOOK uses it to restart failed PRs; read
+  [its warning](RUNBOOK.md#ddra-live-skips-the-repo-settings) before you do.
 - **`DDRA_ENV_FILES=none`** stops the service from reading `.env` and `~/.config/ddra/ddra.env`. The Linux units and
   compose set it. Unset, both files are read as before. On Linux, a ddra tool you run by hand as the `ddra` user
   needs it too ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)).
@@ -104,13 +121,16 @@ The systemd units did not change in this release.
   Moving a running Mac or systemd install onto compose is not described or tested; restore a backup into the
   compose Postgres if you try it ([RUNBOOK.md](RUNBOOK.md#restore-from-backup)).
 
-The full checklist for `ddra-11` is in [OPERATIONS.md](OPERATIONS.md#upgrade).
+The full checklist for `ddra-11` is in [OPERATIONS.md](OPERATIONS.md#upgrade). This upgrade has not been run on a
+real host yet; the tests above cover the version bump and the migration.
 
 ### Mac
 
-1. See what is in flight: `uv run ddra-mac report`. Approve or reject what waits, or accept that those runs end.
-2. Back up: `uv run ddra-mac backup`.
-3. Add to `~/.config/ddra/ddra.env`:
+1. See what is in flight: `uv run ddra-mac report`. Approve or reject what waits, and wait until `runs in flight`
+   is `none`, or accept that those runs end.
+2. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+3. Back up: `uv run ddra-mac backup`.
+4. Settings. In `~/.config/ddra/ddra.env`, add what is not already set:
 
    ```sh
    DDRA_BUDGET_USD_PER_DAY=2        # your number; this one is only an example
@@ -118,41 +138,49 @@ The full checklist for `ddra-11` is in [OPERATIONS.md](OPERATIONS.md#upgrade).
    ```
 
    Or, for per-repo settings, write the TOML file from [SETTINGS.md](SETTINGS.md) and set
-   `DDRA_REPO_SETTINGS=/path/to/repos.toml` (with `DDRA_REPO_SETTINGS_SELF_OWNED=true` if you own it).
-4. Get the release: `git fetch --tags && git checkout v0.3.0 && uv sync`.
-5. Restart: `launchctl kickstart -k gui/$(id -u)/com.ddra.serve`. If it does not come up, the log names the missing
-   setting.
-6. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat. Each PR whose run was ended has the
+   `DDRA_REPO_SETTINGS=/path/to/repos.toml` (with `DDRA_REPO_SETTINGS_SELF_OWNED=true` if you own it), and
+   remove `DDRA_REPOS`.
+5. Get the release: `git fetch --tags && git checkout v0.3.0 && uv sync`.
+6. Migrate: the start does it. If `DDRA_DATABASE_URL` names a user that cannot alter tables, run
+   `uv run ddra-admin migrate` once as the database owner.
+7. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`. If it does not come
+   up, its log names the missing setting.
+8. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat. Each PR whose run was ended has the
    notice.
 
 The launchd templates did not change in this release, so `ddra-mac install` is not needed.
 
 ### Linux (systemd)
 
-1. See what is in flight: `sudo systemctl start ddra-report.service && journalctl -u ddra-report -n 50`.
-2. Back up: `sudo systemctl start ddra-backup.service`.
-3. Add `DDRA_BUDGET_USD_PER_DAY` and `DDRA_REPOS` (or `DDRA_REPO_SETTINGS` with a root-owned file) to
-   `/etc/ddra/ddra.env`.
-4. Create the alert settings, then fill in your webhook or heartbeat URL ([LINUX.md](LINUX.md#alerts)):
+1. See what is in flight: `sudo systemctl start ddra-report.service && journalctl -u ddra-report -n 50`. Approve
+   or reject what waits, or accept that those runs end.
+2. Stop the service: `sudo systemctl stop ddra-serve`.
+3. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+4. Settings. Add `DDRA_BUDGET_USD_PER_DAY`, and `DDRA_REPOS` if it is not already set (or `DDRA_REPO_SETTINGS`
+   with a root-owned file), to `/etc/ddra/ddra.env`. Create the alert settings, then fill in your webhook or
+   heartbeat URL ([LINUX.md](LINUX.md#alerts)):
 
    ```sh
    sudo install -m 0600 /opt/ddra/deploy/compose/env/alert.env.example /etc/ddra/alert.env
    ```
 
-5. Get the release, install the new units and restart:
+5. Get the release and the new units. The `cp` overwrites the units in `/etc/systemd/system`: if you edited
+   them there, save your changes before, and keep them in drop-ins (`sudo systemctl edit <unit>`) from now on.
 
    ```sh
    cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.3.0
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
    sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
    sudo systemd-analyze verify /etc/systemd/system/ddra-*.service /etc/systemd/system/ddra-*.timer
-   sudo systemctl restart ddra-serve
-   sudo systemctl enable --now ddra-alert.timer
    ```
 
-6. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows
+6. Migrate: the start does it, if the user in `/etc/ddra/db.env` can alter tables. Otherwise run
+   `ddra-admin migrate` as the owner, in the `systemd-run` form of
+   [LINUX.md](LINUX.md#database-upkeep-ddra-admin).
+7. Start: `sudo systemctl start ddra-serve && sudo systemctl enable --now ddra-alert.timer`.
+8. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows
    `ddra-11` and no settings error.
-7. Optional: after one dry run of `ddra-admin prune` ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)),
+9. Optional: after one dry run of `ddra-admin prune` ([LINUX.md](LINUX.md#database-upkeep-ddra-admin)),
    `sudo systemctl enable --now ddra-prune.timer`.
 
 Not shown on a real Linux host yet: the timers of this setup, and this upgrade itself. The two-host EC2 run used
@@ -160,8 +188,8 @@ the compose stack, not these units ([LINUX.md](LINUX.md)).
 
 ### If v0.3.0 also holds the in-flight branches
 
-Two branches may join v0.3.0 before it is tagged ([RELEASES.md](RELEASES.md#v030)). This part applies only if
-they merge; the release notes will say which did.
+Two branches may join v0.3.0 before it is tagged ([RELEASES.md](RELEASES.md#v030)). They are local branches, not
+on GitHub yet. This part applies only if they merge; the release notes will say which did.
 
 - **Admission limits.** Migration `0003_admission` (adds `repair_runs.waiting`). No workflow version change: runs
   in flight resume. New optional settings `DDRA_MAX_ACTIVE_RUNS` (default 5 per check slot) and
@@ -171,3 +199,28 @@ they merge; the release notes will say which did.
   command, `ddra-offhost`, comes with `uv sync`. On Linux, settings go in the optional `/etc/ddra/backup-copy.env`,
   and the new `ddra-backup.service` must be copied in (step 5 does it). The compose job needs Docker Compose 2.24 or
   later.
+
+## Rolling back
+
+The only way back is the backup you took before the upgrade. The older code refuses a database that the newer
+release migrated, so you cannot just check out the old tag. From v0.3.0 to v0.2.0:
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve` on a Mac, `sudo systemctl stop ddra-serve`
+   on Linux.
+2. Get the old code: `git checkout v0.2.0 && uv sync` (on Linux, in `/opt/ddra`, with the `uv sync` line of the
+   steps above).
+3. Restore the backup into a new database and point `DDRA_DATABASE_URL` at it: on a Mac,
+   [RUNBOOK.md](RUNBOOK.md#restore-from-backup); on Linux, the "Restore" part of
+   [LINUX.md](LINUX.md#backups).
+4. Start the service and check it, as in the steps above. On Linux, copy the v0.2.0 units back too
+   (`sudo cp deploy/linux/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload`), and disable the timers
+   v0.2.0 does not have (`sudo systemctl disable --now ddra-alert.timer ddra-prune.timer`).
+
+What a rollback does not undo:
+
+- **The retirement notices stay on GitHub.** Each PR whose run v0.3.0 ended says the run ended and that
+  `/ddra approve` and `/ddra reject` are no longer read. If runs were in flight when you took the backup, they are
+  in flight again in the restored database under `ddra-10`, and they do read those replies. Tell the maintainers
+  of those PRs, or close and reopen them.
+- **GitHub keeps every write made after the backup**: comments, notices and any push. The restored database does
+  not know about them. Look at each PR that had activity after the backup before you approve anything there.
