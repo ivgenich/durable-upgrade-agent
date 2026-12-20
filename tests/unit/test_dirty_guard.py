@@ -65,7 +65,7 @@ def test_tree_state_sees_tracked_changes_and_hashes_the_diff(tmp_path: Path) -> 
     _git(tmp_path, "add", "a.py")
     _git(tmp_path, "commit", "-qm", "one")
     assert provenance.read_tree_state(tmp_path) == provenance.TreeState()
-    (tmp_path / "new.py").write_text("untracked\n")  # untracked files do not count, as for git describe --dirty
+    (tmp_path / "new.py").write_text("untracked\n")  # at the root, outside src/ scripts/ benchmarks/: does not count
     assert not provenance.read_tree_state(tmp_path).dirty
     (tmp_path / "a.py").write_text("x = 2\n")
     first = provenance.read_tree_state(tmp_path)
@@ -385,6 +385,7 @@ def test_matrix_evidence_carries_the_stamp(dirty: provenance.TreeState) -> None:
     meta = matrix.code_meta(Path(__file__).resolve().parents[2])
     assert meta["dirty_diff"] == dirty.diff_sha256
     assert meta["code_version"] == provenance.code_version()
+    assert meta["code_has_local_changes"] == meta["code_version"].endswith("-dirty")
 
 
 def test_injection_records_carry_the_diff_hash(dirty: provenance.TreeState, monkeypatch: pytest.MonkeyPatch,

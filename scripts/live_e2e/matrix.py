@@ -159,7 +159,7 @@ def code_meta(root: Path) -> dict[str, Any]:
     """Which code ran the matrix: the commit, and the provenance stamp a paid run carries (bench.provenance)."""
     return {
         "code": _git(root, "rev-parse", "HEAD"),
-        "code_has_local_changes": bool(_git(root, "status", "--porcelain", "--untracked-files=no")),
+        "code_has_local_changes": provenance.code_version().endswith("-dirty"),  # same rule as the paid-run guard
         "code_version": provenance.code_version(),
         "dirty_diff": provenance.dirty_diff(),
     }
