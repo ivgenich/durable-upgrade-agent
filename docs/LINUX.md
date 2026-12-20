@@ -254,7 +254,8 @@ are not deleted: set a lifecycle rule on the bucket. The unit stops after 2 hour
 minutes. Without `backup-copy.env`, the unit logs "no off-host copy
 configured", `ddra-alert` prints the same warning each pass (not sent), and `/healthz` lists it under `warnings`. If copies were configured before, that warning says they were configured
 and are not now (OPERATIONS.md, Off-host backup copies).
-`/metrics` has `ddra_backup_offhost_configured` and `ddra_backup_offhost_last_ok_timestamp_seconds`. Set
+`/metrics` has `ddra_backup_offhost_configured`, `ddra_backup_offhost_last_ok_timestamp_seconds` and
+`ddra_backup_offhost_record_unreadable`. Set
 `DDRA_BACKUP_COPY_MAX_AGE_H` in `ddra.env` to change the 36-hour alert limit. Restore from a copy:
 [RUNBOOK.md](RUNBOOK.md#restore-from-an-off-host-copy).
 
@@ -284,9 +285,9 @@ alerts and one more:
 - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings, or not answering in time. The pass gives the database
-  10 seconds to connect, 10 seconds per query and 30 seconds in all;
+  10 seconds to connect, 10 seconds to wait for a lock, 25 seconds per query and 30 seconds in all;
 - `/healthz` not answering 200 (`DDRA_HEALTHZ_URL`, default `http://127.0.0.1:8000/healthz`). The alert names the
-  failing checks, for example `failing: drain_loop`;
+  failing checks, for example `failing: drain_loop`. A `DDRA_HEALTHZ_URL` that is not a URL is this alert too;
 - no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit). Change the
   limit with `DDRA_BACKUP_MAX_AGE_H` in `ddra.env`. A value that is not a positive number of hours (`30h`) is not
   used: the pass prints a warning and keeps the default;
@@ -318,12 +319,12 @@ unit allows 120); the rest go out at the next pass. A webhook that answers only 
 failed, so its alert may arrive twice. With both channels set, each is tracked on its own: when the webhook
 fails and the command works, only the webhook is tried again. The unit exits 1, and shows in `systemctl --failed`,
 when a send failed or no channel is set. A setting that cannot be used (a command with an open quote, a webhook
-URL, `DDRA_HEALTHZ_URL` or `DDRA_ALERT_HEARTBEAT_URL` that is not an http(s) URL, a service setting that does not validate, such as `DDRA_BUDGET_USD_PER_DAY=-1`)
-stops the pass: one line names the setting, and the unit exits 1. For a service setting, the pass also sends one
+URL or `DDRA_ALERT_HEARTBEAT_URL` that is not an http(s) URL, a service setting that does not validate, such as
+`DDRA_BUDGET_USD_PER_DAY=-1`) stops the pass: one line names the setting, and the unit exits 1. For a service setting, the pass also sends one
 alert that names it, at most every 6 hours. A sent log that is not valid JSON is read as empty, with a warning
 line. A sent log that cannot be written (a full disk, a read-only folder) does not stop the pass: every alert that
-is due is sent, then one more that says the log cannot be written, and the unit exits 1. Until it is fixed, each
-alert repeats at every pass. Test the channel with:
+is due is sent, then one more that says the log cannot be written, the dead-man ping is skipped, and the unit
+exits 1. Until it is fixed, each alert repeats at every pass. Test the channel with:
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \

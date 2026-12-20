@@ -57,7 +57,7 @@ def copy_after_backup(dump: Path, settings: Settings, where: Path, write: Write)
         return 1
     if cfg is None:
         dropped = status.record_off(where)
-        write(f"off-host copy: warning, {status.DROPPED if dropped else status.NOT_CONFIGURED}\n")
+        write(f"off-host copy: warning, {status.dropped(where) if dropped else status.NOT_CONFIGURED}\n")
         return 0
     if cfg.warning:
         write(f"off-host copy: warning, {cfg.warning}\n")

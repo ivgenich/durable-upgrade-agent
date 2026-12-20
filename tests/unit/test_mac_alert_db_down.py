@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from ddra.mac import cli
+from ddra.mac import cli, db_read
 
 
 def _settings() -> SimpleNamespace:
@@ -66,7 +66,7 @@ def test_notify_and_report_say_it_too(tmp_path: Path) -> None:
 
 
 def test_a_wrong_password_names_the_setting_not_postgres(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def refused(_settings: object) -> None:
+    def refused(_settings: object, **_: object) -> None:
         raise psycopg.OperationalError('connection failed: FATAL:  password authentication failed for user "ddra"')
 
     monkeypatch.setattr(cli, "_summary", refused)
@@ -76,3 +76,29 @@ def test_a_wrong_password_names_the_setting_not_postgres(tmp_path: Path, monkeyp
     assert len(sent) == 1
     assert "check DDRA_DATABASE_URL" in text
     assert "Start Postgres" not in text
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (db_read.ReadTimeoutError("no answer"), "service: database did not answer in time (ReadTimeoutError)"),
+        (psycopg.OperationalError("connection refused"), "service: database not reachable (OperationalError)"),
+    ],
+)
+def test_status_tells_a_slow_database_from_an_unreachable_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, said: str
+) -> None:
+    def fail(_settings: object, **_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "_summary", fail)
+    out = io.StringIO()
+    rc = cli.main(
+        ["status"],
+        settings=_settings,  # type: ignore[arg-type]
+        out=out,
+        launchctl=lambda _argv: (113, ""),
+        backups_dir=lambda: tmp_path,
+    )
+    assert rc == 0
+    assert said in out.getvalue()

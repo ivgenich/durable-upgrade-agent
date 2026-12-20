@@ -87,22 +87,30 @@ def test_a_malformed_state_file_is_read_as_empty_with_a_warning(
     assert len(sent) == 2
 
 
-@pytest.mark.parametrize("url", ["http://[::1", "ftp://ddra/healthz", "not a url"])
-def test_a_malformed_healthz_url_is_one_line_and_exit_1(
+@pytest.mark.parametrize("url", ["http://[::1", "ftp://ddra/healthz", "not a url", "127.0.0.1:8000/healthz"])
+def test_a_malformed_healthz_url_is_a_healthz_alert_and_the_rest_still_go_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
+    """A typo in DDRA_HEALTHZ_URL must not silence the other alerts: it is one failed /healthz check."""
     sent = _sent(monkeypatch)
-    rc, text = _check(tmp_path / "sent.json", {"DDRA_HEALTHZ_URL": url})
-    assert rc == 1
-    assert text == "ddra-alert: bad DDRA_HEALTHZ_URL: not an http(s) URL with a host\n"
-    assert sent == []
+    monkeypatch.setattr(cli, "database_alerts", lambda _s: FOUND)
+    out = io.StringIO()
+    env = {"DDRA_ALERT_COMMAND": "true", "DDRA_ALERT_STATE": str(tmp_path / "sent.json"), "DDRA_HEALTHZ_URL": url}
+    rc = cli.main(["check"], env=env, settings=_settings, out=out, now=lambda: 1.0)
+    assert rc == 0
+    assert sent[:2] == ["database not reachable", "disk nearly full"]
+    assert len(sent) == 3
+    assert sent[2].startswith("ddra: /healthz did not answer (")
 
 
-def test_healthz_check_turns_a_malformed_url_into_a_failed_check() -> None:
-    found = healthz.check("http://[::1")
+@pytest.mark.parametrize(
+    ("url", "why"), [("http://[::1", "InvalidURL"), ("not a url", "UnsupportedProtocol"), ("http://", "")]
+)
+def test_healthz_check_turns_a_malformed_url_into_a_failed_check(url: str, why: str) -> None:
+    found = healthz.check(url)
     assert found is not None
     assert found.key == "healthz:unreachable"
-    assert "InvalidURL" in found.text
+    assert why in found.text
 
 
 # --- the Mac's `ddra-mac alert` --------------------------------------------------------------------------------

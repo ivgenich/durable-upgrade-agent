@@ -54,7 +54,8 @@ def test_any_error_inside_is_record_unreadable(tmp_path: Path, monkeypatch: pyte
         "offhost_backup": status.UNREADABLE,
         "warnings": [f"offhost_backup: {status.UNREADABLE}"],
     }
-    assert status.safe_metrics(tmp_path) == []
+    shown = {m.name: [x.value for x in m.samples] for m in status.safe_metrics(tmp_path)}
+    assert shown == {"ddra_backup_offhost_configured": [1], "ddra_backup_offhost_record_unreadable": [1]}
     found = status.safe_alert(tmp_path, 36)
     assert found is not None
     assert found.key == "offhost:unreadable"

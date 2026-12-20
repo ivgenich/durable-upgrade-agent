@@ -84,7 +84,8 @@ INSTALLED = frozenset({"site-packages", "dist-packages"})
 def repo_root(where: Path) -> Path | None:
     """The nearest folder at or above `where` holding .git (a folder, or a file in a worktree); None when installed.
     A package under site-packages is an installed copy even inside a repository (a non-editable install in the
-    repo's .venv): that repository's tree is not the code that runs, so it is not checked."""
+    repo's .venv): that repository's tree is not the code that runs, so it is not checked. The test is by folder
+    name, so a checkout kept under a folder named site-packages or dist-packages is not checked either."""
     if INSTALLED & set(where.parts):
         return None
     for folder in (where, *where.parents):

@@ -14,10 +14,11 @@ DDRA_ALERT_WEBHOOK_URL (alert/channel.py). Exit 1 when a channel failed or none 
 failed. An alert is recorded only once its send worked, so a pass stopped half-way (systemd's TimeoutStartSec, a
 SIGTERM) leaves the unsent ones for the next pass. A pass stops sending after PASS_BUDGET_S (90 s, under the unit's
 120 s); what is left goes out at the next pass. A channel that cannot be used stops the pass before anything is
-sent: one line, exit 1; so does a DDRA_HEALTHZ_URL or DDRA_ALERT_HEARTBEAT_URL that is not an http(s) URL. Settings
-that do not validate: one line, exit 1, and one alert that says so (same limit). A state file that is not valid
-JSON is read as empty (a warning line). One that cannot be written does not stop the pass: every due alert is
-sent, then one that says so, and the exit is 1 (repeats are better than silence). The database read is bounded
+sent: one line, exit 1; so does a DDRA_ALERT_HEARTBEAT_URL that is not an http(s) URL. A bad DDRA_HEALTHZ_URL does
+not stop the pass: it is a failed /healthz check, one alert sent with the others. Settings that do not validate:
+one line, exit 1, and one alert that says so (same limit). A state file that is not valid JSON is read as empty (a
+warning line). One that cannot be written does not stop the pass: every due alert is sent, then one that says so,
+the dead-man ping is skipped, and the exit is 1 (repeats are better than silence). The database read is bounded
 (mac/db_read.py): a database that does not answer in time is an alert, inside PASS_BUDGET_S.
 Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
@@ -94,7 +95,8 @@ def main(
         write("ddra-alert: no channel: set DDRA_ALERT_COMMAND or DDRA_ALERT_WEBHOOK_URL\n")
         return 1
     heartbeat = env.get("DDRA_ALERT_HEARTBEAT_URL", "").strip()
-    problem = channel.problem() or _bad_url(env, "DDRA_ALERT_HEARTBEAT_URL") or _bad_url(env, "DDRA_HEALTHZ_URL")
+    # Not DDRA_HEALTHZ_URL: a bad one is a failed /healthz check (healthz.py), sent with the other alerts.
+    problem = channel.problem() or _bad_url(env, "DDRA_ALERT_HEARTBEAT_URL")
     if problem:  # before alerts.due: a pass that cannot send must not record anything as sent
         write(f"ddra-alert: {problem}\n")
         return 1

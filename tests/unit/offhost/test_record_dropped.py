@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ddra.alert import host_checks
+from ddra.app.metrics_text import render
 from ddra.core.config import Settings
 from ddra.offhost import cli, status
 
@@ -50,14 +51,26 @@ def _backup_without_copy(where: Path) -> str:
 def test_a_copy_configured_before_and_missing_now_is_a_warning(tmp_path: Path) -> None:
     status.record_ok(tmp_path, name="a.enc", size=1, sha256="ab", now=NOW)
     text = _backup_without_copy(tmp_path)  # backup-copy.env went missing
-    assert text == f"off-host copy: warning, {status.DROPPED}\n"
-    assert status.safe_warning(tmp_path) == status.DROPPED
-    assert status.safe_health_fields(tmp_path, 36)["warnings"] == [f"offhost_backup: {status.DROPPED}"]
-    assert host_checks.warnings({"DDRA_BACKUP_DIR": str(tmp_path)}) == [status.DROPPED]
+    warning = status.dropped(tmp_path)
+    assert warning.startswith(status.DROPPED)
+    assert warning.endswith(f"delete {tmp_path / 'offhost-copy.json'}")  # the full path of the record
+    assert text == f"off-host copy: warning, {warning}\n"
+    assert status.safe_warning(tmp_path) == warning
+    assert status.safe_health_fields(tmp_path, 36)["warnings"] == [f"offhost_backup: {warning}"]
+    assert host_checks.warnings({"DDRA_BACKUP_DIR": str(tmp_path)}) == [warning]
     _backup_without_copy(tmp_path)  # it stays until the record is deleted or a copy runs again
-    assert status.safe_warning(tmp_path) == status.DROPPED
+    assert status.safe_warning(tmp_path) == warning
     status.record_ok(tmp_path, name="b.enc", size=1, sha256="cd", now=NOW + 1)
     assert status.safe_warning(tmp_path) is None
+
+
+def test_an_unreadable_record_keeps_the_configured_gauge(tmp_path: Path) -> None:
+    status.path(tmp_path).write_text("not json")
+    text = render(status.safe_metrics(tmp_path))
+    assert "ddra_backup_offhost_configured 1" in text
+    assert "ddra_backup_offhost_record_unreadable 1" in text
+    status.record_ok(tmp_path, name="a.enc", size=1, sha256="ab", now=NOW)
+    assert "ddra_backup_offhost_record_unreadable 0" in render(status.safe_metrics(tmp_path))
 
 
 def test_never_configured_stays_the_plain_warning(tmp_path: Path) -> None:

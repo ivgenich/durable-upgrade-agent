@@ -97,14 +97,15 @@ def _read_secret(name: str, stdin: TextIO) -> str:
     return getpass.getpass("value (not shown): ").strip()
 
 
-def _summary(settings: Settings) -> report.Summary:
-    return db_read.summary(settings.database_url, settings.budget_usd_per_day)  # bounded: a hung database too
+def _summary(settings: Settings, *, bounded: bool = False) -> report.Summary:
+    """bounded: the alert pass's limits (mac/db_read.py). report, notify and status wait for a slow database."""
+    return db_read.summary(settings.database_url, settings.budget_usd_per_day, bounded=bounded)
 
 
-def _summary_or_why(settings: Settings) -> tuple[report.Summary | None, alerts.Alert | None]:
+def _summary_or_why(settings: Settings, *, bounded: bool) -> tuple[report.Summary | None, alerts.Alert | None]:
     """The summary, or None and the alert that says why the database cannot be read; a hung database included
     (mac/db_read.py)."""
-    return db_read.summary_or_alert(lambda: _summary(settings), restart="run ddra-mac install")
+    return db_read.summary_or_alert(lambda: _summary(settings, bounded=bounded), restart="run ddra-mac install")
 
 
 def main(
@@ -143,7 +144,8 @@ def main(
         try:
             write(report.service_line(_summary(settings())) + "\n")
         except Exception as exc:  # the database may be down: say so instead of a traceback
-            write(f"service: database not reachable ({type(exc).__name__})\n")
+            why = "did not answer in time" if isinstance(exc, db_read.SLOW) else "not reachable"
+            write(f"service: database {why} ({type(exc).__name__})\n")
         try:
             fields = offhost_status.safe_health_fields(backups_dir(), settings().backup_copy_max_age_h)
             write(f"off-host backup copy: {fields['offhost_backup']}\n")
@@ -180,7 +182,7 @@ def main(
             return 0 if record["passed"] else 1
         return 0
     cfg = settings()
-    summary, down = _summary_or_why(cfg)
+    summary, down = _summary_or_why(cfg, bounded=cmd == "alert")
     # The "not configured" warning is not printed here (every 5 minutes); `status` and `backup` show it.
     offhost = offhost_cli.stale_alerts(cfg, backups_dir()) if cmd == "alert" else []
     if down is not None:  # no database: report, notify and alert still say so

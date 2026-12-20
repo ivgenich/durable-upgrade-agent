@@ -363,7 +363,8 @@ Two cases do not read as "not configured". A record that is there but cannot be 
 an alert, "off-host copy record unreadable", so a broken record cannot turn the stale-copy alert off. And when
 copies were configured before but a backup runs without `DDRA_BACKUP_COPY_TO` (on Linux, a missing
 `backup-copy.env`), the warning says so instead: "off-host copies were configured before and are not now". It
-stays until a copy runs again, or you delete `offhost-copy.json` if you turned copies off on purpose.
+names the record's full path, and stays until a copy runs again, or you delete that file if you turned copies off
+on purpose.
 
 Each transfer (upload, read-back, download) is stopped after 30 minutes in total once it is connected, whatever the
 server or tool does. For the built-in S3 client a timer shuts the connection down at the deadline: it covers the
@@ -627,9 +628,14 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
     the database, so it is sent while Postgres is down (`db:unreachable` "database not reachable ... Start
     Postgres", or `db:error` "database error ... check DDRA_DATABASE_URL"). `ddra-mac notify` sends the same line,
     and `ddra-mac report` prints it and exits 1;
+  - the database not answering in time (`db:timeout`): the alert agent gives it 10 seconds to connect, 10 seconds
+    to wait for a lock, 25 seconds per query and 30 seconds in all. `ddra-mac report`, `notify` and `status` keep
+    only the connect limit, so a slow database gives them a slow answer;
   - an off-host backup copy that is configured but missing, or older than 36 hours (Off-host backup copies, above).
 
-  The same alert is repeated at most every 6 hours.
+  The same alert is repeated at most every 6 hours. An alert is recorded only once its notification was shown. A
+  sent log that is not valid JSON is read as empty; one that cannot be written does not stop the pass: the alerts
+  are shown, then one that says the log cannot be written, and the job exits 1.
 - The service writes its heartbeat every minute to the `service_heartbeat` table.
 - `GET /healthz` and `GET /metrics` on 127.0.0.1:8000: see "Health and metrics" below. The launchd alert agent
   does not read them yet; it still reads the database.
@@ -801,7 +807,8 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
-| `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured |
+| `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured, or the record is unreadable |
+| `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
 | `ddra_backup_offhost_last_ok_timestamp_seconds` | gauge | when the last off-host copy that was read back and matched was made, Unix time (absent when none) |
 
 The two counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
