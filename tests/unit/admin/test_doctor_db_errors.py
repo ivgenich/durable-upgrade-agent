@@ -1,6 +1,7 @@
 """A database error never shows the URL's password, in the text output or in --json."""
 
 import io
+import json
 
 import psycopg
 import pytest
@@ -11,6 +12,12 @@ from ddra.core.repo_settings import RepoPolicy
 from tests.unit.admin.doctor_fakes import FakeGitHub, settings
 
 BAD_URL = "postgresql://postgres:s3cretPW%zz@127.0.0.1:1/x"  # psycopg quotes the password back in its error
+# Passwords holding #, ? or /: urlsplit cuts them short, libpq takes all up to the last @ (and quotes a piece).
+SPLIT_URLS = {
+    "postgresql://u:ab#c%zzQ@127.0.0.1:1/db": ("ab#c%zzQ", "ab#c", "c%zzQ"),
+    "postgresql://u:Sec?ret%9@127.0.0.1:1/db": ("Sec?ret%9", "ret%9"),
+    "postgresql://u:abc%zz/def9@127.0.0.1:1/db": ("abc%zz/def9", "abc%zz", "def9"),
+}
 
 
 @pytest.mark.parametrize("as_json", [False, True])
@@ -59,3 +66,37 @@ def test_short_password_withholds_the_message() -> None:
 
 def test_no_password_keeps_the_message() -> None:
     assert one_line(ValueError("relation x does not exist"), "postgresql://u@h/d") == "relation x does not exist"
+
+
+@pytest.mark.parametrize("url", sorted(SPLIT_URLS))
+def test_psycopg_quotes_split_passwords(url: str) -> None:
+    with pytest.raises(psycopg.Error) as caught:
+        psycopg.connect(url, connect_timeout=1)
+    quoted = str(caught.value)
+    assert any(piece in quoted for piece in SPLIT_URLS[url])  # the leak is real
+    text = one_line(caught.value, url)
+    assert not any(piece in text for piece in SPLIT_URLS[url])
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("url", sorted(SPLIT_URLS))
+def test_split_passwords_are_not_printed(url: str, as_json: bool) -> None:
+    out = io.StringIO()
+    run.main(
+        "acme/widget",
+        as_json_output=as_json,
+        settings=settings(database_url=url),
+        out=out,
+        reader=lambda _s: FakeGitHub(),
+        policy=lambda s: (RepoPolicy.from_repo_list(s.repo_list, s.push_policy), ""),
+    )
+    text = out.getvalue()
+    for piece in SPLIT_URLS[url]:
+        assert piece not in text
+        assert json.dumps(piece)[1:-1] not in text
+
+
+def test_any_four_characters_left_withhold_the_message() -> None:
+    """The last check: a piece the forms missed (here a reversed quote) still withholds the message."""
+    url = "postgresql://u:wxyz1234@h/d"
+    assert one_line(ValueError("token 1234wxyz"), url) == UNUSABLE

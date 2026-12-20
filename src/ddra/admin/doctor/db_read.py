@@ -41,36 +41,62 @@ _KEY_VALUE = re.compile(r"(password\s*=\s*)('(?:[^'\\]|\\.)*'|[^\s]+)", re.IGNOR
 _USERINFO = re.compile(r"(://[^:/@\s]*:)[^@\s]*@")
 
 
-def _secrets(url: str) -> list[str] | None:
-    """Every form the URL's password may take in a message (as written, percent-decoded, and a key=value
-    `password=`), or None when the URL cannot be read well enough to be sure."""
+def _url_password(url: str) -> str:
+    """The password of a `scheme://user:password@host...` URL as libpq takes it: everything between `user:` and the
+    LAST `@`. urlsplit stops at the first `#`, `?` or `/`, so it misses part of a password holding one."""
+    if "://" not in url:
+        return ""
+    userinfo, at, _ = url.split("://", 1)[1].rpartition("@")
+    return userinfo.partition(":")[2] if at else ""
+
+
+def _secrets(url: str) -> tuple[list[str], list[str]] | None:
+    """(every form the password may take in a message, the raw passwords), or None when the URL cannot be read well
+    enough to be sure. The forms: as libpq reads it, percent-decoded, each piece and prefix of it split at `#`, `?`
+    and `/` (psycopg may quote only a piece), urlsplit's reading, and any key=value `password=`."""
+    raw = [_url_password(url)]
     try:
-        password = urlsplit(url).password
+        raw.append(urlsplit(url).password or "")
     except ValueError:
         return None
-    found = [password, unquote(password)] if password else []
-    for match in _KEY_VALUE.finditer(url):
-        found += [match.group(2), match.group(2).strip("'")]
-    found = [s for s in found if s]
-    if any(len(s) < MIN_SECRET for s in found):
+    raw += [v for m in _KEY_VALUE.finditer(url) for v in (m.group(2), m.group(2).strip("'"))]
+    raw = [r for r in raw if r]
+    found: list[str] = []
+    for secret in raw:
+        found += [secret, unquote(secret)]
+        cuts = [m.start() for m in re.finditer(r"[#?/]", secret)]
+        found += [secret[:c] for c in cuts] + re.split(r"[#?/]", secret)
+    found = [f for f in found if f]
+    if any(len(f) < MIN_SECRET for f in found):
         return None
-    return sorted(set(found), key=len, reverse=True)
+    return sorted(set(found), key=len, reverse=True), raw
+
+
+def _still_there(text: str, raw: list[str]) -> bool:
+    """The last check: any MIN_SECRET-long piece of a password (or of its decoded form) left in the text."""
+    for secret in raw:
+        for form in {secret, unquote(secret)}:
+            if any(form[i : i + MIN_SECRET] in text for i in range(len(form) - MIN_SECRET + 1)):
+                return True
+    return False
 
 
 def one_line(exc: Exception, url: str) -> str:
     """The error on one line, with the database URL's password taken out. psycopg can quote the URL itself (for
     example `invalid percent-encoded token: "<password>%zz"`), so every form of the password is removed, then any
-    `password=...` and `user:...@` left; when that cannot be done with certainty, only UNUSABLE is said."""
+    `password=...` and `user:...@` left. When that cannot be done with certainty, or any 4-character piece of the
+    password is still in the text, only UNUSABLE is said."""
     lines = str(exc).splitlines()
     primary = exc.diag.message_primary if isinstance(exc, psycopg.Error) and exc.diag is not None else None
     text = primary or (lines[0] if lines else type(exc).__name__)
-    secrets = _secrets(url)
-    if secrets is None:
+    read = _secrets(url)
+    if read is None:
         return UNUSABLE
-    for secret in secrets:
+    forms, raw = read
+    for secret in forms:
         text = text.replace(secret, "***")
     text = _USERINFO.sub(r"\1***@", _KEY_VALUE.sub(r"\1***", text))
-    return text[:300]
+    return UNUSABLE if _still_there(text, raw) else text[:300]
 
 
 MIGRATE = "stop the service, run `ddra-admin migrate`"
