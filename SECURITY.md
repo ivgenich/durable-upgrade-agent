@@ -19,8 +19,8 @@ In scope:
   GitHub's activity log on the retry (T18 in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)); that check is tested on
   the fake GitHub only.
 - Ways to make it push before a human approved the exact patch hash when `DDRA_PUSH_POLICY=approve_first`. The
-  approval is read again right before the first write; a crash between that read and the write replays the
-  recorded read, and publish retries after the first write are not re-checked (T17).
+  approval is read again right before the first write, and again before each retry of an unclear write (since
+  `ddra-11`). A crash between a read and its write replays the recorded read (T17).
 - Ways for repo content, package code or model output to escape the sandbox, reach the network from a test run,
   read tokens or keys, or write any file outside the write allowlist (only JS/TS source and test files in an npm
   project, only `.py` and `.pyi` files in a Python project; never `.git`, `.github`, CI files, `package.json`,

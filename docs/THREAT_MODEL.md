@@ -614,8 +614,9 @@ itself. Approve-before-push covers only our own push. It does not replace limits
 12. **Spend caps are per run, plus daily caps.** `DDRA_BUDGET_USD_PER_DAY` sums every run's usage
     rows over the last 24 hours before each call; `ddra-serve` refuses to start without it (`ddra-live` and the
     benchmarks may run without it). The settings file can add a daily cap per
-    account and per repo ([SETTINGS.md](SETTINGS.md)); each counts only its own runs. There is no limit on
-    concurrent runs, and no fairness between installations: one with many PRs can hold the check slots others wait
+    account and per repo ([SETTINGS.md](SETTINGS.md)); each counts only its own runs. `DDRA_MAX_ACTIVE_RUNS`
+    limits the runs that work at once, but a successor run and a `ddra-live` run start past it
+    ([OPERATIONS.md](OPERATIONS.md), "What does not wait"). There is no fairness between installations: one with many PRs can hold the check slots others wait
     for ([SETTINGS.md](SETTINGS.md#fairness-between-installations)). The daily check and the reservation of each call run under one advisory lock
     (`src/ddra/storage/spend.py`), so parallel runs cannot both take the last room. A call killed before its usage
     row stays counted through its call intent (T15), but an open intent with no call in flight stops counting
