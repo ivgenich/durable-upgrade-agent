@@ -17,9 +17,9 @@ The order is the same each time: look at what is in flight, let it finish, stop 
 settings, get the new code, migrate if needed, start, check. A backup taken while the service is stopped holds
 everything up to the stop.
 
-Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. A jump from v0.1.0 straight to v0.3.0
-applies all three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9`
-to `ddra-11` at one start; that path is not tested as one step.
+Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. Skipping a step
+is not tested. For example, a jump from v0.1.0 straight to v0.3.0 applies three migrations (`0001_baseline` adoption,
+`0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11` at one start.
 
 ## Summary
 

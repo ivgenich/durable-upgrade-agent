@@ -56,6 +56,10 @@ class LockBusyError(MigrationError):
     pass
 
 
+class DeadlockError(MigrationError):
+    pass
+
+
 class RefusedMigrationError(MigrationError):
     """A migration's own check stopped it (a RAISE EXCEPTION in its SQL): a person must act on the data."""
 
@@ -146,9 +150,14 @@ def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> 
 
 @contextlib.contextmanager
 def _name_lock_waits(conn: Conn, label: str, lock_timeout_ms: int) -> Iterator[None]:
-    """Turn a lock_timeout into an error that names the migration, the table and where to look."""
+    """Turn a lock_timeout, or a deadlock, into an error that names the migration and says what to do."""
     try:
         yield
+    except psycopg.errors.DeadlockDetected as exc:
+        raise DeadlockError(
+            f"migration {label} stopped: a deadlock with another session; nothing of it was applied. Stop the"
+            " service and run it again."
+        ) from exc
     except psycopg.errors.LockNotAvailable as exc:
         table = _locked_table(conn, exc)
         on = f" on table {table}" if table else ""

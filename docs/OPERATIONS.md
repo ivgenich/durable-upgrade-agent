@@ -537,6 +537,7 @@ What the errors mean:
 | `gave up after 300 s waiting for the schema-migration lock` | Another process holds the lock. | Find it in `pg_stat_activity` and `pg_locks` (locktype `advisory`). |
 | `migration NNNN_name waited 10 s for a lock on table ...` | Another session holds a lock on that table. | Find it in `pg_stat_activity`: often an open `ddra-live` run, or a `psql` session left inside a transaction. End it and start again. If it is the service itself, stop the service and run `ddra-admin migrate`. |
 | `migration 0004_repo_case stopped: pull requests with more than one active run, ...` | A PR has two active runs whose repo names differ only by case. Nothing of the migration was applied. | Start the older release again, let one of the named runs end, then upgrade again ([UPGRADING.md](UPGRADING.md#from-v030-to-v040)). |
+| `migration NNNN_name stopped: a deadlock with another session` | A session of the running service held one table and waited for another the migration held. Nothing of the migration was applied. | Stop the service and run `ddra-admin migrate` again. |
 | `the database user ... lacks a privilege` | See "Database users and privileges". | Use the owner, or grant what the message names. |
 | `a schema named ddra_adopt_probe already exists` | Someone else made that schema. | Drop or rename it. |
 | `the table schema_migrations has columns ...` | Another migration tool owns that table. | Give ddra its own database, or its own schema through the user's `search_path`. |
