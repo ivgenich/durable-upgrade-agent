@@ -64,6 +64,7 @@ class RunRecord(BaseModel):
     edited_files: list[str]
     # Added after the first records; optional so older files still load.
     code_version: str | None = None  # bench.provenance.code_version(): git describe or a source content hash
+    dirty_diff: str | None = None  # bench.provenance.dirty_diff(): hash of `git diff HEAD` when code_version is -dirty
     gates: list[str] | None = None  # names of the gates active in this run (bench.run.GATES)
     source: Literal["spike-transcription"] | None = None  # set on records copied by hand from spike output
     # The patch itself (path -> base64 bytes), so later gates can be re-checked on real model output offline.

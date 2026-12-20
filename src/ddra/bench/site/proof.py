@@ -179,33 +179,68 @@ def _today(ev: Evidence) -> ProofItem:
     )
 
 
-def _human_fixes(ev: Evidence) -> ProofItem:
-    ab, sc = ev.ablation, ev.scripted
-    fixes = ab.dataset(HUMAN_FIXES)
+@dataclass(frozen=True)
+class HumanFixes:
+    """The human fixes of the real cases, run through the gates by a script (the ablation's human-fix dataset)."""
+
+    cases: int  # every human fix in the dataset
+    correct: int  # of them, on cases where the service starts (the rest are silent breaks)
+    accepted: int  # correct fixes every gate accepted, the visible tests included
+    visible: int  # of the rejected ones, those the old visible tests stopped
+    importer: int  # of the rest, those the importer and scope check stopped
+    importer_alone: int
+    versions: tuple[str, ...]  # code versions of the script's run records
+
+    @property
+    def rejected(self) -> int:
+        return self.correct - self.accepted
+
+
+def human_fixes(ev: Evidence) -> HumanFixes:
+    fixes = ev.ablation.dataset(HUMAN_FIXES)
     correct = [r for r in fixes if r.label == "correct"]
-    accepted = [r for r in correct if r.accepted.get("C0") is True]
     rejected = [r for r in correct if r.accepted.get("C0") is not True]
-    visible = [r for r in rejected if gate_map.VISIBLE in r.fired]
     other = [r for r in rejected if gate_map.VISIBLE not in r.fired]
     importer = [r for r in other if gate_map.IMPORTERS in r.fired]
-    alone = [r for r in importer if not set(r.fired) - {gate_map.IMPORTERS, gate_map.AGENT_DONE}]
-    versions = sorted(
-        {rec.code_version or "unknown" for run in ev.runs if run.name == HUMAN_FIXES for _, rec in run.records}
+    return HumanFixes(
+        cases=len(fixes),
+        correct=len(correct),
+        accepted=len(correct) - len(rejected),
+        visible=len(rejected) - len(other),
+        importer=len(importer),
+        importer_alone=sum(1 for r in importer if not set(r.fired) - {gate_map.IMPORTERS, gate_map.AGENT_DONE}),
+        versions=tuple(
+            sorted(
+                {rec.code_version or "unknown" for run in ev.runs if run.name == HUMAN_FIXES for _, rec in run.records}
+            )
+        ),
     )
-    lo, hi = wilson(len(accepted), len(correct))
+
+
+def _human_fixes(ev: Evidence) -> ProofItem:
+    ab, sc, h, today = ev.ablation, ev.scripted, human_fixes(ev), ev.graded.human_today
+    lo, hi = wilson(h.accepted, h.correct)
     flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
     return ProofItem(
         "Correct patches the gates stop",
-        f"The gates accepted {len(accepted)} of {len(correct)} correct human fixes (95% interval {interval(lo, hi)}). "
-        f"These are the own fixes of the {len(correct)} real cases where the service starts (the other "
-        f"{len(fixes) - len(correct)} are silent breaks), run by a script with the gates as of "
-        f"{', '.join(versions)}. {len(visible)} of the {len(rejected)} rejections come from the old visible tests, "
+        f"The gates accepted {h.accepted} of {h.correct} correct human fixes (95% interval {interval(lo, hi)}). "
+        f"These are the own fixes of the {h.correct} real cases where the service starts (the other "
+        f"{h.cases - h.correct} are silent breaks), run by a script with the gates as of "
+        f"{', '.join(h.versions)}. {h.visible} of the {h.rejected} rejections come from the old visible tests, "
         "which can contradict a fix whose own test changes are held back as hidden tests. "
-        f"Of the other {len(other)}, the importer and scope check fired on {len(importer)}, {len(alone)} of them "
-        f"alone. Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
+        f"Of the other {h.rejected - h.visible}, the importer and scope check fired on {h.importer}, "
+        f"{h.importer_alone} of them alone. "
+        f"Today's static gates, without the visible tests, stop {today.k} of {today.n} of these fixes "
+        f"(in-sample: the gates were changed after a review of these cases; 95% interval "
+        f"{interval(today.low, today.high)}). "
+        f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
         f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
         "across near-identical repos.",
-        [(_name(ab.records_file), ab.records_file), (_name(ab.results), ab.results)],
+        [
+            (_name(ab.records_file), ab.records_file),
+            (_name(ab.results), ab.results),
+            (_name(ev.today.file), ev.today.file),
+        ],
         "ablation",
     )
 

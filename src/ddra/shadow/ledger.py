@@ -72,6 +72,10 @@ class RepairRecord(BaseModel):
     #                 | NOT_REPAIRABLE: lockfile host blocked: <hosts>
     #                 | ERROR: <why>  (older rows: ERROR: RuntimeError: <case>: install failed: ..., see install_failed)
     cost_usd: float  # booked against the night cap: model calls priced, or the case cap when a call's usage is unknown
+    # Added later; optional so older rows still load. bench.provenance: git describe (or a content hash), and the hash
+    # of `git diff HEAD` when the code had uncommitted changes (only with --allow-dirty).
+    code_version: str | None = None
+    dirty_diff: str | None = None
 
 
 Record = CaseRecord | RepairRecord | dict[str, Any]  # a "grade" record stays a dict here: the grader owns its shape

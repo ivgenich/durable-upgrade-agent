@@ -17,7 +17,7 @@ from ddra.bench import fingerprint
 from ddra.bench.ablation import gate_map
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
-from ddra.bench.provenance import code_version
+from ddra.bench.provenance import code_version, dirty_diff
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
@@ -205,6 +205,7 @@ def run_case(
         **_patch_fields(case, provider, base_files, patch),
         refused_edits=sorted(set(report.refused_edits)),
         code_version=code_version(),
+        dirty_diff=dirty_diff(),
         gates=list(GATES),
         findings_by_gate=by_gate,
     )

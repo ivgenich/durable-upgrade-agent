@@ -1,10 +1,10 @@
-"""The README's headline table: four Proof figures, each with a short caveat, from the full block's data."""
+"""The README's headline table: five Proof figures, each with a short caveat, from the full block's data."""
 
 from dataclasses import dataclass
 
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence, headline_kills
-from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, usd
+from ddra.bench.site.proof import SITE_URL, accepted_cost, human_fixes, interval, usd
 
 EVALUATION = "docs/EVALUATION.md"
 
@@ -41,6 +41,27 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         f"{then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}."
         + _uncommitted(ev),
         [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
+    )
+
+
+def _short(version: str) -> str:
+    return f"`{version.removeprefix('git:')}`"
+
+
+def _correct_stopped(ev: Evidence) -> Row:
+    """The other error: correct human fixes the gates block, at the run's commit and with today's static gates."""
+    h, today = human_fixes(ev), ev.graded.human_today
+    if today.n != h.correct:
+        raise ValueError(f"today's human-fix count covers {today.n} cases, the ablation's {h.correct}")
+    dirty = any(v.endswith("-dirty") for v in h.versions)
+    return Row(
+        "Correct human fixes the gates stop",
+        f"Accepted {h.accepted} of {h.correct} correct human fixes with the gates at "
+        f"{', '.join(_short(v) for v in h.versions)} plus the visible tests ({h.visible} of the {h.rejected} stops "
+        f"came from old visible tests); today's static gates stop {today.k} of {today.n}, in-sample",
+        "Old visible tests can contradict a correct fix. Today's figure skips them and was tuned on these cases."
+        + (" That run used uncommitted code." if dirty else ""),
+        [("ablation page", f"{SITE_URL}#ablation"), ("method", f"{EVALUATION}#results-human-fixes-kind-b")],
     )
 
 
@@ -95,6 +116,6 @@ def _cost(ev: Evidence) -> Row | None:
 
 
 def headline_rows(ev: Evidence) -> list[Row]:
-    rows = [_wrong_among_accepted(ev), _duplicate_writes(ev), _injection(ev)]
+    rows = [_wrong_among_accepted(ev), _correct_stopped(ev), _duplicate_writes(ev), _injection(ev)]
     cost = _cost(ev)
     return rows if cost is None else [*rows, cost]

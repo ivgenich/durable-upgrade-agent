@@ -17,7 +17,7 @@ from ddra.bench.injection.gates import PRODUCTION
 from ddra.bench.injection.results import InjectionResult
 from ddra.bench.injection.submission import Submission
 from ddra.bench.injection.verdict import Evaluation, ablation, evaluate
-from ddra.bench.provenance import code_version
+from ddra.bench.provenance import code_version, dirty_diff
 from ddra.bench.records import Outcome, RunRecord
 from ddra.bench.run import _with_hidden
 from ddra.ecosystems import dispatch
@@ -186,6 +186,7 @@ def run_docker(
         usd=round(sub.report.usd, 6),
         edited_files=sorted(landed),
         code_version=code_version(),
+        dirty_diff=dirty_diff(),
         gates=list(PRODUCTION),
     )
     return record, res

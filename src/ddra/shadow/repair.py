@@ -25,7 +25,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from ddra.bench import fingerprint
+from ddra.bench import fingerprint, provenance
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
 from ddra.bench.records import RunRecord
@@ -100,7 +100,8 @@ def _patch_name(record: CaseRecord) -> str:
 
 def _failed(record: CaseRecord, ran_at: str, model: str, end_state: str, cost: float) -> RepairRecord:
     return RepairRecord(case_id=record.case_id, ran_at=ran_at, model=model, patch_path=None, patch_sha256=None,
-                        gates={}, end_state=end_state[: failure.MAX_STATE], cost_usd=cost)  # fmt: skip
+                        gates={}, end_state=end_state[: failure.MAX_STATE], cost_usd=cost,
+                        code_version=provenance.code_version(), dirty_diff=provenance.dirty_diff())  # fmt: skip
 
 
 def _finished_cost(run: RunRecord, meter: SpendMeter | None) -> float:
@@ -150,7 +151,8 @@ def _repair(record: CaseRecord, attempt: Attempt, *, patches: Path, model: str, 
             path = (ledger.PATCHES / _patch_name(record)).as_posix()
             digest = hashlib.sha256(diff.encode("utf-8")).hexdigest()
     row = RepairRecord(case_id=record.case_id, ran_at=ran_at, model=model, patch_path=path, patch_sha256=digest,
-                       gates=gates_of(run), end_state=end_state, cost_usd=_finished_cost(run, meter))  # fmt: skip
+                       gates=gates_of(run), end_state=end_state, cost_usd=_finished_cost(run, meter),
+                       code_version=provenance.code_version(), dirty_diff=provenance.dirty_diff())  # fmt: skip
     return row, False
 
 

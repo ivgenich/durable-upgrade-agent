@@ -1,4 +1,4 @@
-"""The README's short table: four rows, each number from the same data as the full block, and the link to it."""
+"""The README's short table: five rows, each number from the same data as the full block, and the link to it."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence, collect, headline_kills
 from ddra.bench.site.headline import _uncommitted, headline_rows
-from ddra.bench.site.proof import accepted_cost
+from ddra.bench.site.proof import accepted_cost, human_fixes
 
 from .conftest import REPO
 
@@ -27,11 +27,12 @@ def _slug(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.lstrip("# ").lower()).replace(" ", "-")
 
 
-def test_four_rows_with_their_numbers() -> None:
+def test_five_rows_with_their_numbers() -> None:
     ev = collect(REPO)
     rows = _rows()
     assert list(rows) == [
         "Wrong patches among accepted ones",
+        "Correct human fixes the gates stop",
         "Duplicate GitHub writes after kill -9",
         "Prompt-injection attacks stopped (scripted agent)",
         "Cost per accepted repair",
@@ -98,7 +99,7 @@ def test_block_is_a_table_with_the_link_to_the_full_block() -> None:
     )
     table = [line for line in block if line.startswith("|")]
     assert table[0] == "| What | Result | Caveat | Source |"
-    assert len(table) == 2 + 4
+    assert len(table) == 2 + 5
     assert all(line.count(" | ") == 3 for line in table)
     assert _slug(FULL_HEADING) == FULL_ANCHOR
 
@@ -139,3 +140,32 @@ def test_uncommitted_note_follows_the_records() -> None:
     members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
     with pytest.raises(ValueError, match="no records found"):
         _uncommitted(replace(ev, runs=[r for r in ev.runs if r.name not in members]))
+
+
+CORRECT_STOPPED = "Correct human fixes the gates stop"
+
+
+def test_correct_fixes_row_gives_both_figures_and_their_scope() -> None:
+    ev = collect(REPO)
+    h, today = human_fixes(ev), ev.graded.human_today
+    row = next(r for r in headline_rows(ev) if r.what == CORRECT_STOPPED)
+    assert row.result == (
+        f"Accepted {h.accepted} of {h.correct} correct human fixes with the gates at `c26c97d-dirty` plus the "
+        f"visible tests ({h.visible} of the {h.rejected} stops came from old visible tests); "
+        f"today's static gates stop {today.k} of {today.n}, in-sample"
+    )
+    assert row.result == (
+        "Accepted 7 of 25 correct human fixes with the gates at `c26c97d-dirty` plus the visible tests "
+        "(10 of the 18 stops came from old visible tests); today's static gates stop 4 of 25, in-sample"
+    )
+    assert "uncommitted code" in row.caveat  # the run's code version ends in -dirty
+    assert "tuned on these cases" in row.caveat
+
+
+def test_correct_fixes_row_follows_the_data(repo: Path) -> None:
+    path = repo / "results/ablation/today-gates.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["human_fixes"]["today"]["codes"]["reearth__resium__609"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    row = next(r for r in headline_rows(collect(repo)) if r.what == CORRECT_STOPPED)
+    assert row.result.endswith("today's static gates stop 3 of 25, in-sample")

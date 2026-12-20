@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ddra.bench import provenance
 from scripts.live_bc.evidence import status
 from scripts.live_e2e import (
     caps,
@@ -172,6 +173,7 @@ def run(selected: list[Scenario], total_usd: float, on_host: str, port: int, pat
     meta: dict[str, Any] = {"captured": paths.stamp, "host": on_host, "total_cap_usd": total_usd}
     meta["code"] = _git(paths.root, "rev-parse", "HEAD")
     meta["code_has_local_changes"] = bool(_git(paths.root, "status", "--porcelain", "--untracked-files=no"))
+    meta["code_version"], meta["dirty_diff"] = provenance.code_version(), provenance.dirty_diff()
     paths.results.mkdir(parents=True, exist_ok=True)
     hooks: hook_filter.FilterServer | None = None
     forwarder: subprocess.Popen[bytes] | None = None

@@ -1,6 +1,7 @@
 """`ddra-bench run`: run a suite with an agent and write one run record per case.
 
 Paid runs need --agent claude-* and an explicit --total-usd cap; a case starts only if its own cap still fits.
+They also refuse uncommitted code unless --allow-dirty is given (bench.provenance.require_clean).
 Records go to a fresh folder under the work dir unless --out says otherwise: never into results/runs, whose
 committed records CI re-scores.
 """
@@ -15,7 +16,7 @@ from typing import Any
 
 from ddra.agent import loop
 from ddra.agent.loop import LoopResult
-from ddra.bench import agents
+from ddra.bench import agents, provenance
 from ddra.bench.cases import Case, list_cases
 from ddra.bench.python import real_cli as python_real
 from ddra.bench.real.case import RealCase
@@ -67,6 +68,15 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument(
         "--loop", default="native", choices=["native", "langgraph"], help="langgraph needs: uv sync --group langgraph"
     )
+    add_allow_dirty(p)
+
+
+def add_allow_dirty(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="let a paid run use uncommitted code; every record then carries the diff hash (dirty_diff)",
+    )
 
 
 def _round_fn(name: str) -> Callable[..., LoopResult]:
@@ -84,6 +94,7 @@ def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
         raise SystemExit(f"unknown agent {args.agent}")
     if args.total_usd <= 0:
         raise SystemExit("a paid agent needs --total-usd > 0")
+    provenance.require_clean("ddra-bench run", allow_dirty=args.allow_dirty)
     from ddra.agent.anthropic_provider import make_client
     from ddra.pricing import load_prices
 
