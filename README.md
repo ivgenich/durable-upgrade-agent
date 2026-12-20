@@ -227,8 +227,8 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - **On a Linux server** (for example an EC2 VM): systemd units, root-only secret files, gVisor for the sandbox.
   Its setup steps ran on one AWS EC2 VM and a local VM: [docs/LINUX.md](docs/LINUX.md). On 20 December 2026 the
   compose stack ran on two EC2 hosts (gVisor sandbox on the second) and did one real repair from a webhook to the
-  push ([record](results/live/ec2-two-host-2026-12-20.json)). A service image and compose stack, with the sandbox
-  on the same host or a second one, are in
+  push (code bf4559d, [record](results/live/ec2-two-host-2026-12-20.json)). A service image and compose stack,
+  with the sandbox on the same host or a second one, are in
   [deploy/compose/README.md](deploy/compose/README.md) and [docs/REMOTE-SANDBOX.md](docs/REMOTE-SANDBOX.md).
 - **Settings, the GitHub App, polling or webhooks, what the PR sees, endings and upgrades:**
   [docs/OPERATIONS.md](docs/OPERATIONS.md#settings-the-github-app-and-run-behaviour-any-host).

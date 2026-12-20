@@ -253,10 +253,12 @@ webhook mode with the catch-up off, so the service made no GitHub or model call:
 - In an earlier run of the same day: the documented restore into `ddra_restored`, and the alert job sending "no
   backup" and "/healthz did not answer" through a stub command.
 
-On two AWS EC2 hosts (Ubuntu 24.04, arm64), 20 December 2026, `remote` profile with gVisor on the sandbox host
+On two AWS EC2 hosts (Ubuntu 24.04, arm64), 20 December 2026 (code bf4559d), `remote` profile with gVisor on the
+sandbox host
 ([ec2-two-host-2026-12-20.json](../../results/live/ec2-two-host-2026-12-20.json)): healthy; a repo settings file mounted from the host loaded; one real repair from proposal to push; the
 `backup` job and the restore above, with the run going on from the restored database; `alert-remote` sent the
 certificate-expiry alert (10-day certificates) and, from the alert timer, "/healthz did not answer".
 
 Not tested: webhook mode behind Caddy (a smee relay was used), the backup and prune timers on a real host (the
-backup job ran by hand), `--export-audit` in the compose stack.
+backup job ran by hand), `--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy
+unit on a real host (they ran in a local container only).
