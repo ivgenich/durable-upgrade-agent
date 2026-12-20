@@ -8,7 +8,7 @@ more than MAX_RUNS_PER_HEAD runs for one head get no run.
 
 from typing import Any
 
-from ddra.admin.retry_reasons import RETRYABLE
+from ddra.admin.retry_reasons import CRASHED
 from ddra.admin.retry_select import Candidate
 from ddra.core.repo_settings import RepoPolicy
 from ddra.core.states import TERMINAL, State
@@ -16,10 +16,13 @@ from ddra.github.event_router import refusal
 from ddra.storage.reopen_guard import MAX_RUNS_PER_HEAD
 
 
-def from_database(run: Candidate, policy: RepoPolicy) -> str | None:
+def from_database(run: Candidate, policy: RepoPolicy, reasons: frozenset[str]) -> str | None:
+    """`reasons`: the reasons a run may be retried for (retry_reasons.allowed)."""
     if run.state not in TERMINAL:
         return f"still active ({run.state.value}): only an ended run is retried"
-    if run.state is not State.FAILED or run.reason not in RETRYABLE:
+    if run.state is State.FAILED and run.reason == CRASHED and CRASHED not in reasons:
+        return f"a crash loop: retried only with --include-crashed ({CRASHED})"
+    if run.state is not State.FAILED or run.reason not in reasons:
         return "not an outage, so not retried"
     if run.retried_as is not None:
         return f"already retried as {run.retried_as}"

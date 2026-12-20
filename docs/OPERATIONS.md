@@ -542,13 +542,21 @@ never touch them.
   `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
   retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
   that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
-  call. Not retried: a bug (`internal_error:*`), a crash loop (`workflow_max_recovery_attempts_exceeded`), a
-  cancelled workflow, and every `NEEDS_HUMAN` reason. The list is `src/ddra/admin/retry_reasons.py`.
+  call. Never retried: a bug (`internal_error:*`), a cancelled workflow, and every `NEEDS_HUMAN` reason. A crash
+  loop (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`, with a warning: a
+  database that kept dropping can cause it, but so can a bug that crashes the new run too. The list is
+  `src/ddra/admin/retry_reasons.py`.
 - **The service's rules.** The same as for a new head from a webhook: the repo must be on the list, the PR open and
   an update bot's, its head not a commit ddra pushed, and the PR's newest run must be the failed one. At most 3 runs
-  per head, as for a reopen. A run whose repo, account or service-wide daily cap has no room left in the last 24
-  hours is skipped; run the command again later. The PR is read from GitHub at the time, and the new run is for its
-  head then.
+  per head, as for a reopen. The PR is read from GitHub at the time, and the new run is for its head then.
+- **The caps, as an early filter.** A model call is refused when what its cap's scope committed in the last 24
+  hours plus the call's reservation passes the cap. The command applies the same rule to the new run's first call,
+  for the service-wide, account and repo caps. It cannot know that call's input, so it uses a lower bound of its
+  reservation: the model's full output allowance (both attempts with the refusal fallback) and the fixed slack, at
+  the price table's rates (`src/ddra/admin/retry_call_usd.py`). Each run it makes in the same go counts that much
+  against its caps, so a batch does not pass a cap the first run already fills. A skipped run can be retried
+  later. This only keeps it from making runs that would stop at their first call: the workflow still checks the
+  caps before every call.
 - **How the run starts.** The command makes a new run row that waits, as the inbox does, and starts no workflow.
   `ddra-serve`'s drain pass admits waiting runs whoever made them, under `DDRA_MAX_ACTIVE_RUNS` and its allowlist,
   and runs the workflow with its own settings: the repo's approvers, push policy and caps. So a retry cannot run

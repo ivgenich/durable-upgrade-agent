@@ -9,9 +9,11 @@
       they are deleted. Prints the counts; deletes only with --apply. Never migrates: it refuses a database with
       migrations pending or newer than this code.
   ddra-admin [--database-url URL] runs retry [--since 24h] [--repo OWNER/NAME] [--run RUN_ID] [--yes]
+                                             [--include-crashed]
       Give the PRs of runs an outage ended (FAILED github_unavailable, docker_unavailable, ...) a new run, under the
-      service's own settings: a repo off the list, a closed or merged PR, or a full daily cap gets none. Lists them
-      unless --yes. The new runs wait; ddra-serve starts them in its turn. Needs the service's settings and App key.
+      service's own settings: a repo off the list, a closed or merged PR, or a cap without room for a first call
+      gets none. Lists them unless --yes. The new runs wait; ddra-serve starts them in its turn. Never retries
+      internal_error:* (a bug); a crash loop only with --include-crashed. Needs the service's settings and App key.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.

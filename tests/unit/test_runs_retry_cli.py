@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from ddra.admin import cli, retry_caps, retry_check, runs_cli
+from ddra.admin import cli, retry_caps, retry_check, runs_cli, runs_retry
+from ddra.admin.retry_reasons import CRASHED, RETRYABLE, allowed
 from ddra.admin.retry_select import Candidate
 from ddra.core.config import Settings
 from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
@@ -59,8 +60,8 @@ def test_since_refuses_anything_else(text: str) -> None:
 
 
 def test_an_ended_outage_run_passes_the_database_rules() -> None:
-    assert retry_check.from_database(_run(), LISTED) is None
-    assert retry_check.from_database(_run(reason="workflow_version_retired"), LISTED) is None
+    assert retry_check.from_database(_run(), LISTED, RETRYABLE) is None
+    assert retry_check.from_database(_run(reason="workflow_version_retired"), LISTED, RETRYABLE) is None
 
 
 @pytest.mark.parametrize(
@@ -71,13 +72,14 @@ def test_an_ended_outage_run_passes_the_database_rules() -> None:
         (_run(reason="internal_error:KeyError"), "not an outage"),
         (_run(reason="workflow_cancelled"), "not an outage"),
         (_run(state=State.CANCELLED, reason="pr_not_open"), "not an outage"),
+        (_run(reason=CRASHED), "a crash loop: retried only with --include-crashed"),
         (_run(retried_as="r2"), "already retried as r2"),
         (_run(newest="r9"), "the PR has a newer run, r9"),
         (_run(repo="old/repo"), "old/repo is not listed in DDRA_REPOS"),
     ],
 )
 def test_the_database_rules_say_why(run: Candidate, why: str) -> None:
-    found = retry_check.from_database(run, LISTED)
+    found = retry_check.from_database(run, LISTED, RETRYABLE)
     assert found is not None
     assert found.startswith(why)
 
@@ -171,12 +173,22 @@ def test_the_help_names_runs_retry() -> None:
 def test_runs_retry_never_runs_a_workflow_itself() -> None:
     """No runtime, no DBOS, no workflow code: the run it makes is started by ddra-serve, so the approvers, push
     policy and caps that apply are the service's own, as for a run made from a webhook."""
-    modules = ["runs_cli.py", "runs_retry.py", "retry_check.py", "retry_caps.py", "retry_create.py", "retry_select.py"]
+    modules = [
+        "runs_cli.py",
+        "runs_retry.py",
+        "retry_check.py",
+        "retry_caps.py",
+        "retry_create.py",
+        "retry_select.py",
+        "retry_call_usd.py",
+    ]
     for name in modules:
         tree = ast.parse((ADMIN / name).read_text())
         imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         imported |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        assert not {m for m in imported if m.startswith(("dbos", "ddra.workflows", "ddra.app"))}, name
+        allowed_here = {"ddra.workflows.reserve_steps"}  # the pricing of one call's reservation, nothing it runs
+        bad = {m for m in imported if m.startswith(("dbos", "ddra.workflows", "ddra.app")) and m not in allowed_here}
+        assert not bad, name
 
 
 def test_each_line_says_retry_or_skip() -> None:
@@ -189,3 +201,58 @@ def test_each_line_says_retry_or_skip() -> None:
     assert made.text(apply=True) == "retry  r1  FAILED docker_unavailable: new run r2 for head aaaaaaaaaaaa, waiting"
     assert skip.text(apply=True) == "skip   r3  FAILED github_unavailable: the PR is closed"
     assert runs_cli._summary([go, skip], apply=False).startswith("dry run: 1 to retry, 1 skipped. Nothing changed")
+
+
+def test_a_crash_loop_needs_the_flag_and_a_bug_never_passes() -> None:
+    assert retry_check.from_database(_run(reason=CRASHED), LISTED, allowed(include_crashed=True)) is None
+    for flag in (False, True):
+        found = retry_check.from_database(_run(reason="internal_error:KeyError"), LISTED, allowed(flag))
+        assert found == "not an outage, so not retried"
+
+
+def test_the_first_call_floor_is_below_any_real_reservation() -> None:
+    """runs retry's floor: zero counted input. The workflow's reservation for any real request is at least that."""
+    from ddra.admin.retry_call_usd import first_call_usd
+    from ddra.agent.anthropic_provider import AnthropicProvider
+    from ddra.pricing import load_prices
+    from ddra.workflows.reserve_steps import worst_case_usd
+
+    model = Settings(_env_file=None).model  # type: ignore[call-arg]
+    floor = first_call_usd(model)
+    assert floor > 0
+    provider = AnthropicProvider(None, model=model)  # type: ignore[arg-type]
+    for counted in (1, 5_000, 200_000):
+        real = worst_case_usd(
+            load_prices(), model, counted_input=provider.per_call_input(counted), max_tokens=provider.max_tokens
+        )
+        assert real >= floor
+    assert first_call_usd("mock") == 0.0
+
+
+def test_the_help_says_what_is_never_retried() -> None:
+    assert "internal_error" in runs_cli.EPILOG
+    assert CRASHED in runs_cli.EPILOG
+    args = cli._parser().parse_args(["runs", "retry", "--include-crashed"])
+    assert args.include_crashed is True
+
+
+def test_include_crashed_prints_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextlib
+
+    seen: dict[str, Any] = {}
+
+    def run(conn: Any, service: Any, **kw: Any) -> list[Any]:
+        seen.update(kw, call_usd=service.call_usd)
+        return []
+
+    monkeypatch.setattr(runs_cli, "connect", lambda url: contextlib.nullcontext(None))
+    monkeypatch.setattr(runs_cli, "check", lambda conn: [])
+    monkeypatch.setattr(runs_retry, "run", run)
+    out = io.StringIO()
+    args = cli._parser().parse_args(["runs", "retry", "--include-crashed"])
+    settings = _settings(repos=REPO, budget_usd_per_day=5)
+    code = runs_cli.command(args, lambda: settings, out.write, None, app=lambda cfg: (None, lambda repo: 1, "b"))
+    assert code == 0
+    assert out.getvalue().startswith("WARNING: --include-crashed")
+    assert seen["include_crashed"] is True
+    assert seen["call_usd"] > 0

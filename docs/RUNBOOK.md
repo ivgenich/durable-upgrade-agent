@@ -70,8 +70,14 @@ uv run ddra-admin runs retry --yes      # make the new runs
   the line says why it is not retried.
 - Each line is `retry` or `skip` with the reason. It skips a repo not on the list, a closed or merged PR, a PR
   whose head is a commit ddra pushed, a PR that already has a newer run, a run already retried, a head that had
-  3 runs, and a run whose repo, account or `DDRA_BUDGET_USD_PER_DAY` cap is used up for the last 24 hours (run
-  it again later). A run that ended any other way (a bug, a gate, a cap, a reject, `NEEDS_HUMAN`) is not retried.
+  3 runs, and a run whose repo, account or `DDRA_BUDGET_USD_PER_DAY` cap has no room for one more model call in
+  the last 24 hours (run it again later). The runs it makes in one go count against the caps too. This is an early
+  filter; the new run's workflow still checks the caps before every call.
+- A run that ended any other way is not retried: never a bug (`internal_error:*`), a cancelled workflow, or any
+  `NEEDS_HUMAN` ending (a gate, a cap, a reject). A run whose process crashed again and again
+  (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`. The command then prints a
+  warning, and each such line says `CRASH LOOP`: if a bug did it, the new run crashes the same way and pays for its
+  calls again. Read the service log first.
 - The new run is for the PR's head as GitHub shows it now. It waits, as a run from a webhook does. `ddra-serve`
   starts it in its turn, under `DDRA_MAX_ACTIVE_RUNS`, and runs it under its own settings: the repo's approvers,
   push policy and caps. With the service stopped, the runs wait until it starts. With the sandbox engine down,
@@ -79,10 +85,25 @@ uv run ddra-admin runs retry --yes      # make the new runs
 - Both runs get an audit event: `retried_as` on the old run and `retry_of` on the new one. Running the command
   twice makes no second run.
 - It reads the PRs with the App, so it needs the service's settings and App key, as `ddra-live` does (above). On
-  the Mac, `uv run` in the repo folder has them. On Linux, use the `systemd-run` command above, with
-  `/opt/ddra/.venv/bin/ddra-admin runs retry` (add `--yes`) in place of the `ddra-live` part. In the compose
-  stack, run it in the service container, which has the settings and the key: `$c exec ddra-remote ddra-admin runs
-  retry`. Neither Linux form has been run yet.
+  the Mac, `uv run` in the repo folder has them.
+
+**On Linux**, run it with the unit's settings, user and key, as for `ddra-live` above. Arguments after `sh` go to
+the command; leave out `--yes` for the list:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect \
+  -p User=ddra -p Group=ddra -p SupplementaryGroups=docker \
+  -p UMask=0077 -p WorkingDirectory=/var/lib/ddra -p Environment=HOME=/var/lib/ddra -p Environment=DDRA_ENV_FILES=none \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
+  -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
+  /bin/sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" exec /opt/ddra/.venv/bin/ddra-admin runs retry "$@"' \
+  sh --yes
+```
+
+**In the compose stack**, run it in the service container: `$c exec ddra-remote ddra-admin runs retry` (add
+`--yes`), or `ddra-local` with the `local` profile. That container has the App key and the repo settings file. The
+`admin` service does not: it has only the database URL, so `runs retry` cannot run there. Neither Linux form has
+been run yet.
 
 For one PR, `ddra-live owner/repo <pr>` (above) still works: it runs that PR in its own process, at once.
 

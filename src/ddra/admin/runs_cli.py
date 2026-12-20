@@ -2,10 +2,13 @@
 
 import argparse
 import re
+import textwrap
 from collections.abc import Callable
 from typing import Any
 
 from ddra.admin import runs_retry
+from ddra.admin.retry_call_usd import first_call_usd
+from ddra.admin.retry_reasons import CRASHED, RETRYABLE
 from ddra.core import keychain, repo_settings_file
 from ddra.core.config import Settings
 from ddra.core.repo_settings_file import RepoSettingsError
@@ -14,6 +17,17 @@ from ddra.storage.db import connect
 from ddra.storage.migrate import check
 
 DEFAULT_SINCE = "24h"
+EPILOG = textwrap.fill(
+    "Retried: FAILED runs that ended "
+    + ", ".join(sorted(RETRYABLE))
+    + f". With --include-crashed also {CRASHED}. Never retried: internal_error:* (a bug), workflow_cancelled, and"
+    " every NEEDS_HUMAN ending. The daily caps are an early filter: the new run's workflow still checks every call.",
+    width=100,
+)
+CRASHED_WARNING = (
+    f"WARNING: --include-crashed: runs that ended {CRASHED} are retried too. Their process crashed again and again;"
+    " if a bug did it, the new run crashes the same way and pays for its calls again."
+)
 _SINCE = re.compile(r"([0-9]+(?:\.[0-9]+)?)([mhd])")
 _UNIT_S = {"m": 60.0, "h": 3600.0, "d": 86400.0}
 
@@ -33,6 +47,7 @@ def add_parser(sub: Any) -> None:
         "retry",
         help="give the PRs of runs an outage ended a new run (lists them unless --yes)",
         description=runs_retry.__doc__,
+        epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     r.add_argument("--since", default=DEFAULT_SINCE, help="runs that ended within this long: 90m, 24h, 7d (24h)")
@@ -41,6 +56,11 @@ def add_parser(sub: Any) -> None:
         "--run", action="append", default=None, metavar="RUN_ID", dest="run_ids", help="only this run (repeatable)"
     )
     r.add_argument("--yes", action="store_true", help="make the new runs; without it nothing changes")
+    r.add_argument(
+        "--include-crashed",
+        action="store_true",
+        help=f"also retry runs that ended {CRASHED} (a crash loop: may be a bug that crashes again)",
+    )
 
 
 def command(
@@ -71,6 +91,7 @@ def command(
         daily_usd=cfg.budget_usd_per_day,
         read_pull=lambda repo, pr: clients(repo).get(f"/repos/{repo}/pulls/{pr}"),
         account_of=account_of,
+        call_usd=first_call_usd(cfg.model),
     )
     with connect(database_url or cfg.database_url) as conn:
         if pending := check(conn):
@@ -79,7 +100,17 @@ def command(
                 " Run `ddra-admin migrate` (or start the service) first.\n"
             )
             return 1
-        lines = runs_retry.run(conn, service, since_s=since_s, repo=args.repo, run_ids=args.run_ids, apply=args.yes)
+        lines = runs_retry.run(
+            conn,
+            service,
+            since_s=since_s,
+            repo=args.repo,
+            run_ids=args.run_ids,
+            apply=args.yes,
+            include_crashed=args.include_crashed,
+        )
+    if args.include_crashed:
+        write(CRASHED_WARNING + "\n")
     for line in lines:
         write(line.text(args.yes) + "\n")
     write(_summary(lines, args.yes) + "\n")

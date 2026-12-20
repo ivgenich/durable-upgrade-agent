@@ -8,10 +8,13 @@ Only outage reasons. Each is the end of a wait that ran out (workflows/durable_r
 (workflows/pr_workflow.py), or a run whose workflow version was retired by an upgrade (app/drainer.py). None says
 anything about the PR itself, so the same PR may well pass once the outage is over.
 
-Not retried: a bug (`internal_error:*`), a workflow that crashed again and again (`workflow_max_recovery_attempts_
-exceeded`, which may be a bug too), a workflow someone cancelled (`workflow_cancelled`), and every NEEDS_HUMAN
-reason (a cap, a gate, a refusal, a person's reject, a timeout). A new head from the update bot still starts a run
-for those, as before.
+Never retried: a bug (`internal_error:*`), a workflow someone cancelled (`workflow_cancelled`), and every
+NEEDS_HUMAN reason (a cap, a gate, a refusal, a person's reject, a timeout). A new head from the update bot still
+starts a run for those, as before.
+
+Only on request: a workflow that crashed again and again (CRASHED). A database that kept dropping can end runs this
+way, but so can a bug that kills the process each time, and a retry of that would pay for the same calls again. So
+it needs --include-crashed, and each such line says so.
 """
 
 RETRYABLE: frozenset[str] = frozenset(
@@ -24,3 +27,10 @@ RETRYABLE: frozenset[str] = frozenset(
         "workflow_version_retired",
     }
 )
+
+CRASHED = "workflow_max_recovery_attempts_exceeded"
+
+
+def allowed(include_crashed: bool) -> frozenset[str]:
+    """The reasons a run may be retried for: RETRYABLE, plus CRASHED with --include-crashed."""
+    return RETRYABLE | {CRASHED} if include_crashed else RETRYABLE

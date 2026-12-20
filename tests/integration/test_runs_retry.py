@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from ddra.admin import runs_retry
+from ddra.admin.retry_reasons import CRASHED, RETRYABLE
 from ddra.admin.retry_select import RETRIED_AS, RETRY_OF
 from ddra.app.drainer import Drainer
 from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
@@ -47,12 +48,16 @@ class Fake:
         return ACCOUNT
 
 
+CALL = 0.5  # the least one call reserves, for these tests
+
+
 def _service(fake: Fake, policy: RepoPolicy | None = None, daily: float = 10.0) -> runs_retry.Service:
     return runs_retry.Service(
         policy=policy or RepoPolicy.from_repo_list((REPO,), "approve_first"),
         daily_usd=daily,
         read_pull=fake.read_pull,
         account_of=fake.account_of,
+        call_usd=CALL,
     )
 
 
@@ -188,7 +193,9 @@ def test_a_capped_account_stays_capped(conn: Conn) -> None:
     fake = Fake()
     fake.pulls[1] = _pull(1, "h1")
     [line] = _go(conn, fake, service=_service(fake, policy), apply=True)
-    assert line.skip == f"capped: account {ACCOUNT} used $3.00 of its $3.00 in the last 24 hours"
+    assert line.skip == (
+        f"capped: account {ACCOUNT} used $3.00 of its $3.00 in the last 24 hours; a first call reserves at least $0.50"
+    )
     assert runs.active_for(conn, REPO, 1) is None
     roomy = RepoPolicy(repos=policy.repos, accounts={str(ACCOUNT): AccountEntry(daily_budget_usd=5)})
     [line] = _go(conn, fake, service=_service(fake, roomy), apply=True)
@@ -203,10 +210,12 @@ def test_the_service_wide_and_repo_caps_hold_too(conn: Conn) -> None:
     fake = Fake()
     fake.pulls[1] = _pull(1, "h1")
     [line] = _go(conn, fake, service=_service(fake, daily=2.0))
-    assert line.skip == "capped: all runs used $2.00 of its $2.00 in the last 24 hours"
+    assert line.skip is not None
+    assert line.skip.startswith("capped: all runs used $2.00 of its $2.00 in the last 24 hours")
     capped_repo = RepoPolicy(repos={REPO: RepoEntry(daily_budget_usd=1.5)})
     [line] = _go(conn, fake, service=_service(fake, capped_repo))
-    assert line.skip == f"capped: repo {REPO} used $2.00 of its $1.50 in the last 24 hours"
+    assert line.skip is not None
+    assert line.skip.startswith(f"capped: repo {REPO} used $2.00 of its $1.50 in the last 24 hours")
 
 
 def test_a_pr_with_a_newer_or_active_run_is_skipped(conn: Conn) -> None:
@@ -277,9 +286,66 @@ def test_two_retries_at_once_make_one_run(conn: Conn) -> None:
     from ddra.admin import retry_create, retry_select
 
     _failed(conn, 1)
-    [seen] = retry_select.candidates(conn, since_s=DAY)
+    [seen] = retry_select.candidates(conn, since_s=DAY, reasons=RETRYABLE)
     conn.commit()
     first = retry_create.make(conn, seen, head_sha="h1", base_sha="b")
     second = retry_create.make(conn, seen, head_sha="h1", base_sha="b")
     assert first.run_id is not None
     assert second == retry_create.Made(None, f"the PR has a newer run, {first.run_id}")
+
+
+def _account_policy(cap: float) -> RepoPolicy:
+    return RepoPolicy(
+        repos={REPO: RepoEntry(), "acme/other": RepoEntry()},
+        accounts={str(ACCOUNT): AccountEntry(daily_budget_usd=cap)},
+    )
+
+
+def test_a_cap_with_room_for_less_than_one_call_is_skipped(conn: Conn) -> None:
+    """The workflow refuses a call when spent + the call's reservation passes the cap, not only at zero room."""
+    other = runs.create(conn, repo="acme/other", pr_number=9, head_sha="h9", base_sha="b")
+    assert other is not None
+    _spent(conn, other.run_id, 3.0)
+    _failed(conn, 1)
+    fake = Fake()
+    fake.pulls[1] = _pull(1, "h1")
+    [line] = _go(conn, fake, service=_service(fake, _account_policy(3.3)), apply=True)
+    assert line.skip is not None
+    assert line.skip.startswith(f"capped: account {ACCOUNT} used $3.00 of its $3.30")
+    assert runs.active_for(conn, REPO, 1) is None
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_runs_made_in_one_batch_count_against_the_cap(conn: Conn, apply: bool) -> None:
+    """Room for one first call ($3 spent of $4, a call $0.50): the first PR gets a run, the second does not."""
+    other = runs.create(conn, repo="acme/other", pr_number=9, head_sha="h9", base_sha="b")
+    assert other is not None
+    _spent(conn, other.run_id, 3.0)
+    _failed(conn, 1)
+    _failed(conn, 2)
+    fake = Fake()
+    fake.pulls[1] = _pull(1, "h1")
+    fake.pulls[2] = _pull(2, "h2")
+    first, second = _go(conn, fake, service=_service(fake, _account_policy(3.6)), apply=apply)
+    assert first.skip is None
+    assert second.skip == (
+        f"capped: account {ACCOUNT} used $3.00 + $0.50 for runs made now of its $3.60 in the last 24 hours;"
+        " a first call reserves at least $0.50"
+    )
+
+
+def test_a_crash_loop_is_retried_only_with_the_flag(conn: Conn) -> None:
+    crashed = _failed(conn, 1, CRASHED)
+    bug = _failed(conn, 2, "internal_error:KeyError")
+    fake = Fake()
+    fake.pulls[1] = _pull(1, "h1")
+    fake.pulls[2] = _pull(2, "h2")
+    assert _go(conn, fake, apply=True) == []  # not in the default selection
+    [named] = _go(conn, fake, run_ids=[crashed], apply=True)
+    assert named.skip == f"a crash loop: retried only with --include-crashed ({CRASHED})"
+    [line] = _go(conn, fake, apply=True, include_crashed=True)  # in the window too; a bug still is not
+    assert line.run_id == crashed
+    assert line.new_run is not None
+    assert "CRASH LOOP" in line.text(apply=True)
+    [still] = _go(conn, fake, run_ids=[bug], apply=True, include_crashed=True)
+    assert still.skip == "not an outage, so not retried"
