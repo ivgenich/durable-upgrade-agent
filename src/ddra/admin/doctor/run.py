@@ -10,7 +10,7 @@ import psycopg
 
 from ddra.admin.doctor import checks_app, checks_lockfile, checks_prs, checks_queue, checks_settings, checks_spend
 from ddra.admin.doctor.db_read import one_line, open_read_only
-from ddra.admin.doctor.facts import Facts, read_github
+from ddra.admin.doctor.facts import KEY_HINT, LOCAL_ERRORS, Facts, read_github
 from ddra.admin.doctor.github_read import AppReader, Reader
 from ddra.admin.doctor.result import Line, as_json, exit_code, text, warn
 from ddra.app.runtime_factory import app_key
@@ -101,6 +101,8 @@ def check_all(facts: Facts) -> list[Line]:
             lines.append(check(facts))
         except GitHubError as exc:  # a read that failed half-way: say so, go on with the rest
             lines.append(warn(check.__name__, f"not read from GitHub: {exc}", "run doctor again"))
+        except LOCAL_ERRORS as exc:  # the App key went missing or unreadable half-way
+            lines.append(warn(check.__name__, f"not read: {type(exc).__name__}: {exc}", KEY_HINT))
     return lines
 
 

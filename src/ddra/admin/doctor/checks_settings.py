@@ -21,12 +21,6 @@ def allowlist(f: Facts) -> Line:
         return fail("allowlist", f"the repo settings did not load: {f.policy_error}", NOT_LOADED)
     if f.policy.allows(f.name):
         return ok("allowlist", f"listed in {f.policy.source} as {listed_spelling(f)}")
-    if f.policy.allows(f.repo):
-        return fail(
-            "allowlist",
-            f"listed as {f.repo}, but GitHub calls it {f.name} now (renamed or moved); the service sees the new name",
-            f"list it as {f.name} in {f.policy.source}, then restart the service",
-        )
     return fail(
         "allowlist",
         f"not listed in {f.policy.source}: deliveries start no run (ignore_not_allowed), waiting runs stay parked",

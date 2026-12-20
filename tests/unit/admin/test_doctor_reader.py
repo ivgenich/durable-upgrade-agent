@@ -1,7 +1,9 @@
 """The real reader, against a mock GitHub: GETs only, plus the token mint; the repo token is scoped to the repo."""
 
 import base64
+import io
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -10,7 +12,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr
 
+from ddra.admin.doctor import checks_app, run
 from ddra.admin.doctor.github_read import AppReader
+from tests.unit.admin.doctor_fakes import FakeGitHub, facts, settings
 
 REPO = "acme/widget"
 
@@ -92,3 +96,67 @@ def test_not_installed_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda **kw: real(transport=httpx.MockTransport(_github(seen, installed=False)), **kw),
     )
     assert AppReader(1, _pem(), "https://api.example").installation(REPO) is None
+
+
+def _moved(seen: list[str], where: str) -> Any:
+    """GitHub's 301 for a renamed or moved repo; httpx does not follow it."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        moved = {"message": "Moved Permanently", "url": "https://api.example/repositories/1"}
+        if request.url.path == f"/repos/{REPO}/installation":
+            if where == "installation":
+                return httpx.Response(301, json=moved, headers={"Location": moved["url"]})
+            return httpx.Response(200, json={"id": 5, "account": {"id": 9}})
+        if request.url.path == "/app/installations/5/access_tokens":
+            return httpx.Response(201, json={"token": "t", "expires_at": "2099-01-01T00:00:00Z"})
+        return httpx.Response(301, json=moved, headers={"Location": moved["url"]})
+
+    return handler
+
+
+@pytest.mark.parametrize("where", ["installation", "repo"])
+def test_a_301_for_a_moved_repo_is_said_not_taken_for_the_repo(monkeypatch: pytest.MonkeyPatch, where: str) -> None:
+    real = httpx.Client
+    seen: list[str] = []
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(_moved(seen, where)), **kw))
+    f = facts(AppReader(1, _pem(), "https://api.example"), repo=REPO)
+    if where == "installation":
+        line = checks_app.installed(f)
+        assert line.status == "FAIL"
+        assert "renamed or moved" in line.why
+        assert "new name" in line.fix
+    else:
+        assert checks_app.installed(f).status == "OK"
+        line = checks_app.repo_access(f)
+        assert line.status == "FAIL"
+        assert "renamed or moved" in line.why
+
+
+def test_an_unreadable_key_is_a_line_not_a_traceback(tmp_path: Path) -> None:
+    reader = AppReader(1, tmp_path / "missing.pem", "https://api.example")
+    code = run.main(
+        REPO,
+        as_json_output=False,
+        settings=settings(),
+        out=(out := io.StringIO()),
+        reader=lambda _s: reader,
+        policy=lambda s: (None, "x"),
+        db=lambda _u: (None, "no db"),
+    )
+    assert code == 1
+    assert "FAIL  installed" in out.getvalue()
+    assert "service's own user" in out.getvalue()
+
+
+def test_a_key_error_half_way_is_a_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    gh = FakeGitHub()
+
+    def broken(_repo: str) -> list[dict[str, Any]]:
+        raise PermissionError("app.pem: permission denied")
+
+    monkeypatch.setattr(gh, "open_pulls", broken)
+    lines = run.check_all(facts(gh))
+    line = next(x for x in lines if x.check == "bump_prs")
+    assert line.status == "WARN"
+    assert "PermissionError" in line.why

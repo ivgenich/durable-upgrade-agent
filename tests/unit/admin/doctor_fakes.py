@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ddra.admin.doctor.facts import Facts, read_github
+from ddra.admin.doctor.github_read import Reader
 from ddra.core.config import Settings
 from ddra.core.repo_settings import RepoPolicy, SettingsFile
 from ddra.github.errors import RequestRejectedError
@@ -95,7 +96,7 @@ def policy_file(repos: dict[str, Any], accounts: dict[str, Any] | None = None) -
 
 
 def facts(
-    gh: FakeGitHub | None = None,
+    gh: Reader | None = None,
     *,
     repo: str = REPO,
     cfg: Settings | None = None,

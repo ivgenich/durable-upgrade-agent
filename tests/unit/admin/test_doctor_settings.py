@@ -20,13 +20,6 @@ def test_unlisted_repo_fails_and_names_the_source() -> None:
     assert "ignore_not_allowed" in line.why
 
 
-def test_renamed_repo_fails_with_the_new_name() -> None:
-    gh = FakeGitHub(repo={"full_name": "acme/gadget", "default_branch": "main"})
-    line = checks_settings.allowlist(facts(gh, repo="Acme/Widget"))
-    assert line.status == "FAIL"
-    assert "acme/gadget" in line.fix
-
-
 def test_settings_that_do_not_load_fail() -> None:
     line = checks_settings.allowlist(facts(policy="/etc/ddra/repos.toml: not valid TOML"))
     assert line.status == "FAIL"

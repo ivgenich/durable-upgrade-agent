@@ -1,6 +1,6 @@
 """The GitHub App: installed on the repo, its permissions and events, and the repo read with a repo-scoped token."""
 
-from ddra.admin.doctor.facts import Facts
+from ddra.admin.doctor.facts import KEY_HINT, Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
 from ddra.live.setup_app import EVENTS, PERMISSIONS
 
@@ -9,7 +9,13 @@ LEVELS = {"read": 1, "write": 2, "admin": 3}
 
 def installed(f: Facts) -> Line:
     if f.install_error:
-        return fail("installed", f.install_error, "check DDRA_GITHUB_APP_ID and the App key, then run doctor again")
+        if "renamed or moved" in f.install_error:
+            fix = "check and list the repo under its new name (GitHub shows it at the old URL)"
+        elif KEY_HINT in f.install_error:
+            fix = KEY_HINT
+        else:
+            fix = "check DDRA_GITHUB_APP_ID and the App key, then run doctor again"
+        return fail("installed", f.install_error, fix)
     if f.installation is None:
         return fail(
             "installed",
@@ -85,7 +91,8 @@ def repo_access(f: Facts) -> Line:
         return fail(
             "repo_access",
             f"the repo-scoped token could not read the repo: {f.repo_error}",
-            "check that the installation includes this repo (repository access: all, or this one selected)",
+            "check that the installation includes this repo (repository access: all, or this one selected); a"
+            " renamed or moved repo: list and check it under its new name",
         )
     if f.repository.get("archived"):
         return fail("repo_access", f"{f.name} is archived: GitHub refuses every push", "unarchive it, or unlist it")
