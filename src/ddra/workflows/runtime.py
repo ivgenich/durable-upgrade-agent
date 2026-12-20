@@ -24,6 +24,22 @@ def _no_account(repo: str) -> int | None:
     return None  # tests and benchmarks: no App, so no account cap applies
 
 
+def spend_caps(
+    budget_usd_per_day: float | None, repo_policy: RepoPolicy | None, repo: str | None, account_id: int | None
+) -> tuple[Cap, ...]:
+    """The daily caps a call of a run must fit: all runs, its account, its repo. Runtime.spend_caps_for and
+    `ddra-admin doctor` both build them here, so doctor reports the caps a run is held to."""
+    caps: list[Cap] = []
+    if budget_usd_per_day is not None:
+        caps.append(Cap("all", budget_usd_per_day))
+    if repo_policy is not None:
+        if (usd := repo_policy.account_budget(account_id)) is not None:
+            caps.append(Cap("account", usd, str(account_id)))
+        if repo is not None and (usd := repo_policy.repo_budget(repo)) is not None:
+            caps.append(Cap("repo", usd, repo.lower()))
+    return tuple(caps)
+
+
 @dataclass
 class Runtime:
     provider: Provider
@@ -65,15 +81,7 @@ class Runtime:
     def spend_caps_for(self, repo: str | None, account_id: int | None = None) -> tuple[Cap, ...]:
         """The daily caps a call of this run must fit: all runs, its account (the id recorded for the run), its
         repo."""
-        caps: list[Cap] = []
-        if self.budget_usd_per_day is not None:
-            caps.append(Cap("all", self.budget_usd_per_day))
-        if self.repo_policy is not None:
-            if (usd := self.repo_policy.account_budget(account_id)) is not None:
-                caps.append(Cap("account", usd, str(account_id)))
-            if repo is not None and (usd := self.repo_policy.repo_budget(repo)) is not None:
-                caps.append(Cap("repo", usd, repo.lower()))
-        return tuple(caps)
+        return spend_caps(self.budget_usd_per_day, self.repo_policy, repo, account_id)
 
     def approvers_for(self, repo: str) -> frozenset[int] | None:
         """The user ids that may approve for this repo; None: any writer; empty: nobody (the repo is not listed)."""
