@@ -26,6 +26,10 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   `APPLICATION_VERSION`, or removes, renames, newly requires or changes the default of a setting, and the lines the PR
   adds to `docs/UPGRADING.md` do not name each change. The label `no-upgrade-note` or a commit line
   `Upgrade-Note: none (reason)` skips it ([RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
+- A workflow, `image.yml`, that runs on `v*` tags only (idea 5). It builds the service image for linux/amd64 and
+  linux/arm64, pushes it to `ghcr.io/ivgenich/durable-upgrade-agent` and signs the digest with keyless cosign. The
+  image index carries a BuildKit provenance attestation and an SBOM. How to verify it before use:
+  [deploy/compose/README.md](deploy/compose/README.md#the-published-image).
 
 ### Changed
 

@@ -91,9 +91,17 @@ build and find out quickly what is wrong with their setup.
 - **CITATION.cff (idea 4). Done.** [CITATION.cff](../CITATION.cff) names release 0.3.0 (20 Dec 2026), the
   repository and the license; it validates with `uvx cffconvert --validate`, and a unit test checks that its version
   and license match `pyproject.toml`. No DOI yet: a Zenodo DOI per release is the owner's switch to turn on.
-- **A signed image on GHCR with provenance (idea 5).** Today the image is built locally (`ddra:local`,
-  [deploy/compose/README.md](../deploy/compose/README.md)). Publish it from CI for each tag, signed, with a build
-  provenance attestation, and document how to verify it before `docker pull`.
+- **A signed image on GHCR with provenance (idea 5). Workflow merged; no image yet: the v0.4.0 tag builds one.**
+  [image.yml](../.github/workflows/image.yml) runs on `v*` tags only. It builds `deploy/image/Dockerfile` for
+  linux/amd64 and linux/arm64, pushes it to `ghcr.io/ivgenich/durable-upgrade-agent` (tags `0.4.0` and
+  `sha-<commit>`, no `latest`), and signs the digest with keyless cosign. BuildKit adds a provenance attestation
+  and an SBOM to the image index. How to verify it: [deploy/compose/README.md](../deploy/compose/README.md#the-published-image).
+  Owner steps after the v0.4.0 tag run: GHCR makes a new package private, so open the package settings
+  (github.com/users/ivgenich/packages/container/durable-upgrade-agent/settings), set its visibility to public, and
+  check that the package is linked to this repository. Then run the `cosign verify` command from the compose README
+  on the pushed digest. If the run pushed the image but failed to sign it, re-run the job (it pushes and signs a
+  new digest), or delete that package version before making the package public. Not done: a GitHub artifact attestation, so `gh attestation verify` does not apply; the
+  check is `cosign verify`.
 - **`ddra-admin doctor owner/repo` (idea 13).** A read-only command that says why a repo gets no run: installed on
   the repo, the installation's permissions, on the allowlist, lockfile kind supported, push policy and approvers
   in effect. Each refusal reason the service has maps to one doctor line. Host checks (settings, database,
