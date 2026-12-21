@@ -12,7 +12,7 @@ record for every claim.
 | v0.1.0 | Repair, approval before push, crash-safe writes | Out, 16 Dec 2026 |
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
 | [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Out, 20 Dec 2026 |
-| [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Planned |
+| [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Release PR |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
@@ -75,9 +75,9 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 (the CI check done) alongside (hours each).
-Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its
-results come in v0.5.0.
+Every item below is merged except the signed image, which is in progress in a separate PR and is built only from
+the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7
+starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
@@ -88,10 +88,10 @@ build and find out quickly what is wrong with their setup.
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed as history. Not built:
   the manual CI workflow from the ROADMAP's idea 1; this rerun ran on the author's machine. The 8 false accepts
   of these runs are annotated in `results/false-accepts.json`, so the per-case page gives each one's kind.
-- **CITATION.cff (idea 4). Done.** [CITATION.cff](../CITATION.cff) names release 0.3.0 (20 Dec 2026), the
+- **CITATION.cff (idea 4). Done (#84).** [CITATION.cff](../CITATION.cff) names release 0.4.0 (21 Dec 2026), the
   repository and the license; it validates with `uvx cffconvert --validate`, and a unit test checks that its version
   and license match `pyproject.toml`. No DOI yet: a Zenodo DOI per release is the owner's switch to turn on.
-- **A signed image on GHCR with provenance (idea 5). Workflow merged; no image yet: the v0.4.0 tag builds one.**
+- **A signed image on GHCR with provenance (idea 5). Workflow merged (#87); the v0.4.0 tag builds the image.**
   [image.yml](../.github/workflows/image.yml) runs on `v*` tags only. It builds `deploy/image/Dockerfile` for
   linux/amd64 and linux/arm64, pushes it to `ghcr.io/ivgenich/durable-upgrade-agent` (tags `0.4.0` and
   `sha-<commit>`, no `latest`), and signs the digest with keyless cosign. BuildKit adds a provenance attestation
@@ -100,25 +100,33 @@ build and find out quickly what is wrong with their setup.
   (github.com/users/ivgenich/packages/container/durable-upgrade-agent/settings), set its visibility to public, and
   check that the package is linked to this repository. Then run the `cosign verify` command from the compose README
   on the pushed digest. If the run pushed the image but failed to sign it, re-run the job (it pushes and signs a
-  new digest), or delete that package version before making the package public. Not done: a GitHub artifact attestation, so `gh attestation verify` does not apply; the
-  check is `cosign verify`.
-- **`ddra-admin doctor owner/repo` (idea 13).** A read-only command that says why a repo gets no run: installed on
-  the repo, the installation's permissions, on the allowlist, lockfile kind supported, push policy and approvers
-  in effect. Each refusal reason the service has maps to one doctor line. Host checks (settings, database,
-  sandbox engine, TLS expiry) stay where they are: the start-up refusals, `/healthz` and `ddra-alert`.
-- **`ddra-admin runs retry` (idea 14).** After an outage the RUNBOOK restarts each failed PR by hand with
-  `ddra-live`. Since v0.3.0 `ddra-live` reads the repo settings (#72), but each PR is still started by hand.
-  `runs retry` restarts failed runs from the database under the service's own settings, as the service would: a
-  repo taken off the list gets no retry, a capped account stays capped, only listed approvers count.
-- **An index on `audit_events.run_id`.** The alert pass's waiting-runs query (#75) reads `audit_events` once per
-  pass, and the table has no `run_id` index. Add one in a migration. It changes no workflow version.
-- **One run per PR, whatever the repo's case.** The one-run-per-PR index compares the exact repo spelling, so a
-  repo whose owner changes only its case during an active run could get a second run (#77). A `lower(repo)`
-  index, in migration `0004`.
-- **The poller and a renamed repo.** GitHub answers 301 for a renamed repo; the poller does not follow it and
-  may fail. Check it against real GitHub, then fix it.
-- **A faster stuck-run check.** `report.stuck_runs` scans `dbos.operation_outputs` once per active run (#78).
-  Make it one query, so the alert pass stays inside its time limits under more load.
+  new digest), or delete that package version before making the package public. Not done: a GitHub artifact
+  attestation, so `gh attestation verify` does not apply; the check is `cosign verify`.
+- **`ddra-admin doctor owner/repo` (idea 13). Done (#80, #86).** A read-only command that says why a repo gets no
+  run: installed on the repo, the installation's permissions, on the allowlist, lockfile kind supported, push
+  policy and approvers in effect, caps and waiting runs. Each refusal reason the service has maps to one doctor
+  line, and a test fails on a new reason without one. Host checks (settings, database, sandbox engine, TLS expiry)
+  stay where they are: the start-up refusals, `/healthz` and `ddra-alert`
+  ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
+- **`ddra-admin runs retry` (idea 14). Done (#79, #86).** After an outage the RUNBOOK restarted each failed PR by
+  hand with `ddra-live`. `runs retry` gives the PRs of runs an outage ended a new waiting run, under the service's
+  own settings: a repo taken off the list gets no retry, a capped account stays capped, only listed approvers
+  count. Runs an outage ended no longer count toward the 3 runs per head (#86). Its Linux and compose forms have
+  not been run on a host yet ([RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
+- **An index on `audit_events.run_id`. Done (#81).** Migration `0004_repo_case` adds an index by run, kind and id,
+  and one for events with no run. On a test database with 1,000,000 audit rows the waiting-runs query went from
+  84 ms to 0.7 ms. No workflow version change.
+- **One run per PR, whatever the repo's case. Done (#81).** Migration `0004_repo_case` makes the one-run-per-PR
+  index compare `lower(repo)`, and every run lookup by repo ignores case. The migration refuses, and changes
+  nothing, if a PR already has two active runs that differ only by case; the service must be stopped while it
+  runs ([UPGRADING.md](UPGRADING.md#from-v030-to-v040)). Not shown live: a case-only rename on GitHub.
+- **The poller and a renamed repo. Done (#82).** GitHub's 301 for a renamed repo was checked with anonymous reads
+  of real renamed repos: the poller took the answer for the PR list and failed the pass for every repo. Now the
+  client never follows a redirect, and the poller skips that one repo with a line that says to update the repo
+  list. Not shown live: an App-token request on a renamed repo.
+- **A faster stuck-run check. Done (#82).** `report.stuck_runs` no longer scans `dbos.operation_outputs` once per
+  active run. On a test database with 200,000 runs and 2,000,000 step rows, 60 active runs went from 44,626 ms to
+  4.0 ms. Not measured on a real service database.
 - **Upgrade notes as a release rule (idea 17). Done for the CI check.** Every release ships with a section in
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 followed this rule by hand. Now the
   `upgrade-notes` CI job fails a PR that adds a migration, changes the workflow version or changes a setting

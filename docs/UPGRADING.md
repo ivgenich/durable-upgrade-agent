@@ -27,7 +27,7 @@ is not tested. For example, a jump from v0.1.0 straight to v0.3.0 applies three 
 |---|---|---|---|---|
 | v0.1.0 → v0.2.0 | `ddra-9` → `ddra-10` | `0001_baseline` (adopts the old schema) | none | none |
 | v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation`, `0003_admission` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode, and for `ddra-live`, also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack, remote sandbox and off-host copies are new and optional |
-| v0.3.0 → v0.4.0 (not released) | `ddra-11`, unchanged | `0004_repo_case` | none | none |
+| v0.3.0 → v0.4.0 | `ddra-11`, unchanged | `0004_repo_case` | none | none |
 
 ## From v0.1.0 to v0.2.0
 
@@ -242,8 +242,6 @@ the compose stack, not these units ([LINUX.md](LINUX.md)).
 
 ## From v0.3.0 to v0.4.0
 
-v0.4.0 is not released yet. This section lists what is merged for it so far.
-
 ### What changes
 
 - **No new workflow version.** It stays `ddra-11`, so runs in flight resume after the restart.
@@ -273,37 +271,78 @@ v0.4.0 is not released yet. This section lists what is merged for it so far.
   No rows means the migration will not refuse.
 - **It needs the table owner.** Building an index needs the owner of the table. A database user with only
   `SELECT`, `INSERT`, `UPDATE` and `DELETE` cannot apply it: run `ddra-admin migrate` once as the owner.
+- **Runs an outage ended no longer count toward the limit of 3 runs per head.** A run that ended `FAILED` with
+  `github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable`, `service_unavailable` or
+  `workflow_version_retired` is not counted (#86). Before, the original run and two outage retries used up the
+  head, and a person's reopen was refused. So a head can now get more than 3 runs when outages end some of them.
+  Every other ending still counts, a crash loop included. A `model_unavailable` run may have spent money; the daily
+  caps still bound it. Nothing to set.
+- **Two new commands, nothing to set.** `ddra-admin runs retry` gives the PRs of runs an outage ended a new run
+  ([RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)). `ddra-admin doctor owner/repo`
+  says why a repo gets no run ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
 
 `tests/integration/test_migrate_repo_case.py` applies the migration on a database at `0003` with rows, and checks
 the refusal. This upgrade has not been run on a real host yet.
 
 ### Mac
 
-1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
-2. Back up: `uv run ddra-mac backup`.
-3. Get the release: `git fetch --tags && git checkout v0.4.0 && uv sync`.
-4. Migrate: `uv run ddra-admin migrate`. It lists the applied versions; the last line is `0004_repo_case`. If
+1. Look for runs the migration would refuse. Use your `DDRA_DATABASE_URL` from `~/.config/ddra/ddra.env` in place
+   of the URL below:
+
+   ```sh
+   psql "postgresql://<you>@127.0.0.1:5432/ddra" -c "SELECT lower(repo), pr_number, array_agg(run_id)
+     FROM repair_runs WHERE NOT terminal GROUP BY 1, 2 HAVING count(*) > 1;"
+   ```
+
+   No rows: go on. A row: approve or reject what one of those runs waits for, wait until it ends, and run the query
+   again.
+2. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+3. Back up: `uv run ddra-mac backup`.
+4. Get the release: `git fetch --tags && git checkout v0.4.0 && uv sync`.
+5. Migrate: `uv run ddra-admin migrate`. It lists the applied versions; the last line is `0004_repo_case`. If
    `DDRA_DATABASE_URL` names a user that cannot alter tables, run `uv run ddra-admin --database-url <owner's URL>
-   migrate`. The start in step 5 would also migrate, but by hand you see a refusal at once.
-5. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
-6. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat.
+   migrate`. The start in step 6 would also migrate, but by hand you see a refusal at once.
+   If it stops with `migration 0004_repo_case stopped: pull requests with more than one active run`, nothing
+   changed and the database is still at `0003`. Go back: `git checkout v0.3.0 && uv sync`, then start the service
+   as in step 6. Let one of the runs it names end, then start again at step 1.
+6. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+7. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat.
 
 ### Linux (systemd)
 
-1. Stop the service: `sudo systemctl stop ddra-serve`.
-2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
-3. Get the release:
+1. Look for runs the migration would refuse. With the local Postgres container:
+
+   ```sh
+   sudo docker exec ddra-postgres psql -U ddra -d ddra -c "SELECT lower(repo), pr_number, array_agg(run_id)
+     FROM repair_runs WHERE NOT terminal GROUP BY 1, 2 HAVING count(*) > 1;"
+   ```
+
+   On RDS, run the same query with `psql` and the URL in `/etc/ddra/db.env`. No rows: go on. A row: approve or
+   reject what one of those runs waits for, wait until it ends, and run the query again.
+2. Stop the service: `sudo systemctl stop ddra-serve`.
+3. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+4. Get the release:
 
    ```sh
    cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.4.0
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
    ```
 
-4. Migrate: `ddra-admin migrate`, in the `systemd-run` form of
+5. Migrate: `ddra-admin migrate`, in the `systemd-run` form of
    [LINUX.md](LINUX.md#database-upkeep-ddra-admin), as a user that owns the tables. The last line it lists is
    `0004_repo_case`.
-5. Start: `sudo systemctl start ddra-serve`.
-6. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
+   If it stops with `migration 0004_repo_case stopped: pull requests with more than one active run`, nothing
+   changed and the database is still at `0003`. Go back:
+
+   ```sh
+   cd /opt/ddra && sudo git checkout v0.3.0
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   sudo systemctl start ddra-serve
+   ```
+
+   Let one of the runs it names end, then start again at step 1.
+6. Start: `sudo systemctl start ddra-serve`.
+7. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
 
 Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
 [Rolling back](#rolling-back).

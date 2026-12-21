@@ -46,34 +46,23 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 | Off-host backup copies, opt-in (`DDRA_BACKUP_COPY_TO`, PR #71): after each backup the dump is encrypted and authenticated with a key file (AES-256-GCM), copied to an S3 bucket (built-in client) or through a `SOURCE DESTINATION` command, read back and compared; the result is recorded, shown in `/healthz` and `/metrics`, and alerted on after 36 hours. A copy is restored only after its integrity check passes. Mac, systemd and compose. Tested with unit tests, a local S3-compatible server (versitygw) and `cp`, and the compose `backup-copy` job on a Mac; not on AWS S3, B2 or R2, nor by a timer on a Linux host. Old copies are left to the bucket's lifecycle rules | `src/ddra/offhost/`, `tests/unit/offhost/`, `tests/integration/test_offhost_e2e.py`, `scripts/offhost_e2e.sh`, [OPERATIONS.md](OPERATIONS.md#off-host-backup-copies), [THREAT_MODEL.md](THREAT_MODEL.md) T33 |
 | `ddra-live` reads the repo settings and refuses an unlisted repo (PR #72) | `src/ddra/live/run_pr.py`, [RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live) |
 | Paid benchmark runs refuse uncommitted code; the README row "Correct human fixes the gates stop" (PR #73, ideas 2 and 3) | `src/ddra/bench/provenance.py`, `tests/unit/test_dirty_guard.py`, `src/ddra/bench/site/headline.py` |
+| The README's wrong-patch, human-fix and cost rows from clean reruns at tag v0.3.0 (PRs #83, #85, idea 1); the 8 false accepts of those runs annotated (PR #84) | [EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030), `src/ddra/bench/site/clean.py`, `results/false-accepts.json` |
+| `ddra-admin runs retry` (PRs #79, #86, idea 14): a new waiting run for each PR an outage ended, under the service's own rules; runs an outage ended no longer count toward the 3 runs per head | `src/ddra/admin/retry_create.py`, `src/ddra/storage/head_runs.py`, [RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry) |
+| `ddra-admin doctor owner/repo` (PRs #80, #86, idea 13): read-only, one line per check, each refusal reason mapped to a line | `src/ddra/admin/doctor/`, [OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run) |
+| Migration `0004_repo_case` (PR #81): one active run per PR in any letter case, two `audit_events` indexes; it refuses on a case clash and needs the service stopped | `src/ddra/storage/migrations/0004_repo_case.sql`, `tests/integration/test_migrate_repo_case.py`, [UPGRADING.md](UPGRADING.md#from-v030-to-v040) |
+| A renamed repo is skipped, not the whole poll pass; the stuck-run check reads DBOS's steps by primary key (PR #82) | `src/ddra/github/errors.py` (`MovedError`), `src/ddra/app/poller.py`, `src/ddra/mac/report.py` |
+| `CITATION.cff` (PR #84, idea 4) and the `upgrade-notes` CI job (PRs #84, #86, idea 17) | [CITATION.cff](../CITATION.cff), `scripts/upgrade_notes.py`, [RELEASES.md](RELEASES.md#upgrade-notes-in-ci) |
 
 ## In progress
 
-- v0.3.0 is out (20 Dec 2026). v0.2.0 came out on 17 Dec 2026. Since then steps 4 (PR #43) and 5 (PR #42,
-  18 Dec 2026) are merged; the workflow version is `ddra-11`. e2e matrix run 2 (17 Dec 2026): 10 PASS,
-  1 PASS-PARTIAL as pre-registered, 1 SKIPPED (no second account), on a Mac with runc, for $0.03
-  ([RESULTS-e2e-matrix-2.md](RESULTS-e2e-matrix-2.md)).
-- Merged on 20 Dec 2026: the audit finds the egress proxy by a role label, not its name (#63); the two-host EC2 run
-  recorded (#64) and its runs added as site cases (#66); alert text on stdin ends with a newline (#65); two shadow
-  install failures fixed, a yarn pinned copy over npm's bundled folder and quiet image pulls (#67); burst test 1,
-  10 to 200 failing bot PRs at once, at $0 (#68, [RESULTS-burst-1.md](RESULTS-burst-1.md)); README and community
-  files (#69).
-- The packaged stack ran on two EC2 hosts (20 Dec 2026): the five planned checks passed, plus one real repair with
-  a restore and an engine outage on the way. About $0.16 in all
-  ([ec2-two-host-2026-12-20.json](../results/live/ec2-two-host-2026-12-20.json)).
-- Also merged for v0.3.0: admission limits (#70: an active-run limit, an install limit, a wait and retry when
-  Docker has no free network, and a burst test of 50 PRs at 1 and 4 slots); off-host backup copies (#71:
-  encrypted, read back after each copy, alerted when stale); `ddra-live` reads the repo settings and refuses an
-  unlisted repo (#72); paid runs refuse uncommitted code, and the README row on correct fixes the gates stop
-  (#73, ideas 2 and 3); fixes from the pre-release review (#74: the Linux restore of an off-host copy, off-host
-  e2e tests in CI, `ddra-live` takes a waiting run out of the queue; #75: alert channels checked before a pass,
-  recorded per channel after the send, an alert for runs waiting over `DDRA_ALERT_WAITING_H`); fixes from a
-  third-party review (#77: repo name case, a 401 retried with a fresh token, no successor while the sandbox
-  engine is down; #78: alerts on a full disk or a hung database, an unreadable off-host record, installed copies
-  named by content hash, `cryptography` declared).
-- Left from #75: the waiting-runs query reads `audit_events` once per pass, and that table has no `run_id` index.
-  An index needs a migration; it is planned for v0.4.0. Left from #77 and #78, also for v0.4.0: a `lower(repo)`
-  one-run-per-PR index, the poller on a 301 for a renamed repo, and a faster `report.stuck_runs`.
+- v0.4.0 is in its release PR (21 Dec 2026). v0.3.0 came out on 20 Dec 2026. Merged since then: `ddra-admin runs
+  retry` (#79); `ddra-admin doctor` (#80); migration `0004_repo_case`, one active run per PR in any letter case and
+  two `audit_events` indexes (#81); a renamed repo no longer stops the poller, and a faster stuck-run check (#82);
+  the README rows from clean reruns at tag v0.3.0 (#83, #85); `CITATION.cff`, the `upgrade-notes` CI job and the
+  false-accept annotations (#84); fixes from the pre-release review (#86). Still `ddra-11`.
+- Left for v0.4.0: the signed image on GHCR (idea 5), in a separate PR, built only from the tag.
+- Not shown live yet: the upgrade from v0.3.0 on a real host, a case-only repo rename on GitHub, an App-token
+  request on a renamed repo, and the Linux and compose forms of `runs retry`.
 
 ## What still stands between this and other operators
 
@@ -89,7 +78,7 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | Upgrades end work in progress | A comment when a run is retired (done, PR #44); [runs that finish across an upgrade](#runs-that-finish-across-an-upgrade-about-one-to-two-weeks) | Comment done; the rest written up, not scheduled |
 | Alerts and backups live on the host they watch | A dead-man ping to an outside URL (built in step 4, opt-in, not yet run on a real host); off-host backup copies (built, PR #71, opt-in: encrypted, read back, alerted when stale; tested against a local S3-compatible server, not a cloud bucket or a real host's timer) | Partly |
 | Load was measured once, on a Mac at $0 ([RESULTS-burst-1.md](RESULTS-burst-1.md)); one check at a time by default | Built (PR #70): an active-run limit (`DDRA_MAX_ACTIVE_RUNS`), an install limit (`DDRA_MAX_CONCURRENT_INSTALLS`), and a wait and retry when Docker runs out of networks ([OPERATIONS.md](OPERATIONS.md#load-limits)); measured on the Mac. Not done: a per-repo share; successor runs (after a head moved) and `ddra-live` runs still start at once, past the limit, and successors go through the admission only at the next workflow version bump; a load test on Linux or the two-host setup | Partly |
-| The recovery path (`ddra-live`) skipped the repo settings | Fixed in v0.3.0 (PR #72): `ddra-live` loads the repo settings and refuses an unlisted repo; later `runs retry` (idea 14) | Fixed; `runs retry` no |
+| The recovery path (`ddra-live`) skipped the repo settings | Fixed in v0.3.0 (PR #72): `ddra-live` loads the repo settings and refuses an unlisted repo; `runs retry` (idea 14, PR #79) restarts the runs an outage ended under the service's own settings | Fixed; `runs retry` done in v0.4.0 |
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No; not a 1.0 criterion |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No; not a 1.0 criterion |
 
@@ -269,10 +258,9 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 (done: CITATION.cff) and 17 (the CI check for notes done) alongside; an index on
-  `audit_events.run_id` (a migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
-  `0004`, for a case-only rename during an active run, #77); the poller on a 301 for a renamed repo (needs a
-  check against real GitHub); a faster `report.stuck_runs` (#78).
+- v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5 is in
+  progress in a separate PR. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
+  (migration `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
@@ -300,7 +288,11 @@ security.
   $2.5238; every record says `code_version` `git:v0.3.0`, and the README rows cite them
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed and labelled. Not built: the
   manual workflow in Actions; the rerun ran on the author's machine. The 8 false accepts of these runs are
-  annotated in `results/false-accepts.json`, so the per-case page gives each one's kind.
+  annotated in `results/false-accepts.json`, so the per-case page gives each one's kind. The site test is
+  `test_headline_rows_cite_no_uncommitted_run` in `tests/unit/site/test_headline.py`: it fails if a committed
+  record behind the wrong-patch, human-fix or cost row names any code version but `git:v0.3.0`, a `-dirty` one
+  included. `ddra-bench site` itself does not refuse a `-dirty` record; it labels it ("The runs used uncommitted
+  code").
 
 **Idea 2. Paid runs refuse uncommitted code (hours). Done in v0.3.0 (#73).**
 - Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree
@@ -333,7 +325,7 @@ security.
   gates); today's static gates stop 4 of 25, in-sample. The generator raises a site error if the two case sets
   differ.
 - Left: the row has no interval; the intervals are in EVALUATION.md. By the "Failed" rule above this is not done
-  yet. Adding them to the row is a small v0.4.0 follow-up.
+  yet. Adding them to the row is a small follow-up; it is not in v0.4.0.
 
 **Idea 4. CITATION.cff and a Zenodo DOI per release (hours). File done in v0.4.0; the DOI is the owner's switch.**
 - Problem: there is no `CITATION.cff`, so the work cannot be cited by version.
@@ -342,7 +334,7 @@ security.
 - Failed: the file does not validate, or no DOI appears after a release.
 - Tests: a check that the file parses and its version matches `pyproject.toml`.
 - Security: none. Owner: switching the repo on in Zenodo.
-- Status: `CITATION.cff` is in the repo for 0.3.0 and validates with `uvx cffconvert --validate`;
+- Status: `CITATION.cff` is in the repo (0.3.0, now 0.4.0) and validates with `uvx cffconvert --validate`;
   `tests/unit/test_citation.py` checks its version and license against `pyproject.toml`. No DOI until the owner
   switches the repo on in Zenodo.
 
@@ -444,7 +436,7 @@ security.
 
 ### Production
 
-**Idea 13. `ddra-admin doctor owner/repo` (days).**
+**Idea 13. `ddra-admin doctor owner/repo` (days). Done in v0.4.0 (#80, #86).**
 - Problem: `ddra-admin` has `migrate` and `prune` only (`src/ddra/admin/cli.py`); an operator cannot ask why a
   repo gets no run.
 - Done when: a read-only command reports: installed on the repo, the installation's permissions, on the allowlist,
@@ -456,7 +448,7 @@ security.
 - Tests: one per refusal reason, against the fake GitHub.
 - Security: read-only; prints no token or key.
 
-**Idea 14. `ddra-admin runs retry` (days).**
+**Idea 14. `ddra-admin runs retry` (days). Done in v0.4.0 (#79, #86).**
 - Problem: after an outage the RUNBOOK says to start each failed PR by hand with `ddra-live`
   ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)), one PR at a time. Until v0.3.0 `ddra-live` also
   skipped the repo settings; since #72 it reads them and refuses an unlisted repo. What is left is the hand
