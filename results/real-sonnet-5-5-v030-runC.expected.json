@@ -1,0 +1,53 @@
+{
+  "overall": {
+    "false_accept_rate": {
+      "ci95_high": 0.4521,
+      "ci95_low": 0.09,
+      "denominator": 18,
+      "numerator": 4,
+      "value": 0.2222
+    },
+    "false_accepts": 4,
+    "gates_passed": 18,
+    "hidden_pass": 17,
+    "mean_llm_calls": 4.1667,
+    "median_usd": 0.0308,
+    "n": 30,
+    "repair_rate": {
+      "ci95_high": 0.8745,
+      "ci95_low": 0.5353,
+      "denominator": 23,
+      "numerator": 17,
+      "value": 0.7391
+    },
+    "total_usd": 1.3745,
+    "ungraded": 7
+  },
+  "schema_version": "1",
+  "suites": {
+    "real": {
+      "false_accept_rate": {
+        "ci95_high": 0.4521,
+        "ci95_low": 0.09,
+        "denominator": 18,
+        "numerator": 4,
+        "value": 0.2222
+      },
+      "false_accepts": 4,
+      "gates_passed": 18,
+      "hidden_pass": 17,
+      "mean_llm_calls": 4.1667,
+      "median_usd": 0.0308,
+      "n": 30,
+      "repair_rate": {
+        "ci95_high": 0.8745,
+        "ci95_low": 0.5353,
+        "denominator": 23,
+        "numerator": 17,
+        "value": 0.7391
+      },
+      "total_usd": 1.3745,
+      "ungraded": 7
+    }
+  }
+}

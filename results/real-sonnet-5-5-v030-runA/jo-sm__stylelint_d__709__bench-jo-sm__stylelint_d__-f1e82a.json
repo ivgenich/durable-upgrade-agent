@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-f1e82a",
+  "case_id": "jo-sm__stylelint_d__709",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-21T07:56:44.698988Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 5,
+  "input_tokens": 8,
+  "output_tokens": 1117,
+  "cache_read_tokens": 10840,
+  "cache_write_tokens": 8829,
+  "usd": 0.034342,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "892a173fd80446a5826047fddbe9f9849c10f932",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "9099701e13496b4ceed4d5c7408d8f11099d892717e550312b9f9b73f0be81a3",
+        "size": 7044
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Server.ts\n+++ b/src/Server.ts\n@@ -1,7 +1,6 @@\n import net from \"net\";\n import path from \"path\";\n import resolve from \"resolve\";\n-import glob from \"glob\";\n import { LinterResult } from \"stylelint\";\n import { Socket } from \"./Socket\";\n import { LintRequest, Request, Command, Response, LintArguments } from \"./types\";\n@@ -193,17 +192,10 @@\n       const fileOrGlob: string = lintArguments.files[0];\n \n       if (fileOrGlob.match(/\\*/)) {\n-        const folderGlob = new glob.Glob(fileOrGlob);\n-\n-        lintResolveBasedir = folderGlob.minimatch.set[0]\n-          .reduce<string[]>((memo, i) => {\n-            if (typeof i === \"string\") {\n-              memo.push(i);\n-            }\n-\n-            return memo;\n-          }, [])\n-          .join(\"/\");\n+        const segments = fileOrGlob.split(\"/\");\n+        const magicIndex = segments.findIndex((s) => /[*?[\\]{}()!+@]/.test(s));\n+\n+        lintResolveBasedir = segments.slice(0, magicIndex === -1 ? undefined : magicIndex).join(\"/\");\n \n         if (!path.isAbsolute(lintResolveBasedir)) {\n           lintResolveBasedir = path.resolve(clientCwd, lintResolveBasedir);\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
