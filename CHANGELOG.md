@@ -20,6 +20,18 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   drainer's notice) and `ddra-admin prune`'s count of run-less events no longer scan the whole table. On a test
   database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms.
 
+### Changed
+
+- The README's rows for wrong patches, correct human fixes stopped and cost per repair now come from clean reruns at
+  tag v0.3.0: every record says `code_version` `git:v0.3.0` (idea 1;
+  [EVALUATION.md](docs/EVALUATION.md#the-clean-rerun-at-v030)). New records: the human-fix run on all 30 real cases
+  ($0), and three claude-sonnet-5-5 runs (A and B on the 17 cases with hidden tests, C on all 30), $2.5238 in all.
+  Wrong among accepted on the 17 cases with hidden tests: 8 of 25 (95% interval 0.05 to 0.65), no different, within
+  wide intervals, from the 10 of 30 of runs 2 to 4. Correct human fixes stopped: 14 of 25, 3 of them refused by the
+  write policy before any gate. Cost per accepted repair: $0.0982 (run C, 14 of 30 cases). The gates are v0.3.0's,
+  tuned on these cases, so the figures are in-sample. The old runs stay committed as history. The results page has a
+  new "Clean reruns at v0.3.0" section.
+
 ### Fixed
 
 - One active run per pull request now holds when the repo's owner changes only the case of its name

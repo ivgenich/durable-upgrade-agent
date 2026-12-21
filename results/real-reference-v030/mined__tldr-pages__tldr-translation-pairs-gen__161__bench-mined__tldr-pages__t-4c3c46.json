@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__tldr-pages__t-4c3c46",
+  "case_id": "mined__tldr-pages__tldr-translation-pairs-gen__161",
+  "suite": "real",
+  "provider": "mock",
+  "model": "reference",
+  "effort": "medium",
+  "pricing_version": "none",
+  "started_at": "2026-12-21T07:49:08.221414Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [
+    "src/lib/lib.ts"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/tldr-pages/tldr-translation-pairs-gen",
+    "commit": "7288b371dbeffe162bfbac7d655244102efcfa14",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/lib/lib.ts",
+        "sha256": "4a4ea64ed521b1af4c1cbcdbd170d36db2fb4b7aa90bc79dbc9603b9f84bfb3a",
+        "size": 9051
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

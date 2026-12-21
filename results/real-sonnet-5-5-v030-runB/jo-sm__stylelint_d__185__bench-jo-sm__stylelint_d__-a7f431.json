@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-a7f431",
+  "case_id": "jo-sm__stylelint_d__185",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-21T08:22:36.102169Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 7,
+  "input_tokens": 10,
+  "output_tokens": 1242,
+  "cache_read_tokens": 12754,
+  "cache_write_tokens": 6978,
+  "usd": 0.03116,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "2716406240b1e508397c6f6e1aa7c69c74cb7c9f",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "711ed575783f3bf4242046115a687834941aa07ca2d1e903ce86704a3e3c5451",
+        "size": 6559
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Server.ts\n+++ b/src/Server.ts\n@@ -86,7 +86,9 @@\n \n     try {\n       await this.processSocket(socket);\n-    } catch (error) {\n+    } catch (e) {\n+      const error = e as Error;\n+\n       if (socket.writable) {\n         socket.send<Response>({\n           status: \"error\",\n@@ -121,7 +123,7 @@\n \n     try {\n       data = await socket.getData<Request>();\n-    } catch (err) {\n+    } catch (e) {\n       await socket.send<Response>({\n         status: \"error\",\n         command: \"unknown\",\n@@ -129,7 +131,7 @@\n       });\n \n       this.fireEvent(\"log\", {\n-        message: err.message,\n+        message: (e as Error).message,\n       });\n \n       return;\n@@ -233,7 +235,9 @@\n \n     try {\n       result = await linter(lintArguments);\n-    } catch (err) {\n+    } catch (e) {\n+      const err = e as Error & { code?: number };\n+\n       await socket.send<Response>({\n         status: \"error\",\n         command,\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

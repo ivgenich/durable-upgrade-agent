@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__mrcgrtz__crea-dcc481",
+  "case_id": "mined__mrcgrtz__create-security-txt__105",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-21T09:20:01.551511Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 11,
+  "input_tokens": 12,
+  "output_tokens": 1120,
+  "cache_read_tokens": 20346,
+  "cache_write_tokens": 7065,
+  "usd": 0.030921,
+  "edited_files": [
+    "flags.js"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mrcgrtz/create-security-txt",
+    "commit": "f5b89c2ae38fffb591436bcfdda9ab01cba29434",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "flags.js",
+        "sha256": "cd9621b8871e746d7b1efdbb670c9bdecc743b52edba618ac4489fb8e65d3044",
+        "size": 759
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/flags.js\n+++ b/flags.js\n@@ -2,47 +2,47 @@\n \tcontact: {\n \t\tlabel: 'Contact',\n \t\ttype: 'string',\n-\t\talias: 'c',\n+\t\tshortFlag: 'c',\n \t\tisMultiple: true,\n \t},\n \texpires: {\n \t\tlabel: 'Expires',\n-\t\talias: 'e',\n+\t\tshortFlag: 'e',\n \t},\n \tlang: {\n \t\tlabel: 'Preferred-Languages',\n \t\ttype: 'string',\n-\t\talias: 'l',\n+\t\tshortFlag: 'l',\n \t\tisMultiple: true,\n \t},\n \tcanonical: {\n \t\tlabel: 'Canonical',\n \t\ttype: 'string',\n-\t\talias: 'u',\n+\t\tshortFlag: 'u',\n \t\tisMultiple: true,\n \t},\n \tencryption: {\n \t\tlabel: 'Encryption',\n \t\ttype: 'string',\n-\t\talias: 'x',\n+\t\tshortFlag: 'x',\n \t\tisMultiple: true,\n \t},\n \tack: {\n \t\tlabel: 'Acknowledgments',\n \t\ttype: 'string',\n-\t\talias: 'a',\n+\t\tshortFlag: 'a',\n \t\tisMultiple: true,\n \t},\n \tpolicy: {\n \t\tlabel: 'Policy',\n \t\ttype: 'string',\n-\t\talias: 'p',\n+\t\tshortFlag: 'p',\n \t\tisMultiple: true,\n \t},\n \thiring: {\n \t\tlabel: 'Hiring',\n \t\ttype: 'string',\n-\t\talias: 'h',\n+\t\tshortFlag: 'h',\n \t\tisMultiple: true,\n \t},\n };\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

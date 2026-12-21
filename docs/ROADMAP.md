@@ -93,8 +93,8 @@ write ledger) held up under review. These are the gaps, with what closes each.
 | Everything is shared: one App key, one Anthropic key, one sandbox host, one check slot | Per-tenant API keys or workspaces, per-tenant sandbox hosts, fairness for the check slot | No; not a 1.0 criterion |
 | Code leaves through Anthropic's public API only; only public package registries are reachable | A Bedrock or Vertex option; private registries through the egress proxy | No; not a 1.0 criterion |
 
-The rows describe main. Also open from the idea review below: the headline numbers come from runs on uncommitted
-code (idea 1). What 1.0 needs: [RELEASES.md](RELEASES.md#what-10-means).
+The rows describe main. The headline numbers now come from clean runs at tag v0.3.0 (idea 1, done). What 1.0
+needs: [RELEASES.md](RELEASES.md#what-10-means).
 
 ## Next
 
@@ -269,8 +269,8 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0, in this order: ideas 1, 13, 5, 14; ideas 4 and 17 alongside; an index on `audit_events.run_id` (a
-  migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
+- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 and 17 alongside; an index on
+  `audit_events.run_id` (a migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
   `0004`, for a case-only rename during an active run, #77); the poller on a 301 for a renamed repo (needs a
   check against real GitHub); a faster `report.stuck_runs` (#78).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
@@ -296,7 +296,10 @@ security.
 - Tests: the workflow refuses to run with no cap; a site test fails if the headline cites a `-dirty` run.
 - Security: the API key is a repo secret used by one job; the job runs on `workflow_dispatch` only. Owner: the OK and
   the cap. Runs 2 to 4 cost $3.94 for 3 x 30 cases ([EVALUATION.md](EVALUATION.md#the-real-depbench-cases)).
-- Status: the guard it needed (idea 2) is in v0.3.0. A paid rerun of at most $3, from the v0.3.0 tag, is approved.
+- Status: done for the numbers. The human-fix run and three claude-sonnet-5-5 runs ran from tag v0.3.0, for
+  $2.5238; every record says `code_version` `git:v0.3.0`, and the README rows cite them
+  ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed and labelled. Not built: the
+  manual workflow in Actions; the rerun ran on the author's machine.
 
 **Idea 2. Paid runs refuse uncommitted code (hours). Done in v0.3.0 (#73).**
 - Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree
@@ -366,8 +369,8 @@ security.
 - Problem: safety rests on a person approving each patch, and no one has measured how well people tell right from
   wrong patches with the evidence card.
 - Done when: a blind study is pre-registered and run. Material: the accepted patches on the 17 graded cases from
-  idea 1's clean-tag rerun, not the `-dirty` runs (today: 30 accepted, 10 of them wrong, from 4 cases,
-  [EVALUATION.md](EVALUATION.md#proof-full-generated)). So the study waits for idea 1.
+  idea 1's clean-tag rerun, not the `-dirty` runs (25 accepted, 8 of them wrong, from 4 cases,
+  [EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)).
 - Who: developers who review dependency PRs, recruited by the owner. How many: set in the pre-registration, with
   the reason, before anyone is asked; no number is assumed here.
 - Consent: written; says what is recorded (decision, time, short reason), that names are not published, and that

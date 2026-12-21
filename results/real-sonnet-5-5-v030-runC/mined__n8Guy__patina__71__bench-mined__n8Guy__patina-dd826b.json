@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__n8Guy__patina-dd826b",
+  "case_id": "mined__n8Guy__patina__71",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-21T09:09:29.373869Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 4,
+  "input_tokens": 10,
+  "output_tokens": 436,
+  "cache_read_tokens": 10684,
+  "cache_write_tokens": 5351,
+  "usd": 0.018826,
+  "edited_files": [
+    "src/cli.ts"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/n8Guy/patina",
+    "commit": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "sha256": "3e8732bcf9229c16a043c671c475d4e6a2009247f8baf41f1c44ebae69a78abb",
+        "size": 2342
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli.ts\n+++ b/src/cli.ts\n@@ -44,6 +44,7 @@\n registerCommands(program);\n \n // Default: run wizard when no subcommand given; error on unrecognized commands.\n+program.allowExcessArguments(true);\n program.action(function (this: Command) {\n   if (this.args.length > 0) {\n     console.error(chalk.red(`Unknown command: ${this.args[0]}`));\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

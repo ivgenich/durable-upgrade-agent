@@ -81,11 +81,11 @@ v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; i
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
 
-- **Rerun the headline numbers from a clean tagged commit (idea 1).** The false-accept runs and the gate check on
-  human fixes ran from trees with uncommitted changes (`code_version` ending in `-dirty`,
-  [EVALUATION.md](EVALUATION.md)). Rerun them from a tag, and say in the README which figure came from which run.
-  The guard it needed is in v0.3.0: a paid run now refuses uncommitted code (#73). A paid rerun of at most $3,
-  from the v0.3.0 tag, is approved.
+- **Rerun the headline numbers from a clean tagged commit (idea 1). Done.** The human-fix run and three
+  claude-sonnet-5-5 runs ran from tag v0.3.0, for $2.5238 in all; every record says `code_version` `git:v0.3.0`.
+  The README's rows for wrong patches, correct human fixes stopped and cost per repair now cite these runs
+  ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed as history. Not built:
+  the manual CI workflow from the ROADMAP's idea 1; this rerun ran on the author's machine.
 - **CITATION.cff (idea 4).** So the work can be cited. A Zenodo DOI per release is the owner's switch to turn on.
 - **A signed image on GHCR with provenance (idea 5).** Today the image is built locally (`ddra:local`,
   [deploy/compose/README.md](../deploy/compose/README.md)). Publish it from CI for each tag, signed, with a build
@@ -118,8 +118,8 @@ cover.
 
 - **A blind test of the human approver (idea 7).** Show approvers a mix of right and wrong patches, graded by
   hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
-  Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records, not
-  the `-dirty` runs, so it waits for idea 1.
+  Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records
+  (done), not the `-dirty` runs.
 - **Model comparison, case by case (idea 8).** Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid: needs the owner's OK.
 - **Real Python cases; Poetry (idea 12).** The real cases are npm and yarn v1. None of DepBench's 10 `pip` tasks
@@ -181,8 +181,8 @@ hold, each shown by a record in the repository. There is no date.
    on.
 7. **Outside users.** At least one operator other than the author installs it from the docs alone and reports
    back. Their questions become doc fixes.
-8. **Headline numbers from clean commits** (v0.4.0, idea 1; the guard against uncommitted code, idea 2, is in
-   v0.3.0).
+8. **Headline numbers from clean commits** (v0.4.0, idea 1, done: the README's model and human-fix rows come from
+   runs at tag v0.3.0; the guard against uncommitted code, idea 2, is in v0.3.0).
 
 Not 1.0 criteria: `auto` push (it stays off unless the evidence of ROADMAP step 7 and the owner's decision turn
 it on), per-tenant API keys and sandbox hosts, a Bedrock or Vertex option, and private registries. They matter

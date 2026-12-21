@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddra.bench.ablation.cases import CaseLevel
-from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.site.ablation import Ablation, case_level_c0, load_ablation
+from ddra.bench.site.clean import COST_RUN, CleanRuns, clean_runs
 from ddra.bench.site.graded import GradedEvidence, graded_evidence
 from ddra.bench.site.injection import Injection, Scripted, check_writeups, load_injection, scripted
 from ddra.bench.site.kills import KillSummary, load_kill_summaries
@@ -30,6 +30,7 @@ class Evidence:
     model_managers: dict[str, int]  # package manager -> cases in MODEL_GROUP (benchmarks/real/manifest.json)
     today: TodayGates  # the same stored patches under today's static gates (in-sample)
     graded: GradedEvidence  # the same figures on the cases graded by hidden tests (bench.graded)
+    clean: CleanRuns  # the clean reruns from tag v0.3.0: the README's wrong-patch, correct-fix and cost rows
     nightly: NightlyRun | NightlyGap | None = None  # the latest nightly summary, when a folder of them is given
 
 
@@ -82,16 +83,15 @@ def collect(root: Path, nightly_dir: Path | None = None) -> Evidence:
         managers,
         today,
         graded,
+        clean_runs(runs, graded.hidden, graded.trigger),
         load_or_gap(nightly_dir) if nightly_dir is not None else None,
     )
 
 
-def headline_run(runs: list[Run]) -> Run | None:
-    """The latest paid run of the headline group (all 30 real cases): the README's cost line comes from it. The
-    hold-out run is scored on its own and is not a headline run."""
-    members = next(g.members for g in GROUPS if g.name == MODEL_GROUP)
-    real = [r for r in runs if r.paid and not r.hand_copied and r.name in members]
-    return max(real, key=lambda r: (r.started, r.name)) if real else None
+def cost_run(runs: list[Run]) -> Run | None:
+    """The clean v0.3.0 model run over all 30 real cases: the README's cost line comes from it. The hold-out run is
+    scored on its own and is not a headline run."""
+    return next((r for r in runs if r.name == COST_RUN and r.paid and not r.hand_copied), None)
 
 
 def headline_kills(kills: list[KillSummary]) -> KillSummary:

@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from ddra.bench.cli import main
@@ -9,7 +10,7 @@ from ddra.bench.records import load_dir
 from ddra.bench.site.blocks import END, START
 from ddra.bench.site.evidence import collect
 from ddra.bench.site.proof import proof_items
-from ddra.bench.site.render import PITCH
+from ddra.bench.site.render import PITCH, render
 
 from .conftest import REPO
 
@@ -30,8 +31,13 @@ def test_builds_from_the_committed_results(tmp_path: Path) -> None:
         for rec in load_dir(folder):
             if rec.gates_passed and rec.hidden_tests_pass is False:
                 assert rec.case_id in page, f"false accept {folder.name}/{rec.case_id} missing from the page"
-    for name in ("proof", "repair", "false-accepts", "crash", "live", "injection", "limits"):
+    for name in ("proof", "clean-runs", "repair", "false-accepts", "crash", "live", "injection", "limits"):
         assert f'id="{name}"' in page
+    clean = page[page.index('id="clean-runs"') : page.index('id="repair"')]
+    assert "8 of 25" in clean  # wrong among accepted, every clean run pooled
+    assert "14 of 25" in clean  # correct human fixes stopped
+    assert "Static gates alone (fixes they checked)" in clean
+    assert "3 of 22" in clean  # over the fixes the static gates checked, not all 25
     assert '<meta name="viewport"' in page
     assert "<script" not in page
 
@@ -46,8 +52,10 @@ def test_every_proof_line_has_a_number_and_an_evidence_file() -> None:
     items = proof_items(collect(REPO))
     assert [i.title for i in items] == [
         "Why a human approves patches",
+        "Earlier paid runs 2 to 4 (uncommitted code)",
         "The same patches under today's gates (in-sample)",
         "Correct patches the gates stop",
+        "Correct human fixes, earlier run (uncommitted code)",
         "Injection (a regression suite)",
         "Crash safety",
         "Real repair with human approval",
@@ -80,7 +88,7 @@ def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
     readme.write_text(
-        re.sub(r"\| \d+ of \d+ accepted patches with the gates", "| 1 of 1 accepted patches with the gates", text),
+        re.sub(r"\| \d+ of \d+ accepted patches, from", "| 1 of 1 accepted patches, from", text),
         encoding="utf-8",
     )
     assert readme.read_text(encoding="utf-8") != text
@@ -130,3 +138,23 @@ def test_bundle_copies_every_linked_file(repo: Path, tmp_path: Path) -> None:
     for href in local:
         assert not href.startswith("../"), href
         assert (bundle / href).is_file(), href
+
+
+def _clean_section(versions: tuple[str, ...]) -> str:
+    ev = collect(REPO)
+    ev = replace(ev, clean=replace(ev.clean, model=replace(ev.clean.model, versions=versions)))
+    page, _ = render(ev, REPO, "")
+    return page[page.index('id="clean-runs"') : page.index('id="repair"')]
+
+
+def test_clean_section_names_the_recorded_code() -> None:
+    tag = _clean_section(("git:v0.3.0",))
+    assert "Clean reruns at v0.3.0</h2>" in tag
+    assert "Every record names tag v0.3.0 (code_version git:v0.3.0, no uncommitted changes)." in tag
+    commit = _clean_section(("git:abc1234",))
+    assert "Clean reruns at abc1234</h2>" in commit
+    assert "Every record names abc1234 (code_version git:abc1234, no uncommitted changes)." in commit
+    assert "v0.3.0" not in commit.split("Method:")[0]
+    dirty = _clean_section(("git:v0.3.0", "git:v0.3.0-dirty"))
+    assert "(code_version git:v0.3.0, git:v0.3.0-dirty; some records ran from uncommitted code)." in dirty
+    assert "no uncommitted changes" not in dirty

@@ -2,12 +2,12 @@
 
 from dataclasses import dataclass
 
-from ddra.bench.ablation.datasets import GROUPS
-from ddra.bench.site.evidence import MODEL_GROUP, Evidence, headline_kills
-from ddra.bench.site.proof import SITE_URL, accepted_cost, human_fixes, interval, usd
-from ddra.bench.site.sources import SiteSourceError
+from ddra.bench.site.clean import label, ref, uncommitted
+from ddra.bench.site.evidence import Evidence, headline_kills
+from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, intervals_overlap, per_run, usd
 
 EVALUATION = "docs/EVALUATION.md"
+CLEAN_ANCHOR = "the-clean-rerun-at-v030"  # GitHub's id for "## The clean rerun at v0.3.0"
 
 
 @dataclass(frozen=True)
@@ -18,59 +18,63 @@ class Row:
     sources: list[tuple[str, str]]  # (label, href relative to the repo root, or absolute URL)
 
 
-def _uncommitted(ev: Evidence) -> str:
-    """A short note when the graded model runs ran from trees with uncommitted changes: all of them, or some."""
-    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
-    dirty = [
-        (rec.code_version or "").endswith("-dirty") for run in ev.runs if run.name in members for _, rec in run.records
-    ]
-    if not dirty:
-        raise SiteSourceError(f"no records found for the model runs {members}")
-    if all(dirty):
-        return " The runs used uncommitted code."
-    return " Some runs used uncommitted code." if any(dirty) else ""
+def _at(versions: tuple[str, ...]) -> str:
+    return ", ".join(f"`{v.removeprefix('git:')}`" for v in versions)
+
+
+def _uncommitted(versions: tuple[str, ...]) -> str:
+    """A short note when a run behind a row ran from a tree with uncommitted changes."""
+    return " The runs used uncommitted code." if uncommitted(versions) else ""
 
 
 def _wrong_among_accepted(ev: Evidence) -> Row:
-    then, now = ev.graded.then, ev.graded.now
+    m = ev.clean.model
+    g = m.graded.graded
+    letters = [r.label for r in m.runs]
+    names = ", ".join(letters[:-1]) + f" and {letters[-1]}" if len(letters) > 1 else letters[0]
     return Row(
         "Wrong patches among accepted ones",
-        f"{then.graded.accepted_wrong} of {then.graded.accepted} accepted patches with the gates at run time; "
-        f"{now.graded.accepted_wrong} of {now.graded.accepted} with today's gates (in-sample), "
-        f"on the {then.cases} real cases with hidden tests",
-        f"So a person approves each one. The {then.graded.accepted_wrong} wrong patches come from only "
-        f"{then.graded.cases_wrong_any} cases: 95% interval {interval(*then.graded.ratio_interval)}."
-        + _uncommitted(ev),
-        [("per-case page", f"{SITE_URL}#per-case"), ("method", f"{EVALUATION}#the-false-accept-metric")],
+        f"{g.accepted_wrong} of {g.accepted} accepted patches, from {g.cases_wrong_any} cases (95% interval "
+        f"{interval(*g.ratio_interval)}), on the {m.graded.cases} real cases with hidden tests: runs {names} at "
+        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)",
+        "A person approves each one." + _versus(ev) + _uncommitted(m.versions),
+        [("clean runs page", f"{SITE_URL}#clean-runs"), ("method", f"{EVALUATION}#{CLEAN_ANCHOR}")],
     )
 
 
-def _short(version: str) -> str:
-    return f"`{version.removeprefix('git:')}`"
+def _versus(ev: Evidence) -> str:
+    """The comparison with runs 2 to 4, short enough for the caveat."""
+    old = ev.graded.then.graded
+    overlap = intervals_overlap(ev)
+    if overlap is None:
+        return ""
+    earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    clean = "" if uncommitted(ev.clean.model.versions) else " Now on clean code."
+    if overlap:
+        return f"{earlier}; with intervals this wide the two cannot be told apart.{clean}"
+    return f"{earlier}; the intervals do not overlap.{clean}"
 
 
 def _correct_stopped(ev: Evidence) -> Row:
-    """The other error: correct human fixes the gates block, at the run's commit and with today's static gates."""
-    h, g = human_fixes(ev), ev.graded
-    if h.case_ids != set(g.trigger):
-        odd = sorted(h.case_ids ^ set(g.trigger))
-        raise SiteSourceError(f"the ablation's correct human fixes and today's trigger cases differ: {', '.join(odd)}")
-    today = g.human_today
-    dirty = any(v.endswith("-dirty") for v in h.versions)
-    others = h.rejected - h.visible
-    rest = (
-        f"{others} by static gates"
-        if h.static_alone == others
-        else f"{others} by other checks, {h.static_alone} of them static gates"
-    )
+    """The other error: correct human fixes the gates stop, in the clean v0.3.0 run of the human fixes."""
+    h = ev.clean.human
+    parts = [f"{len(h.visible)} by old visible tests", f"{len(h.static)} by static gates"]
+    if h.other:
+        parts.append(f"{len(h.other)} by other checks")
+    if h.refused:
+        parts.append(f"{len(h.refused)} refused by the write policy before any gate")
     return Row(
         "Correct human fixes the gates stop",
-        f"{h.rejected} of {h.correct} correct human fixes stopped with the gates at "
-        f"{', '.join(_short(v) for v in h.versions)} ({h.visible} of them by old visible tests, {rest}); "
-        f"today's static gates stop {today.k} of {today.n}, in-sample",
-        "Old visible tests can contradict a correct fix. Today's figure skips them and was tuned on these cases."
-        + (" That run used uncommitted code." if dirty else ""),
-        [("ablation page", f"{SITE_URL}#ablation"), ("method", f"{EVALUATION}#results-human-fixes-kind-b")],
+        f"{h.stopped.k} of {h.stopped.n} correct human fixes stopped with the gates at {_at(h.versions)} "
+        f"({', '.join(parts)}); {h.reached.k} of {h.reached.n} that reached the gates; "
+        f"static gates alone: {h.static_any.k} of the {h.static_any.n} they checked, in-sample",
+        "Old visible tests can contradict a correct fix. The gates were tuned on these cases."
+        + _uncommitted(h.versions),
+        [
+            ("clean runs page", f"{SITE_URL}#clean-runs"),
+            (h.file.rsplit("/", 1)[-1], h.file),
+            ("method", f"{EVALUATION}#{CLEAN_ANCHOR}"),
+        ],
     )
 
 
@@ -109,17 +113,18 @@ def _cost(ev: Evidence) -> Row | None:
     c = accepted_cost(ev)
     if c is None:
         return None
+    run = f"run {label(c.run)} at {_at(c.versions)}"
     result = (
-        f"${c.per_accepted:.2f} per patch that passed every gate and the grading tests "
-        f"({c.accepted} of {c.cases} cases)"
+        f"{usd(c.per_accepted)} per patch that passed every gate and the grading tests "
+        f"({c.accepted} of {c.cases} cases), {run}"
         if c.per_accepted is not None
-        else f"no accepted patch ({usd(c.total)} for {c.cases} cases)"
+        else f"no accepted patch ({usd(c.total)} for {c.cases} cases), {run}"
     )
     return Row(
         "Cost per accepted repair",
         result,
         f"One model ({c.agent}), one run, {c.cases} cases: a small sample. On {c.visible_only} of the {c.accepted} "
-        "the grading is the visible tests only.",
+        "the grading is the visible tests only." + _uncommitted(c.versions),
         [("repair page", f"{SITE_URL}#repair"), (c.file.rsplit("/", 1)[-1], c.file)],
     )
 

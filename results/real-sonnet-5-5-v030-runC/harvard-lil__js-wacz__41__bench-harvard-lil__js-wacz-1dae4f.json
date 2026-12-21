@@ -1,0 +1,73 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-harvard-lil__js-wacz-1dae4f",
+  "case_id": "harvard-lil__js-wacz__41",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-13",
+  "started_at": "2026-12-21T08:39:14.134639Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 6,
+  "input_tokens": 8,
+  "output_tokens": 635,
+  "cache_read_tokens": 9382,
+  "cache_write_tokens": 9094,
+  "usd": 0.030039,
+  "edited_files": [
+    "index.js",
+    "index.test.js"
+  ],
+  "code_version": "git:v0.3.0",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/harvard-lil/js-wacz",
+    "commit": "167febc84b6183c4c971e5aec743e79406a4f847",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "index.js",
+        "sha256": "64b12a1b5a9e40bf1bfc6145e75207aefdad9b32d643e4c2b6bac247ce862e9a",
+        "size": 23661
+      },
+      {
+        "path": "index.test.js",
+        "sha256": "976d40ee564fb1e5b3ef7dd2b4cc2ccbd29781f9ecd5d729bf105429b9407e5c",
+        "size": 9810
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/index.js\n+++ b/index.js\n@@ -6,7 +6,7 @@\n import { basename, sep } from 'path'\n \n import { Deflate } from 'pako'\n-import glob from 'glob'\n+import { globSync } from 'glob'\n import BTree from 'sorted-btree'\n import { Piscina } from 'piscina'\n import Archiver from 'archiver'\n@@ -219,7 +219,7 @@\n       }\n \n       for (const path of this.input) {\n-        for (const file of glob.sync(path)) {\n+        for (const file of globSync(path)) {\n           const filename = basename(file).toLowerCase()\n \n           if (!filename.endsWith('.warc') && !filename.endsWith('.warc.gz')) {\n--- a/index.test.js\n+++ b/index.test.js\n@@ -6,7 +6,7 @@\n import fs from 'fs/promises'\n \n import log from 'loglevel'\n-import glob from 'glob'\n+import { globSync } from 'glob'\n import StreamZip from 'node-stream-zip'\n import * as dotenv from 'dotenv'\n \n@@ -238,7 +238,7 @@\n     }\n   }\n \n-  assert.equal(warcCount, glob.sync(FIXTURE_INPUT).length)\n+  assert.equal(warcCount, globSync(FIXTURE_INPUT).length)\n \n   //\n   // datapackage.json should be present, valid, and hold the data we passed to it.\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
