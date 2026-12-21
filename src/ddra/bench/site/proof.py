@@ -408,8 +408,24 @@ def _refused_why(ev: Evidence) -> str:
     run = next(r for r in ev.runs if r.name == h.run)
     codes = [c for _, rec in run.records if rec.case_id in h.refused for c in rec.reason_codes]
     if codes and all("a test-runner config on the base branch runs it" in c for c in codes):
-        return ", because each edits a file a test-runner config on the base branch runs"
+        return (
+            ", because it edits" if len(h.refused) == 1 else ", because each edits"
+        ) + " a file a test-runner config on the base branch runs"
     return ""
+
+
+def _refused(ev: Evidence) -> str:
+    """The sentence on fixes the write policy refused before any gate; nothing when it refused none."""
+    h = ev.clean.human
+    n = len(h.refused)
+    if not n:
+        return ""
+    head = (
+        f"1 of the {h.stopped.k} never reached a gate: the write policy refused it"
+        if n == 1
+        else (f"{n} of the {h.stopped.k} never reached a gate: the write policy refused them")
+    )
+    return f"{head}{_refused_why(ev)} ({_cases(h.refused)}). "
 
 
 def _resium_before(ev: Evidence) -> bool:
@@ -440,8 +456,7 @@ def _clean_human(ev: Evidence) -> ProofItem:
         f"{interval(h.stopped.low, h.stopped.high)}), in the $0 run {h.run} from {from_ref(h.versions)} (code_version "
         f"{', '.join(h.versions)}). These are the own fixes of the {h.stopped.n} real cases where the service starts "
         f"(the other {h.cases - h.stopped.n} are silent breaks). "
-        f"{len(h.refused)} of the {h.stopped.k} never reached a gate: the write policy refused them"
-        f"{_refused_why(ev)} ({_cases(h.refused)}). "
+        f"{_refused(ev)}"
         f"Of the {h.reached.n} that reached the gates, {h.reached.k} were stopped (95% Wilson interval "
         f"{interval(h.reached.low, h.reached.high)}): {len(h.visible)} by the old visible tests, which can contradict "
         "a fix whose own test changes are held back as hidden tests, and "

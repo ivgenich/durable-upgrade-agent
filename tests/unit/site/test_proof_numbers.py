@@ -295,7 +295,14 @@ def _human_text(refused: tuple[str, ...]) -> str:
 
 
 def test_never_reached_clause_follows_the_refusals() -> None:
-    assert "the 1 refused fix never reached them." in _human_text(("reearth__resium__625",))
+    one = _human_text(("reearth__resium__625",))
+    assert "the 1 refused fix never reached them." in one
+    assert (
+        "1 of the 14 never reached a gate: the write policy refused it, because it edits a file a test-runner config "
+        "on the base branch runs (reearth__resium__625). " in one
+    )
     none = _human_text(())
     assert "never reached them" not in none
+    assert "never reached a gate" not in none
+    assert "write policy" not in none
     assert "the static gates stop 3 of the 22 fixes they checked. " in none

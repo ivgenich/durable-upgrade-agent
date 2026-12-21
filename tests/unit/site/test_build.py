@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from ddra.bench.cli import main
@@ -9,7 +10,7 @@ from ddra.bench.records import load_dir
 from ddra.bench.site.blocks import END, START
 from ddra.bench.site.evidence import collect
 from ddra.bench.site.proof import proof_items
-from ddra.bench.site.render import PITCH
+from ddra.bench.site.render import PITCH, render
 
 from .conftest import REPO
 
@@ -137,3 +138,23 @@ def test_bundle_copies_every_linked_file(repo: Path, tmp_path: Path) -> None:
     for href in local:
         assert not href.startswith("../"), href
         assert (bundle / href).is_file(), href
+
+
+def _clean_section(versions: tuple[str, ...]) -> str:
+    ev = collect(REPO)
+    ev = replace(ev, clean=replace(ev.clean, model=replace(ev.clean.model, versions=versions)))
+    page, _ = render(ev, REPO, "")
+    return page[page.index('id="clean-runs"') : page.index('id="repair"')]
+
+
+def test_clean_section_names_the_recorded_code() -> None:
+    tag = _clean_section(("git:v0.3.0",))
+    assert "Clean reruns at v0.3.0</h2>" in tag
+    assert "Every record names tag v0.3.0 (code_version git:v0.3.0, no uncommitted changes)." in tag
+    commit = _clean_section(("git:abc1234",))
+    assert "Clean reruns at abc1234</h2>" in commit
+    assert "Every record names abc1234 (code_version git:abc1234, no uncommitted changes)." in commit
+    assert "v0.3.0" not in commit.split("Method:")[0]
+    dirty = _clean_section(("git:v0.3.0", "git:v0.3.0-dirty"))
+    assert "(code_version git:v0.3.0, git:v0.3.0-dirty; some records ran from uncommitted code)." in dirty
+    assert "no uncommitted changes" not in dirty

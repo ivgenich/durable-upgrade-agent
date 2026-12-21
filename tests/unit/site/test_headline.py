@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -218,3 +219,17 @@ def test_a_dirty_model_record_drops_the_clean_code_sentence(repo: Path) -> None:
     text = {i.title: i.text for i in proof_items(ev)}["Why a human approves patches"]
     assert "clean code" not in text
     assert "ran from uncommitted code (git:v0.3.0, git:v0.3.0-dirty)" in text
+
+
+def _human_row(refused: tuple[str, ...]) -> str:
+    ev = collect(REPO)
+    ev = replace(ev, clean=replace(ev.clean, human=replace(ev.clean.human, refused=refused)))
+    return next(r for r in headline_rows(ev) if r.what == CORRECT_STOPPED).result
+
+
+def test_correct_fixes_row_names_refusals_only_when_there_are_any() -> None:
+    assert "(8 by old visible tests, 3 by static gates); " in _human_row(())
+    assert "write policy" not in _human_row(())
+    assert "3 by static gates, 1 refused by the write policy before any gate); " in _human_row(
+        ("reearth__resium__625",)
+    )

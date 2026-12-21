@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ddra.bench.ablation.cases import CaseLevel
 from ddra.bench.site.ablation import Cell
+from ddra.bench.site.clean import from_ref, ref, uncommitted
 from ddra.bench.site.evidence import MODEL_GROUP, Evidence
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
@@ -275,9 +276,11 @@ def _clean(ev: Evidence, ln: Links) -> str:
         ],
     ]
     return (
-        '<h2 id="clean-runs">Clean reruns at v0.3.0</h2>'
-        f"<p>The README's wrong-patch, correct-fix and cost rows come from these runs. Every record names tag v0.3.0 "
-        f"(code_version {escape(', '.join(m.versions))}, no uncommitted changes). The gates are v0.3.0's, as they ran; "
+        f'<h2 id="clean-runs">Clean reruns at {escape(ref(m.versions))}</h2>'
+        "<p>The README's wrong-patch, correct-fix and cost rows come from these runs. Every record names "
+        f"{escape(from_ref(m.versions))} (code_version {escape(', '.join(m.versions))}"
+        + ("; some records ran from uncommitted code" if uncommitted(m.versions) else ", no uncommitted changes")
+        + f"). The gates are {escape(ref(m.versions))}'s, as they ran; "
         "they were tuned after a review of these same cases, so the figures are in-sample. Model "
         f"{escape(m.agent)}, total {usd(m.total_usd)}. Method: {ln.a(EVALUATION, EVALUATION)}.</p>"
         "<h3>Model patches, per run</h3>"

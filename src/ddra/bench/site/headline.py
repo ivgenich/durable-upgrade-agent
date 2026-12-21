@@ -61,7 +61,8 @@ def _correct_stopped(ev: Evidence) -> Row:
     parts = [f"{len(h.visible)} by old visible tests", f"{len(h.static)} by static gates"]
     if h.other:
         parts.append(f"{len(h.other)} by other checks")
-    parts.append(f"{len(h.refused)} refused by the write policy before any gate")
+    if h.refused:
+        parts.append(f"{len(h.refused)} refused by the write policy before any gate")
     return Row(
         "Correct human fixes the gates stop",
         f"{h.stopped.k} of {h.stopped.n} correct human fixes stopped with the gates at {_at(h.versions)} "
