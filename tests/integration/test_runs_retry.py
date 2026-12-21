@@ -251,7 +251,7 @@ def test_runs_on_the_head_in_another_letter_case_count(conn: Conn) -> None:
     _failed(conn, 1)
     lines = _go(conn, fake, apply=True)
     assert all(line.new_run is None for line in lines)
-    assert any(line.skip == "its head already had 3 runs (limit 3)" for line in lines)
+    assert any(line.skip == "its head already had 3 runs (limit 3; outage endings not counted)" for line in lines)
 
 
 def test_a_head_that_had_three_runs_gets_no_fourth(conn: Conn) -> None:
@@ -266,7 +266,7 @@ def test_a_head_that_had_three_runs_gets_no_fourth(conn: Conn) -> None:
         conn.commit()
         _failed(conn, 1)
     *_, line = _go(conn, fake, apply=True)
-    assert line.skip == "its head already had 3 runs (limit 3)"
+    assert line.skip == "its head already had 3 runs (limit 3; outage endings not counted)"
 
 
 def test_a_head_ddra_pushed_is_skipped(conn: Conn) -> None:

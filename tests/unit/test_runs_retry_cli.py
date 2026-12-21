@@ -94,7 +94,7 @@ def test_the_database_rules_say_why(run: Candidate, why: str) -> None:
         (_pull(user={"login": "octocat"}), False, 0, "author octocat is not an update bot"),
         (_pull(head={"sha": "h1", "repo": {"full_name": "fork/widget"}}), False, 0, "head branch is in a fork"),
         (_pull(), True, 0, "the PR's head is a commit ddra pushed"),
-        (_pull(), False, 3, "its head already had 3 runs (limit 3)"),
+        (_pull(), False, 3, "its head already had 3 runs (limit 3; outage endings not counted)"),
     ],
 )
 def test_the_pull_rules_say_why(pull: dict[str, Any], ours: bool, head_runs: int, why: str | None) -> None:

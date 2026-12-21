@@ -305,3 +305,18 @@ def test_editing_a_migration_added_since_the_release_is_fine(repo: tuple[Path, s
     base = _commit(path, {un.MIGRATIONS + "0005_new.sql": "select 1;\n"}, "added after the release")
     head = _commit(path, {un.MIGRATIONS + "0005_new.sql": "select 2;\n"}, "fix it before release")
     assert un.check(base, head, []) == (0, ["upgrade notes: nothing in this change needs one"])
+
+
+def test_no_release_tag_is_said(repo: tuple[Path, str], capsys: pytest.CaptureFixture[str]) -> None:
+    path, base = repo
+    head = _commit(path, {un.MIGRATIONS + "0004_repo_case.sql": "select 2;\n"}, "edit, no tag to compare with")
+    assert un.check(base, head, [])[0] == 0
+    assert "no release tag found; released migrations not checked" in capsys.readouterr().err
+
+
+def test_a_release_tag_is_not_warned_about(repo: tuple[Path, str], capsys: pytest.CaptureFixture[str]) -> None:
+    path, base = repo
+    _release(path)
+    head = _commit(path, {"README.md": "hi\n"}, "docs")
+    assert un.check(base, head, [])[0] == 0
+    assert "no release tag" not in capsys.readouterr().err

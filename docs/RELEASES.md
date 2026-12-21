@@ -245,7 +245,9 @@ below lets it pass.
 Known blind spots: a setting made required by a validator, a `missing_for_service` name that comes from a helper or a
 constant, and settings moved out of `src/ddra/core/config.py`. For released migrations: only `.sql` files are
 checked; a release tag not named `v*`, or not reachable from the merge base, is not seen; with no such tag (a clone
-without tags) nothing counts as released. A change in how `migrate.py` reads or hashes the files is not checked.
+without tags) nothing counts as released, and the job says so ("no release tag found"). An edit to a migration
+that is merged but not yet released passes, yet any database that already ran main (a dev database, a live test
+service) then refuses to start. A change in how `migrate.py` reads or hashes the files is not checked.
 
 When no operator needs a note (for example, a change to a migration that was never released), use one of:
 

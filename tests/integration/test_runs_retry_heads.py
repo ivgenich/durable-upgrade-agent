@@ -59,4 +59,4 @@ def test_other_endings_still_use_up_the_heads_limit(conn: Conn) -> None:
     fake = Fake()
     fake.pulls[1] = _pull(1, "h1")
     [line] = _go(conn, fake, apply=True)
-    assert line.skip == "its head already had 3 runs (limit 3)"
+    assert line.skip == "its head already had 3 runs (limit 3; outage endings not counted)"

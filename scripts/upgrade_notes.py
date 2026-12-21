@@ -203,6 +203,8 @@ def _release(rev: str) -> tuple[str, set[str]]:
     try:
         tag = _git("describe", "--tags", "--abbrev=0", "--match", "v*", rev).strip()
     except subprocess.CalledProcessError:
+        # A checkout without tags (a lost tag fetch) must not pass silently as "nothing released".
+        print("upgrade notes: no release tag found; released migrations not checked", file=sys.stderr)
         return "", set()
     return tag, set(_git("ls-tree", "-r", "--name-only", tag, "--", MIGRATIONS).splitlines())
 
