@@ -2,15 +2,17 @@
 
 from ddra.admin.doctor.facts import KEY_HINT, Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
+from ddra.github.client import MOVED_MARK
 from ddra.live.setup_app import EVENTS, PERMISSIONS
 
 LEVELS = {"read": 1, "write": 2, "admin": 3}
+MOVED_FIX = "check and list the repo under its new name (GitHub shows it at the old URL)"
 
 
 def installed(f: Facts) -> Line:
     if f.install_error:
-        if "renamed or moved" in f.install_error:
-            fix = "check and list the repo under its new name (GitHub shows it at the old URL)"
+        if MOVED_MARK in f.install_error:
+            fix = MOVED_FIX
         elif KEY_HINT in f.install_error:
             fix = KEY_HINT
         else:
@@ -88,12 +90,13 @@ def events(f: Facts) -> Line:
 def repo_access(f: Facts) -> Line:
     if f.installation is None:
         return warn("repo_access", "not checked: no installation", "fix the `installed` line above")
+    if f.repository is None and MOVED_MARK in f.repo_error:
+        return fail("repo_access", f.repo_error, MOVED_FIX)
     if f.repository is None:
         return fail(
             "repo_access",
             f"the repo-scoped token could not read the repo: {f.repo_error}",
-            "check that the installation includes this repo (repository access: all, or this one selected); a"
-            " renamed or moved repo: list and check it under its new name",
+            "check that the installation includes this repo (repository access: all, or this one selected)",
         )
     if f.repository.get("archived"):
         return fail("repo_access", f"{f.name} is archived: GitHub refuses every push", "unarchive it, or unlist it")

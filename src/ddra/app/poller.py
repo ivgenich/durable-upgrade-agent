@@ -21,7 +21,13 @@ starts a run, as a webhook would; the same head never starts a second one. Start
 `ddra-live`.
 
 One event the inbox cannot store (or any other error on it) is logged and skipped: the pass goes on with the rest
-of that repo and with the other repos.
+of that repo and with the other repos. Any other error on one repo (a GitHub answer of a shape the code does not
+expect, say) skips that repo for the pass; the other repos are still polled. Only a lost database connection fails
+the whole pass.
+
+A renamed or transferred repo: GitHub answers its old name with 301. The client does not follow it (MovedError,
+github/client.py), so the repo is skipped each pass with a warning that names it until the settings list the new
+name.
 
 The first pass runs at once when the service starts (the catch-up): a Mac that slept or rebooted loses nothing,
 because everything still open on GitHub is listed again and the inbox drops what it has already seen.
@@ -81,6 +87,7 @@ class Poller:
         self._clock = clock
         self.cache = ConditionalCache()
         self.backoff_until: dict[str, float] = {}
+        self._failing: dict[str, str] = {}  # repo -> the unexpected error its last pass logged with a traceback
         self.last_pass_at: float | None = None  # time.monotonic() after the last pass, failed or not, for /healthz
         self._task: asyncio.Task[None] | None = None
 
@@ -112,9 +119,26 @@ class Poller:
             self.backoff_until[repo] = self._clock() + exc.retry_after_s
             log.warning("poll %s: rate limited, backing off %.0fs", repo, exc.retry_after_s)
             result.skipped.append(repo)
-        except GitHubError as exc:
+        except GitHubError as exc:  # a renamed or moved repo too (MovedError names it)
             log.warning("poll %s: %s; trying again next pass", repo, exc)
             result.skipped.append(repo)
+        except Exception as exc:
+            if conn.closed or conn.broken:
+                raise  # the database is gone: the whole pass fails and the loop tries again
+            conn.rollback()  # a failed statement must not block the next repo's reads
+            self._unexpected(repo, exc)
+            result.skipped.append(repo)
+        else:
+            self._failing.pop(repo, None)
+
+    def _unexpected(self, repo: str, exc: Exception) -> None:
+        """The traceback once; the same error again on later passes is one line, until a pass on the repo works."""
+        said = f"{type(exc).__name__}: {exc}"
+        if self._failing.get(repo) == said:
+            log.warning("poll %s: unexpected error again (%s); skipping this repo for this pass", repo, said)
+            return
+        self._failing[repo] = said
+        log.exception("poll %s: unexpected error; skipping this repo for this pass", repo)
 
     @staticmethod
     def _store(conn: Conn, repo: str, event: PollEvent) -> bool:

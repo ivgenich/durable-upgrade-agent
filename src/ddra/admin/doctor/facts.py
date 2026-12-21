@@ -9,6 +9,7 @@ import jwt
 from ddra.admin.doctor.github_read import Reader
 from ddra.core.config import Settings
 from ddra.core.repo_settings import RepoPolicy
+from ddra.github.client import MOVED_MARK
 from ddra.github.errors import GitHubError
 from ddra.storage.db import Conn
 
@@ -45,13 +46,13 @@ class Facts:
 # A missing or unreadable App key (OSError), a key that is not a key (ValueError, PyJWTError): said on a line.
 LOCAL_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, jwt.PyJWTError)
 KEY_HINT = "run doctor as the service's own user, with its settings: the App key must be readable"
-MOVED = "GitHub answered without the {what} (renamed or moved? GitHub redirects the old name)"
+MOVED = "GitHub answered without the {what} " + MOVED_MARK + ": GitHub redirects the old name"
 
 
 def read_github(reader: Reader, repo: str) -> tuple[dict[str, Any] | None, str, dict[str, Any] | None, str]:
     """(installation, why not, repository, why not). The repository is read only when an installation holds it.
-    An answer without the object's id or full_name (a 301 for a renamed or moved repo: the client does not follow
-    it) is an error, never an installation or a repo."""
+    A 301 for a renamed or moved repo is a MovedError from the client, whose text carries MOVED_MARK. An answer
+    without the object's id or full_name is an error too, never an installation or a repo."""
     try:
         installation = reader.installation(repo)
     except GitHubError as exc:
