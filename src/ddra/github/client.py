@@ -47,13 +47,15 @@ def rate_limit_wait(resp: httpx.Response) -> float | None:
     return min(max(wait, 1.0), MAX_RATE_LIMIT_WAIT_S)
 
 
-def moved_message(method: str, path: str, status: int) -> str:
-    """What a 3xx means here: the repo in the path was renamed or transferred, and the settings still list the old
-    name."""
+def redirect_message(method: str, path: str, status: int) -> tuple[bool, str]:
+    """(is it a move, what to say) for a 3xx. GitHub answers a renamed or transferred repo's old name with 301 (308
+    is the same, permanent), and a write to it with 307. A 302 or any other redirect is not taken for a move."""
     repo = _REPO_PATH.match(path)
-    what = repo.group(1) if repo else path
-    hint = ": update DDRA_REPOS / repos.toml" if repo else ""
-    return f"{method} {path}: HTTP {status}: GitHub moved {what} {MOVED_MARK}{hint}"
+    if status in (301, 308) or (status == 307 and repo):
+        what = repo.group(1) if repo else path
+        hint = ": update DDRA_REPOS / repos.toml" if repo else ""
+        return True, f"{method} {path}: HTTP {status}: GitHub moved {what} {MOVED_MARK}{hint}"
+    return False, f"{method} {path}: GitHub redirected {path} (HTTP {status}); not followed"
 
 
 def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = "") -> None:
@@ -63,10 +65,9 @@ def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = 
     wait = rate_limit_wait(resp)
     if wait is not None:
         raise RateLimitedError(wait)
-    if resp.status_code in (301, 302, 307, 308):
-        raise MovedError(moved_message(method, path, resp.status_code))
     if 300 <= resp.status_code < 400:
-        raise RequestRejectedError(f"{method} {path}: HTTP {resp.status_code}, not an answer")
+        moved, said = redirect_message(method, path, resp.status_code)
+        raise MovedError(said) if moved else RequestRejectedError(said)
     if resp.status_code >= 500:
         raise UnclearResponseError(f"{method} {path}: HTTP {resp.status_code}")
     if resp.status_code >= 400:

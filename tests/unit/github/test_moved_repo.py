@@ -33,7 +33,7 @@ READS: dict[str, Callable[[GitHubClient], object]] = {
 }
 
 
-@pytest.mark.parametrize("status", [301, 302, 307, 308])
+@pytest.mark.parametrize("status", [301, 307, 308])
 @pytest.mark.parametrize("read", READS)
 def test_a_redirect_is_an_error_that_names_the_repo(read: str, status: int) -> None:
     with pytest.raises(MovedError) as info:
@@ -56,6 +56,9 @@ def test_a_moved_error_is_a_definite_refusal() -> None:
     assert issubclass(MovedError, RequestRejectedError)  # nothing was read or written: callers treat it like a 4xx
 
 
-def test_another_3xx_is_not_taken_for_the_answer() -> None:
-    with pytest.raises(RequestRejectedError):
-        _gh(300).get("/repos/o/r")
+@pytest.mark.parametrize(("status", "path"), [(302, "/repos/o/r"), (303, "/repos/o/r"), (307, "/user/1"), (300, "/x")])
+def test_another_redirect_is_refused_and_not_called_a_move(status: int, path: str) -> None:
+    with pytest.raises(RequestRejectedError) as info:
+        _gh(status).get(path)
+    assert not isinstance(info.value, MovedError)
+    assert str(info.value) == f"GET {path}: GitHub redirected {path} (HTTP {status}); not followed"
