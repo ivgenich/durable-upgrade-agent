@@ -299,7 +299,8 @@ security.
 - Status: done for the numbers. The human-fix run and three claude-sonnet-5-5 runs ran from tag v0.3.0, for
   $2.5238; every record says `code_version` `git:v0.3.0`, and the README rows cite them
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed and labelled. Not built: the
-  manual workflow in Actions; the rerun ran on the author's machine.
+  manual workflow in Actions; the rerun ran on the author's machine. The 8 false accepts of these runs are
+  annotated in `results/false-accepts.json`, so the per-case page gives each one's kind.
 
 **Idea 2. Paid runs refuse uncommitted code (hours). Done in v0.3.0 (#73).**
 - Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree

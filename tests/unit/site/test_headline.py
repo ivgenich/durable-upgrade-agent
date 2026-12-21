@@ -76,8 +76,18 @@ def test_five_rows_with_their_numbers() -> None:
     )
 
 
+def _drop_annotation(root: Path, run: str, case: str) -> None:
+    """Remove one entry from results/false-accepts.json: the page refuses an entry for a record that is no longer a
+    false accept."""
+    path = root / "results" / "false-accepts.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["entries"] = [e for e in data["entries"] if (e["run"], e["case"]) != (run, case)]
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
 def test_rows_follow_the_data(repo: Path) -> None:
     _edit_record(repo, "real-sonnet-5-5-v030-runA", "jo-sm__stylelint_d__185", {"hidden_tests_pass": True})
+    _drop_annotation(repo, "real-sonnet-5-5-v030-runA", "jo-sm__stylelint_d__185")
     assert _rows(repo)["Wrong patches among accepted ones"].startswith("7 of 25 accepted patches")
 
 

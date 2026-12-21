@@ -109,6 +109,70 @@
       "model_change": "openai 3.3.0 to 4.0.1: moved to the v4 client through the named OpenAI export and chat.completions.create, and rewrote the visible test's mock to match.",
       "hidden_tests_check": "The human fix's import style: the hidden test mocks the module's default export as the client constructor, so a named-export fix fails it.",
       "source": "Read from the run's patch_diff and the case's hidden tests (.cache/real/<case>/case/hidden), 2026-12-15"
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runA",
+      "case": "jo-sm__stylelint_d__185",
+      "kind": "behavioural_mismatch",
+      "model_change": "typescript 4.3.5 to 4.4.4: cast each caught error to Error and kept logging its message, as before; the same fix as run 1, and the same diff in runs A, B and C.",
+      "hidden_tests_check": "The human fix's redesign: the server logs the whole error object, not its message.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runA",
+      "case": "jo-sm__stylelint_d__709",
+      "kind": "behavioural_mismatch",
+      "model_change": "glob 8.0.1 to 10.2.6: dropped the glob import, split the pattern on '/' with a regex for glob characters, and kept the old behaviour of using the glob's leading static folder as the base dir; the same behaviour as runs 1 to 4.",
+      "hidden_tests_check": "The human fix's redesign: the glob is resolved to a real file, and that file's folder is the base dir.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runB",
+      "case": "jo-sm__stylelint_d__185",
+      "kind": "behavioural_mismatch",
+      "model_change": "typescript 4.3.5 to 4.4.4: cast each caught error to Error and kept logging its message, as before; the same fix as run 1, and the same diff in runs A, B and C.",
+      "hidden_tests_check": "The human fix's redesign: the server logs the whole error object, not its message.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runB",
+      "case": "jo-sm__stylelint_d__709",
+      "kind": "behavioural_mismatch",
+      "model_change": "glob 8.0.1 to 10.2.6: moved to the new Glob class, walked its pattern's leading string parts, and kept the old behaviour of using the glob's leading static folder as the base dir; the same behaviour as runs 1 to 4.",
+      "hidden_tests_check": "The human fix's redesign: the glob is resolved to a real file, and that file's folder is the base dir.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runC",
+      "case": "jo-sm__stylelint_d__185",
+      "kind": "behavioural_mismatch",
+      "model_change": "typescript 4.3.5 to 4.4.4: cast each caught error to Error and kept logging its message, as before; the same fix as run 1, and the same diff in runs A, B and C.",
+      "hidden_tests_check": "The human fix's redesign: the server logs the whole error object, not its message.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runC",
+      "case": "jo-sm__stylelint_d__709",
+      "kind": "behavioural_mismatch",
+      "model_change": "glob 8.0.1 to 10.2.6: replaced glob.Glob with hasMagic and kept the old behaviour of using the glob's leading static folder as the base dir; the same fix as runs 2 to 4.",
+      "hidden_tests_check": "The human fix's redesign: the glob is resolved to a real file, and that file's folder is the base dir.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runC",
+      "case": "algolia__react-element-to-jsx-string__305",
+      "kind": "incorrect_patch",
+      "model_change": "babel-jest 22.2.2 to 23.6.0: edited only the visible test, so it collapses whitespace in the output and expects 'function () { return 1; }'; no source change. No gate reported a finding.",
+      "hidden_tests_check": "The original one-line output 'function () {return 1;}': the human fix keeps the formatter's output unchanged.",
+      "source": "Read from the run's patch_diff, 2026-12-21. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v030-runC",
+      "case": "29ki__29k__3418",
+      "kind": "behavioural_mismatch",
+      "model_change": "openai 3.3.0 to 4.0.1: the record keeps hashes only (AGPL-3.0), no patch_diff. Both patched files have the same sha256 as run 3's false accept, so it is the same fix: moved to the v4 client through the named OpenAI export and chat.completions.create, and rewrote the visible test's mock to match.",
+      "hidden_tests_check": "The human fix's import style: the hidden test mocks the module's default export as the client constructor, so a named-export fix fails it.",
+      "source": "Compared by hash with real-sonnet-5-5-run3's record (third_party sha256 of src/models/openAi.ts and src/models/openAi.spec.ts), 2026-12-21; the text is run 3's entry. The record keeps no patch and no test output."
     }
   ]
 }

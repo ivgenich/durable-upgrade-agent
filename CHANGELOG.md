@@ -38,6 +38,10 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   write policy before any gate. Cost per accepted repair: $0.0982 (run C, 14 of 30 cases). The gates are v0.3.0's,
   tuned on these cases, so the figures are in-sample. The old runs stay committed as history. The results page has a
   new "Clean reruns at v0.3.0" section.
+- The 8 false accepts of the clean v0.3.0 runs are annotated in `results/false-accepts.json`: stylelint_d 185 and
+  709 in runs A, B and C, and 29ki 3418 and react-element-to-jsx-string 305 in run C. The results page now gives each
+  one's kind instead of "not annotated yet". The 29ki record keeps hashes only; its patched files match run 3's
+  false accept, so it takes run 3's entry.
 
 ### Fixed
 

@@ -85,7 +85,8 @@ build and find out quickly what is wrong with their setup.
   claude-sonnet-5-5 runs ran from tag v0.3.0, for $2.5238 in all; every record says `code_version` `git:v0.3.0`.
   The README's rows for wrong patches, correct human fixes stopped and cost per repair now cite these runs
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed as history. Not built:
-  the manual CI workflow from the ROADMAP's idea 1; this rerun ran on the author's machine.
+  the manual CI workflow from the ROADMAP's idea 1; this rerun ran on the author's machine. The 8 false accepts
+  of these runs are annotated in `results/false-accepts.json`, so the per-case page gives each one's kind.
 - **CITATION.cff (idea 4). Done.** [CITATION.cff](../CITATION.cff) names release 0.3.0 (20 Dec 2026), the
   repository and the license; it validates with `uvx cffconvert --validate`, and a unit test checks that its version
   and license match `pyproject.toml`. No DOI yet: a Zenodo DOI per release is the owner's switch to turn on.
