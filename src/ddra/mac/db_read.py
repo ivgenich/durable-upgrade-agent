@@ -6,8 +6,7 @@ disk) must not hold the pass until systemd stops it with nothing sent. So each r
 connect (CONNECT_S), a lock wait (LOCK_S, lock_timeout), each statement (STATEMENT_S, statement_timeout), and the
 whole read (LIMIT_S, a thread joined with a timeout: it also covers a server that stops answering at the socket
 level, which the server-side timeouts cannot). A read that runs past a bound is one alert, "database did not
-answer". STATEMENT_S is generous: report.stuck_runs is slow on a large dbos.operation_outputs (about 10 s at 2M rows
-and 20 active runs, its starts_with subquery cannot use an index), and must not read as a timeout.
+answer". STATEMENT_S leaves room for a large database: a slow answer must not read as a timeout.
 
 `ddra-mac report`, `notify` and `status` read with `bounded=False`: the connect bound only, so a slow database gives
 a slow answer, not a false "did not answer".

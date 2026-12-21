@@ -5,7 +5,7 @@ step at least every wait poll (15 min at most) and during a repair round every m
 silence means nothing is running it. A run waiting for the active-run limit (storage/admission.py) has no workflow
 yet and is not stuck; the oldest one's wait is reported on its own (`oldest_waiting`), apart from the runs parked
 because their repo left the allowlist (`waiting_unlisted`). Steps are read from DBOS's own tables (schema `dbos`,
-the run's workflow and its child rounds); the run row's own updated_at counts too.
+the run's workflow and its child rounds, through DBOS's primary key); the run row's own updated_at counts too.
 """
 
 from collections import Counter
@@ -60,25 +60,45 @@ def _has_dbos(conn: Conn) -> bool:
     return bool(row and row[0])
 
 
+# The steps of each active run: its own workflow and every workflow it started whose id is `<run id>-...` (the
+# repair rounds, DBOS's default child id; a successor run started from the workflow has its own run id and does not
+# count). DBOS records each child on a step row of its parent (child_workflow_id), in the same transaction as the
+# child's status row (dbos/_sys_db.py), so the children are found by walking those rows down from the run. Every
+# read is `workflow_uuid = <id>`, which DBOS's primary key (workflow_uuid, function_id) answers: no scan of
+# dbos.operation_outputs. A prefix range on workflow_uuid cannot replace the walk: the column sorts by the
+# database's collation; under en_US.utf8 `<run id>-7` sorts after `<run id>.`, so the range misses children.
+# starts_with, not LIKE: run ids hold `_` (repo names), a LIKE wildcard. OFFSET 0 keeps each lookup a per-id index
+# read: the planner may not merge it into a join that scans the table.
+STUCK_DBOS_SQL = """
+WITH RECURSIVE r AS (SELECT run_id, state, updated_at FROM repair_runs WHERE NOT terminal AND NOT waiting),
+wf(run_id, workflow_uuid) AS (
+  SELECT run_id, run_id FROM r
+  UNION
+  SELECT wf.run_id, c.child_workflow_id FROM wf CROSS JOIN LATERAL (
+    SELECT o.child_workflow_id FROM dbos.operation_outputs o
+    WHERE o.workflow_uuid = wf.workflow_uuid AND starts_with(o.child_workflow_id, wf.run_id || '-') OFFSET 0) c
+),
+steps AS (
+  SELECT wf.run_id, max(m.ms) AS ms FROM wf CROSS JOIN LATERAL (
+    SELECT max(coalesce(o.completed_at_epoch_ms, o.started_at_epoch_ms)) AS ms FROM dbos.operation_outputs o
+    WHERE o.workflow_uuid = wf.workflow_uuid) m
+  GROUP BY wf.run_id
+)
+SELECT run_id, state, idle FROM (
+  SELECT r.run_id, r.state, EXTRACT(EPOCH FROM now() - greatest(
+    r.updated_at, to_timestamp(s.ms / 1000.0), to_timestamp(w.updated_at / 1000.0))) AS idle
+  FROM r LEFT JOIN steps s USING (run_id) LEFT JOIN dbos.workflow_status w ON w.workflow_uuid = r.run_id
+) t WHERE idle > %s ORDER BY idle DESC
+"""
+STUCK_PLAIN_SQL = (
+    "SELECT run_id, state, idle FROM (SELECT run_id, state, EXTRACT(EPOCH FROM now() - updated_at) AS idle"
+    " FROM repair_runs WHERE NOT terminal AND NOT waiting) t WHERE idle > %s ORDER BY idle DESC"
+)
+
+
 def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRun]:
-    if _has_dbos(conn):
-        last_step = (
-            "(SELECT max(coalesce(o.completed_at_epoch_ms, o.started_at_epoch_ms)) FROM dbos.operation_outputs o"
-            # A child's id is `<run id>-<n>`. A prefix test, not LIKE: run ids hold `_` (repo names), a LIKE wildcard.
-            # starts_with cannot use an index, so this scans dbos.operation_outputs per active run (about 10 s at 2M
-            # rows and 20 runs; mac/db_read.py's STATEMENT_S allows for it). To fix later: a query that can use an
-            # index on workflow_uuid (a range test, checked against the column's collation).
-            " WHERE o.workflow_uuid = r.run_id OR starts_with(o.workflow_uuid, r.run_id || '-'))"
-        )
-        status = "(SELECT w.updated_at FROM dbos.workflow_status w WHERE w.workflow_uuid = r.run_id)"
-        last = f"greatest(r.updated_at, to_timestamp({last_step} / 1000.0), to_timestamp({status} / 1000.0))"
-    else:
-        last = "r.updated_at"
-    rows = conn.execute(
-        f"SELECT run_id, state, idle FROM (SELECT r.run_id, r.state, EXTRACT(EPOCH FROM now() - {last}) AS idle"  # noqa: S608 - fixed SQL
-        " FROM repair_runs r WHERE NOT r.terminal AND NOT r.waiting) t WHERE idle > %s ORDER BY idle DESC",
-        (stuck_after_s,),
-    ).fetchall()
+    sql = STUCK_DBOS_SQL if _has_dbos(conn) else STUCK_PLAIN_SQL
+    rows = conn.execute(sql, (stuck_after_s,)).fetchall()
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
 
 

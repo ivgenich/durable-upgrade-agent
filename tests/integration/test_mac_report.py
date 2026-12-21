@@ -16,6 +16,7 @@ from ddra.mac.backup import BackupError
 from ddra.storage import admission, heartbeat
 from ddra.storage.db import Conn
 from tests.helpers import db_url
+from tests.stuck_seed import dbos_schema
 
 pytestmark = pytest.mark.integration
 
@@ -82,20 +83,23 @@ def test_a_recent_dbos_step_means_not_stuck(conn: Conn) -> None:
     """A run waiting for approval updates no run row for days, but its workflow records a poll step."""
     _beat(conn, 1)
     run_id = _run(conn, 1, "AWAITING_APPROVAL", terminal=False, age_h=48)
-    conn.execute("CREATE SCHEMA dbos")
-    conn.execute(
-        "CREATE TABLE dbos.operation_outputs (workflow_uuid text, function_id int,"
-        " started_at_epoch_ms bigint, completed_at_epoch_ms bigint)"
+    dbos_schema(db_url(conn))
+    conn.execute(  # the run's step 7 started its repair round, 3 days ago (DBOS records the child on it)
+        "INSERT INTO dbos.operation_outputs (workflow_uuid, function_id, child_workflow_id, completed_at_epoch_ms)"
+        " VALUES (%s, 7, %s || '-7', (EXTRACT(EPOCH FROM now() - interval '3 days') * 1000)::bigint)",
+        (run_id, run_id),
     )
-    conn.execute("CREATE TABLE dbos.workflow_status (workflow_uuid text, updated_at bigint)")
     conn.execute(
-        "INSERT INTO dbos.operation_outputs VALUES (%s || '-7', 1, NULL,"
+        "INSERT INTO dbos.operation_outputs (workflow_uuid, function_id, completed_at_epoch_ms) VALUES (%s || '-7', 1,"
         " (EXTRACT(EPOCH FROM now() - interval '10 minutes') * 1000)::bigint)",
         (run_id,),
     )
     conn.commit()
     assert report.gather(conn).stuck == []
-    conn.execute("UPDATE dbos.operation_outputs SET completed_at_epoch_ms = completed_at_epoch_ms - 3 * 3600 * 1000")
+    conn.execute(
+        "UPDATE dbos.operation_outputs SET completed_at_epoch_ms = completed_at_epoch_ms - 3 * 3600 * 1000"
+        " WHERE function_id = 1"
+    )
     conn.commit()
     assert [r.run_id for r in report.gather(conn).stuck] == [run_id]
 
@@ -272,15 +276,11 @@ def test_another_runs_step_does_not_count_for_a_run_with_an_underscore(conn: Con
         " VALUES (%s, 'me/my_app', 1, 'h1', 'b', 'REPAIRING', false, now() - interval '3 hours')",
         (stuck,),
     )
-    conn.execute("CREATE SCHEMA dbos")
+    dbos_schema(db_url(conn))
     conn.execute(
-        "CREATE TABLE dbos.operation_outputs (workflow_uuid text, function_id int,"
-        " started_at_epoch_ms bigint, completed_at_epoch_ms bigint)"
-    )
-    conn.execute("CREATE TABLE dbos.workflow_status (workflow_uuid text, updated_at bigint)")
-    conn.execute(
-        "INSERT INTO dbos.operation_outputs VALUES ('ddra:v1:me/myXapp:1:h1-4', 1, NULL,"
-        " (EXTRACT(EPOCH FROM now()) * 1000)::bigint)"
+        "INSERT INTO dbos.operation_outputs (workflow_uuid, function_id, child_workflow_id, completed_at_epoch_ms)"
+        " VALUES ('ddra:v1:me/myXapp:1:h1', 4, 'ddra:v1:me/myXapp:1:h1-4', 0),"
+        " ('ddra:v1:me/myXapp:1:h1-4', 1, NULL, (EXTRACT(EPOCH FROM now()) * 1000)::bigint)"
     )
     conn.commit()
     assert [r.run_id for r in report.gather(conn).stuck] == [stuck]

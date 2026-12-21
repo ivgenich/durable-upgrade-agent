@@ -33,6 +33,12 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   repos.toml. The poller skips that repo with a warning each pass and polls the others. Any other error on one repo
   skips only that repo; only a lost database connection fails the pass. `ddra-admin doctor` gives the same fix on
   its `installed` and `repo_access` lines.
+- The stuck-run check (`ddra-mac report`, `ddra-mac alert`, `ddra-alert check`) no longer reads all of
+  `dbos.operation_outputs` once per active run. It now finds a run's repair rounds through the child links DBOS
+  records on the run's own steps, and reads every step through DBOS's primary key. It finds the same stuck runs. On
+  a test database with 200,000 runs and 2,000,000 step rows, it went from 1,958 ms to 0.3 ms with 5 active runs,
+  13,491 ms to 1.4 ms with 20, and 44,626 ms to 4.0 ms with 60. Before, the alert pass's 25 s statement limit could
+  report a busy database as a database timeout.
 
 ## [0.3.0] - 2026-12-20
 
