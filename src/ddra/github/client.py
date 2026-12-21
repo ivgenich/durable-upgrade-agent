@@ -1,17 +1,26 @@
 """Thin GitHub client over an injected httpx.Client (real, or the fake's MockTransport in tests)."""
 
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from ddra.github.errors import RateLimitedError, RequestRejectedError, ResponseTooLargeError, UnclearResponseError
+from ddra.github.errors import (
+    MovedError,
+    RateLimitedError,
+    RequestRejectedError,
+    ResponseTooLargeError,
+    UnclearResponseError,
+)
 
 DEFAULT_API = "https://api.github.com"
 DEFAULT_RATE_LIMIT_WAIT_S = 60.0
 MAX_RATE_LIMIT_WAIT_S = 3600.0  # GitHub's primary limit resets within the hour
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+_REPO_PATH = re.compile(r"^/repos/([^/?#]+/[^/?#]+)")
+MOVED_MARK = "(renamed or transferred?)"  # in every MovedError; doctor reads it to give the fix
 
 
 def _seconds(value: str | None) -> float | None:
@@ -38,10 +47,27 @@ def rate_limit_wait(resp: httpx.Response) -> float | None:
     return min(max(wait, 1.0), MAX_RATE_LIMIT_WAIT_S)
 
 
+def redirect_message(method: str, path: str, status: int) -> tuple[bool, str]:
+    """(is it a move, what to say) for a 3xx. GitHub answers a renamed or transferred repo's old name with 301 (308
+    is the same, permanent), and a write to it with 307. A 302 or any other redirect is not taken for a move."""
+    repo = _REPO_PATH.match(path)
+    if status in (301, 308) or (status == 307 and repo):
+        what = repo.group(1) if repo else path
+        hint = ": update DDRA_REPOS / repos.toml" if repo else ""
+        return True, f"{method} {path}: HTTP {status}: GitHub moved {what} {MOVED_MARK}{hint}"
+    return False, f"{method} {path}: GitHub redirected {path} (HTTP {status}); not followed"
+
+
 def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = "") -> None:
+    """Only a 2xx passes. A 3xx is never taken for the answer: its body is GitHub's "Moved Permanently" note, not
+    the list or object asked for. The client does not follow it (a write sent on to a new address is not what was
+    approved, and a read under the old name would mix two names in the run ids)."""
     wait = rate_limit_wait(resp)
     if wait is not None:
         raise RateLimitedError(wait)
+    if 300 <= resp.status_code < 400:
+        moved, said = redirect_message(method, path, resp.status_code)
+        raise MovedError(said) if moved else RequestRejectedError(said)
     if resp.status_code >= 500:
         raise UnclearResponseError(f"{method} {path}: HTTP {resp.status_code}")
     if resp.status_code >= 400:

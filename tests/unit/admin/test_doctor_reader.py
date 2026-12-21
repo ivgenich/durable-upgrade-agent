@@ -124,13 +124,14 @@ def test_a_301_for_a_moved_repo_is_said_not_taken_for_the_repo(monkeypatch: pyte
     if where == "installation":
         line = checks_app.installed(f)
         assert line.status == "FAIL"
-        assert "renamed or moved" in line.why
+        assert "renamed or transferred" in line.why
         assert "new name" in line.fix
     else:
         assert checks_app.installed(f).status == "OK"
         line = checks_app.repo_access(f)
         assert line.status == "FAIL"
-        assert "renamed or moved" in line.why
+        assert "renamed or transferred" in line.why
+        assert "new name" in line.fix
 
 
 def test_an_unreadable_key_is_a_line_not_a_traceback(tmp_path: Path) -> None:

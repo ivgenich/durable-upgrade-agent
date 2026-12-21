@@ -26,5 +26,10 @@ class RequestRejectedError(GitHubError):
     """A definite 4xx: nothing was written."""
 
 
+class MovedError(RequestRejectedError):
+    """A 3xx: GitHub moved what was asked for (a renamed or transferred repo answers its old name with 301, or 307
+    for a write). The client never follows it, so nothing was read or written."""
+
+
 class ResponseTooLargeError(GitHubError):
     """A download went over its byte cap: not transient, retrying gets the same size."""

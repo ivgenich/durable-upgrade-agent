@@ -152,6 +152,18 @@ After the outage, a failed run's PR does not get a new run by itself. Give them 
 `uv run ddra-admin runs retry --yes` ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)), or wait
 for a new head from Dependabot. For one PR, `uv run ddra-live owner/repo <pr>` works too.
 
+## A repo was renamed or moved
+
+In poll mode the log says `GitHub moved owner/name (renamed or transferred?)` each pass, and that repo gets no new
+runs. In webhook mode its deliveries carry the new name, which is not on the list. GitHub answers the old name with
+a redirect, and the service does not follow it. Put the new name in `DDRA_REPOS` or in the settings file, check
+that the App's installation still holds the repo, and restart the service. Then run
+`uv run ddra-admin doctor owner/new-name`. The other repos are polled as before while you do this.
+
+GitHub usually redirects the old name, but not always. If someone takes the old name after a transfer (a fork or a
+new repo under that name), GitHub answers 200 and the service polls that other repo under the listed name. So after
+a transfer, check that the listed name is still the repo you mean.
+
 ## A key leaked
 
 Do both keys if you are not sure which one leaked.

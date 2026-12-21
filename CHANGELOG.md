@@ -27,6 +27,18 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   under the old spelling was still active, and a head a person had rejected could run again. The one-active-run
   index and every run lookup by repo now ignore case. Run ids keep the spelling they were made with. The migration
   stops, and changes nothing, if a pull request already has two active runs that differ only by case.
+- A renamed or transferred repo no longer stops polling for every repo. GitHub answers the old name with 301,
+  and the poller read that answer as the list of open PRs, then failed the whole pass. Now the GitHub client never
+  takes a 3xx for an answer and never follows it: the error names the repo and says to update `DDRA_REPOS` or
+  repos.toml. The poller skips that repo with a warning each pass and polls the others. Any other error on one repo
+  skips only that repo; only a lost database connection fails the pass. `ddra-admin doctor` gives the same fix on
+  its `installed` and `repo_access` lines.
+- The stuck-run check (`ddra-mac report`, `ddra-mac alert`, `ddra-alert check`) no longer reads all of
+  `dbos.operation_outputs` once per active run. It now finds a run's repair rounds through the child links DBOS
+  records on the run's own steps, and reads every step through DBOS's primary key. It finds the same stuck runs. On
+  a test database with 200,000 runs and 2,000,000 step rows, it went from 1,958 ms to 0.3 ms with 5 active runs,
+  13,491 ms to 1.4 ms with 20, and 44,626 ms to 4.0 ms with 60. Before, the alert pass's 25 s statement limit could
+  report a busy database as a database timeout.
 
 ## [0.3.0] - 2026-12-20
 

@@ -81,6 +81,9 @@ REASONS: dict[str, Entry] = {
     # Poll mode (and the webhook catch-up): a repo or a PR skipped for one pass.
     "poll {}: rate limited, backing off {}s": _e(HOST, _POLL, "the App's GitHub rate limit"),
     "poll {}: {}; trying again next pass": _e("repo_access", _POLL, "GitHub refused or failed a list of the repo"),
+    "poll {}: unexpected error again ({}); skipping this repo for this pass": _e(
+        HOST, _POLL, "a GitHub answer the code did not expect, or a bug; the first pass logged the traceback"
+    ),
     "poll {}#{}: {}; skipping this PR for this pass": _e("bump_prs", _POLL, "one PR's lists failed"),
     # The webhook endpoint: a delivery refused before it is stored. The webhook secret and the proxy are the host's.
     "bad signature": _e(HOST, _HOOK, "DDRA_WEBHOOK_SECRET differs from the App's"),
