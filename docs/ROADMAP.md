@@ -269,7 +269,7 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 and 17 alongside; an index on
+- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 (done: CITATION.cff) and 17 alongside; an index on
   `audit_events.run_id` (a migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
   `0004`, for a case-only rename during an active run, #77); the poller on a 301 for a renamed repo (needs a
   check against real GitHub); a faster `report.stuck_runs` (#78).
@@ -334,13 +334,16 @@ security.
 - Left: the row has no interval; the intervals are in EVALUATION.md. By the "Failed" rule above this is not done
   yet. Adding them to the row is a small v0.4.0 follow-up.
 
-**Idea 4. CITATION.cff and a Zenodo DOI per release (hours).**
+**Idea 4. CITATION.cff and a Zenodo DOI per release (hours). File done in v0.4.0; the DOI is the owner's switch.**
 - Problem: there is no `CITATION.cff`, so the work cannot be cited by version.
 - Done when: `CITATION.cff` is in the repo and a release gets a DOI.
 - Measure: GitHub shows "Cite this repository"; the DOI resolves to the release.
 - Failed: the file does not validate, or no DOI appears after a release.
 - Tests: a check that the file parses and its version matches `pyproject.toml`.
 - Security: none. Owner: switching the repo on in Zenodo.
+- Status: `CITATION.cff` is in the repo for 0.3.0 and validates with `uvx cffconvert --validate`;
+  `tests/unit/test_citation.py` checks its version and license against `pyproject.toml`. No DOI until the owner
+  switches the repo on in Zenodo.
 
 **Idea 5. A signed image on GHCR with build provenance (about two days).**
 - Problem: no image is published; compose uses `${DDRA_IMAGE:-ddra:local}`, so each operator builds it

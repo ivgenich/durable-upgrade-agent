@@ -19,6 +19,9 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   run. The run's audit reads (the waiting-runs report and alert, the admission pass, the successor reaper, the
   drainer's notice) and `ddra-admin prune`'s count of run-less events no longer scan the whole table. On a test
   database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms.
+- `CITATION.cff`, so the work can be cited by version (idea 4). It names the release (0.3.0, 20 Dec 2026), the
+  repository and the license, and validates with `uvx cffconvert --validate`. A unit test checks that its version and
+  license match `pyproject.toml`. No DOI: a Zenodo DOI per release is the owner's switch.
 
 ### Changed
 

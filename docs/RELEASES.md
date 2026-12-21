@@ -75,7 +75,7 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Order inside the release: ideas 1, 13, 5, 14; ideas 4 and 17 alongside (hours each). Ideas 2 and 3 are done in
+Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 alongside (hours each). Ideas 2 and 3 are done in
 v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
@@ -86,7 +86,9 @@ build and find out quickly what is wrong with their setup.
   The README's rows for wrong patches, correct human fixes stopped and cost per repair now cite these runs
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed as history. Not built:
   the manual CI workflow from the ROADMAP's idea 1; this rerun ran on the author's machine.
-- **CITATION.cff (idea 4).** So the work can be cited. A Zenodo DOI per release is the owner's switch to turn on.
+- **CITATION.cff (idea 4). Done.** [CITATION.cff](../CITATION.cff) names release 0.3.0 (20 Dec 2026), the
+  repository and the license; it validates with `uvx cffconvert --validate`, and a unit test checks that its version
+  and license match `pyproject.toml`. No DOI yet: a Zenodo DOI per release is the owner's switch to turn on.
 - **A signed image on GHCR with provenance (idea 5).** Today the image is built locally (`ddra:local`,
   [deploy/compose/README.md](../deploy/compose/README.md)). Publish it from CI for each tag, signed, with a build
   provenance attestation, and document how to verify it before `docker pull`.
@@ -221,6 +223,7 @@ move up to major.
 1. Every PR planned for the release is merged or moved to the next one. Update the table at the top of this file.
 2. One PR, "Release X.Y.Z":
    - `version` in `pyproject.toml`, and the project's version in `uv.lock` (`uv lock` updates it).
+   - `version` and `date-released` in `CITATION.cff`, then `uvx cffconvert --validate -i CITATION.cff`.
    - CHANGELOG.md: rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, start a new empty `[Unreleased]`, and update
      the compare links at the bottom.
    - UPGRADING.md: the section for this release, checked against `src/ddra/storage/migrations/`,
