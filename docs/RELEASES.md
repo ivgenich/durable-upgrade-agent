@@ -75,8 +75,9 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 (the CI check done) alongside (hours each). Ideas 2 and 3 are done in
-v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
+Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 (the CI check done) alongside (hours each).
+Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its
+results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
@@ -235,6 +236,8 @@ compares the PR's head with its merge base. A PR needs a note when it:
 
 The note counts only if the PR's added lines in `docs/UPGRADING.md` name each of these. A name already in the file
 does not count. A new optional setting with a default needs no note.
+Known blind spots: a setting made required by a validator, a `missing_for_service` name that comes from a helper or a
+constant, and settings moved out of `src/ddra/core/config.py`.
 
 When no operator needs a note (for example, a change to a migration that was never released), use one of:
 

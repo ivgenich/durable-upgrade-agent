@@ -31,7 +31,6 @@ CONFIG_FILE = "src/ddra/core/config.py"
 NOTES = "docs/UPGRADING.md"
 LABEL = "no-upgrade-note"
 _TRAILER = re.compile(r"^Upgrade-Note:\s*none\s*\((?P<reason>[^)]*\S[^)]*)\)\s*$", re.MULTILINE | re.IGNORECASE)
-_VERSION = re.compile(r'^APPLICATION_VERSION\s*=\s*"(?P<v>[^"]+)"', re.MULTILINE)
 _ENV_NAME = re.compile(r"\b(?:DDRA|ANTHROPIC)_[A-Z0-9_]+\b")
 
 
@@ -61,15 +60,29 @@ def new_migrations(changes: list[tuple[str, str]]) -> list[Need]:
 
 
 def app_version(source: str | None) -> str | None:
+    """The module-level `APPLICATION_VERSION`, plain or annotated, if its value is a plain string literal."""
     if source is None:
         return None
-    m = _VERSION.search(source)
-    return m.group("v") if m else None
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
+        if isinstance(node, ast.AnnAssign):
+            target = node.target
+        value = node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+        if isinstance(target, ast.Name) and target.id == "APPLICATION_VERSION":
+            return value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
+    return None
 
 
 def version_change(old: str | None, new: str | None) -> list[Need]:
     before, after = app_version(old), app_version(new)
-    if after is None or before == after:
+    if after is None:
+        # Read before but not now: the version may have changed in a form this check cannot read.
+        return [Need("APPLICATION_VERSION no longer a plain string literal", "APPLICATION_VERSION")] if before else []
+    if before == after:
         return []
     return [Need(f"APPLICATION_VERSION {before} -> {after}", after)]
 
@@ -89,7 +102,7 @@ def _setting(name: str, value: ast.expr | None) -> Setting:
         default = kw.get("default", call.args[0] if call.args else None)
         if "default_factory" in kw:
             default = kw["default_factory"]
-        alias = kw.get("validation_alias")
+        alias = kw.get("validation_alias", kw.get("alias"))
         if isinstance(alias, ast.Call):
             env_names = tuple(a.value for a in alias.args if isinstance(a, ast.Constant) and isinstance(a.value, str))
         elif isinstance(alias, ast.Constant) and isinstance(alias.value, str):
@@ -146,7 +159,7 @@ def settings_change(old: str | None, new: str | None) -> list[Need]:
 
 def missing_mentions(needs: list[Need], notes_added: str) -> list[Need]:
     """The needs whose text the added UPGRADING lines do not name."""
-    return [n for n in needs if n.mention not in notes_added]
+    return [n for n in needs if not re.search(rf"(?<![\w-]){re.escape(n.mention)}(?![\w-])", notes_added)]
 
 
 def escape_reason(labels: list[str], messages: str) -> str | None:

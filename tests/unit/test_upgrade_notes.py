@@ -41,7 +41,33 @@ def test_application_version_change_needs_the_new_version() -> None:
     old, new = 'APPLICATION_VERSION = "ddra-11"\n', 'APPLICATION_VERSION = "ddra-12"\n'
     assert [n.mention for n in un.version_change(old, new)] == ["ddra-12"]
     assert un.version_change(old, old) == []
-    assert un.version_change(old, None) == []
+    assert un.version_change(None, None) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'APPLICATION_VERSION: str = "ddra-12"\n',
+        'from typing import Final\nAPPLICATION_VERSION: Final = "ddra-12"\n',
+    ],
+)
+def test_annotated_application_version_is_read(source: str) -> None:
+    assert [n.mention for n in un.version_change('APPLICATION_VERSION = "ddra-11"\n', source)] == ["ddra-12"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'N = 12\nAPPLICATION_VERSION = f"ddra-{N}"\n',
+        'APPLICATION_VERSION = "ddra-" + "12"\n',
+        "x = 1\n",
+        "def broken(:\n",
+    ],
+)
+def test_application_version_no_longer_a_literal_needs_a_note(source: str) -> None:
+    needs = un.version_change('APPLICATION_VERSION = "ddra-11"\n', source)
+    assert [n.mention for n in needs] == ["APPLICATION_VERSION"]
+    assert "no longer a plain string literal" in needs[0].reason
 
 
 def test_unchanged_settings_need_nothing() -> None:
@@ -65,6 +91,12 @@ def test_renamed_setting_needs_the_old_name() -> None:
 def test_dropped_alias_needs_that_name() -> None:
     new = CONFIG.replace(', "DDRA_ANTHROPIC_API_KEY"', "")
     assert [n.mention for n in un.settings_change(CONFIG, new)] == ["DDRA_ANTHROPIC_API_KEY"]
+
+
+def test_plain_alias_is_the_env_name() -> None:
+    old = CONFIG.replace("Field(default=180.0, ge=10)", 'Field(default=180.0, ge=10, alias="POLL_SECONDS")')
+    new = old.replace('alias="POLL_SECONDS"', 'alias="POLL_INTERVAL"')
+    assert [n.mention for n in un.settings_change(old, new)] == ["POLL_SECONDS"]
 
 
 def test_required_new_setting_needs_its_name() -> None:
@@ -92,6 +124,12 @@ def test_missing_mentions_reads_the_added_lines() -> None:
     needs = [un.Need("a", "0005_runs_index"), un.Need("b", "ddra-12")]
     assert un.missing_mentions(needs, "| v0.4.0 | `ddra-12` | `0005_runs_index` |") == []
     assert [n.mention for n in un.missing_mentions(needs, "`ddra-12`")] == ["0005_runs_index"]
+
+
+def test_mentions_match_whole_names() -> None:
+    assert [n.mention for n in un.missing_mentions([un.Need("v", "ddra-1")], "goes to `ddra-12`")] == ["ddra-1"]
+    assert [n.mention for n in un.missing_mentions([un.Need("s", "DDRA_POLL")], "DDRA_POLL_S")] == ["DDRA_POLL"]
+    assert un.missing_mentions([un.Need("v", "ddra-1")], "goes to `ddra-1`.") == []
 
 
 @pytest.mark.parametrize(
