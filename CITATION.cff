@@ -8,9 +8,8 @@ abstract: >-
   Repairs failing Dependabot and Renovate PRs with an AI model and pushes only after a person approves the
   patch. Measured, with its limits.
 authors:
-  - given-names: Ivgeni
-    family-names: Chertok
-    alias: ivgenich
+  - alias: ivgenich
+    website: "https://github.com/ivgenich"
 repository-code: "https://github.com/ivgenich/durable-upgrade-agent"
 url: "https://ivgenich.github.io/durable-upgrade-agent/"
 license: MIT
