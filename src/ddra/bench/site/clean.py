@@ -57,7 +57,8 @@ class CleanHuman:
     visible: tuple[str, ...]  # stopped by the old visible tests
     static: tuple[tuple[str, tuple[str, ...]], ...]  # stopped by a static gate (visible tests passed): case, codes
     other: tuple[str, ...]  # stopped by any other check
-    static_any: Count  # trigger fixes a static gate fired on, with or without the visible tests
+    static_any: Count  # fixes the static gates checked (not refused) that a static gate fired on, with or without the
+    # visible tests
 
 
 @dataclass(frozen=True)
@@ -158,7 +159,7 @@ def _human(run: Run, trigger: tuple[str, ...]) -> CleanHuman:
         visible=tuple(visible),
         static=tuple(static),
         other=tuple(other),
-        static_any=count(static_any, len(trigger)),
+        static_any=count(static_any, reached),
     )
 
 

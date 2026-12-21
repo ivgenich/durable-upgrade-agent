@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ddra.bench.site.clean import label, uncommitted
 from ddra.bench.site.evidence import Evidence, headline_kills
-from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, per_run, usd, versus_earlier
+from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, intervals_overlap, per_run, usd
 
 EVALUATION = "docs/EVALUATION.md"
 CLEAN_ANCHOR = "the-clean-rerun-at-v030"  # GitHub's id for "## The clean rerun at v0.3.0"
@@ -34,10 +34,10 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
     names = ", ".join(letters[:-1]) + f" and {letters[-1]}" if len(letters) > 1 else letters[0]
     return Row(
         "Wrong patches among accepted ones",
-        f"{g.accepted_wrong} of {g.accepted} accepted patches, on the {m.graded.cases} real cases with hidden tests: "
-        f"runs {names} at {_at(m.versions)} ({per_run(ev)}), with the gates of v0.3.0 (in-sample)",
-        f"So a person approves each one. The {g.accepted_wrong} come from {g.cases_wrong_any} cases: 95% interval "
-        f"{interval(*g.ratio_interval)}. {_versus(ev)}" + _uncommitted(m.versions),
+        f"{g.accepted_wrong} of {g.accepted} accepted patches, from {g.cases_wrong_any} cases (95% interval "
+        f"{interval(*g.ratio_interval)}), on the {m.graded.cases} real cases with hidden tests: runs {names} at "
+        f"{_at(m.versions)} ({per_run(ev)}), with the gates of v0.3.0 (in-sample)",
+        "A person approves each one." + _versus(ev) + _uncommitted(m.versions),
         [("clean runs page", f"{SITE_URL}#clean-runs"), ("method", f"{EVALUATION}#{CLEAN_ANCHOR}")],
     )
 
@@ -45,10 +45,13 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
 def _versus(ev: Evidence) -> str:
     """The comparison with runs 2 to 4, short enough for the caveat."""
     old = ev.graded.then.graded
-    long = versus_earlier(ev)
-    if long.startswith("About the same"):
-        return f"Close to runs 2 to 4 ({old.accepted_wrong} of {old.accepted}), now on clean code."
-    return f"Runs 2 to 4: {old.accepted_wrong} of {old.accepted}." if long else ""
+    overlap = intervals_overlap(ev)
+    if overlap is None:
+        return ""
+    earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    if overlap:
+        return f"{earlier}; with intervals this wide the two cannot be told apart. Now on clean code."
+    return f"{earlier}; the intervals do not overlap. Now on clean code."
 
 
 def _correct_stopped(ev: Evidence) -> Row:
@@ -62,7 +65,7 @@ def _correct_stopped(ev: Evidence) -> Row:
         "Correct human fixes the gates stop",
         f"{h.stopped.k} of {h.stopped.n} correct human fixes stopped with the gates at {_at(h.versions)} "
         f"({', '.join(parts)}); {h.reached.k} of {h.reached.n} that reached the gates; "
-        f"static gates alone: {h.static_any.k} of {h.static_any.n}, in-sample",
+        f"static gates alone: {h.static_any.k} of the {h.static_any.n} they checked, in-sample",
         "Old visible tests can contradict a correct fix. The gates were tuned on these cases."
         + _uncommitted(h.versions),
         [
@@ -110,7 +113,7 @@ def _cost(ev: Evidence) -> Row | None:
         return None
     run = f"run {label(c.run)} at {_at(c.versions)}"
     result = (
-        f"${c.per_accepted:.2f} per patch that passed every gate and the grading tests "
+        f"{usd(c.per_accepted)} per patch that passed every gate and the grading tests "
         f"({c.accepted} of {c.cases} cases), {run}"
         if c.per_accepted is not None
         else f"no accepted patch ({usd(c.total)} for {c.cases} cases), {run}"

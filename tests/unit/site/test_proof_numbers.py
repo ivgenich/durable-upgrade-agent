@@ -35,7 +35,11 @@ def test_headline_comes_from_the_clean_runs() -> None:
         "4 of the 9 graded cases with an accepted patch had a wrong one (95% interval 0.19 to 0.73), 2 of them" in text
     )
     assert "their 9 accepted patches (of 12) are left out of the rate" in text
-    assert "About the same as the earlier runs 2 to 4 (10 of 30), now measured on clean code." in text
+    assert (
+        "The earlier runs 2 to 4 gave 10 of 30; the intervals overlap, so no difference can be seen. Now measured on "
+        "clean code." in text
+    )
+    assert "about the same" not in text.lower()
     assert "uncommitted" not in text
 
 
@@ -67,7 +71,10 @@ def test_human_fixes_sit_next_to_the_clean_patches() -> None:
     assert "Of the 22 that reached the gates, 11 were stopped" in text
     assert "8 by the old visible tests" in text
     assert "3 by static gates (jo-sm__stylelint_d__185 any_type_added;" in text
-    assert "the static gates stop 3 of 25 of these fixes" in text
+    assert (
+        "Without the visible tests, the static gates stop 3 of the 22 fixes they checked; the 3 refused fixes never "
+        "reached them (in the earlier check, resium 609 was stopped by patch_too_large)." in text
+    )
     assert "0 of 116 runs flagged" in text
     assert "at most 5 distinct patch files" in text
 

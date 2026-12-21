@@ -52,8 +52,8 @@ def test_five_rows_with_their_numbers() -> None:
     g = ev.clean.model.graded.graded
     assert rows["Wrong patches among accepted ones"].startswith(f"{g.accepted_wrong} of {g.accepted} accepted patches")
     assert rows["Wrong patches among accepted ones"] == (
-        "8 of 25 accepted patches, on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` "
-        "(A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample)"
+        "8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: "
+        "runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample)"
     )
     k = headline_kills(ev.kills)
     assert rows["Duplicate GitHub writes after kill -9"].startswith(f"{k.duplicate_writes} duplicate writes")
@@ -69,9 +69,9 @@ def test_five_rows_with_their_numbers() -> None:
     assert cost is not None
     assert cost.per_accepted is not None
     assert cost.run == "real-sonnet-5-5-v030-runC"
-    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.2f} ")  # rounded: 14 cases
+    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.4f} ")  # not rounded to cents
     assert rows["Cost per accepted repair"] == (
-        "$0.10 per patch that passed every gate and the grading tests (14 of 30 cases), run C at `v0.3.0`"
+        "$0.0982 per patch that passed every gate and the grading tests (14 of 30 cases), run C at `v0.3.0`"
     )
 
 
@@ -90,8 +90,12 @@ def test_caveats_are_short_and_plain() -> None:
     caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
     wrong = caveats["Wrong patches among accepted ones"]
     assert "a person approves each one" in wrong.lower()
-    assert "The 8 come from 4 cases: 95% interval 0.05 to 0.65." in wrong
-    assert "Close to runs 2 to 4 (10 of 30), now on clean code." in wrong
+    assert wrong == (
+        "A person approves each one. Runs 2 to 4 gave 10 of 30; with intervals this wide the two cannot be told "
+        "apart. Now on clean code."
+    )
+    assert "close to" not in wrong.lower()
+    assert "same" not in wrong.lower()
     assert "uncommitted" not in wrong
     assert "uncommitted" not in caveats["Correct human fixes the gates stop"]
     assert "not a model" in caveats["Prompt-injection attacks stopped (scripted agent)"]
@@ -143,7 +147,7 @@ def test_correct_fixes_row_gives_every_part_and_its_run() -> None:
     assert row.result == (
         "14 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible tests, 3 by static gates, "
         "3 refused by the write policy before any gate); 11 of 22 that reached the gates; static gates alone: "
-        "3 of 25, in-sample"
+        "3 of the 22 they checked, in-sample"
     )
     assert h.refused == ("matrix-org__matrix-js-sdk__4052", "reearth__resium__609", "reearth__resium__625")
     assert dict(h.static) == {

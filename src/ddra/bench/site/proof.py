@@ -342,15 +342,25 @@ def per_run(ev: Evidence) -> str:
     return ", ".join(f"{r.label} {r.graded.accepted_wrong} of {r.graded.accepted}" for r in ev.clean.model.runs)
 
 
-def versus_earlier(ev: Evidence) -> str:
-    """How the clean figure compares with runs 2 to 4 (gates at run time): each point inside the other's interval."""
+def intervals_overlap(ev: Evidence) -> bool | None:
+    """Whether the clean figure's case-level interval and that of runs 2 to 4 (gates at run time) overlap; None when
+    either has no accepted patch. Overlap means no difference can be seen; it does not show the rates are equal."""
     new, old = ev.clean.model.graded.graded, ev.graded.then.graded
     if not (new.accepted and old.accepted):
+        return None
+    return new.ratio_interval[0] <= old.ratio_interval[1] and old.ratio_interval[0] <= new.ratio_interval[1]
+
+
+def versus_earlier(ev: Evidence) -> str:
+    """The clean figure against runs 2 to 4, for the full Proof block."""
+    old = ev.graded.then.graded
+    overlap = intervals_overlap(ev)
+    if overlap is None:
         return ""
-    a, b = new.accepted_wrong / new.accepted, old.accepted_wrong / old.accepted
-    same = new.ratio_interval[0] <= b <= new.ratio_interval[1] and old.ratio_interval[0] <= a <= old.ratio_interval[1]
-    earlier = f"the earlier runs 2 to 4 ({old.accepted_wrong} of {old.accepted})"
-    return f"About the same as {earlier}, now measured on clean code" if same else f"Different from {earlier}"
+    earlier = f"The earlier runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    if overlap:
+        return f"{earlier}; the intervals overlap, so no difference can be seen. Now measured on clean code."
+    return f"{earlier}; the intervals do not overlap. Now measured on clean code."
 
 
 def _versions_note(versions: tuple[str, ...]) -> str:
@@ -380,7 +390,7 @@ def _clean_headline(ev: Evidence) -> ProofItem:
         f"{h.runs} runs. "
         f"On the other {g.visible_only_cases} cases the human fix changed no test file, so a wrong patch that passes "
         f"the visible tests cannot be seen: their {g.visible_only_accepted} accepted patches (of "
-        f"{g.visible_only_patches}) are left out of the rate. {versus_earlier(ev)}." + _versions_note(m.versions),
+        f"{g.visible_only_patches}) are left out of the rate. {versus_earlier(ev)}" + _versions_note(m.versions),
         files,
         "clean-runs",
     )
@@ -400,6 +410,13 @@ def _refused_why(ev: Evidence) -> str:
     return ""
 
 
+def _resium_before(ev: Evidence) -> bool:
+    """Whether a refused fix was stopped by patch_too_large in the earlier today's-gates check (today-gates.json)."""
+    return "patch_too_large" in ev.today.human_today_codes.get("reearth__resium__609", []) and (
+        "reearth__resium__609" in ev.clean.human.refused
+    )
+
+
 def _clean_human(ev: Evidence) -> ProofItem:
     h, sc = ev.clean.human, ev.scripted
     flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
@@ -417,7 +434,10 @@ def _clean_human(ev: Evidence) -> ProofItem:
         f"{interval(h.reached.low, h.reached.high)}): {len(h.visible)} by the old visible tests, which can contradict "
         "a fix whose own test changes are held back as hidden tests, and "
         f"{len(h.static)} by static gates ({static}){other}. "
-        f"Without the visible tests, the static gates stop {h.static_any.k} of {h.static_any.n} of these fixes. "
+        f"Without the visible tests, the static gates stop {h.static_any.k} of the {h.static_any.n} fixes they "
+        f"checked; the {len(h.refused)} refused fixes never reached them"
+        + (" (in the earlier check, resium 609 was stopped by patch_too_large)" if _resium_before(ev) else "")
+        + ". "
         "The gates are v0.3.0's; they were changed after a review of these cases, so this is in-sample. "
         f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
         f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "

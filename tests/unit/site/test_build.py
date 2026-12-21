@@ -35,6 +35,8 @@ def test_builds_from_the_committed_results(tmp_path: Path) -> None:
     clean = page[page.index('id="clean-runs"') : page.index('id="repair"')]
     assert "8 of 25" in clean  # wrong among accepted, every clean run pooled
     assert "14 of 25" in clean  # correct human fixes stopped
+    assert "Static gates alone (fixes they checked)" in clean
+    assert "3 of 22" in clean  # over the fixes the static gates checked, not all 25
     assert '<meta name="viewport"' in page
     assert "<script" not in page
 
@@ -85,7 +87,7 @@ def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
     readme.write_text(
-        re.sub(r"\| \d+ of \d+ accepted patches, on the", "| 1 of 1 accepted patches, on the", text),
+        re.sub(r"\| \d+ of \d+ accepted patches, from", "| 1 of 1 accepted patches, from", text),
         encoding="utf-8",
     )
     assert readme.read_text(encoding="utf-8") != text

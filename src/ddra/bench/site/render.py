@@ -269,7 +269,7 @@ def _clean(ev: Evidence, ln: Links) -> str:
             f"95%: {interval(h.reached.low, h.reached.high)} (Wilson)",
         ],
         [
-            "Static gates alone",
+            "Static gates alone (fixes they checked)",
             ln.a(f"{h.static_any.k} of {h.static_any.n}", h.file),
             f"95%: {interval(h.static_any.low, h.static_any.high)} (Wilson)",
         ],
