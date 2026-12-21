@@ -343,25 +343,97 @@ def per_run(ev: Evidence) -> str:
 
 
 def intervals_overlap(ev: Evidence) -> bool | None:
-    """Whether the clean figure's case-level interval and that of runs 2 to 4 (gates at run time) overlap; None when
-    either has no accepted patch. Overlap means no difference can be seen; it does not show the rates are equal."""
-    new, old = ev.clean.model.graded.graded, ev.graded.then.graded
-    if not (new.accepted and old.accepted):
+    """Whether the clean figure's case-level interval overlaps those of runs 2 to 4, with the gates as they ran and
+    under today's gates; None when the clean runs or runs 2 to 4 at run time have no accepted patch. Overlap means no
+    difference can be seen; it does not show the rates are equal."""
+    new = ev.clean.model.graded.graded
+    olds = [s.graded for s in (ev.graded.then, ev.graded.now) if s.graded.accepted]
+    if not (new.accepted and ev.graded.then.graded.accepted):
         return None
-    return new.ratio_interval[0] <= old.ratio_interval[1] and old.ratio_interval[0] <= new.ratio_interval[1]
+    low, high = new.ratio_interval
+    return all(low <= o.ratio_interval[1] and o.ratio_interval[0] <= high for o in olds)
+
+
+def tuned_away(ev: Evidence) -> list[str]:
+    """The cases of the false accepts in runs 2 to 4 that today's gates stop (every finding blocking), one entry per
+    patch: the in-sample gain from tuning the gates."""
+    return sorted(
+        r.case_id
+        for r in ev.ablation.group(MODEL_GROUP)
+        if r.label == "incorrect"
+        and r.accepted.get("C0") is True
+        and ev.today.changed.get((r.dataset, r.file), (True, True))[0] is False
+    )
+
+
+def _and(items: list[str]) -> str:
+    return ", ".join(items[:-1]) + f" and {items[-1]}" if len(items) > 1 else items[0]
+
+
+def tuning_held(ev: Evidence) -> str:
+    """Whether the in-sample gain showed up in the clean runs: the false accepts today's gates stop in runs 2 to 4, and
+    the clean runs' wrong patches on those same cases. Nothing when today's gates stop none."""
+    away = tuned_away(ev)
+    if not away:
+        return ""
+    cases = sorted(set(away))
+    where = f"all on {cases[0]}" if len(cases) == 1 else f"on {_and(cases)}"
+    again = sorted({run for run, case in ev.clean.model.wrong if case in cases})
+    pairs = {(run, case) for run, case in ev.clean.model.stopped_wrong if case in cases}
+    stopped = sorted({run for run, _ in pairs} - set(again))
+    warned = (
+        " (under the default `approve_first`, only as a warning)"
+        if pairs and pairs <= set(ev.clean.model.warned_wrong)
+        else ""
+    )
+    lead = f" Today's gates stop {len(away)} of those {ev.graded.then.graded.accepted_wrong}, {where}"
+    that = "that case" if len(cases) == 1 else "those cases"
+    if stopped and again:
+        return (
+            f"{lead}. In these runs that gain only partly showed up: they stopped the wrong patches on {that} in "
+            f"{_runs(stopped)}{warned}, but not in {_runs(again)}."
+        )
+    if again:
+        return f"{lead}; in these runs a wrong patch on {that} still got past them ({_runs(again)})."
+    if stopped:
+        return f"{lead}; in these runs they stopped every wrong patch on {that} ({_runs(stopped)}){warned}."
+    return f"{lead}."
+
+
+def _runs(letters: list[str]) -> str:
+    """'run C', 'runs A and B'."""
+    return ("run " if len(letters) == 1 else "runs ") + _and(letters)
 
 
 def versus_earlier(ev: Evidence) -> str:
     """The clean figure against runs 2 to 4, for the full Proof block."""
-    old = ev.graded.then.graded
+    then, now = ev.graded.then.graded, ev.graded.now.graded
     overlap = intervals_overlap(ev)
     if overlap is None:
         return ""
-    earlier = f"The earlier runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    differs = now.accepted and (now.accepted_wrong, now.accepted) != (then.accepted_wrong, then.accepted)
+    today = f", and {now.accepted_wrong} of {now.accepted} under today's gates (in-sample)" if differs else ""
+    earlier = f"The earlier runs 2 to 4 gave {then.accepted_wrong} of {then.accepted} with the gates as they ran{today}"
     clean = "" if uncommitted(ev.clean.model.versions) else " Now measured on clean code."
     if overlap:
-        return f"{earlier}; the intervals overlap, so no difference can be seen.{clean}"
-    return f"{earlier}; the intervals do not overlap.{clean}"
+        return f"{earlier}; the intervals overlap, so no difference can be seen.{tuning_held(ev)}{clean}"
+    return f"{earlier}; not every interval overlaps.{tuning_held(ev)}{clean}"
+
+
+def warned_reach(ev: Evidence) -> str:
+    """Under the default approve_first, the clean runs' wrong patches that reach the approver: the headline counts
+    every finding as a block. Nothing when no warn-route finding lets a patch through."""
+    m = ev.clean.model
+    af, blocks = m.approve_first, m.graded
+    warned = af.incorrect_accepted.k - blocks.incorrect_accepted.k
+    if warned <= 0 or not af.graded.accepted:
+        return ""
+    codes = " and ".join(f"`{c}`" for c in sorted(WARN_UNDER_APPROVE_FIRST))
+    return (
+        f"The {blocks.graded.accepted_wrong} of {blocks.graded.accepted} counts every finding as a block. "
+        f"Under the default `approve_first`, {codes} only warn the approver, so {af.graded.accepted_wrong} of the "
+        f"{af.graded.accepted} patches that reach the approver are wrong ({warned} of them with a warning). "
+    )
 
 
 def _versions_note(versions: tuple[str, ...]) -> str:
@@ -389,7 +461,7 @@ def _clean_headline(ev: Evidence) -> ProofItem:
         f"{h.cases_wrong_any} cases having a false accept, this interval is approximate). "
         f"Per case: {h.cases_wrong_any} of the {h.cases_accepted_any} graded cases with an accepted patch had a "
         f"wrong one (95% interval {interval(*h.cases_wrong_interval)}), {h.cases_wrong_all} of them in all "
-        f"{h.runs} runs. "
+        f"{h.runs} runs. {warned_reach(ev)}"
         f"On the other {g.visible_only_cases} cases the human fix changed no test file, so a wrong patch that passes "
         f"the visible tests cannot be seen: their {g.visible_only_accepted} accepted patches (of "
         f"{g.visible_only_patches}) are left out of the rate. {versus_earlier(ev)}" + _versions_note(m.versions),

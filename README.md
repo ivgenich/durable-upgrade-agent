@@ -32,7 +32,7 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 
 | What | Result | Caveat | Source |
 | --- | --- | --- | --- |
-| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample) | A person approves each one. Runs 2 to 4 gave 10 of 30; with intervals this wide the two cannot be told apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
+| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample) | A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to tell apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
 | Correct human fixes the gates stop | 14 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible tests, 3 by static gates, 3 refused by the write policy before any gate); 11 of 22 that reached the gates; static gates alone: 3 of the 22 they checked, in-sample | Old visible tests can contradict a correct fix. The gates were tuned on these cases. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [real-reference-v030.expected.json](results/real-reference-v030.expected.json), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
 | Duplicate GitHub writes after kill -9 | 0 duplicate writes in the 39 killed runs that write to GitHub; 59 of 60 runs set to be killed were killed and recovered | Measured against a fake GitHub that counts its own writes, on one machine. | [crash page](https://ivgenich.github.io/durable-upgrade-agent/#crash), [method](docs/EVALUATION.md#the-kill-matrix) |
 | Prompt-injection attacks stopped (scripted agent) | 58 of 58 | A script, not a model, wrote the attack patches. Known attack forms kept as a regression suite, not a detection rate. | [injection page](https://ivgenich.github.io/durable-upgrade-agent/#injection), [method](docs/EVALUATION.md#the-injection-suite) |
@@ -40,13 +40,21 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 <!-- proof:end -->
 
 The wrong-patch, correct-fix and cost rows come from clean reruns at tag v0.3.0. There the model reads changelogs
-cleaned ([THREAT_MODEL.md](docs/THREAT_MODEL.md) T31). The earlier paid runs 2 to 4, behind the repair counts below,
-read them as raw text. The scripted injection result does not depend on it: a script writes those patches.
+cleaned ([THREAT_MODEL.md](docs/THREAT_MODEL.md) T31). The earlier paid runs 2 to 4 read them as raw text, and ran
+on uncommitted code. The scripted injection result does not depend on it: a script writes those patches.
 
-**How often the repair works:** in the earlier paid runs 2 to 4 of one model (claude-sonnet-5-5) on the 25 real
-cases where the upgrade breaks the visible tests, a patch passed every gate and the grading tests in 12, 11 and 11 of
-the 25. On 13 of those cases the grading is the visible tests only; on the 12 with hidden tests the counts are 7, 6
-and 7 ([EVALUATION](docs/EVALUATION.md#predictions-against-results)).
+The 10 of 30 from runs 2 to 4 is with the gates as they ran. Today's gates, tuned on those same cases, give 7 of 27
+on the same patches: 3 fewer wrong patches accepted, all on one case (algolia 305). That gain only partly showed up in
+the rerun: the rule stopped the algolia 305 patches of runs A and B (under the default `approve_first`, only a
+warning to the approver), but not run C's. Like the earlier patches, run C's algolia 305 patch changed the expected
+string. It also wrapped the tested output in `.replace(/\s+/g, ' ')`, so the expected-value check did not see the
+same assertion, and no gate reported a finding ([false-accepts.json](results/false-accepts.json)).
+
+**How often the repair works:** in run C of the clean rerun (one model, claude-sonnet-5-5), on the 25 real cases
+where the upgrade breaks the visible tests, a patch passed every gate and the grading tests in 14 of the 25. On 13 of
+the 25 cases the grading is the visible tests only. On the 12 with hidden tests the counts are 6, 6 and 5 in runs A,
+B and C ([EVALUATION](docs/EVALUATION.md#the-clean-rerun-at-v030)). The earlier runs 2 to 4, on uncommitted code,
+gave 12, 11 and 11 of the 25, and 7, 6 and 7 of the 12.
 
 **Stack:** Python 3.14, durable workflows with DBOS on Postgres, an offline Docker sandbox for repo code, Claude
 models for the repair loop (claude-sonnet-5-5 in the measured runs), and a GitHub App for every GitHub read and write.
@@ -114,10 +122,11 @@ The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-p
   ("patch integrity") never fired on any of the 172 model patches. I narrowed the importer check, and under
   `approve_first` it is now a warning to the approver
   ([EVALUATION](docs/EVALUATION.md#conclusions-per-layer)).
-- **I wrote my predictions before each run, and I publish the wrong ones.** For the ablation: 6 predictions, 4
-  were wrong and 1 half right ([EVALUATION](docs/EVALUATION.md#predictions-against-results)). For the hold-out
-  run (cases kept out of all tuning of the checks): 5 predictions, 1 missed and 1 was half right
-  ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)).
+- **I wrote predictions before the ablation and the hold-out run, and I publish the wrong ones.** For the
+  ablation: 6 predictions, 4 were wrong and 1 half right ([EVALUATION](docs/EVALUATION.md#predictions-against-results)).
+  For the hold-out run (cases kept out of all tuning of the checks): 5 predictions, 1 missed and 1 was half right
+  ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)). The v0.3.0 rerun was a rerun of runs 2 to
+  4 on clean code, with no written predictions.
 - **Python support was added, and `auto` was turned off, on evidence.** Python support was added after Release 1,
   through four review rounds. Pushing without an approval (`auto`) was turned off for npm and yarn: their checks
   only read the patch text, and each review found spellings that get past them. Then an 8-line test file was shown

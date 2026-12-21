@@ -11,7 +11,7 @@ from ddra.bench.records import load_dir
 from ddra.bench.score import score
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
 from ddra.bench.site.clean import clean_runs
-from ddra.bench.site.evidence import collect, headline_kills
+from ddra.bench.site.evidence import Evidence, collect, headline_kills
 from ddra.bench.site.headline import _uncommitted, headline_rows
 from ddra.bench.site.proof import accepted_cost, proof_items
 from ddra.bench.site.sources import SiteSourceError
@@ -102,8 +102,8 @@ def test_caveats_are_short_and_plain() -> None:
     wrong = caveats["Wrong patches among accepted ones"]
     assert "a person approves each one" in wrong.lower()
     assert wrong == (
-        "A person approves each one. Runs 2 to 4 gave 10 of 30; with intervals this wide the two cannot be told "
-        "apart. Now on clean code."
+        "A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to "
+        "tell apart. Now on clean code."
     )
     assert "close to" not in wrong.lower()
     assert "same" not in wrong.lower()
@@ -229,6 +229,24 @@ def test_a_dirty_model_record_drops_the_clean_code_sentence(repo: Path) -> None:
     text = {i.title: i.text for i in proof_items(ev)}["Why a human approves patches"]
     assert "clean code" not in text
     assert "ran from uncommitted code (git:v0.3.0, git:v0.3.0-dirty)" in text
+
+
+def _wrong_caveat(ev: Evidence) -> str:
+    return next(r for r in headline_rows(ev) if r.what == "Wrong patches among accepted ones").caveat
+
+
+def test_wrong_caveat_gives_today_figure_only_when_today_accepts_any() -> None:
+    """A1: the old figure under today's gates sits next to the one at run time; with no accepted patch it is left
+    out."""
+    ev = collect(REPO)
+    assert "(7 of 27 under today's gates)" in _wrong_caveat(ev)
+    now = replace(ev.graded.now, graded=replace(ev.graded.now.graded, accepted=0, accepted_wrong=0))
+    caveat = _wrong_caveat(replace(ev, graded=replace(ev.graded, now=now)))
+    assert "today's gates" not in caveat
+    assert "Runs 2 to 4 gave 10 of 30; intervals too wide to tell apart." in caveat
+    same = _wrong_caveat(replace(ev, graded=replace(ev.graded, now=ev.graded.then)))
+    assert "today's gates" not in same
+    assert "Runs 2 to 4 gave 10 of 30; intervals too wide to tell apart." in same
 
 
 def _human_row(refused: tuple[str, ...]) -> str:

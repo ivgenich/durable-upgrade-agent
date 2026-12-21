@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from ddra.bench.site.evidence import collect
+from ddra.bench.site.evidence import Evidence, collect
 from ddra.bench.site.kills import LEGACY, junit_controls, load_kill_summaries
-from ddra.bench.site.proof import proof_items
+from ddra.bench.site.proof import proof_items, tuned_away
 from ddra.bench.site.sources import SiteSourceError
 
 from .conftest import REPO
@@ -37,8 +37,16 @@ def test_headline_comes_from_the_clean_runs() -> None:
     )
     assert "their 9 accepted patches (of 12) are left out of the rate" in text
     assert (
-        "The earlier runs 2 to 4 gave 10 of 30; the intervals overlap, so no difference can be seen. Now measured on "
-        "clean code." in text
+        "The earlier runs 2 to 4 gave 10 of 30 with the gates as they ran, and 7 of 27 under today's gates "
+        "(in-sample); the intervals overlap, so no difference can be seen. Today's gates stop 3 of those 10, all on "
+        "algolia__react-element-to-jsx-string__305. In these runs that gain only partly showed up: they stopped the "
+        "wrong patches on that case in runs A and B (under the default `approve_first`, only as a warning), but not in "
+        "run C. Now measured on clean code." in text
+    )
+    assert (
+        "The 8 of 25 counts every finding as a block. Under the default `approve_first`, `expected_value_changed` and "
+        "`untouched_importer` only warn the approver, so 10 of the 27 patches that reach the approver are wrong (2 of "
+        "them with a warning). " in text
     )
     assert "about the same" not in text.lower()
     assert "uncommitted" not in text
@@ -306,3 +314,89 @@ def test_never_reached_clause_follows_the_refusals() -> None:
     assert "never reached a gate" not in none
     assert "write policy" not in none
     assert "the static gates stop 3 of the 22 fixes they checked. " in none
+
+
+def _clean_text(ev: Evidence) -> str:
+    return {i.title: i.text for i in proof_items(ev)}["Why a human approves patches"]
+
+
+def test_approve_first_sentence_switches_off_when_no_warning_lets_a_patch_through() -> None:
+    """A2: with the approve_first figures equal to the blocking ones, the sentence is left out."""
+    ev = collect(REPO)
+    m = ev.clean.model
+    assert (m.approve_first.graded.accepted_wrong, m.approve_first.graded.accepted) == (10, 27)
+    off = replace(ev, clean=replace(ev.clean, model=replace(m, approve_first=m.graded)))
+    text = _clean_text(off)
+    assert "reach the approver" not in text
+    assert "counts every finding as a block" not in text
+
+
+Pairs = tuple[tuple[str, str], ...]
+
+
+def _with_model(
+    ev: Evidence, wrong: Pairs | None = None, stopped_wrong: Pairs | None = None, warned_wrong: Pairs | None = None
+) -> Evidence:
+    m = ev.clean.model
+    m = replace(m, wrong=m.wrong if wrong is None else wrong)
+    m = replace(m, stopped_wrong=m.stopped_wrong if stopped_wrong is None else stopped_wrong)
+    m = replace(m, warned_wrong=m.warned_wrong if warned_wrong is None else warned_wrong)
+    return replace(ev, clean=replace(ev.clean, model=m))
+
+
+def test_tuning_sentence_follows_the_records() -> None:
+    """A1: the in-sample gain (false accepts today's gates stop in runs 2 to 4) and how it did on the clean runs'
+    wrong patches on the same case: partly, not at all, fully; off when today's gates stop none."""
+    ev = collect(REPO)
+    assert tuned_away(ev) == ["algolia__react-element-to-jsx-string__305"] * 3
+    algolia = "algolia__react-element-to-jsx-string__305"
+    assert ("C", algolia) in ev.clean.model.wrong
+    assert {("A", algolia), ("B", algolia)} <= set(ev.clean.model.stopped_wrong)
+    partly = _clean_text(ev)
+    warn = " (under the default `approve_first`, only as a warning)"
+    assert (
+        f"only partly showed up: they stopped the wrong patches on that case in runs A and B{warn}, but not in run C."
+        in (partly)
+    )
+    assert set(ev.clean.model.warned_wrong) == {("A", algolia), ("B", algolia)}
+    unwarned = _clean_text(_with_model(ev, warned_wrong=()))
+    assert "on that case in runs A and B, but not in run C." in unwarned
+    assert "only as a warning" not in unwarned
+    none_stopped = _clean_text(_with_model(ev, stopped_wrong=()))
+    assert "partly" not in none_stopped
+    assert f"all on {algolia}; in these runs a wrong patch on that case still got past them (run C)." in none_stopped
+    all_stopped = _clean_text(_with_model(ev, wrong=()))
+    assert "partly" not in all_stopped
+    assert "still got past" not in all_stopped
+    assert f"all on {algolia}; in these runs they stopped every wrong patch on that case (runs A and B){warn}." in (
+        all_stopped
+    )
+    assert "(runs A and B)." in _clean_text(_with_model(ev, wrong=(), warned_wrong=()))
+    neither = _clean_text(_with_model(ev, wrong=(), stopped_wrong=()))
+    assert f"Today's gates stop 3 of those 10, all on {algolia}. " in neither
+    off = replace(ev, today=replace(ev.today, changed={}))
+    assert tuned_away(off) == []
+    assert "Today's gates stop" not in _clean_text(off)
+
+
+def test_today_figure_is_left_out_when_it_equals_the_run_time_one() -> None:
+    ev = collect(REPO)
+    same = replace(ev, graded=replace(ev.graded, now=ev.graded.then))
+    text = _clean_text(same)
+    assert "The earlier runs 2 to 4 gave 10 of 30 with the gates as they ran; the intervals overlap" in text
+    assert "under today's gates" not in text
+
+
+def test_a_budget_stop_is_not_credited_to_the_gates() -> None:
+    """decap-cms 5178 in run A is wrong and stopped on the agent's budget (agent_budget, with expected_value_changed):
+    stopped_wrong leaves it out, so the tuning sentence never credits the gates with it."""
+    ev = collect(REPO)
+    decap = "decaporg__decap-cms__5178"
+    assert ("A", decap) not in ev.clean.model.stopped_wrong
+    assert set(ev.clean.model.stopped_wrong) == {
+        ("A", "algolia__react-element-to-jsx-string__305"),
+        ("B", "algolia__react-element-to-jsx-string__305"),
+        ("A", "matrix-org__matrix-js-sdk__4052"),
+        ("B", "matrix-org__matrix-js-sdk__4052"),
+        ("C", "matrix-org__matrix-js-sdk__4052"),
+    }
