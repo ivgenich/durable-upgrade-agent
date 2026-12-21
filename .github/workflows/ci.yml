@@ -9,6 +9,37 @@ permissions:
   contents: read
 
 jobs:
+  # A PR that adds a migration, changes APPLICATION_VERSION or changes a setting operators must act on needs a note
+  # in docs/UPGRADING.md (scripts/upgrade_notes.py; docs/RELEASES.md "Release rules"). The labels are read when the
+  # job runs, not from the event, so after adding the label no-upgrade-note a re-run of this job sees it.
+  upgrade-notes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the PR's base and head commits and their merge base
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+
+      - name: Upgrade notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name] | join(",")')"
+          uv run --no-project python -m scripts.upgrade_notes --base "$BASE" --head "$HEAD" --labels "$labels"
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 40  # the live npm reporter tests add a few minutes; a run took 29m39s on 17 Dec 2026

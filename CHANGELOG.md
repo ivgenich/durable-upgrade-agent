@@ -22,6 +22,10 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
 - `CITATION.cff`, so the work can be cited by version (idea 4). It names the release (0.3.0, 20 Dec 2026), the
   repository and the license, and validates with `uvx cffconvert --validate`. A unit test checks that its version and
   license match `pyproject.toml`. No DOI: a Zenodo DOI per release is the owner's switch.
+- A CI job, `upgrade-notes`, for pull requests (idea 17). It fails when a PR adds a migration, changes
+  `APPLICATION_VERSION`, or removes, renames, newly requires or changes the default of a setting, and the lines the PR
+  adds to `docs/UPGRADING.md` do not name each change. The label `no-upgrade-note` or a commit line
+  `Upgrade-Note: none (reason)` skips it ([RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 
 ### Changed
 

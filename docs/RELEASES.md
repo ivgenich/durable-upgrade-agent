@@ -75,7 +75,7 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 alongside (hours each). Ideas 2 and 3 are done in
+Order inside the release: ideas 1, 13, 5, 14; ideas 4 (done) and 17 (the CI check done) alongside (hours each). Ideas 2 and 3 are done in
 v0.3.0 (#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
@@ -109,9 +109,12 @@ build and find out quickly what is wrong with their setup.
   may fail. Check it against real GitHub, then fix it.
 - **A faster stuck-run check.** `report.stuck_runs` scans `dbos.operation_outputs` once per active run (#78).
   Make it one query, so the alert pass stays inside its time limits under more load.
-- **Upgrade notes as a release rule (idea 17).** Every release ships with a section in
-  [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 already follows this rule by hand;
-  v0.4.0 makes CI fail when a migration or a workflow version changes without an UPGRADING entry.
+- **Upgrade notes as a release rule (idea 17). Done for the CI check.** Every release ships with a section in
+  [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 followed this rule by hand. Now the
+  `upgrade-notes` CI job fails a PR that adds a migration, changes the workflow version or changes a setting
+  operators must act on, unless the lines it adds to UPGRADING.md name each change
+  ([Upgrade notes in CI](#upgrade-notes-in-ci)). Still open from the ROADMAP's idea 17: a CI test that upgrades a
+  database made by the last release.
 
 ## v0.5.0: measure the claim
 
@@ -217,6 +220,28 @@ move up to major.
 - **Notes that never claim more than the records.** Each claim cites a PR, a results file or a doc. What was not
   shown live is said. A claim found wrong later is corrected in the next release's notes, as v0.2.0 corrected
   v0.1.0.
+
+### Upgrade notes in CI
+
+The `upgrade-notes` job in `.github/workflows/ci.yml` runs `scripts/upgrade_notes.py` on each pull request. It
+compares the PR's head with its merge base. A PR needs a note when it:
+
+- adds a migration file under `src/ddra/storage/migrations/`; the note names the file, such as `0004_repo_case`;
+- changes `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`; the note names the new version;
+- in `src/ddra/core/config.py`, removes or renames a setting (or one of its environment names), adds a setting with
+  no default, changes a setting's default, or adds a name to `missing_for_service`; the note names the environment
+  variable, such as `DDRA_BUDGET_USD_PER_DAY`.
+
+The note counts only if the PR's added lines in `docs/UPGRADING.md` name each of these. A name already in the file
+does not count. A new optional setting with a default needs no note.
+
+When no operator needs a note (for example, a change to a migration that was never released), use one of:
+
+- the PR label `no-upgrade-note`. The job reads the labels when it runs, so re-run the job after adding it;
+- a line `Upgrade-Note: none (reason)` in a commit message of the PR. The reason must not be empty.
+
+Run it locally: `uv run python -m scripts.upgrade_notes --base origin/main --head HEAD`. The script is part of the
+PR, so a PR can change it; review changes to it like any other.
 
 ### Release checklist
 
