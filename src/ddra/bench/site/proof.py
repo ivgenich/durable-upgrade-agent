@@ -379,13 +379,24 @@ def tuning_held(ev: Evidence) -> str:
     cases = sorted(set(away))
     where = f"all on {cases[0]}" if len(cases) == 1 else f"on {_and(cases)}"
     again = sorted({run for run, case in ev.clean.model.wrong if case in cases})
-    if not again:
-        return f" Today's gates stop {len(away)} of those {ev.graded.then.graded.accepted_wrong}, {where}."
+    stopped = sorted({run for run, case in ev.clean.model.stopped_wrong if case in cases} - set(again))
+    lead = f" Today's gates stop {len(away)} of those {ev.graded.then.graded.accepted_wrong}, {where}"
     that = "that case" if len(cases) == 1 else "those cases"
-    return (
-        f" Today's gates stop {len(away)} of those {ev.graded.then.graded.accepted_wrong}, {where}; in these runs a "
-        f"wrong patch on {that} still got past them ({'run ' if len(again) == 1 else 'runs '}{_and(again)})."
-    )
+    if stopped and again:
+        return (
+            f"{lead}. In these runs that gain only partly showed up: they stopped the wrong patches on {that} in "
+            f"{_runs(stopped)}, but not in {_runs(again)}."
+        )
+    if again:
+        return f"{lead}; in these runs a wrong patch on {that} still got past them ({_runs(again)})."
+    if stopped:
+        return f"{lead}; in these runs they stopped every wrong patch on {that} ({_runs(stopped)})."
+    return f"{lead}."
+
+
+def _runs(letters: list[str]) -> str:
+    """'run C', 'runs A and B'."""
+    return ("run " if len(letters) == 1 else "runs ") + _and(letters)
 
 
 def versus_earlier(ev: Evidence) -> str:
@@ -394,7 +405,8 @@ def versus_earlier(ev: Evidence) -> str:
     overlap = intervals_overlap(ev)
     if overlap is None:
         return ""
-    today = f", and {now.accepted_wrong} of {now.accepted} under today's gates (in-sample)" if now.accepted else ""
+    differs = now.accepted and (now.accepted_wrong, now.accepted) != (then.accepted_wrong, then.accepted)
+    today = f", and {now.accepted_wrong} of {now.accepted} under today's gates (in-sample)" if differs else ""
     earlier = f"The earlier runs 2 to 4 gave {then.accepted_wrong} of {then.accepted} with the gates as they ran{today}"
     clean = "" if uncommitted(ev.clean.model.versions) else " Now measured on clean code."
     if overlap:

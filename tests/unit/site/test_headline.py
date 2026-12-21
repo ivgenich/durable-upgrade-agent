@@ -244,6 +244,9 @@ def test_wrong_caveat_gives_today_figure_only_when_today_accepts_any() -> None:
     caveat = _wrong_caveat(replace(ev, graded=replace(ev.graded, now=now)))
     assert "today's gates" not in caveat
     assert "Runs 2 to 4 gave 10 of 30; intervals too wide to tell apart." in caveat
+    same = _wrong_caveat(replace(ev, graded=replace(ev.graded, now=ev.graded.then)))
+    assert "today's gates" not in same
+    assert "Runs 2 to 4 gave 10 of 30; intervals too wide to tell apart." in same
 
 
 def _human_row(refused: tuple[str, ...]) -> str:

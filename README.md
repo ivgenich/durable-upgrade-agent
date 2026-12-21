@@ -44,14 +44,15 @@ cleaned ([THREAT_MODEL.md](docs/THREAT_MODEL.md) T31). The earlier paid runs 2 t
 on uncommitted code. The scripted injection result does not depend on it: a script writes those patches.
 
 The 10 of 30 from runs 2 to 4 is with the gates as they ran. Today's gates, tuned on those same cases, give 7 of 27
-on the same patches: 3 fewer wrong patches accepted, all on one case (algolia 305). That gain did not show up in the
-rerun. Like the earlier patches, run C's algolia 305 patch changed the expected string. It also wrapped the tested
-output in `.replace(/\s+/g, ' ')`, so the expected-value check did not see the same assertion, and no gate reported a
-finding ([false-accepts.json](results/false-accepts.json)).
+on the same patches: 3 fewer wrong patches accepted, all on one case (algolia 305). That gain only partly showed up in
+the rerun: the rule stopped the algolia 305 patches of runs A and B, but not run C's. Like the earlier patches, run
+C's algolia 305 patch changed the expected string. It also wrapped the tested output in `.replace(/\s+/g, ' ')`, so
+the expected-value check did not see the same assertion, and no gate reported a finding
+([false-accepts.json](results/false-accepts.json)).
 
 **How often the repair works:** in run C of the clean rerun (one model, claude-sonnet-5-5), on the 25 real cases
 where the upgrade breaks the visible tests, a patch passed every gate and the grading tests in 14 of the 25. On 13 of
-those cases the grading is the visible tests only. On the 12 with hidden tests the counts are 6, 6 and 5 in runs A,
+the 25 cases the grading is the visible tests only. On the 12 with hidden tests the counts are 6, 6 and 5 in runs A,
 B and C ([EVALUATION](docs/EVALUATION.md#the-clean-rerun-at-v030)). The earlier runs 2 to 4, on uncommitted code,
 gave 12, 11 and 11 of the 25, and 7, 6 and 7 of the 12.
 
@@ -124,8 +125,8 @@ The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-p
 - **I wrote predictions before the ablation and the hold-out run, and I publish the wrong ones.** For the
   ablation: 6 predictions, 4 were wrong and 1 half right ([EVALUATION](docs/EVALUATION.md#predictions-against-results)).
   For the hold-out run (cases kept out of all tuning of the checks): 5 predictions, 1 missed and 1 was half right
-  ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)). The v0.3.0 rerun was a replication of
-  runs 2 to 4, with no written predictions.
+  ([EVALUATION](docs/EVALUATION.md#hold-out-run-1-against-the-predictions)). The v0.3.0 rerun was a rerun of runs 2 to
+  4 on clean code, with no written predictions.
 - **Python support was added, and `auto` was turned off, on evidence.** Python support was added after Release 1,
   through four review rounds. Pushing without an approval (`auto`) was turned off for npm and yarn: their checks
   only read the patch text, and each review found spellings that get past them. Then an 8-line test file was shown

@@ -48,7 +48,8 @@ def _versus(ev: Evidence) -> str:
     overlap = intervals_overlap(ev)
     if overlap is None:
         return ""
-    today = f" ({now.accepted_wrong} of {now.accepted} under today's gates)" if now.accepted else ""
+    differs = now.accepted and (now.accepted_wrong, now.accepted) != (old.accepted_wrong, old.accepted)
+    today = f" ({now.accepted_wrong} of {now.accepted} under today's gates)" if differs else ""
     earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}{today}"
     clean = "" if uncommitted(ev.clean.model.versions) else " Now on clean code."
     if overlap:

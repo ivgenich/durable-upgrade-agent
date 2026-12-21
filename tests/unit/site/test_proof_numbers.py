@@ -39,8 +39,8 @@ def test_headline_comes_from_the_clean_runs() -> None:
     assert (
         "The earlier runs 2 to 4 gave 10 of 30 with the gates as they ran, and 7 of 27 under today's gates "
         "(in-sample); the intervals overlap, so no difference can be seen. Today's gates stop 3 of those 10, all on "
-        "algolia__react-element-to-jsx-string__305; in these runs a wrong patch on that case still got past them "
-        "(run C). Now measured on clean code." in text
+        "algolia__react-element-to-jsx-string__305. In these runs that gain only partly showed up: they stopped the "
+        "wrong patches on that case in runs A and B, but not in run C. Now measured on clean code." in text
     )
     assert (
         "The 8 of 25 counts every finding as a block. Under the default `approve_first`, `expected_value_changed` and "
@@ -330,15 +330,47 @@ def test_approve_first_sentence_switches_off_when_no_warning_lets_a_patch_throug
     assert "counts every finding as a block" not in text
 
 
+Pairs = tuple[tuple[str, str], ...]
+
+
+def _with_model(ev: Evidence, wrong: Pairs | None = None, stopped_wrong: Pairs | None = None) -> Evidence:
+    m = ev.clean.model
+    m = replace(m, wrong=m.wrong if wrong is None else wrong)
+    m = replace(m, stopped_wrong=m.stopped_wrong if stopped_wrong is None else stopped_wrong)
+    return replace(ev, clean=replace(ev.clean, model=m))
+
+
 def test_tuning_sentence_follows_the_records() -> None:
-    """A1: the in-sample gain (false accepts today's gates stop in runs 2 to 4) and whether the clean runs had a wrong
-    patch on the same case; off when today's gates stop none."""
+    """A1: the in-sample gain (false accepts today's gates stop in runs 2 to 4) and how it did on the clean runs'
+    wrong patches on the same case: partly, not at all, fully; off when today's gates stop none."""
     ev = collect(REPO)
     assert tuned_away(ev) == ["algolia__react-element-to-jsx-string__305"] * 3
-    held = replace(ev, clean=replace(ev.clean, model=replace(ev.clean.model, wrong=())))
-    text = _clean_text(held)
-    assert "Today's gates stop 3 of those 10, all on algolia__react-element-to-jsx-string__305. " in text
-    assert "still got past" not in text
-    none = replace(ev, today=replace(ev.today, changed={}))
-    assert tuned_away(none) == []
-    assert "Today's gates stop" not in _clean_text(none)
+    algolia = "algolia__react-element-to-jsx-string__305"
+    assert ("C", algolia) in ev.clean.model.wrong
+    assert {("A", algolia), ("B", algolia)} <= set(ev.clean.model.stopped_wrong)
+    partly = _clean_text(ev)
+    assert "only partly showed up: they stopped the wrong patches on that case in runs A and B, but not in run C." in (
+        partly
+    )
+    none_stopped = _clean_text(_with_model(ev, stopped_wrong=()))
+    assert "partly" not in none_stopped
+    assert f"all on {algolia}; in these runs a wrong patch on that case still got past them (run C)." in none_stopped
+    all_stopped = _clean_text(_with_model(ev, wrong=()))
+    assert "partly" not in all_stopped
+    assert "still got past" not in all_stopped
+    assert f"all on {algolia}; in these runs they stopped every wrong patch on that case (runs A and B)." in (
+        all_stopped
+    )
+    neither = _clean_text(_with_model(ev, wrong=(), stopped_wrong=()))
+    assert f"Today's gates stop 3 of those 10, all on {algolia}. " in neither
+    off = replace(ev, today=replace(ev.today, changed={}))
+    assert tuned_away(off) == []
+    assert "Today's gates stop" not in _clean_text(off)
+
+
+def test_today_figure_is_left_out_when_it_equals_the_run_time_one() -> None:
+    ev = collect(REPO)
+    same = replace(ev, graded=replace(ev.graded, now=ev.graded.then))
+    text = _clean_text(same)
+    assert "The earlier runs 2 to 4 gave 10 of 30 with the gates as they ran; the intervals overlap" in text
+    assert "under today's gates" not in text
