@@ -14,6 +14,7 @@ from pydantic import SecretStr
 
 from ddra.admin.doctor import checks_app, run
 from ddra.admin.doctor.github_read import AppReader
+from ddra.github.errors import GitHubError
 from tests.unit.admin.doctor_fakes import FakeGitHub, facts, settings
 
 REPO = "acme/widget"
@@ -161,3 +162,17 @@ def test_a_key_error_half_way_is_a_line(monkeypatch: pytest.MonkeyPatch) -> None
     line = next(x for x in lines if x.check == "bump_prs")
     assert line.status == "WARN"
     assert "PermissionError" in line.why
+
+
+def test_a_404_from_the_token_mint_is_not_a_missing_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without an installation the repo token cannot be made (HTTP 404 on another path): that is an error, never
+    "no such GitHub user"."""
+    real = httpx.Client
+    seen: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kw: real(transport=httpx.MockTransport(_github(seen, installed=False)), **kw),
+    )
+    with pytest.raises(GitHubError):
+        AppReader(1, _pem(), "https://api.example").user(REPO, 7)

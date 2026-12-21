@@ -12,6 +12,10 @@ A note counts when the pull request's added lines in docs/UPGRADING.md name each
 change that needs no note: the PR label `no-upgrade-note`, or a commit in the PR with the line
 `Upgrade-Note: none (reason)`, the reason not empty.
 
+A migration file that is in the last release (the newest v* tag reachable from the merge base) must not be edited,
+deleted or renamed: src/ddra/storage/migrate.py refuses to start a database that applied the old file. A note does
+not help there; only the escape hatch lets such a change pass.
+
     python -m scripts.upgrade_notes --base BASE_SHA --head HEAD_SHA [--labels "a,b"]
 
 Exit 0: no note needed, a note names everything, or the escape hatch is used. Exit 1: a note is missing. Exit 2:
@@ -56,6 +60,20 @@ def new_migrations(changes: list[tuple[str, str]]) -> list[Need]:
         if status[0] in "AR" and path.startswith(MIGRATIONS) and path.endswith(".sql"):
             name = path.removeprefix(MIGRATIONS).removesuffix(".sql")
             found.append(Need(f"new migration {path}", name))
+    return found
+
+
+def released_migration_edits(rows: list[list[str]], released: set[str], tag: str) -> list[str]:
+    """Why each change to a migration file of the release `tag` fails, from `git diff --name-status` rows. A rename
+    takes the old name away, so it counts as a delete."""
+    found = []
+    for row in rows:
+        status, path = row[0], row[1]
+        if path not in released or not path.endswith(".sql") or status[0] not in "MTDR":
+            continue
+        how = "edited" if status[0] in "MT" else "deleted"
+        name = path.removeprefix(MIGRATIONS).removesuffix(".sql")
+        found.append(f"released migration {name} {how} (in {tag}): deployed databases will refuse to start")
     return found
 
 
@@ -180,6 +198,17 @@ def _show(rev: str, path: str) -> str | None:
         return None
 
 
+def _release(rev: str) -> tuple[str, set[str]]:
+    """The newest v* tag reachable from `rev` and the migration files in it; ("", set()) when there is none."""
+    try:
+        tag = _git("describe", "--tags", "--abbrev=0", "--match", "v*", rev).strip()
+    except subprocess.CalledProcessError:
+        # A checkout without tags (a lost tag fetch) must not pass silently as "nothing released".
+        print("upgrade notes: no release tag found; released migrations not checked", file=sys.stderr)
+        return "", set()
+    return tag, set(_git("ls-tree", "-r", "--name-only", tag, "--", MIGRATIONS).splitlines())
+
+
 def _added_lines(base: str, head: str, path: str) -> str:
     diff = _git("diff", "--unified=0", base, head, "--", path)
     return "\n".join(line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
@@ -196,6 +225,17 @@ def check(base: str, head: str, labels: list[str]) -> tuple[int, list[str]]:
         needs += version_change(_show(fork, VERSION_FILE), _show(head, VERSION_FILE))
     if CONFIG_FILE in paths:
         needs += settings_change(_show(fork, CONFIG_FILE), _show(head, CONFIG_FILE))
+    tag, released = _release(fork)
+    if edits := released_migration_edits(rows, released, tag):
+        out = ["upgrade notes: this change edits a released migration:"] + [f"  - {e}" for e in edits]
+        if reason := escape_reason(labels, _git("log", "--format=%B", f"{fork}..{head}")):
+            return 0, [*out, f"ok: skipped by {reason}"]
+        out.append(
+            "Put the change in a new migration file instead. A note cannot fix this. If it is really safe (for"
+            f" example, a fix no deployed database applied), add the PR label {LABEL}, or a commit with the line"
+            " `Upgrade-Note: none (reason)`."
+        )
+        return 1, out
     if not needs:
         return 0, ["upgrade notes: nothing in this change needs one"]
     out = [f"upgrade notes: this change needs a note in {NOTES}:"] + [f"  - {n.reason}" for n in needs]

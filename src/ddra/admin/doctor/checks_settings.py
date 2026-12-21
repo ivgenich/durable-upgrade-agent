@@ -78,6 +78,8 @@ def approvers(f: Facts) -> Line:
     entry = f.policy.repos[f.name.lower()]
     if entry.approvers is None:
         return ok("approvers", "any user with write access may approve (no approvers list)")
+    if f.installation is None:  # no repo token can be made: GitHub's 404 would read as "no such GitHub user"
+        return warn("approvers", "not checked: no installation", "fix the `installed` line above")
     good: list[str] = []
     bad: list[str] = []
     try:

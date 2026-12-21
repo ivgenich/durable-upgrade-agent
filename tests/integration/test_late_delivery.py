@@ -112,3 +112,13 @@ def _refusals(conn: Conn) -> int:
     row = conn.execute("SELECT count(*) FROM audit_events WHERE kind = 'reopen_refused'").fetchone()
     conn.commit()
     return int(str(row[0])) if row else 0
+
+
+def test_runs_an_outage_ended_do_not_use_up_the_reopen_limit(conn: Conn) -> None:
+    _deliver(conn, "d1", _pr("opened", "h1"))
+    for gen in (1, 2, 3):
+        runs.transition(conn, runs.run_id_for("o/r", 3, "h1", gen - 1), State.FAILED, reason="github_unavailable")
+        conn.commit()
+        later = _pr("reopened", "h1", updated_at=f"29{gen:02d}-01-01T00:00:00Z")
+        assert _deliver(conn, f"r{gen}", later) == ([runs.run_id_for("o/r", 3, "h1", gen)], [])
+    assert _refusals(conn) == 0

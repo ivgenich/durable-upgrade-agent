@@ -40,7 +40,7 @@ def queue(f: Facts) -> Line:
     elif waiting and working >= limit:
         notes.append(f"{waiting} run(s) wait for a place: {working} of {limit} do work (DDRA_MAX_ACTIVE_RUNS)")
     if reopens:
-        limit_text = f"a head gets at most {MAX_RUNS_PER_HEAD} runs"
+        limit_text = f"a head gets at most {MAX_RUNS_PER_HEAD} runs (outage endings not counted)"
         notes.append(f"{reopens} reopen(s) refused in 7 days ({REFUSED_AUDIT}: {limit_text})")
     summary = f"{active} active run(s), {waiting} waiting; {working} of {limit} places in use"
     if notes:

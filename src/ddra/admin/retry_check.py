@@ -44,5 +44,5 @@ def from_pull(run: Candidate, pull: dict[str, Any], *, our_commit: bool, head_ru
     if our_commit:
         return "the PR's head is a commit ddra pushed"
     if head_runs >= MAX_RUNS_PER_HEAD:
-        return f"its head already had {head_runs} runs (limit {MAX_RUNS_PER_HEAD})"
+        return f"its head already had {head_runs} runs (limit {MAX_RUNS_PER_HEAD}; outage endings not counted)"
     return None

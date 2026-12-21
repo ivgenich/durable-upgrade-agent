@@ -243,28 +243,30 @@ def test_a_newer_run_in_another_letter_case_is_seen(conn: Conn) -> None:
 def test_runs_on_the_head_in_another_letter_case_count(conn: Conn) -> None:
     fake = Fake()
     fake.pulls[1] = _pull(1, "h1")
-    _failed(conn, 1)
-    for _ in range(2):
+    for _ in range(3):  # not outages: these count toward the head's limit (storage/head_runs.py)
         other = runs.create(conn, repo=REPO.upper(), pr_number=1, head_sha="h1", base_sha="b")
         assert other is not None
-        runs.transition(conn, other.run_id, State.FAILED, reason="docker_unavailable")
+        runs.transition(conn, other.run_id, State.NEEDS_HUMAN, reason="rejected")
         conn.commit()
+    _failed(conn, 1)
     lines = _go(conn, fake, apply=True)
     assert all(line.new_run is None for line in lines)
-    assert any(line.skip == "its head already had 3 runs (limit 3)" for line in lines)
+    assert any(line.skip == "its head already had 3 runs (limit 3; outage endings not counted)" for line in lines)
 
 
 def test_a_head_that_had_three_runs_gets_no_fourth(conn: Conn) -> None:
+    """Runs that did not end in an outage count; the outage failures (each retried) do not."""
     fake = Fake()
     fake.pulls[1] = _pull(1, "h1")
     _failed(conn, 1)
-    for _ in range(2):  # each retry fails again; the earlier ones show as already retried
+    for _ in range(3):  # each retry ends by a cap, then an outage ends a new run for the head
         *_, line = _go(conn, fake, apply=True)
         assert line.new_run is not None
-        runs.transition(conn, line.new_run, State.FAILED, reason="docker_unavailable")
+        runs.transition(conn, line.new_run, State.NEEDS_HUMAN, reason="agent_budget")
         conn.commit()
+        _failed(conn, 1)
     *_, line = _go(conn, fake, apply=True)
-    assert line.skip == "its head already had 3 runs (limit 3)"
+    assert line.skip == "its head already had 3 runs (limit 3; outage endings not counted)"
 
 
 def test_a_head_ddra_pushed_is_skipped(conn: Conn) -> None:

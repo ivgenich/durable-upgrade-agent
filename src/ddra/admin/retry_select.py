@@ -8,6 +8,7 @@ what the checks need: the PR's newest run, and the run this one was already retr
 from dataclasses import dataclass
 
 from ddra.core.states import State
+from ddra.storage import head_runs
 from ddra.storage.db import Conn
 
 RETRIED_AS = "retried_as"  # audit kind on the old run: {"run_id": the new run}
@@ -78,8 +79,5 @@ def _candidate(row: tuple[object, ...]) -> Candidate:
 
 
 def runs_for_head(conn: Conn, repo: str, pr_number: int, head_sha: str) -> int:
-    row = conn.execute(
-        "SELECT count(*) FROM repair_runs WHERE lower(repo) = lower(%s) AND pr_number = %s AND initial_head_sha = %s",
-        (repo, pr_number, head_sha),
-    ).fetchone()
-    return int(str(row[0])) if row else 0
+    """The head's runs as the per-head limit counts them: outage failures left out (storage/head_runs.py)."""
+    return head_runs.counted(conn, repo, pr_number, head_sha)

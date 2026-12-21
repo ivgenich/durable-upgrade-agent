@@ -109,3 +109,17 @@ def test_queue_text_names_the_reopen_limit() -> None:
 
     assert "MAX_RUNS_PER_HEAD" in checks_queue.queue.__code__.co_names
     assert MAX_RUNS_PER_HEAD == 3
+
+
+def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The service refuses a call when spend plus its first reservation passes the cap (storage/spend_scope.over):
+    $0.20 left under a $10 cap is not room for a run, so doctor must not say runs are possible."""
+    from ddra.admin.retry_call_usd import first_call_usd
+
+    need = first_call_usd(settings().model)
+    assert need > 0.20
+    _spent(monkeypatch, {"all": 9.80})
+    line = checks_spend.caps(facts(db=DB))
+    assert line.status == "FAIL"
+    assert "all runs" in line.why
+    assert "first model call" in line.why

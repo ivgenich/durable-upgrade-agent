@@ -17,16 +17,9 @@ way, but so can a bug that kills the process each time, and a retry of that woul
 it needs --include-crashed, and each such line says so.
 """
 
-RETRYABLE: frozenset[str] = frozenset(
-    {
-        "service_unavailable",
-        "model_unavailable",
-        "github_unavailable",
-        "docker_unavailable",
-        "database_unavailable",
-        "workflow_version_retired",
-    }
-)
+from ddra.core.outage_reasons import OUTAGE_REASONS
+
+RETRYABLE: frozenset[str] = OUTAGE_REASONS  # core/outage_reasons.py, shared with the per-head limit
 
 CRASHED = "workflow_max_recovery_attempts_exceeded"
 

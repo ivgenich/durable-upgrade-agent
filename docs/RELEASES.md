@@ -236,8 +236,18 @@ compares the PR's head with its merge base. A PR needs a note when it:
 
 The note counts only if the PR's added lines in `docs/UPGRADING.md` name each of these. A name already in the file
 does not count. A new optional setting with a default needs no note.
+
+A PR that edits, deletes or renames a migration file that is in the last release fails, note or not. The last
+release is the newest `v*` tag reachable from the merge base. `src/ddra/storage/migrate.py` refuses to start a
+database that applied the old file, so the change belongs in a new migration. Only the label or the commit line
+below lets it pass.
+
 Known blind spots: a setting made required by a validator, a `missing_for_service` name that comes from a helper or a
-constant, and settings moved out of `src/ddra/core/config.py`.
+constant, and settings moved out of `src/ddra/core/config.py`. For released migrations: only `.sql` files are
+checked; a release tag not named `v*`, or not reachable from the merge base, is not seen; with no such tag (a clone
+without tags) nothing counts as released, and the job says so ("no release tag found"). An edit to a migration
+that is merged but not yet released passes, yet any database that already ran main (a dev database, a live test
+service) then refuses to start. A change in how `migrate.py` reads or hashes the files is not checked.
 
 When no operator needs a note (for example, a change to a migration that was never released), use one of:
 

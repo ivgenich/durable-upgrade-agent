@@ -45,6 +45,32 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
 
 ### Fixed
 
+- The `upgrade-notes` CI job now fails a PR that edits, deletes or renames a migration file from the last release
+  (the newest `v*` tag). Before, such a change passed with "nothing in this change needs one", and every deployed
+  database would then refuse to start. A note does not make it pass; the label `no-upgrade-note` or an
+  `Upgrade-Note: none (reason)` commit line does.
+- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than a run's first model call
+  reserves. Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said runs
+  were possible, and the service refused the call.
+- `ddra-admin doctor` no longer reports every listed approver as "no such GitHub user" when the App is not
+  installed on the repo. The `approvers` line now says "not checked: no installation", as the permissions line
+  does. A 404 on the way to the user read is now an error, not a missing user.
+- `ddra-admin runs retry` prints a clear line, not a traceback, when the database has a migration this code does
+  not know, a changed migration or a foreign table. It exits 1, as `migrate` and `prune` do.
+- `ddra-admin runs retry` prints each line as it goes. Each new run is committed when it is made, so a database
+  error part-way now still shows the runs already made. The `--include-crashed` warning comes before any run is
+  made.
+- `ddra-admin runs retry` no longer starts a run when the PR's head moved back to a head that already had a run
+  (for example one a person rejected, then the branch was force-pushed back to it). Retrying the failed run's own
+  head still works.
+- Runs an outage ended `FAILED` (`github_unavailable`, `model_unavailable`, `docker_unavailable`,
+  `database_unavailable`, `service_unavailable`, `workflow_version_retired`) no longer count toward the limit of 3
+  runs per head. Before, the original run and two outage retries used up the head: `runs retry` and a person's
+  reopen were both refused. Every other ending still counts, a crash loop included. Run ids do not change.
+- Ending a run after an unexpected error now locks the run's row before it reads the state and the action ledger.
+  Before, a publish that moved to `PUBLISHING` and recorded its commit intent at the same moment could still see
+  the run end `FAILED`, which frees the PR for a new run. Now the ending waits and hands over to a person. No
+  workflow step is added or moved.
 - One active run per pull request now holds when the repo's owner changes only the case of its name
   (`Acme/Widget` to `acme/widget`). Before, a webhook in the new spelling could start a second run while the run
   under the old spelling was still active, and a head a person had rejected could run again. The one-active-run

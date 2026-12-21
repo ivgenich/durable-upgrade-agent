@@ -73,8 +73,9 @@ uv run ddra-admin runs retry --yes      # make the new runs
   the line says why it is not retried.
 - Each line is `retry` or `skip` with the reason. It skips a repo not on the list, a closed or merged PR, a PR
   whose head is a commit ddra pushed, a PR that already has a newer run, a run already retried, a head that had
-  3 runs, and a run whose repo, account or `DDRA_BUDGET_USD_PER_DAY` cap has no room for one more model call in
-  the last 24 hours (run it again later). The runs it makes in one go count against the caps too. This is an early
+  3 runs (runs an outage ended are not counted), a head the PR moved back to that already had a run, and a run
+  whose repo, account or `DDRA_BUDGET_USD_PER_DAY` cap has no room for one more model call in the last 24 hours
+  (run it again later). The runs it makes in one go count against the caps too. This is an early
   filter; the new run's workflow still checks the caps before every call.
 - A run that ended any other way is not retried: never a bug (`internal_error:*`), a cancelled workflow, or any
   `NEEDS_HUMAN` ending (a gate, a cap, a reject). A run whose process crashed again and again
