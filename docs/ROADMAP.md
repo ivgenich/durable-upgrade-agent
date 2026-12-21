@@ -355,6 +355,11 @@ security.
 - Failed: the build is not repeatable from the tag, or the attestation does not verify.
 - Tests: the workflow runs on a test tag; compose starts from the pulled digest.
 - Security: the workflow gets `packages: write` and `id-token: write` only on tags. Owner: making the package public.
+- Status: workflow merged ([image.yml](../.github/workflows/image.yml)); no image yet: the v0.4.0 tag builds one.
+  It signs the image digest with keyless cosign, and BuildKit adds the provenance attestation and an SBOM to the
+  image index. The check is `cosign verify` (deploy/compose/README.md "The published image"), not
+  `gh attestation verify`: a GitHub attestation needs `attestations: write`, which the job does not get. Not yet
+  shown: a run on a real tag, and compose started from the pulled digest.
 
 **Idea 6. Repos name their own update bots (about two days).**
 - Problem: only `dependabot[bot]` and `renovate[bot]` are accepted (`src/ddra/github/event_router.py`,

@@ -1,0 +1,90 @@
+name: image
+
+# On a v* tag only: builds deploy/image/Dockerfile for linux/amd64 and linux/arm64, pushes it to
+# ghcr.io/ivgenich/durable-upgrade-agent, and signs the pushed digest with cosign (keyless: the job's GitHub OIDC
+# token, recorded in the public Rekor log). The build adds a provenance attestation and an SBOM to the image index.
+# Tags: the version without the v (0.4.0) and sha-<short commit>. No `latest`.
+# A tag whose commit is not on main fails before the build.
+# How to verify the image: deploy/compose/README.md "The published image".
+# The workflow's file name is part of the signing identity: renaming it changes what `cosign verify` must match.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# One build per tag at a time; a second push of the same tag waits.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build, push and sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45  # the arm64 half builds under QEMU emulation
+    permissions:
+      contents: read
+      packages: write  # push to GHCR with GITHUB_TOKEN
+      id-token: write  # the OIDC token cosign signs with
+    env:
+      IMAGE: ghcr.io/ivgenich/durable-upgrade-agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # main's history, for the check below
+          persist-credentials: false
+
+      - name: The tag's commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      # Both helper images come from Google's mirror of Docker Hub, pinned by digest (Docker Hub refused runner
+      # pulls on 16 Dec 2026, see ci.yml).
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: mirror.gcr.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+
+      # No build cache: every tag builds from the pinned base images alone.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/image/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # By digest, never by tag: a tag can be moved after the build.
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest from the build: '$DIGEST'"; exit 1; }
+          cosign sign --yes "$IMAGE@$DIGEST"
+          echo "Signed $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"

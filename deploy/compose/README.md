@@ -55,6 +55,38 @@ that are missing or not readable. If one of those appears while the service runs
 is fixed. Docker does not restart an unhealthy container in any case; the service exits by
 itself when it loses its instance lock, and `restart: unless-stopped` starts it again.
 
+### The published image
+
+Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image.yml)), starting with v0.4.0. It is
+built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
+version (`0.4.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
+`main`.
+
+CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,
+and it is recorded in Sigstore's public Rekor log. No key is kept anywhere. The image index also holds a BuildKit
+provenance attestation and an SBOM. They are not signed on their own, but the signed digest covers them, because
+the index lists them by digest.
+
+Check the signature before you use the image, then run it by digest, not by tag. A tag can be moved; a digest
+cannot. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later (CI signs with cosign
+v3.1.5, in the newer bundle format):
+
+```sh
+image=ghcr.io/ivgenich/durable-upgrade-agent
+digest=$(docker buildx imagetools inspect "$image:0.4.0" --format '{{json .Manifest}}' | jq -r .digest)
+cosign verify "$image@$digest" \
+  --certificate-identity https://github.com/ivgenich/durable-upgrade-agent/.github/workflows/image.yml@refs/tags/v0.4.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`cosign verify` exits non-zero if no valid signature matches. To accept any release tag, use
+`--certificate-identity-regexp '^https://github\.com/ivgenich/durable-upgrade-agent/\.github/workflows/image\.yml@refs/tags/v'`
+in place of `--certificate-identity`. To read the provenance:
+`docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}'`.
+
+Then set `DDRA_IMAGE=ghcr.io/ivgenich/durable-upgrade-agent@sha256:...` (the digest you checked) in
+`/etc/ddra/compose.env`, in place of `ddra:local`. Building the image yourself, as above, still works.
+
 ## Files
 
 Everything secret stays in root-owned files under `/etc/ddra` (`DDRA_ETC`), as in [LINUX.md](../../docs/LINUX.md).
