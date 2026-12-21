@@ -560,7 +560,9 @@ never touch them.
   `src/ddra/admin/retry_reasons.py`.
 - **The service's rules.** The same as for a new head from a webhook: the repo must be on the list, the PR open and
   an update bot's, its head not a commit ddra pushed, and the PR's newest run must be the failed one. At most 3 runs
-  per head, as for a reopen. The PR is read from GitHub at the time, and the new run is for its head then.
+  per head, as for a reopen; runs an outage ended `FAILED` (the reasons above) are not counted. The PR is read from
+  GitHub at the time, and the new run is for its head then. If that head is not the failed run's head and already
+  had a run (the branch was force-pushed back to it), it is skipped: that run may have been rejected by a person.
 - **The caps, as an early filter.** A model call is refused when what its cap's scope committed in the last 24
   hours plus the call's reservation passes the cap. The command applies the same rule to the new run's first call,
   for the service-wide, account and repo caps. It cannot know that call's input, so it uses a lower bound of its

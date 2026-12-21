@@ -100,6 +100,9 @@ def main(
         except psycopg.Error as exc:
             write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
             return 1
+        except (MigrationError, AdoptionError) as exc:  # a database this code cannot use, as for prune
+            write(f"ddra-admin: {exc}\n")
+            return 1
     if args.command == "doctor":
         cfg = settings()
         if args.database_url:

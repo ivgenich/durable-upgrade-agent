@@ -100,6 +100,10 @@ def command(
                 " Run `ddra-admin migrate` (or start the service) first.\n"
             )
             return 1
+        if args.include_crashed:
+            write(CRASHED_WARNING + "\n")
+        # Each line is printed as it is made: every new run is committed at once, so an error part-way must not
+        # hide the runs already made.
         lines = runs_retry.run(
             conn,
             service,
@@ -108,11 +112,8 @@ def command(
             run_ids=args.run_ids,
             apply=args.yes,
             include_crashed=args.include_crashed,
+            emit=lambda line: write(line.text(args.yes) + "\n"),
         )
-    if args.include_crashed:
-        write(CRASHED_WARNING + "\n")
-    for line in lines:
-        write(line.text(args.yes) + "\n")
     write(_summary(lines, args.yes) + "\n")
     return 0
 
