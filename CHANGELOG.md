@@ -45,6 +45,12 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
 
 ### Fixed
 
+- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than a run's first model call
+  reserves. Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said runs
+  were possible, and the service refused the call.
+- `ddra-admin doctor` no longer reports every listed approver as "no such GitHub user" when the App is not
+  installed on the repo. The `approvers` line now says "not checked: no installation", as the permissions line
+  does. A 404 on the way to the user read is now an error, not a missing user.
 - One active run per pull request now holds when the repo's owner changes only the case of its name
   (`Acme/Widget` to `acme/widget`). Before, a webhook in the new spelling could start a second run while the run
   under the old spelling was still active, and a head a person had rejected could run again. The one-active-run

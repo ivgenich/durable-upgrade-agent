@@ -106,3 +106,11 @@ def test_approvers_all_can_write_ok() -> None:
 )
 def test_settings_hint_names_root(error: str, euid: int, root: bool) -> None:
     assert (checks_settings.settings_hint(error, euid) == checks_settings.AS_ROOT) is root
+
+
+def test_approvers_are_not_checked_without_an_installation() -> None:
+    """No installation: no repo token, so GitHub's 404 must not read as "no such GitHub user"."""
+    gh = FakeGitHub(install=None)  # every user read finds nobody, as the real reader did on the mint's 404
+    line = checks_settings.approvers(facts(gh, policy=_approvers_policy(), cfg=settings(repos="")))
+    assert line.status == "WARN"
+    assert line.why == "not checked: no installation"

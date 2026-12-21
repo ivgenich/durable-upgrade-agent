@@ -45,8 +45,9 @@ class Reader(Protocol):
         """Whether `login` has write access, as the service checks an approver (github/permissions.py)."""
 
 
-def not_found(exc: RequestRejectedError) -> bool:
-    return " HTTP 404" in str(exc)
+def not_found(exc: RequestRejectedError, path: str = "") -> bool:
+    """A 404 for `path` itself (when given): a 404 on the way, such as the token mint's, is an error."""
+    return f"{path}: HTTP 404" in str(exc) if path else " HTTP 404" in str(exc)
 
 
 class AppReader:
@@ -111,7 +112,7 @@ class AppReader:
         try:
             body = self._gh(repo).get(f"/user/{user_id}")
         except RequestRejectedError as exc:
-            if not_found(exc):
+            if not_found(exc, f"GET /user/{user_id}"):
                 return None
             raise
         return body if isinstance(body, dict) else None

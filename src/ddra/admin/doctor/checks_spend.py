@@ -6,6 +6,7 @@ import psycopg
 from ddra.admin.doctor.db_read import MIGRATE, one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
+from ddra.admin.retry_call_usd import first_call_usd
 from ddra.storage.spend_scope import EPS_USD, Cap, committed
 from ddra.workflows.runtime import spend_caps
 
@@ -39,11 +40,14 @@ def caps(f: Facts) -> Line:
         why = one_line(exc, f.settings.database_url)
         return warn("caps", f"{listed}; spend not read: {why}", "check the database and its migrations")
     shown = per_run + "; last 24 h: " + ", ".join(f"{c.label} ${usd:.2f} of ${c.usd:.2f}" for c, usd in spent)
-    full = [c.label for c, usd in spent if c.usd - usd <= EPS_USD]
+    # The service refuses a call when spend plus the call's reservation passes a cap (spend_scope.over).
+    first = first_call_usd(s.model)
+    full = [c.label for c, usd in spent if c.usd - usd < first - EPS_USD]
     if full:
         return fail(
             "caps",
-            f"capped now ({', '.join(full)}); {shown}. A run stops before its next model call (agent_budget)",
+            f"capped now ({', '.join(full)}): less room than a first model call reserves (${first:.2f}); {shown}."
+            " A run stops before its next model call (agent_budget)",
             "wait as the 24-hour window moves on, or raise the cap in the settings and restart",
         )
     tight = [c.label for c, usd in spent if c.usd - usd < s.budget_usd_per_run]

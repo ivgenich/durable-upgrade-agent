@@ -715,7 +715,7 @@ It checks, for that one repo:
 - the lockfile kind on the default branch: npm, yarn v1, uv or pinned pip;
 - the push policy and the approvers in effect, and whether each listed approver still has write access;
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
-  hours;
+  hours. A cap with less room left than a first model call reserves is a FAIL: the service refuses that call;
 - waiting and parked runs, and refused reopens;
 - the open bump PRs the service would take.
 
