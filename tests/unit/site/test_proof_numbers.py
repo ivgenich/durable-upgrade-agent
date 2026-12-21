@@ -19,8 +19,28 @@ def _items() -> dict[str, str]:
     return {i.title: i.text for i in proof_items(collect(REPO))}
 
 
-def test_headline_counts_accepted_model_patches_and_reports_per_case() -> None:
+def test_headline_comes_from_the_clean_runs() -> None:
     text = _items()["Why a human approves patches"]
+    assert text.startswith(
+        "On the 17 of 30 real cases graded by hidden tests, 8 of 25 accepted model patches were wrong: they passed "
+        "every gate and failed the hidden tests."
+    )
+    assert "3 runs from tag v0.3.0 (code_version git:v0.3.0)" in text
+    assert "run A on the 17 cases with hidden tests, run B on the 17 cases with hidden tests, run C on all 30" in text
+    assert "Per run: A 2 of 8, B 2 of 8, C 4 of 9." in text
+    assert "The gates are v0.3.0's, as they ran." in text
+    assert "in-sample" in text
+    assert "95% interval 0.05 to 0.65 (case-level bootstrap over the 17 cases;" in text
+    assert (
+        "4 of the 9 graded cases with an accepted patch had a wrong one (95% interval 0.19 to 0.73), 2 of them" in text
+    )
+    assert "their 9 accepted patches (of 12) are left out of the rate" in text
+    assert "About the same as the earlier runs 2 to 4 (10 of 30), now measured on clean code." in text
+    assert "uncommitted" not in text
+
+
+def test_earlier_runs_count_accepted_model_patches_and_report_per_case() -> None:
+    text = _items()["Earlier paid runs 2 to 4 (uncommitted code)"]
     assert text.startswith(
         "On the 17 of 30 real cases graded by hidden tests, 10 of 30 accepted model patches were wrong (about 1 in 3)"
     )
@@ -36,13 +56,29 @@ def test_headline_counts_accepted_model_patches_and_reports_per_case() -> None:
 
 def test_human_fixes_sit_next_to_the_clean_patches() -> None:
     text = _items()["Correct patches the gates stop"]
-    assert "accepted 7 of 25 correct human fixes" in text
+    assert text.startswith("The gates stopped 14 of 25 correct human fixes (95% Wilson interval 0.37 to 0.73)")
+    assert "real-reference-v030 from tag v0.3.0 (code_version git:v0.3.0)" in text
     assert "the 25 real cases where the service starts (the other 5 are silent breaks)" in text
+    assert (
+        "3 of the 14 never reached a gate: the write policy refused them, because each edits a file a test-runner "
+        "config on the base branch runs (matrix-org__matrix-js-sdk__4052, reearth__resium__609, reearth__resium__625)"
+        in text
+    )
+    assert "Of the 22 that reached the gates, 11 were stopped" in text
+    assert "8 by the old visible tests" in text
+    assert "3 by static gates (jo-sm__stylelint_d__185 any_type_added;" in text
+    assert "the static gates stop 3 of 25 of these fixes" in text
+    assert "0 of 116 runs flagged" in text
+    assert "at most 5 distinct patch files" in text
+
+
+def test_earlier_human_fix_run_stays_as_history() -> None:
+    text = _items()["Correct human fixes, earlier run (uncommitted code)"]
+    assert "accepted 7 of 25 correct human fixes" in text
     assert "git:c26c97d-dirty" in text
     assert "10 of the 18 rejections" in text
     assert "importer and scope check fired on 7, 6 of them alone" in text
-    assert "0 of 116 runs flagged" in text
-    assert "at most 5 distinct patch files" in text
+    assert "stop 4 of 25 of these fixes" in text
 
 
 def test_injection_counts_come_from_records_and_name_every_gate() -> None:
@@ -146,8 +182,9 @@ def test_live_line_says_the_scratch_repos_were_set_up() -> None:
 def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
     items = list(_items().items())
     assert items[0][0] == "Why a human approves patches"
-    assert "every gate as it ran at the time" in items[0][1]
-    title, text = items[1]
+    assert items[1][0] == "Earlier paid runs 2 to 4 (uncommitted code)"
+    assert "every gate as it ran at the time" in items[1][1]
+    title, text = items[2]
     assert title == "The same patches under today's gates (in-sample)"
     assert "in-sample, not an independent measurement" in text
     assert "On the 17 cases graded by hidden tests:" in text
@@ -178,14 +215,15 @@ def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
 def test_cost_counts_patches_the_gates_accepted_and_says_which_are_graded() -> None:
     text = _items()["Cost per repair"]
     assert text.startswith(
-        "$0.1201 per patch that passed every gate and the grading tests (11 of 30 cases; on 4 of the 11 the "
-        "grading is the visible tests only), claude-sonnet-5-5, run real-sonnet-5-5-run4"
+        "$0.0982 per patch that passed every gate and the grading tests (14 of 30 cases; on 9 of the 14 the "
+        "grading is the visible tests only), claude-sonnet-5-5, run real-sonnet-5-5-v030-runC (code_version "
+        "git:v0.3.0): $1.3745 for 30 real cases"
     )
     assert "holdout" not in text  # the hold-out run is reported on its own
 
 
-def test_headline_names_the_dirty_code_versions() -> None:
-    text = _items()["Why a human approves patches"]
+def test_earlier_runs_name_the_dirty_code_versions() -> None:
+    text = _items()["Earlier paid runs 2 to 4 (uncommitted code)"]
     assert "ran from trees with uncommitted changes" in text
     for v in ("git:72efad4-dirty", "git:90bd38f-dirty", "git:258ee47-dirty"):
         assert v in text

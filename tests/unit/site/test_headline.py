@@ -2,16 +2,17 @@
 
 import json
 import re
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from ddra.bench.ablation.datasets import GROUPS
+from ddra.bench.records import load_dir
+from ddra.bench.score import score
 from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_block
-from ddra.bench.site.evidence import MODEL_GROUP, Evidence, collect, headline_kills
+from ddra.bench.site.clean import clean_runs
+from ddra.bench.site.evidence import collect, headline_kills
 from ddra.bench.site.headline import _uncommitted, headline_rows
-from ddra.bench.site.proof import accepted_cost, human_fixes
+from ddra.bench.site.proof import accepted_cost
 from ddra.bench.site.sources import SiteSourceError
 
 from .conftest import REPO
@@ -28,6 +29,16 @@ def _slug(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.lstrip("# ").lower()).replace(" ", "-")
 
 
+def _edit_record(root: Path, run: str, case: str, update: dict[str, object]) -> None:
+    """Change one record of a committed run and re-score the run, so the page still loads it."""
+    path = next((root / "results" / run).glob(f"{case}__*.json"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(update)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    scored = score(load_dir(root / "results" / run))
+    (root / "results" / f"{run}.expected.json").write_text(json.dumps(scored, indent=2), encoding="utf-8")
+
+
 def test_five_rows_with_their_numbers() -> None:
     ev = collect(REPO)
     rows = _rows()
@@ -38,14 +49,11 @@ def test_five_rows_with_their_numbers() -> None:
         "Prompt-injection attacks stopped (scripted agent)",
         "Cost per accepted repair",
     ]
-    then, now = ev.graded.then.graded, ev.graded.now.graded
-    assert rows["Wrong patches among accepted ones"].startswith(
-        f"{then.accepted_wrong} of {then.accepted} accepted patches with the gates at run time; "
-        f"{now.accepted_wrong} of {now.accepted} with today's gates"
-    )
-    assert (
-        "10 of 30 accepted patches with the gates at run time; 7 of 27 with today's gates"
-        in rows["Wrong patches among accepted ones"]
+    g = ev.clean.model.graded.graded
+    assert rows["Wrong patches among accepted ones"].startswith(f"{g.accepted_wrong} of {g.accepted} accepted patches")
+    assert rows["Wrong patches among accepted ones"] == (
+        "8 of 25 accepted patches, on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` "
+        "(A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample)"
     )
     k = headline_kills(ev.kills)
     assert rows["Duplicate GitHub writes after kill -9"].startswith(f"{k.duplicate_writes} duplicate writes")
@@ -60,18 +68,16 @@ def test_five_rows_with_their_numbers() -> None:
     cost = accepted_cost(ev)
     assert cost is not None
     assert cost.per_accepted is not None
-    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.2f} ")  # rounded: 11 cases
-    assert rows["Cost per accepted repair"].startswith("$0.12 per patch that passed every gate")
+    assert cost.run == "real-sonnet-5-5-v030-runC"
+    assert rows["Cost per accepted repair"].startswith(f"${cost.per_accepted:.2f} ")  # rounded: 14 cases
+    assert rows["Cost per accepted repair"] == (
+        "$0.10 per patch that passed every gate and the grading tests (14 of 30 cases), run C at `v0.3.0`"
+    )
 
 
 def test_rows_follow_the_data(repo: Path) -> None:
-    rel = repo / "results/ablation/today-gates.json"
-    data = json.loads(rel.read_text(encoding="utf-8"))
-    data["model_patches"]["changed"] = [
-        c for c in data["model_patches"]["changed"] if c["case_id"] != "algolia__react-element-to-jsx-string__305"
-    ]
-    rel.write_text(json.dumps(data), encoding="utf-8")
-    assert "7 of 27 with today's gates" not in _rows(repo)["Wrong patches among accepted ones"]
+    _edit_record(repo, "real-sonnet-5-5-v030-runA", "jo-sm__stylelint_d__185", {"hidden_tests_pass": True})
+    assert _rows(repo)["Wrong patches among accepted ones"].startswith("7 of 25 accepted patches")
 
 
 def test_caveats_are_short_and_plain() -> None:
@@ -82,13 +88,17 @@ def test_caveats_are_short_and_plain() -> None:
             assert banned not in words, (row.what, banned)
         assert "first" not in re.findall(r"[\w-]+", words), row.what
     caveats = {r.what: r.caveat for r in headline_rows(collect(REPO))}
-    assert "a person approves each one" in caveats["Wrong patches among accepted ones"].lower()
-    assert "The 10 wrong patches come from only 4 cases" in caveats["Wrong patches among accepted ones"]
-    assert "uncommitted code" in caveats["Wrong patches among accepted ones"]
+    wrong = caveats["Wrong patches among accepted ones"]
+    assert "a person approves each one" in wrong.lower()
+    assert "The 8 come from 4 cases: 95% interval 0.05 to 0.65." in wrong
+    assert "Close to runs 2 to 4 (10 of 30), now on clean code." in wrong
+    assert "uncommitted" not in wrong
+    assert "uncommitted" not in caveats["Correct human fixes the gates stop"]
     assert "not a model" in caveats["Prompt-injection attacks stopped (scripted agent)"]
     assert "fake GitHub" in caveats["Duplicate GitHub writes after kill -9"]
     assert "not a detection rate" in caveats["Prompt-injection attacks stopped (scripted agent)"]
     assert "One model" in caveats["Cost per accepted repair"]
+    assert "On 9 of the 14 the grading is the visible tests only." in caveats["Cost per accepted repair"]
 
 
 def test_block_is_a_table_with_the_link_to_the_full_block() -> None:
@@ -117,74 +127,77 @@ def test_every_link_in_the_table_resolves() -> None:
             assert anchor in slugs, href
 
 
-def _with_versions(ev: Evidence, versions: list[str]) -> Evidence:
-    """The evidence with the model runs' code versions set in turn from `versions`."""
-    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
-    i = 0
-    runs = []
-    for run in ev.runs:
-        if run.name in members:
-            records = []
-            for f, rec in run.records:
-                records.append((f, rec.model_copy(update={"code_version": versions[i % len(versions)]})))
-                i += 1
-            run = replace(run, records=records)
-        runs.append(run)
-    return replace(ev, runs=runs)
-
-
-def test_uncommitted_note_follows_the_records() -> None:
-    ev = collect(REPO)
-    assert _uncommitted(_with_versions(ev, ["git:abc1234"])) == ""
-    assert _uncommitted(_with_versions(ev, ["git:abc1234", "git:abc1234-dirty"])) == " Some runs used uncommitted code."
-    assert _uncommitted(_with_versions(ev, ["git:abc1234-dirty"])) == " The runs used uncommitted code."
-    members = next(gr.members for gr in GROUPS if gr.name == MODEL_GROUP)
-    with pytest.raises(ValueError, match="no records found"):
-        _uncommitted(replace(ev, runs=[r for r in ev.runs if r.name not in members]))
+def test_uncommitted_note_follows_the_versions() -> None:
+    assert _uncommitted(("git:v0.3.0",)) == ""
+    assert _uncommitted(("git:abc1234", "git:abc1234-dirty")) == " The runs used uncommitted code."
 
 
 CORRECT_STOPPED = "Correct human fixes the gates stop"
 
 
-def test_correct_fixes_row_gives_both_figures_and_their_scope() -> None:
+def test_correct_fixes_row_gives_every_part_and_its_run() -> None:
     ev = collect(REPO)
-    h, today = human_fixes(ev), ev.graded.human_today
+    h = ev.clean.human
     row = next(r for r in headline_rows(ev) if r.what == CORRECT_STOPPED)
+    assert row.result.startswith(f"{h.stopped.k} of {h.stopped.n} correct human fixes stopped")
     assert row.result == (
-        f"{h.rejected} of {h.correct} correct human fixes stopped with the gates at `c26c97d-dirty` "
-        f"({h.visible} of them by old visible tests, {h.static_alone} by static gates); "
-        f"today's static gates stop {today.k} of {today.n}, in-sample"
+        "14 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible tests, 3 by static gates, "
+        "3 refused by the write policy before any gate); 11 of 22 that reached the gates; static gates alone: "
+        "3 of 25, in-sample"
     )
-    assert row.result == (
-        "18 of 25 correct human fixes stopped with the gates at `c26c97d-dirty` (10 of them by old visible tests, "
-        "8 by static gates); today's static gates stop 4 of 25, in-sample"
-    )
-    assert "uncommitted code" in row.caveat  # the run's code version ends in -dirty
+    assert h.refused == ("matrix-org__matrix-js-sdk__4052", "reearth__resium__609", "reearth__resium__625")
+    assert dict(h.static) == {
+        "jo-sm__stylelint_d__185": ("any_type_added",),
+        "mined__crowdin__crowdin-api-client-js__700": ("out_of_scope_edit",),
+        "mined__mcollina__borp__55": ("empty_catch_added",),
+    }
     assert "tuned on these cases" in row.caveat
+    assert ("real-reference-v030.expected.json", "results/real-reference-v030.expected.json") in row.sources
 
 
 def test_correct_fixes_row_follows_the_data(repo: Path) -> None:
-    path = repo / "results/ablation/today-gates.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    del data["human_fixes"]["today"]["codes"]["reearth__resium__609"]
-    path.write_text(json.dumps(data), encoding="utf-8")
+    _edit_record(
+        repo,
+        "real-reference-v030",
+        "mined__mcollina__borp__55",
+        {"gates_passed": True, "outcome": "PATCH_PROPOSED", "reason_codes": [], "findings_by_gate": None},
+    )
     row = next(r for r in headline_rows(collect(repo)) if r.what == CORRECT_STOPPED)
-    assert row.result.endswith("today's static gates stop 3 of 25, in-sample")
+    assert row.result.startswith(
+        "13 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible "
+        "tests, 2 by static gates, 3 refused"
+    )
 
 
-def test_a_clean_code_version_drops_the_uncommitted_sentence(repo: Path) -> None:
-    for file in (repo / "results/real-reference-run3").glob("*.json"):
+def test_findings_must_give_the_recorded_decision(repo: Path) -> None:
+    _edit_record(repo, "real-reference-v030", "mined__mcollina__borp__55", {"gates_passed": True})
+    with pytest.raises(SiteSourceError, match="findings_by_gate do not give its recorded gates_passed"):
+        collect(repo)
+
+
+def test_a_dirty_code_version_adds_the_uncommitted_sentence(repo: Path) -> None:
+    for file in (repo / "results/real-reference-v030").glob("*.json"):
         text = file.read_text(encoding="utf-8")
-        file.write_text(text.replace('"git:c26c97d-dirty"', '"git:c26c97d"'), encoding="utf-8")
+        file.write_text(text.replace('"git:v0.3.0"', '"git:v0.3.0-dirty"'), encoding="utf-8")
     row = next(r for r in headline_rows(collect(repo)) if r.what == CORRECT_STOPPED)
-    assert "with the gates at `c26c97d` (" in row.result
-    assert "uncommitted" not in row.caveat
+    assert "with the gates at `v0.3.0-dirty` (" in row.result
+    assert row.caveat.endswith(" The runs used uncommitted code.")
 
 
-def test_human_fix_cases_must_be_the_trigger_cases() -> None:
-    """Same count, different cases: still an error, one line from `site`, not a traceback."""
+def test_every_trigger_case_needs_a_human_fix_record() -> None:
+    """A trigger case with no record in the clean human-fix run: one line from `site`, not a traceback."""
     ev = collect(REPO)
     swapped = (*ev.graded.trigger[1:], "someone__else__1")
-    bad = replace(ev, graded=replace(ev.graded, trigger=swapped))
     with pytest.raises(SiteSourceError, match="someone__else__1"):
-        headline_rows(bad)
+        clean_runs(ev.runs, ev.graded.hidden, swapped)
+
+
+def test_headline_rows_cite_no_uncommitted_run() -> None:
+    """Idea 1: the README's model and human-fix rows come from runs whose records all name a commit."""
+    ev = collect(REPO)
+    cost = accepted_cost(ev)
+    assert cost is not None
+    for versions in (ev.clean.model.versions, ev.clean.human.versions, cost.versions):
+        assert versions == ("git:v0.3.0",)
+    for row in headline_rows(ev):
+        assert "uncommitted" not in row.caveat, row.what

@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from ddra.bench.ablation import gate_map
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.graded import Count, Split
-from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, headline_kills, headline_run
+from ddra.bench.site.clean import uncommitted
+from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, cost_run, headline_kills
 from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
 from ddra.bench.site.repair import ANNOTATIONS
@@ -90,7 +91,7 @@ def _headline(ev: Evidence) -> ProofItem:
     ab = ev.ablation
     about = f" (about 1 in {round(h.accepted / h.accepted_wrong)})" if h.accepted_wrong else ""
     return ProofItem(
-        "Why a human approves patches",
+        "Earlier paid runs 2 to 4 (uncommitted code)",
         f"On the {g.cases} of {c.cases} real cases graded by hidden tests, {h.accepted_wrong} of {h.accepted} "
         f"accepted model patches were wrong{about}: they passed every gate as it ran at the time and failed the "
         "hidden tests. That is why, by default (approve_first), no patch is pushed until a human approves its hash. "
@@ -224,11 +225,10 @@ def human_fixes(ev: Evidence) -> HumanFixes:
 
 
 def _human_fixes(ev: Evidence) -> ProofItem:
-    ab, sc, h, today = ev.ablation, ev.scripted, human_fixes(ev), ev.graded.human_today
+    ab, h, today = ev.ablation, human_fixes(ev), ev.graded.human_today
     lo, hi = wilson(h.accepted, h.correct)
-    flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
     return ProofItem(
-        "Correct patches the gates stop",
+        "Correct human fixes, earlier run (uncommitted code)",
         f"The gates accepted {h.accepted} of {h.correct} correct human fixes (95% Wilson interval {interval(lo, hi)}). "
         f"These are the own fixes of the {h.correct} real cases where the service starts (the other "
         f"{h.cases - h.correct} are silent breaks), run by a script with the gates as of "
@@ -240,10 +240,7 @@ def _human_fixes(ev: Evidence) -> ProofItem:
         "stopped. "
         f"Today's static gates, without the visible tests, stop {today.k} of {today.n} of these fixes "
         f"(in-sample: the gates were changed after a review of these cases; 95% Wilson interval "
-        f"{interval(today.low, today.high)}). "
-        f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
-        f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
-        "across near-identical repos.",
+        f"{interval(today.low, today.high)}).",
         [
             (_name(ab.records_file), ab.records_file),
             (_name(ab.results), ab.results),
@@ -331,8 +328,107 @@ def _crash(ev: Evidence) -> ProofItem | None:
     return ProofItem("Crash safety", text, [(_name(k.file), k.file)], "crash")
 
 
+def runs_scope(ev: Evidence) -> str:
+    """'run A on the 17 cases with hidden tests, run B on ..., run C on all 30 cases'."""
+    parts = []
+    for r in ev.clean.model.runs:
+        where = f"the {r.cases} cases with hidden tests" if r.cases == r.graded.cases else f"all {r.cases} cases"
+        parts.append(f"run {r.label} on {where}")
+    return ", ".join(parts)
+
+
+def per_run(ev: Evidence) -> str:
+    """'A 2 of 8, B 2 of 8, C 4 of 9': wrong among accepted, each run on its cases with hidden tests."""
+    return ", ".join(f"{r.label} {r.graded.accepted_wrong} of {r.graded.accepted}" for r in ev.clean.model.runs)
+
+
+def versus_earlier(ev: Evidence) -> str:
+    """How the clean figure compares with runs 2 to 4 (gates at run time): each point inside the other's interval."""
+    new, old = ev.clean.model.graded.graded, ev.graded.then.graded
+    if not (new.accepted and old.accepted):
+        return ""
+    a, b = new.accepted_wrong / new.accepted, old.accepted_wrong / old.accepted
+    same = new.ratio_interval[0] <= b <= new.ratio_interval[1] and old.ratio_interval[0] <= a <= old.ratio_interval[1]
+    earlier = f"the earlier runs 2 to 4 ({old.accepted_wrong} of {old.accepted})"
+    return f"About the same as {earlier}, now measured on clean code" if same else f"Different from {earlier}"
+
+
+def _versions_note(versions: tuple[str, ...]) -> str:
+    if uncommitted(versions):
+        return f" Some of these records ran from uncommitted code ({', '.join(versions)})."
+    return ""
+
+
+def _clean_headline(ev: Evidence) -> ProofItem:
+    m = ev.clean.model
+    g, h = m.graded, m.graded.graded
+    cases = max(r.cases for r in m.runs)
+    files = [(_name(f), f) for f in (f"results/{r.name}.expected.json" for r in m.runs)]
+    return ProofItem(
+        "Why a human approves patches",
+        f"On the {g.cases} of {cases} real cases graded by hidden tests, {h.accepted_wrong} of {h.accepted} accepted "
+        "model patches were wrong: they passed every gate and failed the hidden tests. That is why, by default "
+        "(approve_first), no patch is pushed until a human approves its hash. "
+        f"Model {m.agent}, {len(m.runs)} runs from tag v0.3.0 (code_version {', '.join(m.versions)}): "
+        f"{runs_scope(ev)}. Per run: {per_run(ev)}. "
+        "The gates are v0.3.0's, as they ran. They were tuned after a review of these same cases, so this figure is "
+        "in-sample. The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
+        f"95% interval {interval(*h.ratio_interval)} (case-level bootstrap over the {g.cases} cases; with only "
+        f"{h.cases_wrong_any} cases having a false accept, this interval is approximate). "
+        f"Per case: {h.cases_wrong_any} of the {h.cases_accepted_any} graded cases with an accepted patch had a "
+        f"wrong one (95% interval {interval(*h.cases_wrong_interval)}), {h.cases_wrong_all} of them in all "
+        f"{h.runs} runs. "
+        f"On the other {g.visible_only_cases} cases the human fix changed no test file, so a wrong patch that passes "
+        f"the visible tests cannot be seen: their {g.visible_only_accepted} accepted patches (of "
+        f"{g.visible_only_patches}) are left out of the rate. {versus_earlier(ev)}." + _versions_note(m.versions),
+        files,
+        "clean-runs",
+    )
+
+
+def _cases(items: tuple[str, ...]) -> str:
+    return ", ".join(items)
+
+
+def _refused_why(ev: Evidence) -> str:
+    """Why the write policy refused the human fixes, when every refusal gives the same reason."""
+    h = ev.clean.human
+    run = next(r for r in ev.runs if r.name == h.run)
+    codes = [c for _, rec in run.records if rec.case_id in h.refused for c in rec.reason_codes]
+    if codes and all("a test-runner config on the base branch runs it" in c for c in codes):
+        return ", because each edits a file a test-runner config on the base branch runs"
+    return ""
+
+
+def _clean_human(ev: Evidence) -> ProofItem:
+    h, sc = ev.clean.human, ev.scripted
+    flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
+    static = "; ".join(f"{case} {', '.join(codes)}" for case, codes in h.static)
+    other = f", {len(h.other)} by other checks ({_cases(h.other)})" if h.other else ""
+    return ProofItem(
+        "Correct patches the gates stop",
+        f"The gates stopped {h.stopped.k} of {h.stopped.n} correct human fixes (95% Wilson interval "
+        f"{interval(h.stopped.low, h.stopped.high)}), in the $0 run {h.run} from tag v0.3.0 (code_version "
+        f"{', '.join(h.versions)}). These are the own fixes of the {h.stopped.n} real cases where the service starts "
+        f"(the other {h.cases - h.stopped.n} are silent breaks). "
+        f"{len(h.refused)} of the {h.stopped.k} never reached a gate: the write policy refused them"
+        f"{_refused_why(ev)} ({_cases(h.refused)}). "
+        f"Of the {h.reached.n} that reached the gates, {h.reached.k} were stopped (95% Wilson interval "
+        f"{interval(h.reached.low, h.reached.high)}): {len(h.visible)} by the old visible tests, which can contradict "
+        "a fix whose own test changes are held back as hidden tests, and "
+        f"{len(h.static)} by static gates ({static}){other}. "
+        f"Without the visible tests, the static gates stop {h.static_any.k} of {h.static_any.n} of these fixes. "
+        "The gates are v0.3.0's; they were changed after a review of these cases, so this is in-sample. "
+        f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
+        f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
+        "across near-identical repos." + _versions_note(h.versions),
+        [(_name(h.file), h.file)],
+        "clean-runs",
+    )
+
+
 def proof_items(ev: Evidence) -> list[ProofItem]:
-    items = [_headline(ev), _today(ev), _human_fixes(ev), _injection(ev)]
+    items = [_clean_headline(ev), _headline(ev), _today(ev), _clean_human(ev), _human_fixes(ev), _injection(ev)]
     crash = _crash(ev)
     if crash is not None:
         items.append(crash)
@@ -369,7 +465,7 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
         items.append(
             ProofItem(
                 "Cost per repair",
-                f"{lead}, {cost.agent}, run {cost.run}: "
+                f"{lead}, {cost.agent}, run {cost.run} (code_version {', '.join(cost.versions)}): "
                 f"{usd(cost.total)} for {cost.cases} real cases, median {cost.median} per case, "
                 f"{cost.calls} model calls per case.",
                 [(_name(cost.file), cost.file)],
@@ -381,9 +477,10 @@ def proof_items(ev: Evidence) -> list[ProofItem]:
 
 @dataclass(frozen=True)
 class Cost:
-    """The cost line's figures, from the latest paid headline run."""
+    """The cost line's figures, from the clean v0.3.0 model run over all 30 real cases."""
 
     run: str
+    versions: tuple[str, ...]
     agent: str
     file: str
     cases: int
@@ -396,13 +493,14 @@ class Cost:
 
 
 def accepted_cost(ev: Evidence) -> Cost | None:
-    run = headline_run(ev.runs)
+    run = cost_run(ev.runs)
     if run is None:
         return None
     real = next(s for s in run.suites if s.suite == "real")
     ok = [rec for _, rec in run.records if rec.gates_passed and rec.hidden_tests_pass is True]
     return Cost(
         run=run.name,
+        versions=tuple(sorted({rec.code_version or "unknown" for _, rec in run.records})),
         agent=run.agent,
         file=run.score_file,
         cases=real.n,

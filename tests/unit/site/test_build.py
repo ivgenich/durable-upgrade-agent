@@ -30,8 +30,11 @@ def test_builds_from_the_committed_results(tmp_path: Path) -> None:
         for rec in load_dir(folder):
             if rec.gates_passed and rec.hidden_tests_pass is False:
                 assert rec.case_id in page, f"false accept {folder.name}/{rec.case_id} missing from the page"
-    for name in ("proof", "repair", "false-accepts", "crash", "live", "injection", "limits"):
+    for name in ("proof", "clean-runs", "repair", "false-accepts", "crash", "live", "injection", "limits"):
         assert f'id="{name}"' in page
+    clean = page[page.index('id="clean-runs"') : page.index('id="repair"')]
+    assert "8 of 25" in clean  # wrong among accepted, every clean run pooled
+    assert "14 of 25" in clean  # correct human fixes stopped
     assert '<meta name="viewport"' in page
     assert "<script" not in page
 
@@ -46,8 +49,10 @@ def test_every_proof_line_has_a_number_and_an_evidence_file() -> None:
     items = proof_items(collect(REPO))
     assert [i.title for i in items] == [
         "Why a human approves patches",
+        "Earlier paid runs 2 to 4 (uncommitted code)",
         "The same patches under today's gates (in-sample)",
         "Correct patches the gates stop",
+        "Correct human fixes, earlier run (uncommitted code)",
         "Injection (a regression suite)",
         "Crash safety",
         "Real repair with human approval",
@@ -80,7 +85,7 @@ def test_stale_readme_is_caught_and_rewritten(repo: Path) -> None:
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
     readme.write_text(
-        re.sub(r"\| \d+ of \d+ accepted patches with the gates", "| 1 of 1 accepted patches with the gates", text),
+        re.sub(r"\| \d+ of \d+ accepted patches, on the", "| 1 of 1 accepted patches, on the", text),
         encoding="utf-8",
     )
     assert readme.read_text(encoding="utf-8") != text

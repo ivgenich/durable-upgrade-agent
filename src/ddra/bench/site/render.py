@@ -231,6 +231,67 @@ def _per_case(ev: Evidence, ln: Links) -> str:
     )
 
 
+def _clean(ev: Evidence, ln: Links) -> str:
+    m, h = ev.clean.model, ev.clean.human
+    g = m.graded
+    runs = []
+    for r in m.runs:
+        f = f"results/{r.name}.expected.json"
+        run = next(x for x in ev.runs if x.name == r.name)
+        total = sum(s.total_usd for s in run.suites if s.suite == "real")
+        runs.append(
+            [
+                ln.a(r.name, f),
+                ln.a(r.cases, f),
+                ln.a(f"{r.graded.accepted_wrong} of {r.graded.accepted}", f)
+                + f'<br><span class="muted">95%: {interval(*r.graded.ratio_interval)}, case-level bootstrap</span>',
+                ln.a(usd(total), f),
+                escape(", ".join(sorted({rec.code_version or "unknown" for _, rec in run.records}))),
+            ]
+        )
+    static = "; ".join(f"{case}: {', '.join(codes)}" for case, codes in h.static) or "none"
+    human = [
+        [
+            "Correct human fixes stopped",
+            ln.a(f"{h.stopped.k} of {h.stopped.n}", h.file),
+            f"95%: {interval(h.stopped.low, h.stopped.high)} (Wilson)",
+        ],
+        [
+            "... refused by the write policy before any gate",
+            ln.a(len(h.refused), h.file),
+            escape(", ".join(h.refused) or "none"),
+        ],
+        ["... stopped by the old visible tests", ln.a(len(h.visible), h.file), escape(", ".join(h.visible) or "none")],
+        ["... stopped by a static gate", ln.a(len(h.static), h.file), escape(static)],
+        [
+            "Stopped among the fixes that reached the gates",
+            ln.a(f"{h.reached.k} of {h.reached.n}", h.file),
+            f"95%: {interval(h.reached.low, h.reached.high)} (Wilson)",
+        ],
+        [
+            "Static gates alone",
+            ln.a(f"{h.static_any.k} of {h.static_any.n}", h.file),
+            f"95%: {interval(h.static_any.low, h.static_any.high)} (Wilson)",
+        ],
+    ]
+    return (
+        '<h2 id="clean-runs">Clean reruns at v0.3.0</h2>'
+        f"<p>The README's wrong-patch, correct-fix and cost rows come from these runs. Every record names tag v0.3.0 "
+        f"(code_version {escape(', '.join(m.versions))}, no uncommitted changes). The gates are v0.3.0's, as they ran; "
+        "they were tuned after a review of these same cases, so the figures are in-sample. Model "
+        f"{escape(m.agent)}, total {usd(m.total_usd)}. Method: {ln.a(EVALUATION, EVALUATION)}.</p>"
+        "<h3>Model patches, per run</h3>"
+        "<p>Wrong among accepted, on each run's cases with hidden tests.</p>"
+        + _table(["Run", "Cases", "Wrong / accepted", "Total cost", "Code version"], runs)
+        + f"<h3>Model patches, every run pooled: the {g.cases} cases graded by hidden tests</h3>"
+        f"<p>On the other {g.visible_only_cases} cases a wrong patch that passes the visible tests cannot be seen: "
+        f"{g.visible_only_accepted} of their {g.visible_only_patches} patches were accepted, left out of the rate.</p>"
+        + _table(["What", "Count", "Interval"], _per_case_rows(g.graded, EVALUATION, ln))
+        + f"<h3>Human fixes ({ln.a(h.run, h.file)})</h3>"
+        + _table(["What", "Count", "Cases"], human)
+    )
+
+
 def _timing(t: Timing | None, file: str, ln: Links) -> str:
     if t is None:
         return '<span class="muted">not measured yet</span>'
@@ -381,7 +442,7 @@ def _limits(ev: Evidence, ln: Links) -> str:
 def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
     """Return the page and the repo files it links to."""
     ln = Links(root, prefix)
-    sections = [_proof, _repair, _false_accepts, _ablation, _crash, _live, _injection, _limits]
+    sections = [_proof, _clean, _repair, _false_accepts, _ablation, _crash, _live, _injection, _limits]
     parts = [section(ev, ln) for section in sections]
     parts.insert(sections.index(_crash) + 1, nightly_section(ev.nightly))
     body = "".join(parts)
@@ -389,6 +450,7 @@ def render(ev: Evidence, root: Path, prefix: str) -> tuple[str, set[str]]:
         f'<a href="#{i}">{t}</a>'
         for i, t in [
             ("proof", "Proof"),
+            ("clean-runs", "Clean reruns"),
             ("repair", "Repair"),
             ("false-accepts", "False accepts"),
             ("ablation", "Ablation"),
