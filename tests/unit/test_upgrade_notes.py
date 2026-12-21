@@ -35,6 +35,13 @@ def test_new_migration_needs_its_name() -> None:
         ("R100", "src/ddra/storage/migrations/0006_moved.sql"),
     ]
     assert [n.mention for n in un.new_migrations(changes)] == ["0005_runs_index", "0006_moved"]
+    # The modified 0004 is no new migration; if it is in the last release, that edit fails on its own.
+    released = {"src/ddra/storage/migrations/0004_repo_case.sql"}
+    rows = [list(change) for change in changes]
+    assert un.released_migration_edits(rows, released, "v0.3.0") == [
+        "released migration 0004_repo_case edited (in v0.3.0): deployed databases will refuse to start"
+    ]
+    assert un.released_migration_edits(rows, set(), "") == []
 
 
 def test_application_version_change_needs_the_new_version() -> None:
@@ -236,3 +243,65 @@ def test_docs_only_change_needs_nothing(repo: tuple[Path, str]) -> None:
 def test_main_reports_a_git_failure(repo: tuple[Path, str], capsys: pytest.CaptureFixture[str]) -> None:
     assert un.main(["--base", "no-such-rev", "--head", "HEAD"]) == 2
     assert "git failed" in capsys.readouterr().err
+
+
+def _release(path: Path, tag: str = "v0.3.0") -> None:
+    _git(path, "tag", tag)
+
+
+def test_editing_a_released_migration_fails(repo: tuple[Path, str]) -> None:
+    path, base = repo
+    _release(path)
+    head = _commit(path, {un.MIGRATIONS + "0004_repo_case.sql": "select 2;\n"}, "edit a released migration")
+    code, lines = un.check(base, head, [])
+    assert code == 1
+    assert "released migration 0004_repo_case edited (in v0.3.0): deployed databases will refuse to start" in "\n".join(
+        lines
+    )
+
+
+def test_deleting_a_released_migration_fails(repo: tuple[Path, str]) -> None:
+    path, base = repo
+    _release(path)
+    _git(path, "rm", "-q", un.MIGRATIONS + "0004_repo_case.sql")
+    _git(path, "commit", "-q", "-m", "drop it")
+    code, lines = un.check(base, _git(path, "rev-parse", "HEAD"), [])
+    assert code == 1
+    assert "released migration 0004_repo_case deleted (in v0.3.0)" in "\n".join(lines)
+
+
+def test_renaming_a_released_migration_fails(repo: tuple[Path, str]) -> None:
+    path, base = repo
+    _release(path)
+    _git(path, "mv", un.MIGRATIONS + "0004_repo_case.sql", un.MIGRATIONS + "0004_renamed.sql")
+    _git(path, "commit", "-q", "-m", "rename it")
+    code, lines = un.check(base, _git(path, "rev-parse", "HEAD"), [])
+    assert code == 1
+    assert "released migration 0004_repo_case deleted (in v0.3.0)" in "\n".join(lines)
+
+
+def test_a_note_does_not_excuse_a_released_migration_edit(repo: tuple[Path, str]) -> None:
+    path, base = repo
+    _release(path)
+    _commit(path, {un.MIGRATIONS + "0004_repo_case.sql": "select 2;\n"}, "edit")
+    head = _commit(path, {un.NOTES: "# Upgrading\n\n`0004_repo_case` changed.\n"}, "note it")
+    assert un.check(base, head, [])[0] == 1
+
+
+def test_the_escape_hatch_lets_a_released_migration_edit_pass(repo: tuple[Path, str]) -> None:
+    path, base = repo
+    _release(path)
+    head = _commit(
+        path, {un.MIGRATIONS + "0004_repo_case.sql": "-- a comment\nselect 1;\n"}, "x\n\nUpgrade-Note: none (test)"
+    )
+    code, lines = un.check(base, head, [])
+    assert code == 0
+    assert "Upgrade-Note: none (test)" in lines[-1]
+
+
+def test_editing_a_migration_added_since_the_release_is_fine(repo: tuple[Path, str]) -> None:
+    path, _ = repo
+    _release(path)
+    base = _commit(path, {un.MIGRATIONS + "0005_new.sql": "select 1;\n"}, "added after the release")
+    head = _commit(path, {un.MIGRATIONS + "0005_new.sql": "select 2;\n"}, "fix it before release")
+    assert un.check(base, head, []) == (0, ["upgrade notes: nothing in this change needs one"])

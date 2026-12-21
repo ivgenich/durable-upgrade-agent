@@ -45,6 +45,10 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
 
 ### Fixed
 
+- The `upgrade-notes` CI job now fails a PR that edits, deletes or renames a migration file from the last release
+  (the newest `v*` tag). Before, such a change passed with "nothing in this change needs one", and every deployed
+  database would then refuse to start. A note does not make it pass; the label `no-upgrade-note` or an
+  `Upgrade-Note: none (reason)` commit line does.
 - `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than a run's first model call
   reserves. Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said runs
   were possible, and the service refused the call.
