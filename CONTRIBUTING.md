@@ -32,6 +32,8 @@ uv run pytest tests/unit -q
 
 CI runs these, the Docker and Postgres tests, and checks that the generated proof table in the README is current
 (`uv run ddra-bench site --check-readme README.md`; rewrite it with `uv run ddra-bench site --readme README.md`).
+A PR that adds a migration, changes the workflow version or changes a setting operators must act on also needs a
+note in `docs/UPGRADING.md` ([docs/RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 
 ## How changes are written
 

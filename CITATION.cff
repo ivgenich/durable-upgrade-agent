@@ -1,0 +1,23 @@
+# How to cite this repository. GitHub reads this file for its "Cite this repository" button.
+# Update version and date-released in the release PR (docs/RELEASES.md, "Release checklist").
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: durable-upgrade-agent
+abstract: >-
+  Repairs failing Dependabot and Renovate PRs with an AI model and pushes only after a person approves the
+  patch. Measured, with its limits.
+authors:
+  - alias: ivgenich
+    website: "https://github.com/ivgenich"
+repository-code: "https://github.com/ivgenich/durable-upgrade-agent"
+url: "https://ivgenich.github.io/durable-upgrade-agent/"
+license: MIT
+version: 0.3.0
+date-released: "2026-12-20"
+keywords:
+  - dependency updates
+  - dependabot
+  - renovate
+  - automated program repair
+  - human approval

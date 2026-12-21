@@ -269,7 +269,7 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 and 17 alongside; an index on
+- v0.4.0, in this order: ideas 1 (done: the clean rerun), 13, 5, 14; ideas 4 (done: CITATION.cff) and 17 (the CI check for notes done) alongside; an index on
   `audit_events.run_id` (a migration) for the waiting-runs query of the alert pass (#75); a `lower(repo)` one-run-per-PR index (migration
   `0004`, for a case-only rename during an active run, #77); the poller on a 301 for a renamed repo (needs a
   check against real GitHub); a faster `report.stuck_runs` (#78).
@@ -299,7 +299,8 @@ security.
 - Status: done for the numbers. The human-fix run and three claude-sonnet-5-5 runs ran from tag v0.3.0, for
   $2.5238; every record says `code_version` `git:v0.3.0`, and the README rows cite them
   ([EVALUATION.md](EVALUATION.md#the-clean-rerun-at-v030)). The old runs stay committed and labelled. Not built: the
-  manual workflow in Actions; the rerun ran on the author's machine.
+  manual workflow in Actions; the rerun ran on the author's machine. The 8 false accepts of these runs are
+  annotated in `results/false-accepts.json`, so the per-case page gives each one's kind.
 
 **Idea 2. Paid runs refuse uncommitted code (hours). Done in v0.3.0 (#73).**
 - Problem: `code_version()` records `git describe --dirty`, but nothing stops a paid run on a dirty tree
@@ -334,13 +335,16 @@ security.
 - Left: the row has no interval; the intervals are in EVALUATION.md. By the "Failed" rule above this is not done
   yet. Adding them to the row is a small v0.4.0 follow-up.
 
-**Idea 4. CITATION.cff and a Zenodo DOI per release (hours).**
+**Idea 4. CITATION.cff and a Zenodo DOI per release (hours). File done in v0.4.0; the DOI is the owner's switch.**
 - Problem: there is no `CITATION.cff`, so the work cannot be cited by version.
 - Done when: `CITATION.cff` is in the repo and a release gets a DOI.
 - Measure: GitHub shows "Cite this repository"; the DOI resolves to the release.
 - Failed: the file does not validate, or no DOI appears after a release.
 - Tests: a check that the file parses and its version matches `pyproject.toml`.
 - Security: none. Owner: switching the repo on in Zenodo.
+- Status: `CITATION.cff` is in the repo for 0.3.0 and validates with `uvx cffconvert --validate`;
+  `tests/unit/test_citation.py` checks its version and license against `pyproject.toml`. No DOI until the owner
+  switches the repo on in Zenodo.
 
 **Idea 5. A signed image on GHCR with build provenance (about two days).**
 - Problem: no image is published; compose uses `${DDRA_IMAGE:-ddra:local}`, so each operator builds it
@@ -481,7 +485,7 @@ security.
 - Tests: allowed and refused Host names; the counters against recorded runs.
 - Security: the Host check guards against DNS rebinding from a browser; extra names must be exact, never wildcards.
 
-**Idea 17. Upgrade path between releases (days).**
+**Idea 17. Upgrade path between releases (days). The CI check for notes is done; the upgrade test is open.**
 - Problem: the v0.2.0 notes list no upgrade steps. Since v0.2.0, main added migrations `0002_isolation` and
   `0003_admission`, made an allowlist and `DDRA_BUDGET_USD_PER_DAY` required at start (`src/ddra/core/config.py`,
   `missing_for_service`), and moved to `ddra-11`, which retires runs in flight. v0.3.0 ships
@@ -493,6 +497,11 @@ security.
 - Tests: the upgrade test today starts from the schema before numbered migrations
   (`tests/integration/test_migrate_upgrade.py`); add one from the last tag.
 - Security: the notes say which new settings narrow access, so no one upgrades into an open service.
+- Status: CI now fails a PR that adds a migration, changes `APPLICATION_VERSION` or changes a setting operators must
+  act on, unless its added lines in UPGRADING.md name each change (`scripts/upgrade_notes.py`,
+  [RELEASES.md](RELEASES.md#upgrade-notes-in-ci)). Run on past history, it passes the PR that added `0004_repo_case`
+  (#81) and v0.2.0 to v0.3.0, and fails v0.1.0 to v0.2.0, which shipped with no upgrade notes. Open: the upgrade
+  test from the last tag's schema.
 
 **Idea 18. Monorepos and pnpm, measured before built ($0 to measure).**
 - Problem: pnpm is refused (`src/ddra/security/lockfile_kind.py`), and how often that matters is not known.

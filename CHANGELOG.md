@@ -19,6 +19,13 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   run. The run's audit reads (the waiting-runs report and alert, the admission pass, the successor reaper, the
   drainer's notice) and `ddra-admin prune`'s count of run-less events no longer scan the whole table. On a test
   database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms.
+- `CITATION.cff`, so the work can be cited by version (idea 4). It names the release (0.3.0, 20 Dec 2026), the
+  repository and the license, and validates with `uvx cffconvert --validate`. A unit test checks that its version and
+  license match `pyproject.toml`. No DOI: a Zenodo DOI per release is the owner's switch.
+- A CI job, `upgrade-notes`, for pull requests (idea 17). It fails when a PR adds a migration, changes
+  `APPLICATION_VERSION`, or removes, renames, newly requires or changes the default of a setting, and the lines the PR
+  adds to `docs/UPGRADING.md` do not name each change. The label `no-upgrade-note` or a commit line
+  `Upgrade-Note: none (reason)` skips it ([RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 
 ### Changed
 
@@ -31,6 +38,10 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
   write policy before any gate. Cost per accepted repair: $0.0982 (run C, 14 of 30 cases). The gates are v0.3.0's,
   tuned on these cases, so the figures are in-sample. The old runs stay committed as history. The results page has a
   new "Clean reruns at v0.3.0" section.
+- The 8 false accepts of the clean v0.3.0 runs are annotated in `results/false-accepts.json`: stylelint_d 185 and
+  709 in runs A, B and C, and 29ki 3418 and react-element-to-jsx-string 305 in run C. The results page now gives each
+  one's kind instead of "not annotated yet". The 29ki record keeps hashes only; its patched files match run 3's
+  false accept, so it takes run 3's entry.
 
 ### Fixed
 

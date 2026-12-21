@@ -303,8 +303,10 @@ Results:
   bootstrap, seed 20261215, 10,000 resamples). 4 of the 9 cases with an accepted patch had a wrong one. Per run:
   A 2 of 8, B 2 of 8, C 4 of 9. The wrong patches are on jo-sm stylelint_d 185 and 709 (every run), and 29ki 3418
   and algolia 305 (run C only). Runs 2 to 4 gave 10 of 30 (0.07 to 0.63), and the intervals overlap, so no
-  difference can be seen. Now measured on clean code. These false accepts are not annotated in
-  `results/false-accepts.json` yet.
+  difference can be seen. Now measured on clean code. Each false accept has an entry in
+  `results/false-accepts.json`: 185, 709 and 305 the same kind as in runs 2 to 4 (read from each patch_diff), and
+  29ki 3418 by hash, since run C's patched files match run 3's false accept byte for byte. The records keep no
+  hidden-test output, so the hidden-test text is the earlier runs' entry for the same behaviour.
 - On run C's 13 cases with no hidden tests, 9 of 12 patches were accepted. A wrong patch there cannot be seen, so
   they are left out of the rate.
 - **Correct human fixes stopped:** 14 of 25 (95% Wilson interval 0.37 to 0.73). 3 of the 14 never reached a gate:

@@ -259,4 +259,4 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). To cite it, use [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository").
