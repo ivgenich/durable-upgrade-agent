@@ -1,4 +1,4 @@
-"""`ddra-admin`: database upkeep, on any host.
+"""`ddra-admin`: database upkeep and a per-repo check, on any host.
 
   ddra-admin [--database-url URL] migrate
       Apply pending schema migrations and print the applied versions. Stop the service before, start it after.
@@ -14,6 +14,14 @@
       service's own settings: a repo off the list, a closed or merged PR, or a cap without room for a first call
       gets none. Lists them unless --yes. The new runs wait; ddra-serve starts them in its turn. Never retries
       internal_error:* (a bug); a crash loop only with --include-crashed. Needs the service's settings and App key.
+  ddra-admin doctor owner/repo [--json]
+      Why a repo gets no run. Read-only: GitHub reads with the App's token scoped to the repo, a read-only
+      database session, no model call. One line per check, OK/WARN/FAIL, why, and what to do: the App installed
+      on the repo, its permissions and events, the allowlist (and its letter case against GitHub's), the lockfile
+      kind on the default branch, push policy and approvers in effect, caps and today's spend, waiting runs, open
+      bump PRs. Exit 0 if the repo would get runs, 1 if not. Run it as the service's user, with its settings.
+      Host checks (settings, database, sandbox engine, TLS) are not doctor's: the start-up refusals, GET /healthz
+      and ddra-alert cover them.
 
 --database-url goes before the subcommand. Leave it out where you can: a URL with a password shows in `ps` and in
 the shell history. The default is DDRA_DATABASE_URL, read from the same places as ddra-serve's settings.
@@ -33,7 +41,8 @@ from dbos._error import DBOSException  # not exported by dbos itself (as in app/
 
 from ddra.admin import prune_errors, prune_run, runs_cli
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
-from ddra.core import secret_files
+from ddra.admin.doctor.run import main as doctor
+from ddra.core import keychain, secret_files
 from ddra.core.config import Settings
 from ddra.storage.db import connect
 from ddra.storage.migrate import MigrationError, applied, check, migrate
@@ -63,6 +72,15 @@ def _parser() -> argparse.ArgumentParser:
         help="append old DBOS workflows, audit and evidence rows to FILE, then delete them (kept without this)",
     )
     runs_cli.add_parser(sub)
+    dr = sub.add_parser(
+        "doctor",
+        help="why a repo gets no run (read-only)",
+        description="Why a repo gets no run. Read-only: no GitHub write, no database write, no model call. Exit 0"
+        " if the repo would get runs, 1 if not. Host checks (settings, database, sandbox engine, TLS) are not"
+        " doctor's: the start-up refusals, GET /healthz and ddra-alert cover them.",
+    )
+    dr.add_argument("repo", help="owner/name")
+    dr.add_argument("--json", action="store_true", help="print JSON instead of lines")
     return p
 
 
@@ -82,6 +100,11 @@ def main(
         except psycopg.Error as exc:
             write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
             return 1
+    if args.command == "doctor":
+        cfg = settings()
+        if args.database_url:
+            cfg = cfg.model_copy(update={"database_url": args.database_url})
+        return doctor(args.repo, as_json_output=args.json, settings=keychain.apply(cfg), out=out or sys.stdout)
     if args.command == "prune" and not (math.isfinite(args.days) and args.days >= MIN_RETENTION_DAYS):
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2

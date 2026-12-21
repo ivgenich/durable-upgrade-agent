@@ -44,6 +44,11 @@ def diff(detected: Detected, base_lock: bytes, head_lock: bytes) -> list[Finding
     return lockfile_diff.check(base_lock, head_lock)
 
 
+def installs_nothing(kind: Kind | None, has_package_lock: bool) -> bool:
+    """No lockfile the install reads: none at all, or npm with only npm-shrinkwrap.json (`no_npm_lockfile`)."""
+    return kind == "none" or (kind == "npm" and not has_package_lock)
+
+
 def preflight(base: Path, head: Path) -> Preflight:
     head_kind, base_kind = detect_dir(head), detect_dir(base)
     if head_kind.kind is None:
@@ -51,7 +56,7 @@ def preflight(base: Path, head: Path) -> Preflight:
     if base_kind.kind not in (head_kind.kind, "none"):
         detail = f"the PR changes the installer: base {base_kind.kind or base_kind.detail}, head {head_kind.kind}"
         return Preflight(None, [Finding(Reason.LOCKFILE_UNSUPPORTED, "", detail)])
-    if head_kind.kind == "none" or (head_kind.kind == "npm" and not (head / PACKAGE_LOCK).is_file()):
+    if installs_nothing(head_kind.kind, (head / PACKAGE_LOCK).is_file()):
         return Preflight("none")
     name = head_kind.lockfile
     base_lock, head_lock = _read(base / name), _read(head / name)
