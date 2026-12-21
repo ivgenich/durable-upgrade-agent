@@ -60,7 +60,7 @@ itself when it loses its instance lock, and `restart: unless-stopped` starts it 
 Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image.yml)), starting with v0.4.0. It is
 built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
 version (`0.4.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
-`main`.
+`main` (the check runs in the workflow file at the tagged commit; the signature does not prove it).
 
 CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,
 and it is recorded in Sigstore's public Rekor log. No key is kept anywhere. The image index also holds a BuildKit

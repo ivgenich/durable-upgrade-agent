@@ -99,7 +99,8 @@ build and find out quickly what is wrong with their setup.
   Owner steps after the v0.4.0 tag run: GHCR makes a new package private, so open the package settings
   (github.com/users/ivgenich/packages/container/durable-upgrade-agent/settings), set its visibility to public, and
   check that the package is linked to this repository. Then run the `cosign verify` command from the compose README
-  on the pushed digest. Not done: a GitHub artifact attestation, so `gh attestation verify` does not apply; the
+  on the pushed digest. If the run pushed the image but failed to sign it, re-run the job (it pushes and signs a
+  new digest), or delete that package version before making the package public. Not done: a GitHub artifact attestation, so `gh attestation verify` does not apply; the
   check is `cosign verify`.
 - **`ddra-admin doctor owner/repo` (idea 13).** A read-only command that says why a repo gets no run: installed on
   the repo, the installation's permissions, on the allowlist, lockfile kind supported, push policy and approvers
