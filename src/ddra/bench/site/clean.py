@@ -9,6 +9,7 @@ against the recorded `gates_passed`. A human fix the write policy refused was ne
 it is counted as stopped, apart from the gates' own stops. No model, Docker or network.
 """
 
+import re
 from dataclasses import dataclass
 
 from ddra.bench.ablation import gate_map
@@ -169,3 +170,15 @@ def clean_runs(runs: list[Run], hidden: dict[str, bool], trigger: tuple[str, ...
 
 def uncommitted(versions: tuple[str, ...]) -> bool:
     return any(v.endswith("-dirty") for v in versions)
+
+
+def ref(versions: tuple[str, ...]) -> str:
+    """The code the records name, for prose: `v0.3.0` from git:v0.3.0 (a -dirty suffix dropped; the caller says
+    so separately)."""
+    return ", ".join(sorted({v.removeprefix("git:").removesuffix("-dirty") for v in versions}))
+
+
+def from_ref(versions: tuple[str, ...]) -> str:
+    """'tag v0.3.0' for a release tag, else the commit or hash as recorded."""
+    r = ref(versions)
+    return f"tag {r}" if re.fullmatch(r"v\d+(\.\d+)*", r) else r

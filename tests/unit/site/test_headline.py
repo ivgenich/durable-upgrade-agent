@@ -12,7 +12,7 @@ from ddra.bench.site.blocks import END, FULL_ANCHOR, FULL_HEADING, START, short_
 from ddra.bench.site.clean import clean_runs
 from ddra.bench.site.evidence import collect, headline_kills
 from ddra.bench.site.headline import _uncommitted, headline_rows
-from ddra.bench.site.proof import accepted_cost
+from ddra.bench.site.proof import accepted_cost, proof_items
 from ddra.bench.site.sources import SiteSourceError
 
 from .conftest import REPO
@@ -205,3 +205,16 @@ def test_headline_rows_cite_no_uncommitted_run() -> None:
         assert versions == ("git:v0.3.0",)
     for row in headline_rows(ev):
         assert "uncommitted" not in row.caveat, row.what
+
+
+def test_a_dirty_model_record_drops_the_clean_code_sentence(repo: Path) -> None:
+    path = next((repo / "results/real-sonnet-5-5-v030-runA").glob("*.json"))
+    path.write_text(path.read_text(encoding="utf-8").replace('"git:v0.3.0"', '"git:v0.3.0-dirty"'), encoding="utf-8")
+    ev = collect(repo)
+    row = next(r for r in headline_rows(ev) if r.what == "Wrong patches among accepted ones")
+    assert "clean code" not in row.caveat
+    assert row.caveat.endswith(" The runs used uncommitted code.")
+    assert "with the gates of v0.3.0 (in-sample)" in row.result  # the -dirty suffix is said in the caveat
+    text = {i.title: i.text for i in proof_items(ev)}["Why a human approves patches"]
+    assert "clean code" not in text
+    assert "ran from uncommitted code (git:v0.3.0, git:v0.3.0-dirty)" in text

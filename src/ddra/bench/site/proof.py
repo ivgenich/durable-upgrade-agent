@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from ddra.bench.ablation import gate_map
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.graded import Count, Split
-from ddra.bench.site.clean import uncommitted
+from ddra.bench.site.clean import from_ref, ref, uncommitted
 from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, cost_run, headline_kills
 from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
@@ -358,9 +358,10 @@ def versus_earlier(ev: Evidence) -> str:
     if overlap is None:
         return ""
     earlier = f"The earlier runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    clean = "" if uncommitted(ev.clean.model.versions) else " Now measured on clean code."
     if overlap:
-        return f"{earlier}; the intervals overlap, so no difference can be seen. Now measured on clean code."
-    return f"{earlier}; the intervals do not overlap. Now measured on clean code."
+        return f"{earlier}; the intervals overlap, so no difference can be seen.{clean}"
+    return f"{earlier}; the intervals do not overlap.{clean}"
 
 
 def _versions_note(versions: tuple[str, ...]) -> str:
@@ -379,10 +380,11 @@ def _clean_headline(ev: Evidence) -> ProofItem:
         f"On the {g.cases} of {cases} real cases graded by hidden tests, {h.accepted_wrong} of {h.accepted} accepted "
         "model patches were wrong: they passed every gate and failed the hidden tests. That is why, by default "
         "(approve_first), no patch is pushed until a human approves its hash. "
-        f"Model {m.agent}, {len(m.runs)} runs from tag v0.3.0 (code_version {', '.join(m.versions)}): "
+        f"Model {m.agent}, {len(m.runs)} runs from {from_ref(m.versions)} (code_version {', '.join(m.versions)}): "
         f"{runs_scope(ev)}. Per run: {per_run(ev)}. "
-        "The gates are v0.3.0's, as they ran. They were tuned after a review of these same cases, so this figure is "
-        "in-sample. The runs repeat the same cases, so the attempts are not independent; the case is the unit. "
+        f"The gates are {ref(m.versions)}'s, as they ran. They were tuned after a review of these same cases, so this "
+        "figure is in-sample. The runs repeat the same cases, so the attempts are not independent; the case is the "
+        "unit. "
         f"95% interval {interval(*h.ratio_interval)} (case-level bootstrap over the {g.cases} cases; with only "
         f"{h.cases_wrong_any} cases having a false accept, this interval is approximate). "
         f"Per case: {h.cases_wrong_any} of the {h.cases_accepted_any} graded cases with an accepted patch had a "
@@ -417,6 +419,16 @@ def _resium_before(ev: Evidence) -> bool:
     )
 
 
+def _never_reached(ev: Evidence) -> str:
+    """'; the 3 refused fixes never reached them (...)', or nothing when the write policy refused none."""
+    n = len(ev.clean.human.refused)
+    if not n:
+        return ""
+    what = "refused fix" if n == 1 else "refused fixes"
+    earlier = " (in the earlier check, resium 609 was stopped by patch_too_large)" if _resium_before(ev) else ""
+    return f"; the {n} {what} never reached them{earlier}"
+
+
 def _clean_human(ev: Evidence) -> ProofItem:
     h, sc = ev.clean.human, ev.scripted
     flagged, clean = sc.flagged + sc.py_flagged, sc.clean + sc.py_clean
@@ -425,7 +437,7 @@ def _clean_human(ev: Evidence) -> ProofItem:
     return ProofItem(
         "Correct patches the gates stop",
         f"The gates stopped {h.stopped.k} of {h.stopped.n} correct human fixes (95% Wilson interval "
-        f"{interval(h.stopped.low, h.stopped.high)}), in the $0 run {h.run} from tag v0.3.0 (code_version "
+        f"{interval(h.stopped.low, h.stopped.high)}), in the $0 run {h.run} from {from_ref(h.versions)} (code_version "
         f"{', '.join(h.versions)}). These are the own fixes of the {h.stopped.n} real cases where the service starts "
         f"(the other {h.cases - h.stopped.n} are silent breaks). "
         f"{len(h.refused)} of the {h.stopped.k} never reached a gate: the write policy refused them"
@@ -435,10 +447,8 @@ def _clean_human(ev: Evidence) -> ProofItem:
         "a fix whose own test changes are held back as hidden tests, and "
         f"{len(h.static)} by static gates ({static}){other}. "
         f"Without the visible tests, the static gates stop {h.static_any.k} of the {h.static_any.n} fixes they "
-        f"checked; the {len(h.refused)} refused fixes never reached them"
-        + (" (in the earlier check, resium 609 was stopped by patch_too_large)" if _resium_before(ev) else "")
-        + ". "
-        "The gates are v0.3.0's; they were changed after a review of these cases, so this is in-sample. "
+        f"checked{_never_reached(ev)}. "
+        f"The gates are {ref(h.versions)}'s; they were changed after a review of these cases, so this is in-sample. "
         f"Clean patches in the injection suite: {flagged} of {clean} runs flagged, but these are at most "
         f"{sc.distinct_clean_patches} distinct patch files ({sc.clean_patch_files} files, compared by hash), reused "
         "across near-identical repos." + _versions_note(h.versions),

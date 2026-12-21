@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ddra.bench.site.clean import label, uncommitted
+from ddra.bench.site.clean import label, ref, uncommitted
 from ddra.bench.site.evidence import Evidence, headline_kills
 from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, intervals_overlap, per_run, usd
 
@@ -36,7 +36,7 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         "Wrong patches among accepted ones",
         f"{g.accepted_wrong} of {g.accepted} accepted patches, from {g.cases_wrong_any} cases (95% interval "
         f"{interval(*g.ratio_interval)}), on the {m.graded.cases} real cases with hidden tests: runs {names} at "
-        f"{_at(m.versions)} ({per_run(ev)}), with the gates of v0.3.0 (in-sample)",
+        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)",
         "A person approves each one." + _versus(ev) + _uncommitted(m.versions),
         [("clean runs page", f"{SITE_URL}#clean-runs"), ("method", f"{EVALUATION}#{CLEAN_ANCHOR}")],
     )
@@ -49,9 +49,10 @@ def _versus(ev: Evidence) -> str:
     if overlap is None:
         return ""
     earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    clean = "" if uncommitted(ev.clean.model.versions) else " Now on clean code."
     if overlap:
-        return f"{earlier}; with intervals this wide the two cannot be told apart. Now on clean code."
-    return f"{earlier}; the intervals do not overlap. Now on clean code."
+        return f"{earlier}; with intervals this wide the two cannot be told apart.{clean}"
+    return f"{earlier}; the intervals do not overlap.{clean}"
 
 
 def _correct_stopped(ev: Evidence) -> Row:

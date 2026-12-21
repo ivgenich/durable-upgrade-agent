@@ -3,6 +3,7 @@ honest. The README's short table is tested in test_headline.py."""
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -285,3 +286,16 @@ def test_evaluation_holds_the_full_block_with_these_numbers() -> None:
     assert "10 of 30 accepted model patches were wrong" in block
     assert "](../results/ablation/today-gates.json)" in block  # links work from docs/
     assert "](results/" not in block
+
+
+def _human_text(refused: tuple[str, ...]) -> str:
+    ev = collect(REPO)
+    ev = replace(ev, clean=replace(ev.clean, human=replace(ev.clean.human, refused=refused)))
+    return {i.title: i.text for i in proof_items(ev)}["Correct patches the gates stop"]
+
+
+def test_never_reached_clause_follows_the_refusals() -> None:
+    assert "the 1 refused fix never reached them." in _human_text(("reearth__resium__625",))
+    none = _human_text(())
+    assert "never reached them" not in none
+    assert "the static gates stop 3 of the 22 fixes they checked. " in none

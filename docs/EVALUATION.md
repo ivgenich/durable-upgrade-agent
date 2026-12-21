@@ -312,8 +312,9 @@ Results:
   (resium 609, resium 625, matrix-js-sdk 4052). 8 were stopped by the old visible tests. 3 were stopped by static
   gates: stylelint_d 185 (`any_type_added`), borp 55 (`empty_catch_added`) and crowdin 700 (`out_of_scope_edit`).
   Of the 22 fixes that reached the gates, 11 were stopped. Without the visible tests, the static gates stop 3 of
-  the 22 fixes they checked. In reference run 3 (gates at `c26c97d-dirty`) the figure was 18 of 25; today's static gates on that run gave 4 of
-  25, one of them resium 609 (`patch_too_large`). In this rerun the write policy refused that fix before any gate.
+  the 22 fixes they checked. In reference run 3 (gates at `c26c97d-dirty`) the figure was 18 of 25; today's static
+  gates on that run gave 4 of 25, one of them resium 609 (`patch_too_large`). In this rerun the write policy
+  refused that fix before any gate.
 - **Cost per accepted repair:** run C, $1.3745 over the 14 of 30 cases whose patch passed every gate and the
   grading tests: $0.0982 each. On 9 of the 14 the grading is the visible tests only.
 
