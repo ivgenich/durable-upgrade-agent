@@ -49,6 +49,8 @@ class CleanModel:
     approve_first: Split  # the same, with the warn-route findings not blocking (the default policy)
     wrong: tuple[tuple[str, str], ...]  # (run letter, case) of each accepted wrong patch on a case with hidden tests
     stopped_wrong: tuple[tuple[str, str], ...]  # (run letter, case) of each wrong patch the gates stopped, same cases
+    # (a stop on the agent's own budget is not counted: no gate stopped it)
+    warned_wrong: tuple[tuple[str, str], ...]  # of the wrong patches stopped, those approve_first lets through
     total_usd: float
 
 
@@ -148,7 +150,13 @@ def _model(runs: list[Run], hidden: dict[str, bool]) -> CleanModel:
             (label(r.name), g.case_id)
             for r in runs
             for g in graded(r)
-            if not g.accepted and g.label == "incorrect" and hidden.get(g.case_id)
+            if not g.accepted and not g.agent_unfinished and g.label == "incorrect" and hidden.get(g.case_id)
+        ),
+        warned_wrong=tuple(
+            (label(r.name), b.case_id)
+            for r in runs
+            for b, a in zip(graded(r), graded(r, approve_first=True), strict=True)
+            if a.accepted and not b.accepted and b.label == "incorrect" and hidden.get(b.case_id)
         ),
         total_usd=sum(s.total_usd for r in runs for s in r.suites if s.suite == "real"),
     )

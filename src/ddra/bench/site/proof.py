@@ -379,18 +379,24 @@ def tuning_held(ev: Evidence) -> str:
     cases = sorted(set(away))
     where = f"all on {cases[0]}" if len(cases) == 1 else f"on {_and(cases)}"
     again = sorted({run for run, case in ev.clean.model.wrong if case in cases})
-    stopped = sorted({run for run, case in ev.clean.model.stopped_wrong if case in cases} - set(again))
+    pairs = {(run, case) for run, case in ev.clean.model.stopped_wrong if case in cases}
+    stopped = sorted({run for run, _ in pairs} - set(again))
+    warned = (
+        " (under the default `approve_first`, only as a warning)"
+        if pairs and pairs <= set(ev.clean.model.warned_wrong)
+        else ""
+    )
     lead = f" Today's gates stop {len(away)} of those {ev.graded.then.graded.accepted_wrong}, {where}"
     that = "that case" if len(cases) == 1 else "those cases"
     if stopped and again:
         return (
             f"{lead}. In these runs that gain only partly showed up: they stopped the wrong patches on {that} in "
-            f"{_runs(stopped)}, but not in {_runs(again)}."
+            f"{_runs(stopped)}{warned}, but not in {_runs(again)}."
         )
     if again:
         return f"{lead}; in these runs a wrong patch on {that} still got past them ({_runs(again)})."
     if stopped:
-        return f"{lead}; in these runs they stopped every wrong patch on {that} ({_runs(stopped)})."
+        return f"{lead}; in these runs they stopped every wrong patch on {that} ({_runs(stopped)}){warned}."
     return f"{lead}."
 
 

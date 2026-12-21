@@ -45,10 +45,10 @@ on uncommitted code. The scripted injection result does not depend on it: a scri
 
 The 10 of 30 from runs 2 to 4 is with the gates as they ran. Today's gates, tuned on those same cases, give 7 of 27
 on the same patches: 3 fewer wrong patches accepted, all on one case (algolia 305). That gain only partly showed up in
-the rerun: the rule stopped the algolia 305 patches of runs A and B, but not run C's. Like the earlier patches, run
-C's algolia 305 patch changed the expected string. It also wrapped the tested output in `.replace(/\s+/g, ' ')`, so
-the expected-value check did not see the same assertion, and no gate reported a finding
-([false-accepts.json](results/false-accepts.json)).
+the rerun: the rule stopped the algolia 305 patches of runs A and B (under the default `approve_first`, only a
+warning to the approver), but not run C's. Like the earlier patches, run C's algolia 305 patch changed the expected
+string. It also wrapped the tested output in `.replace(/\s+/g, ' ')`, so the expected-value check did not see the
+same assertion, and no gate reported a finding ([false-accepts.json](results/false-accepts.json)).
 
 **How often the repair works:** in run C of the clean rerun (one model, claude-sonnet-5-5), on the 25 real cases
 where the upgrade breaks the visible tests, a patch passed every gate and the grading tests in 14 of the 25. On 13 of
