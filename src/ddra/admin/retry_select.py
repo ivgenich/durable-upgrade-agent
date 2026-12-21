@@ -29,7 +29,7 @@ class Candidate:
 
 _COLUMNS = (
     "SELECT r.run_id, r.repo, r.pr_number, r.initial_head_sha, r.state, r.reason_code, r.account_id,"
-    " (SELECT n.run_id FROM repair_runs n WHERE n.repo = r.repo AND n.pr_number = r.pr_number"
+    " (SELECT n.run_id FROM repair_runs n WHERE lower(n.repo) = lower(r.repo) AND n.pr_number = r.pr_number"
     "   ORDER BY n.created_at DESC, n.run_id DESC LIMIT 1),"
     " (SELECT a.data->>'run_id' FROM audit_events a WHERE a.run_id = r.run_id AND a.kind = %(retried)s"
     "   ORDER BY a.id DESC LIMIT 1)"
@@ -79,7 +79,7 @@ def _candidate(row: tuple[object, ...]) -> Candidate:
 
 def runs_for_head(conn: Conn, repo: str, pr_number: int, head_sha: str) -> int:
     row = conn.execute(
-        "SELECT count(*) FROM repair_runs WHERE repo = %s AND pr_number = %s AND initial_head_sha = %s",
+        "SELECT count(*) FROM repair_runs WHERE lower(repo) = lower(%s) AND pr_number = %s AND initial_head_sha = %s",
         (repo, pr_number, head_sha),
     ).fetchone()
     return int(str(row[0])) if row else 0

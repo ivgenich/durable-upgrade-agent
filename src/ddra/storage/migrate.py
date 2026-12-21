@@ -7,7 +7,9 @@ ddra-serve, ddra-live, `ddra-admin migrate` and the tests call migrate(). Under 
 2. A database built before migrations (our tables, no rows here) is adopted: storage/schema_adopt.py.
 3. Every recorded migration must still match its file (sha256), and none may be unknown to this code.
 4. Each pending migration runs in its own transaction, together with its schema_migrations row, with a short
-   lock_timeout: a migration that would queue behind the live service's locks fails instead of stalling it.
+   lock_timeout: a migration that would queue behind the live service's locks fails instead of stalling it. A
+   migration may check the data before it changes anything and stop with RAISE EXCEPTION; that becomes a
+   RefusedMigrationError.
 
 check() does steps 3 and the pending list without changing anything (`ddra-admin prune` uses it).
 
@@ -52,6 +54,14 @@ class ForeignTableError(MigrationError):
 
 class LockBusyError(MigrationError):
     pass
+
+
+class DeadlockError(MigrationError):
+    pass
+
+
+class RefusedMigrationError(MigrationError):
+    """A migration's own check stopped it (a RAISE EXCEPTION in its SQL): a person must act on the data."""
 
 
 @dataclass
@@ -126,7 +136,11 @@ def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> 
     for mig in todo:
         if mig.version in done:
             continue
-        with _name_lock_waits(conn, f"{mig.version:04d}_{mig.name}", lock_timeout_ms), conn.transaction():
+        with (
+            _name_refusal(f"{mig.version:04d}_{mig.name}"),
+            _name_lock_waits(conn, f"{mig.version:04d}_{mig.name}", lock_timeout_ms),
+            conn.transaction(),
+        ):
             _set_lock_timeout(conn, lock_timeout_ms)
             conn.execute(mig.sql)
             _record(conn, mig)
@@ -136,9 +150,14 @@ def _migrate_locked(conn: Conn, todo: list[Migration], lock_timeout_ms: int) -> 
 
 @contextlib.contextmanager
 def _name_lock_waits(conn: Conn, label: str, lock_timeout_ms: int) -> Iterator[None]:
-    """Turn a lock_timeout into an error that names the migration, the table and where to look."""
+    """Turn a lock_timeout, or a deadlock, into an error that names the migration and says what to do."""
     try:
         yield
+    except psycopg.errors.DeadlockDetected as exc:
+        raise DeadlockError(
+            f"migration {label} stopped: a deadlock with another session; nothing of it was applied. Stop the"
+            " service and run it again."
+        ) from exc
     except psycopg.errors.LockNotAvailable as exc:
         table = _locked_table(conn, exc)
         on = f" on table {table}" if table else ""
@@ -146,6 +165,18 @@ def _name_lock_waits(conn: Conn, label: str, lock_timeout_ms: int) -> Iterator[N
             f"migration {label} waited {lock_timeout_ms / 1000:g} s for a lock{on} and stopped; nothing of it was"
             " applied. Another session holds a lock on that table. Find it in pg_stat_activity (often an open"
             " ddra-live run, or a psql session left inside a transaction), end it, and start again."
+        ) from exc
+
+
+@contextlib.contextmanager
+def _name_refusal(label: str) -> Iterator[None]:
+    """Turn a migration's RAISE EXCEPTION into an error that names the migration and keeps its message and hint."""
+    try:
+        yield
+    except psycopg.errors.RaiseException as exc:
+        hint = f" {exc.diag.message_hint}" if exc.diag.message_hint else ""
+        raise RefusedMigrationError(
+            f"migration {label} stopped: {exc.diag.message_primary}. Nothing of it was applied.{hint}"
         ) from exc
 
 

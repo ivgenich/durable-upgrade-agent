@@ -13,6 +13,7 @@ from ddra.storage.migrate import (
     DatabaseNewerError,
     MigrationError,
     Outcome,
+    RefusedMigrationError,
     applied,
     migrate,
 )
@@ -58,6 +59,20 @@ def test_a_failing_migration_leaves_nothing_of_itself(conn: Conn) -> None:
     with pytest.raises(psycopg.errors.UndefinedColumn):
         migrate(conn, todo)
     assert sorted(applied(conn)) == [*SHIPPED, len(SHIPPED) + 1]  # "ok" committed on its own; "bad" rolled back whole
+    assert conn.execute("SELECT to_regclass('u')").fetchone() == (None,)
+
+
+def test_a_migration_that_refuses_its_data_names_itself_and_leaves_nothing(conn: Conn) -> None:
+    refuse = (
+        "CREATE TABLE u (id int); DO $$ BEGIN RAISE EXCEPTION 'rows a-1, a-2 clash' USING HINT = 'End one.'; END $$"
+    )
+    with pytest.raises(RefusedMigrationError) as caught:
+        migrate(conn, _with(("check_rows", refuse)))
+    n = len(SHIPPED) + 1
+    assert str(caught.value) == (
+        f"migration {n:04d}_check_rows stopped: rows a-1, a-2 clash. Nothing of it was applied. End one."
+    )
+    assert sorted(applied(conn)) == SHIPPED
     assert conn.execute("SELECT to_regclass('u')").fetchone() == (None,)
 
 

@@ -227,7 +227,7 @@ def test_a_retention_that_is_not_a_number_of_days_from_7_up_is_refused(conn: Con
 def test_prune_never_migrates_and_refuses_pending_migrations(blank_db: str) -> None:
     out = io.StringIO()
     assert main(["--database-url", blank_db, "prune"], out=out) == 1
-    assert "migrations pending (0001, 0002, 0003)" in out.getvalue()
+    assert "migrations pending (0001, 0002, 0003, 0004)" in out.getvalue()
     assert "ddra-admin migrate" in out.getvalue()
     with psycopg.connect(blank_db) as c:
         assert c.execute("SELECT to_regclass('schema_migrations'), to_regclass('repair_runs')").fetchone() == (

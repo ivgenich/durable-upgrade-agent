@@ -23,7 +23,7 @@ def refusal(conn: Conn, repo: str, pr_number: int, head_sha: str, event_at: str 
     """Why this reopen must not start a run, or None. Called only for a head that already had a run."""
     row = conn.execute(
         "SELECT count(*), coalesce(max(created_at) >= %s::timestamptz, true) FROM repair_runs"
-        " WHERE repo = %s AND pr_number = %s AND initial_head_sha = %s",
+        " WHERE lower(repo) = lower(%s) AND pr_number = %s AND initial_head_sha = %s",
         (event_at, repo, pr_number, head_sha),
     ).fetchone()
     count, not_newer = (int(str(row[0])), bool(row[1])) if row else (0, False)

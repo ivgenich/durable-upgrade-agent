@@ -54,10 +54,13 @@ class Processed:
 
 def _active_runs(conn: Conn, repo: str, pr_number: int | None) -> list[str]:
     if pr_number is None:
-        rows = conn.execute("SELECT run_id FROM repair_runs WHERE repo = %s AND NOT terminal", (repo,)).fetchall()
+        rows = conn.execute(
+            "SELECT run_id FROM repair_runs WHERE lower(repo) = lower(%s) AND NOT terminal", (repo,)
+        ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT run_id FROM repair_runs WHERE repo = %s AND pr_number = %s AND NOT terminal", (repo, pr_number)
+            "SELECT run_id FROM repair_runs WHERE lower(repo) = lower(%s) AND pr_number = %s AND NOT terminal",
+            (repo, pr_number),
         ).fetchall()
     return [str(r[0]) for r in rows]
 
@@ -67,7 +70,8 @@ CI_EVENTS = frozenset({"check_run", "check_suite", "workflow_run"})
 
 def _active_runs_for_sha(conn: Conn, repo: str, sha: str) -> list[str]:
     rows = conn.execute(
-        "SELECT r.run_id FROM repair_runs r WHERE r.repo = %s AND NOT r.terminal AND (r.initial_head_sha = %s"
+        "SELECT r.run_id FROM repair_runs r WHERE lower(r.repo) = lower(%s) AND NOT r.terminal"
+        " AND (r.initial_head_sha = %s"
         " OR EXISTS (SELECT 1 FROM action_ledger a WHERE a.run_id = r.run_id AND a.result_sha = %s))"
         " ORDER BY r.run_id",
         (repo, sha, sha),
@@ -88,7 +92,7 @@ def _ci_targets(conn: Conn, event: str, repo: str, payload: dict[str, Any]) -> l
 
 def _start(conn: Conn, repo: str, pr_number: int, head: str, payload: dict[str, Any]) -> tuple[Action, list[str]]:
     pull = payload["pull_request"]
-    repo = canonical_repo(repo, pull)  # GitHub's spelling, as a webhook has it: one run id and index key per PR
+    repo = canonical_repo(repo, pull)  # GitHub's spelling, as a webhook has it: the new run's id uses it
     reopened = payload.get("action") == "reopened"
     event_at = pull.get("updated_at")
     seen = reopened and runs.has_run_for_head(conn, repo, pr_number, head)

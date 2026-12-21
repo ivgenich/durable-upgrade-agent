@@ -82,8 +82,7 @@ def stuck_runs(conn: Conn, stuck_after_s: float = STUCK_AFTER_S) -> list[StuckRu
     return [StuckRun(str(r), str(s), _to_float(i)) for r, s, i in rows]
 
 
-# One scan of audit_events for all waiting runs (it has no index on run_id; one would need a migration, left for a
-# later release). A per-run lookup would scan it once per waiting run.
+# One query for all waiting runs. It reads audit_events through its index by run and kind (migration 0004).
 WAITING_SQL = (
     "WITH w AS (SELECT run_id, created_at FROM repair_runs WHERE waiting AND NOT terminal),"
     " e AS (SELECT DISTINCT ON (a.run_id) a.run_id, a.kind, a.created_at FROM audit_events a"

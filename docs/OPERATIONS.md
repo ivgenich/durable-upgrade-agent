@@ -306,6 +306,14 @@ runs from the inbox wait for `DDRA_MAX_ACTIVE_RUNS` (see "Load limits"). Going b
 migration 0003 on a database that has waiting runs starts the whole queue at once: the older code starts every
 run that has no workflow. Before going back, let the queue drain (`ddra_runs_waiting` at 0).
 
+**One active run per PR, in any letter case (migration 0004, still `ddra-11`):** runs in flight resume. The
+one-active-run index and the run lookups by repo ignore case, so a repo renamed only in case (`Acme/Widget` to
+`acme/widget`) keeps one active run per pull request. Run ids keep the spelling they were made with. The migration
+also indexes `audit_events` by run. It holds `repair_runs` locked until it ends and blocks writes to
+`audit_events` while it builds, so run it with the service stopped. It stops, and changes nothing, if a pull
+request already has two active runs that differ only by case. Steps and timing:
+[UPGRADING.md](UPGRADING.md#from-v030-to-v040).
+
 1. Look at what is in flight: `uv run ddra-mac report`.
 2. Read the diff of `APPLICATION_VERSION` in `src/ddra/workflows/dbos_setup.py`.
    - Same version: upgrade at any time. Runs resume after the restart.
@@ -512,7 +520,9 @@ Database users and privileges:
 How to add a migration:
 
 1. Add `src/ddra/storage/migrations/NNNN_short_name.sql`, the next number, no gap.
-2. Write plain SQL. It runs in one transaction, so no `CREATE INDEX CONCURRENTLY`.
+2. Write plain SQL. It runs in one transaction, so no `CREATE INDEX CONCURRENTLY`. If rows can make it fail,
+   check them in a `DO` block and `RAISE EXCEPTION` with a message that names them and a `HINT` that says what to
+   do: it stops as `migration NNNN_name stopped: ...` and nothing of it is applied (`0004_repo_case.sql`).
 3. Never edit a file once it is merged. Fix a mistake with a new file. `.gitattributes` keeps these files at LF
    line endings, so a checkout on Windows does not change their hashes.
 4. Add an integration test that migrates a database holding rows, like `tests/integration/test_migrate_upgrade.py`.
@@ -526,6 +536,8 @@ What the errors mean:
 | `the database's tables differ from the baseline schema, so it cannot be adopted` | A table of ours was changed by hand. | Undo the change the list shows, or restore a backup. |
 | `gave up after 300 s waiting for the schema-migration lock` | Another process holds the lock. | Find it in `pg_stat_activity` and `pg_locks` (locktype `advisory`). |
 | `migration NNNN_name waited 10 s for a lock on table ...` | Another session holds a lock on that table. | Find it in `pg_stat_activity`: often an open `ddra-live` run, or a `psql` session left inside a transaction. End it and start again. If it is the service itself, stop the service and run `ddra-admin migrate`. |
+| `migration 0004_repo_case stopped: pull requests with more than one active run, ...` | A PR has two active runs whose repo names differ only by case. Nothing of the migration was applied. | Start the older release again, let one of the named runs end, then upgrade again ([UPGRADING.md](UPGRADING.md#from-v030-to-v040)). |
+| `migration NNNN_name stopped: a deadlock with another session` | A session of the running service held one table and waited for another the migration held. Nothing of the migration was applied. | Stop the service and run `ddra-admin migrate` again. |
 | `the database user ... lacks a privilege` | See "Database users and privileges". | Use the owner, or grant what the message names. |
 | `a schema named ddra_adopt_probe already exists` | Someone else made that schema. | Drop or rename it. |
 | `the table schema_migrations has columns ...` | Another migration tool owns that table. | Give ddra its own database, or its own schema through the user's `search_path`. |

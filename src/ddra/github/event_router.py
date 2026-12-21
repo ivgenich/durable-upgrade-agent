@@ -68,9 +68,10 @@ def _same_repo(repo: str, pr: dict[str, Any]) -> bool:
 
 
 def canonical_repo(repo: str, pr: dict[str, Any]) -> str:
-    """The repo's name as GitHub spells it (the pull's `base.repo.full_name`), else `repo` as given. Run ids and
-    the one-run-per-PR index use the spelling, and a webhook always carries GitHub's: every path that makes a run
-    must use it too, or one PR could get two runs."""
+    """The repo's name as GitHub spells it (the pull's `base.repo.full_name`), else `repo` as given. Run ids use
+    the spelling, and a webhook always carries GitHub's, so every path that makes a run uses it too. The
+    one-run-per-PR index and the run lookups ignore case (migration 0004), so a repo renamed only in case still
+    keeps one active run per PR."""
     name = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
     return name if isinstance(name, str) and name.lower() == repo.lower() else repo
 
