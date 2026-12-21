@@ -10,7 +10,7 @@ from ddra.bench.site.evidence import MODEL_GROUP, Evidence
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
 from ddra.bench.site.nightly_html import section as nightly_section
-from ddra.bench.site.proof import interval, proof_items, usd
+from ddra.bench.site.proof import interval, proof_items, usd, warned_reach
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
 
@@ -288,7 +288,8 @@ def _clean(ev: Evidence, ln: Links) -> str:
         + _table(["Run", "Cases", "Wrong / accepted", "Total cost", "Code version"], runs)
         + f"<h3>Model patches, every run pooled: the {g.cases} cases graded by hidden tests</h3>"
         f"<p>On the other {g.visible_only_cases} cases a wrong patch that passes the visible tests cannot be seen: "
-        f"{g.visible_only_accepted} of their {g.visible_only_patches} patches were accepted, left out of the rate.</p>"
+        f"{g.visible_only_accepted} of their {g.visible_only_patches} patches were accepted, left out of the rate. "
+        f"{escape(warned_reach(ev).strip())}</p>"
         + _table(["What", "Count", "Interval"], _per_case_rows(g.graded, EVALUATION, ln))
         + f"<h3>Human fixes ({ln.a(h.run, h.file)})</h3>"
         + _table(["What", "Count", "Cases"], human)

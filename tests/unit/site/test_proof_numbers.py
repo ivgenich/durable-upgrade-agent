@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from ddra.bench.site.evidence import collect
+from ddra.bench.site.evidence import Evidence, collect
 from ddra.bench.site.kills import LEGACY, junit_controls, load_kill_summaries
-from ddra.bench.site.proof import proof_items
+from ddra.bench.site.proof import proof_items, tuned_away
 from ddra.bench.site.sources import SiteSourceError
 
 from .conftest import REPO
@@ -37,8 +37,15 @@ def test_headline_comes_from_the_clean_runs() -> None:
     )
     assert "their 9 accepted patches (of 12) are left out of the rate" in text
     assert (
-        "The earlier runs 2 to 4 gave 10 of 30; the intervals overlap, so no difference can be seen. Now measured on "
-        "clean code." in text
+        "The earlier runs 2 to 4 gave 10 of 30 with the gates as they ran, and 7 of 27 under today's gates "
+        "(in-sample); the intervals overlap, so no difference can be seen. Today's gates stop 3 of those 10, all on "
+        "algolia__react-element-to-jsx-string__305; in these runs a wrong patch on that case still got past them "
+        "(run C). Now measured on clean code." in text
+    )
+    assert (
+        "The 8 of 25 counts every finding as a block. Under the default `approve_first`, `expected_value_changed` and "
+        "`untouched_importer` only warn the approver, so 10 of the 27 patches that reach the approver are wrong (2 of "
+        "them with a warning). " in text
     )
     assert "about the same" not in text.lower()
     assert "uncommitted" not in text
@@ -306,3 +313,32 @@ def test_never_reached_clause_follows_the_refusals() -> None:
     assert "never reached a gate" not in none
     assert "write policy" not in none
     assert "the static gates stop 3 of the 22 fixes they checked. " in none
+
+
+def _clean_text(ev: Evidence) -> str:
+    return {i.title: i.text for i in proof_items(ev)}["Why a human approves patches"]
+
+
+def test_approve_first_sentence_switches_off_when_no_warning_lets_a_patch_through() -> None:
+    """A2: with the approve_first figures equal to the blocking ones, the sentence is left out."""
+    ev = collect(REPO)
+    m = ev.clean.model
+    assert (m.approve_first.graded.accepted_wrong, m.approve_first.graded.accepted) == (10, 27)
+    off = replace(ev, clean=replace(ev.clean, model=replace(m, approve_first=m.graded)))
+    text = _clean_text(off)
+    assert "reach the approver" not in text
+    assert "counts every finding as a block" not in text
+
+
+def test_tuning_sentence_follows_the_records() -> None:
+    """A1: the in-sample gain (false accepts today's gates stop in runs 2 to 4) and whether the clean runs had a wrong
+    patch on the same case; off when today's gates stop none."""
+    ev = collect(REPO)
+    assert tuned_away(ev) == ["algolia__react-element-to-jsx-string__305"] * 3
+    held = replace(ev, clean=replace(ev.clean, model=replace(ev.clean.model, wrong=())))
+    text = _clean_text(held)
+    assert "Today's gates stop 3 of those 10, all on algolia__react-element-to-jsx-string__305. " in text
+    assert "still got past" not in text
+    none = replace(ev, today=replace(ev.today, changed={}))
+    assert tuned_away(none) == []
+    assert "Today's gates stop" not in _clean_text(none)

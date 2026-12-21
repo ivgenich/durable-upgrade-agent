@@ -6,11 +6,13 @@ figures are in-sample. Runs A and B cover the 17 real cases with hidden tests; r
 
 Acceptance is the ablation's production configuration (every gate, C0) on each record's `findings_by_gate`, checked
 against the recorded `gates_passed`. A human fix the write policy refused was never written, so no gate ran on it:
-it is counted as stopped, apart from the gates' own stops. No model, Docker or network.
+it is counted as stopped, apart from the gates' own stops. The model patches are also counted under the default
+`approve_first`, where the warn-route findings (verification.warnings) go to the approver instead of stopping the run.
+No model, Docker or network.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ddra.bench.ablation import gate_map
 from ddra.bench.ablation.cases import CaseLevel
@@ -22,6 +24,7 @@ from ddra.bench.graded import Count, Graded, Split, count, split
 from ddra.bench.records import RunRecord
 from ddra.bench.site.repair import Run
 from ddra.bench.site.sources import SiteSourceError
+from ddra.verification.warnings import WARN_UNDER_APPROVE_FIRST
 
 MODEL_RUNS = ("real-sonnet-5-5-v030-runA", "real-sonnet-5-5-v030-runB", "real-sonnet-5-5-v030-runC")
 COST_RUN = "real-sonnet-5-5-v030-runC"  # the one model run over all 30 real cases
@@ -43,6 +46,8 @@ class CleanModel:
     agent: str
     versions: tuple[str, ...]
     graded: Split  # every run pooled: the case is the unit
+    approve_first: Split  # the same, with the warn-route findings not blocking (the default policy)
+    wrong: tuple[tuple[str, str], ...]  # (run letter, case) of each accepted wrong patch on a case with hidden tests
     total_usd: float
 
 
@@ -92,11 +97,23 @@ def _item(run: Run, kind: Kind, rel: str, rec: RunRecord) -> Item:
     return item
 
 
+def _warned_only(item: Item, rec: RunRecord) -> Item:
+    """The item under approve_first: a gate whose only findings are warn-route codes does not stop the run."""
+    fired = dict(item.fired)
+    for gate, codes in (rec.findings_by_gate or {}).items():
+        if codes:
+            fired[gate] = not set(codes) <= WARN_UNDER_APPROVE_FIRST
+    return replace(item, fired=fired)
+
+
 def _model(runs: list[Run], hidden: dict[str, bool]) -> CleanModel:
     enabled = BY_ID[C0].enabled
 
-    def graded(run: Run) -> list[Graded]:
-        items = [_item(run, "A", rel, rec) for rel, rec in run.records]
+    def graded(run: Run, approve_first: bool = False) -> list[Graded]:
+        items = []
+        for rel, rec in run.records:
+            item = _item(run, "A", rel, rec)
+            items.append(_warned_only(item, rec) if approve_first else item)
         return [
             Graded(i.case_id, i.label, accepted(i, enabled) is True, bool(i.fired.get(gate_map.AGENT_DONE)))
             for i in items
@@ -110,6 +127,7 @@ def _model(runs: list[Run], hidden: dict[str, bool]) -> CleanModel:
             for r in runs
         )
         pooled = split([g for r in runs for g in graded(r)], hidden)
+        approve_first = split([g for r in runs for g in graded(r, approve_first=True)], hidden)
     except ValueError as exc:
         raise SiteSourceError(f"clean model runs: {exc}") from exc
     agents = sorted({r.agent for r in runs})
@@ -118,6 +136,13 @@ def _model(runs: list[Run], hidden: dict[str, bool]) -> CleanModel:
         agent=", ".join(agents),
         versions=versions(runs),
         graded=pooled,
+        approve_first=approve_first,
+        wrong=tuple(
+            (label(r.name), g.case_id)
+            for r in runs
+            for g in graded(r)
+            if g.accepted and g.label == "incorrect" and hidden.get(g.case_id)
+        ),
         total_usd=sum(s.total_usd for r in runs for s in r.suites if s.suite == "real"),
     )
 

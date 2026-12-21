@@ -43,16 +43,17 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
 
 
 def _versus(ev: Evidence) -> str:
-    """The comparison with runs 2 to 4, short enough for the caveat."""
-    old = ev.graded.then.graded
+    """The comparison with runs 2 to 4, with the gates as they ran and under today's, short enough for the caveat."""
+    old, now = ev.graded.then.graded, ev.graded.now.graded
     overlap = intervals_overlap(ev)
     if overlap is None:
         return ""
-    earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}"
+    today = f" ({now.accepted_wrong} of {now.accepted} under today's gates)" if now.accepted else ""
+    earlier = f" Runs 2 to 4 gave {old.accepted_wrong} of {old.accepted}{today}"
     clean = "" if uncommitted(ev.clean.model.versions) else " Now on clean code."
     if overlap:
-        return f"{earlier}; with intervals this wide the two cannot be told apart.{clean}"
-    return f"{earlier}; the intervals do not overlap.{clean}"
+        return f"{earlier}; intervals too wide to tell apart.{clean}"
+    return f"{earlier}; not every interval overlaps.{clean}"
 
 
 def _correct_stopped(ev: Evidence) -> Row:
