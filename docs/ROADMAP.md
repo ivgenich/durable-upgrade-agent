@@ -459,8 +459,8 @@ security.
 - Failed: a retry starts a run the service would refuse.
 - Tests: those three cases, plus a retry of a run that is still active refused.
 - Security: the hole in the recovery path is closed in v0.3.0 (#72): `ddra-live` reads the repo settings and
-  refuses an unlisted repo ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). `runs retry` still
-  saves restarting each PR by hand.
+  refuses an unlisted repo ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). `runs retry` (#79)
+  now replaces restarting each PR by hand.
 
 **Idea 15. Status as a GitHub Check on the PR (days).**
 - Problem: the run's state is in comments only. The App asks for `checks: read` (`src/ddra/live/setup_app.py`).

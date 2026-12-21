@@ -107,8 +107,8 @@ upgrade.
   (the newest `v*` tag) (#86). Before, such a change passed with "nothing in this change needs one", and every
   deployed database would then refuse to start. A note does not make it pass; the label `no-upgrade-note` or an
   `Upgrade-Note: none (reason)` commit line does.
-- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than a run's first model call
-  reserves (#86). Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said
+- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than one model call reserves
+  (#86). Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said
   runs were possible, and the service refused the call.
 - `ddra-admin doctor` no longer reports every listed approver as "no such GitHub user" when the App is not
   installed on the repo (#86). The `approvers` line now says "not checked: no installation", as the permissions

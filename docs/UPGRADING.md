@@ -344,6 +344,12 @@ the refusal. This upgrade has not been run on a real host yet.
 6. Start: `sudo systemctl start ddra-serve`.
 7. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
 
+**Compose** (not run on a host): with `$c` as in [deploy/compose/README.md](../deploy/compose/README.md), run the
+step 1 check query with `$c exec -T postgres psql -U ddra -d ddra -c "..."`, take a backup
+(`$c run --rm --no-deps backup`), check out v0.4.0 and rebuild the image (`sudo docker build -f deploy/image/Dockerfile -t ddra:local .`), then `$c stop ddra-remote`,
+`$c run --rm --no-deps admin ddra-admin migrate` and `$c up -d --wait`. With the local profile, stop `ddra-local`
+instead. On the same refusal, check out v0.3.0, rebuild, and start again.
+
 Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
 [Rolling back](#rolling-back).
 
