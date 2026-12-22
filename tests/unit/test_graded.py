@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from ddra.bench.graded import Graded, Split, hidden_tests, split
+from ddra.bench.graded import Graded, Split, hidden_tests, repo_of, split
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.manifest import Entry
 from ddra.bench.real.suite import ManifestDriftError, check_hidden
@@ -88,6 +88,32 @@ def test_split_gives_a_rate_only_where_a_wrong_patch_can_be_seen() -> None:
     assert (s.correct_rejected.k, s.correct_rejected.n, s.correct_rejected_unfinished) == (1, 2, 1)
     assert (s.incorrect_accepted.k, s.incorrect_accepted.n) == (1, 1)
     assert (s.visible_only_cases, s.visible_only_patches, s.visible_only_accepted) == (1, 3, 2)
+
+
+def test_two_cases_of_one_repository_are_one_unit() -> None:
+    rows = [
+        Graded("o__a__1", "incorrect", True),
+        Graded("o__a__2", "incorrect", True),
+        Graded("mined__o__b__3", "correct", True),
+        Graded("o__c__4", "correct", True),
+    ]
+    s = split(rows, {r.case_id: True for r in rows})
+    assert (s.graded.cases, s.by_repo.cases) == (4, 3)
+    assert (s.by_repo.accepted_wrong, s.by_repo.accepted) == (s.graded.accepted_wrong, s.graded.accepted) == (2, 4)
+    assert (s.graded.cases_wrong_any, s.by_repo.cases_wrong_any) == (2, 1)
+    assert (s.by_repo.seed, s.by_repo.resamples) == (s.graded.seed, s.graded.resamples)
+
+
+@pytest.mark.parametrize(
+    ("case", "repo"),
+    [
+        ("jo-sm__stylelint_d__185", "jo-sm/stylelint_d"),
+        ("mined__mrcgrtz__geld-cli__104", "mrcgrtz/geld-cli"),
+        ("another-shape", "another-shape"),
+    ],
+)
+def test_the_repository_of_a_case(case: str, repo: str) -> None:
+    assert repo_of(case) == repo
 
 
 def test_split_refuses_a_case_with_no_mark() -> None:

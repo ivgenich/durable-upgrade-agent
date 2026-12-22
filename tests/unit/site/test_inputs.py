@@ -16,6 +16,8 @@ from ddra.bench.site.render import render
 from ddra.bench.site.repair import ANNOTATIONS
 from ddra.bench.site.sources import SiteSourceError
 
+from .conftest import REPO
+
 KILLS = "results/kill-matrix-5x-local.summary.json"
 
 
@@ -164,3 +166,17 @@ def test_live_pr_counts_only_with_an_approval_on_record(repo: Path) -> None:
 def test_linked_file_that_is_gone_fails(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (repo / "docs/THREAT_MODEL.md").unlink()
     _fails(repo, capsys, "docs/THREAT_MODEL.md")
+
+
+def test_a_run_with_cases_without_hidden_tests_gives_no_false_accept_interval() -> None:
+    page = _page(REPO)
+    table = page[page.index('<h2 id="repair">') : page.index('<h2 id="false-accepts">')]
+    rows = {m[1]: m[0] for m in re.finditer(r'<tr><td><a href="[^"]*">([^<]+)</a>.*?</tr>', table)}
+    assert "4 of 18</a>" in rows["real-sonnet-5-5-v030-runC"]
+    assert "no interval: 13 of 30 cases have no hidden tests" in rows["real-sonnet-5-5-v030-runC"]
+    assert "no interval: 4 of 5 cases have no hidden tests" in rows["holdout-sonnet-5-5-run1"]
+    assert "no interval" not in rows["real-sonnet-5-5-v030-runA"]  # its 17 cases all have hidden tests
+    assert (
+        "For real-sonnet-5-5-v030-runC the figure to use is 4 of 9, on its 17 cases with hidden tests, not 4 of 18: "
+        'see <a href="#clean-runs">the clean runs</a>.' in table
+    )

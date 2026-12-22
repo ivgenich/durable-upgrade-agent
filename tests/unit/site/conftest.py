@@ -10,6 +10,8 @@ _COPY = [
     "results",
     "benchmarks/injection",
     "benchmarks/real/manifest.json",
+    "benchmarks/holdout/manifest.json",
+    "benchmarks/holdout-2/manifest.json",
     "docs/EVALUATION.md",
     "docs/PREDICTIONS-ablation.md",
     "docs/THREAT_MODEL.md",

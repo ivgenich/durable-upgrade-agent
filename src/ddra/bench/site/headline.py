@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from ddra.bench.site import wrong_kinds
-from ddra.bench.site.clean import label, ref, uncommitted
+from ddra.bench.site.clean import label, ref, top_repo, uncommitted
 from ddra.bench.site.evidence import Evidence, headline_kills
 from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, intervals_overlap, per_run, usd
 from ddra.bench.site.repair import ANNOTATIONS
@@ -38,13 +38,27 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         "Wrong patches among accepted ones",
         f"{g.accepted_wrong} of {g.accepted} accepted patches, from {g.cases_wrong_any} cases (95% interval "
         f"{interval(*g.ratio_interval)}), on the {m.graded.cases} real cases with hidden tests: runs {names} at "
-        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)" + wrong_kinds.short(ev),
+        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)"
+        + _by_repository(ev)
+        + wrong_kinds.short(ev),
         "A person approves each one." + _versus(ev) + _uncommitted(m.versions),
         [
             ("clean runs page", f"{SITE_URL}#clean-runs"),
             ("method", f"{EVALUATION}#{CLEAN_ANCHOR}"),
             (ANNOTATIONS.rsplit("/", 1)[-1], ANNOTATIONS),
         ],
+    )
+
+
+def _by_repository(ev: Evidence) -> str:
+    """How many of the wrong patches come from one repository, and the interval with the repository as the unit."""
+    m = ev.clean.model
+    top = top_repo(m)
+    if top is None:
+        return ""
+    return (
+        f". {top[1]} of the {len(m.wrong)} come from one repository ({top[0]}); with the repository as the unit the "
+        f"interval is {interval(*m.graded.by_repo.ratio_interval)}"
     )
 
 

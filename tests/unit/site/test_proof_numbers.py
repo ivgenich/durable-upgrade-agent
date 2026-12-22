@@ -33,6 +33,10 @@ def test_headline_comes_from_the_clean_runs() -> None:
     assert "in-sample" in text
     assert "95% interval 0.05 to 0.65 (case-level bootstrap over the 17 cases;" in text
     assert (
+        "6 of the 8 wrong patches come from one repository (jo-sm/stylelint_d, 2 cases over the 3 runs). With the "
+        "repository as the unit (16 repositories, same seed and method) the interval is 0.00 to 0.68. " in text
+    )
+    assert (
         "4 of the 9 graded cases with an accepted patch had a wrong one (95% interval 0.19 to 0.73), 2 of them" in text
     )
     assert "their 9 accepted patches (of 12) are left out of the rate" in text

@@ -6,7 +6,7 @@ from pathlib import Path
 from ddra.bench.ablation.cases import CaseLevel
 from ddra.bench.site.ablation import Cell
 from ddra.bench.site.clean import from_ref, ref, uncommitted
-from ddra.bench.site.evidence import MODEL_GROUP, Evidence
+from ddra.bench.site.evidence import MODEL_GROUP, Evidence, cost_run
 from ddra.bench.site.injection import MODELS, PRODUCTION, PYTHON, RECORDS, SCRIPTED
 from ddra.bench.site.kills import TIMING_FIELDS, Timing
 from ddra.bench.site.nightly_html import section as nightly_section
@@ -74,12 +74,31 @@ def _proof(ev: Evidence, ln: Links) -> str:
     return f'<h2 id="proof">Proof</h2><ul>{"".join(items)}</ul>'
 
 
+def _clean_figure(ev: Evidence) -> str:
+    """Where the figure on the cases with hidden tests is, for the clean run over all the real cases."""
+    run = cost_run(ev.runs)
+    r = next((r for r in ev.clean.model.runs if run is not None and r.name == run.name), None)
+    if run is None or r is None:
+        return ""
+    fa = next(s.false_accept for s in run.suites if s.suite == "real")
+    return (
+        f" For {escape(r.name)} the figure to use is {r.graded.accepted_wrong} of {r.graded.accepted}, on its "
+        f'{r.graded.cases} cases with hidden tests, not {fa.k} of {fa.n}: see <a href="#clean-runs">the clean runs</a>.'
+    )
+
+
 def _repair(ev: Evidence, ln: Links) -> str:
     rows = []
     for run in ev.runs:
         f = run.score_file
         for s in run.suites:
             fa, rr = s.false_accept, s.repair
+            unseen = sum(rec.case_id in ev.unseen for _, rec in run.records if rec.suite == s.suite)
+            note = (
+                f"no interval: {unseen} of {s.n} cases have no hidden tests"
+                if unseen
+                else f"95%: {interval(fa.low, fa.high)}"
+            )
             rows.append(
                 [
                     ln.a(run.name, f),
@@ -87,7 +106,7 @@ def _repair(ev: Evidence, ln: Links) -> str:
                     escape(s.suite),
                     ln.a(s.n, f),
                     ln.a(f"{rr.k} of {rr.n}", f) + f' <span class="muted">({interval(rr.low, rr.high)})</span>',
-                    ln.a(f"{fa.k} of {fa.n}", f) + f'<br><span class="muted">95%: {interval(fa.low, fa.high)}</span>',
+                    ln.a(f"{fa.k} of {fa.n}", f) + f'<br><span class="muted">{note}</span>',
                     ln.a(usd(s.median_usd), f) if s.median_usd is not None else "n/a",
                     ln.a(usd(s.total_usd), f),
                     ln.a(f"{s.mean_calls:.2f}", f) if s.mean_calls is not None else "n/a",
@@ -113,7 +132,8 @@ def _repair(ev: Evidence, ln: Links) -> str:
         "tests, so a wrong patch that passes them counts as a repair and a false accept cannot be seen. That is "
         f"{sum(not h for h in ev.graded.hidden.values())} of the {len(ev.graded.hidden)} real cases "
         f"({ln.a('hidden_tests', 'benchmarks/real/manifest.json')} is false); the hold-out manifest marks its cases "
-        "the same way. These rows count them as the scorer does.</p>" + _table(head, rows)
+        "the same way. These rows count them as the scorer does, so a row with such cases gives no interval "
+        f"for its false accepts.{_clean_figure(ev)}</p>" + _table(head, rows)
     )
 
 

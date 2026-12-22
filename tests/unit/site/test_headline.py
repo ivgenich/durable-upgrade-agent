@@ -55,6 +55,8 @@ def test_five_rows_with_their_numbers() -> None:
     assert rows["Wrong patches among accepted ones"] == (
         "8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: "
         "runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample). "
+        "6 of the 8 come from one repository (jo-sm/stylelint_d); with the repository as the unit the interval is 0.00 "
+        "to 0.68. "
         "By reading, not measured: 7 keep the old behaviour where the hidden tests check a redesign, 1 incorrect"
     )
     k = headline_kills(ev.kills)

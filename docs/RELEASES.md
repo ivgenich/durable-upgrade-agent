@@ -174,7 +174,8 @@ does measure is the model side: larger budgets, a second model, and real Python 
 - **CI and the release order. Done (#90, #101, #102).** Nine parallel test shards; the service image is built and started
   on every pull request ([The image in CI](#the-image-in-ci)); a tag is checked before its image is built, and the GitHub
   release comes after the signed image ([Release checklist](#release-checklist)).
-- **Dependencies. Done (#114).** DBOS 3.9.0 and ten other updates, tested together ([CHANGELOG.md](../CHANGELOG.md)).
+- **Dependencies. Done (#114).** Eleven Dependabot PRs, nine different updates, DBOS 3.9.0 among
+  them, tested together ([CHANGELOG.md](../CHANGELOG.md)).
 - **Model comparison, case by case (idea 8). Done for Sonnet 5.6 beside 5.5, one run (run M; #100, #113).** No clear difference in
   repairs; Sonnet 5.6 cost more ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid; the owner approved Sonnet 5.6 beside Sonnet 5.5 on 22 Dec 2026, predictions
@@ -194,10 +195,15 @@ does measure is the model side: larger budgets, a second model, and real Python 
   `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Run live on 22 Dec 2026
   on a scratch PR with a real App and a scripted model, $0: scenarios 09 (CI fails after our push) and 10 (the service
   is killed twice). Each run had one check per commit; it followed the run's state and ended `neutral` when CI
-  failed. Evidence: `results/live/status-check-20261222.jsonl` (what GitHub showed) and the two `e2e-matrix-20261222*`
-  runs. Scenario 10 failed in the earlier of them: the test tool's service did not know its App's id, read our own open
+  failed. Evidence: `results/live/status-check-20261222.jsonl` (what GitHub showed) and the runs
+  `e2e-matrix-20261222T105453Z` (09 and 10) and `e2e-matrix-20261222T120758Z` (10 again).
+  Scenario 10 failed in the earlier one: the test tool's service did not know its App's id, read our own open
   check as CI and waited for it. The tool is fixed and the rerun passed; `ddra-serve` and `ddra-live` always set the
-  id. Not seen live: the check at the states after green CI, and beside an automerge tool.
+  id. The passing run of scenario 09 came from a tree with local changes in two files of the test tool
+  (`scripts/live_e2e/env.py` and `preflight.py`, the same changes as in commit `51a8c39`), and both runs used DBOS 3.7.0,
+  while the release ships 3.9.0. Scenario 09 was run again after the release, on clean code (`git:v0.5.0-3-g9eba395`) and
+  DBOS 3.9.0, with a scripted model, $0: PASS (`results/live/e2e-matrix-20261222T192224Z.json`). Scenario 10 has not
+  been run live on 3.9.0. Not seen live: the check at the states after green CI, and beside an automerge tool.
 - **Prometheus scrape and per-gate counters (idea 16). Done (#94).** `DDRA_METRICS_HOSTS` lists extra exact
   Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
   `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on
