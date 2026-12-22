@@ -1023,7 +1023,9 @@ since the refresh before it. So `ddra-admin prune --export-audit`, which deletes
 starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
 scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
 `/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
-recorded around then can be counted twice or missed.
+recorded around then can be counted twice or missed. A transition whose transaction stayed open for more than a day is
+missed too, and one open for more than 10 minutes under a database role that the service may not see in
+`pg_stat_activity` (the service and `ddra-live` use one role).
 
 One refresh reads at most one day, so after a long time without a scrape the counts catch up over several scrapes. If
 only this read fails, such as on the 5 s statement timeout, the metric is left out of that answer and a warning is

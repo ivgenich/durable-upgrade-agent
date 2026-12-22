@@ -56,5 +56,15 @@ def now(conn: Conn) -> datetime:
     return row[0]
 
 
+def oldest_open(conn: Conn) -> datetime | None:
+    """When the oldest transaction now open in this database, besides our own, began. Postgres shows it for sessions of
+    our own role, which the service and `ddra-live` use, and of others only to a role with pg_read_all_stats."""
+    row = conn.execute(
+        "SELECT min(xact_start) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()"
+    ).fetchone()
+    return row[0] if row and isinstance(row[0], datetime) else None
+
+
 def _codes(value: object) -> frozenset[str]:
     return frozenset(str(v) for v in value) if isinstance(value, list) else frozenset()

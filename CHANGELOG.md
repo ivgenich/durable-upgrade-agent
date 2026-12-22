@@ -26,6 +26,11 @@ source.
 - A status check that GitHub refused to let us close 5 times stayed open for good. Closing it is now tried again every hour,
   up to 7 days after the run's last state change. The check of an ended run that v0.5.0 already gave up on stays as it is.
 - The status check looks for a proposal once per run state, not every 15 seconds, on a run that has none.
+- `ddra_gate_findings_total` also counts a transition whose transaction was open for more than 10 minutes, up to a day.
+- The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It refuses a
+  run id that names no folder of its own, and follows no link.
+- A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
+  minute, at most 5 times.
 
 ## [0.5.0] - 2026-12-22
 
