@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     # The alert jobs send an alert when the oldest run waiting for a place under that limit has waited this long:
     # the service is not starting runs, or the limit is too low for the load (mac/alerts.py).
     alert_waiting_h: float = Field(default=6.0, gt=0)
+    # ddra-alert sends an alert when the service had no contact with GitHub for this long (alert/github_contact.py). The
+    # least is 1.5 h: the service asks after 15 minutes without contact, and a rate limit can hold it back for an hour.
+    alert_github_h: float = Field(default=2.0, ge=1.5)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
     # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself
@@ -135,6 +138,11 @@ class Settings(BaseSettings):
     backup_s3_access_key_id: str | None = None
     backup_s3_secret_access_key: SecretStr | None = None
     backup_copy_max_age_h: float = Field(default=36.0, gt=0)  # older last good copy: an alert
+
+    @property
+    def runs_dir(self) -> Path:
+        """Where ddra-serve keeps its run folders: the workflows make them, the drainer's reaper removes them."""
+        return self.work_dir.expanduser() / "runs"
 
     @property
     def active_runs_limit(self) -> int:
@@ -200,6 +208,10 @@ class Settings(BaseSettings):
         return None if isinstance(value, str) and not value.strip() else value
 
 
+class MissingSettingsError(RuntimeError):
+    """The service cannot start: the message names every setting it still needs."""
+
+
 def missing_for_service(settings: Settings) -> list[str]:
     """What the webhook service cannot run without, as setting names. Empty: ready."""
     key_set = settings.github_private_key_path or settings.github_private_key
@@ -225,7 +237,7 @@ def missing_for_service(settings: Settings) -> list[str]:
 def require_service(settings: Settings) -> None:
     """Raise one clear error naming every missing setting. Called at service start, never at import."""
     if missing := missing_for_service(settings):
-        raise RuntimeError(
+        raise MissingSettingsError(
             "missing settings: " + ", ".join(missing) + ". Set them in the environment, or in .env or "
             "~/.config/ddra/ddra.env (not read with DDRA_ENV_FILES=none). ddra-setup-app writes the App's settings to "
             "~/.config/ddra/ddra.env; ANTHROPIC_API_KEY, the repo list and DDRA_BUDGET_USD_PER_DAY are yours to "

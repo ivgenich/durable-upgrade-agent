@@ -13,12 +13,15 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from ddra.app import health_probe, metrics, ops_routes
+from ddra.app import health_probe, metrics, ops_routes, ops_state
 from ddra.app.instance_lock import InstanceLockHeldError
 from ddra.app.main import create_app
 from ddra.app.ops_state import OpsState
+from ddra.app.poller import Clients
 from ddra.app.single_flight import SingleFlight
+from ddra.core import version
 from ddra.core.config import Settings
+from ddra.core.outside_calls import Calls
 from ddra.core.states import State
 from ddra.offhost import status as offhost_status
 from ddra.storage import gate_events, inbox, runs
@@ -28,7 +31,8 @@ from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
-SAMPLE = re.compile(r'[a-z0-9_]+(\{(state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+")\})? -?[0-9.e+]+')
+LABELS = r'state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+"|kind="[a-z_]+"|version="[0-9a-z.+]+"'
+SAMPLE = re.compile(rf"[a-z0-9_]+(\{{({LABELS})\}})? -?[0-9.e+]+")
 
 
 @dataclass
@@ -312,3 +316,32 @@ def test_the_mac_override_shows_in_the_metrics(conn: Conn, tmp_path: Path) -> No
     app = create_app(cfg, engine=StubEngine(), sweeper=lambda _c: None, lock_watch_s=0.05)
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
         assert "ddra_repo_settings_self_owned 1" in client.get("/metrics").text
+
+
+def test_a_github_outage_shows_and_healthz_stays_200(served: Served, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls(clock=lambda: 90_000.0)
+    monkeypatch.setattr(ops_state, "GITHUB", calls)
+    monkeypatch.setattr(metrics, "GITHUB", calls)
+    calls.contact()
+    calls._clock = lambda: 100_000.0
+    calls.failed("auth")
+    assert "github_contact_age_s" not in served.client.get("/healthz").json()  # no repo listed
+    served.ops.watches_github = True
+    ok, body = served.routes._health()
+    assert ok
+    assert body["github_contact_age_s"] == 10_000
+    text = served.routes._metrics_text()
+    assert 'ddra_github_errors_total{kind="auth"} 1' in text
+    assert 'ddra_model_errors_total{kind="network"} ' in text
+    assert "ddra_github_last_contact_age_seconds 10000" in text
+    assert f'ddra_build_info{{version="{version.installed()}"}} 1' in text
+
+
+def test_a_service_with_a_listed_repo_watches_github_without_asking_at_start(conn: Conn) -> None:
+    def no_clients(_cfg: Settings) -> Clients:
+        raise AssertionError("no request to GitHub at the start")
+
+    cfg = _settings(conn).model_copy(update={"repos": "o/a"})
+    app = create_app(cfg, engine=StubEngine(), sweeper=lambda _c: None, poll_clients=no_clients)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        assert client.get("/healthz").json()["github_contact_age_s"] < 60

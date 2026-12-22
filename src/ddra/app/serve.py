@@ -19,13 +19,16 @@ import uvicorn
 
 from ddra.app import crash_guard, instance_lock
 from ddra.app.logs import rotating_config
-from ddra.core import hard_exit, secret_files
+from ddra.console.errors import explain, plain_errors
+from ddra.core import hard_exit, secret_files, version
 
 log = logging.getLogger(__name__)
 
 
+@plain_errors("ddra-serve")
 def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run) -> int:
     p = argparse.ArgumentParser(prog="ddra-serve", description=__doc__)
+    version.add_flag(p)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--log-file", type=Path, default=None)
@@ -50,22 +53,27 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
         run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
     except SystemExit as exc:  # uvicorn exits 3 when the app factory or its start-up fails
         failed = exc.code not in (0, None)
-    except Exception:
-        log.exception("ddra-serve stopped with an error")
+    except Exception as exc:
+        if (line := explain(exc)) is None:
+            log.exception("ddra-serve stopped with an error")
+        else:
+            _say(f"ddra-serve: {line}")
         failed = True
     code = crash_guard.after_exit(record, started, failed, refused=instance_lock.refused())
     if failed and code == crash_guard.GAVE_UP:
-        message = crash_guard.gave_up_message(record)
-        log.error(message)
-        print(message, file=sys.stderr)
+        _say(crash_guard.gave_up_message(record))
     return code
+
+
+def _say(message: str) -> None:
+    """To the log, which may be a file, and to stderr."""
+    log.error(message)
+    print(message, file=sys.stderr)
 
 
 def _hard_exit_code(record: Path) -> int:
     """For core/hard_exit: stamp the crash record; past the limit, exit 0 so launchd stops restarting the service."""
     code = crash_guard.after_hard_exit(record)
     if code == crash_guard.GAVE_UP:
-        message = crash_guard.gave_up_message(record, hard=True)
-        log.error(message)
-        print(message, file=sys.stderr)
+        _say(crash_guard.gave_up_message(record, hard=True))
     return code

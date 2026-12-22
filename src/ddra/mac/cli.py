@@ -25,7 +25,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ddra.core import keychain
+from ddra.console.errors import plain_errors
+from ddra.core import keychain, version
 from ddra.core.config import Settings
 from ddra.mac import alerts, backup, db_read, drill, launchd, notify, paths, report
 from ddra.offhost import cli as offhost_cli
@@ -36,6 +37,7 @@ Write = Callable[[str], object]
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddra-mac", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    version.add_flag(p)
     sub = p.add_subparsers(dest="command", required=True)
     inst = sub.add_parser("install", help="render the launchd agents and load them")
     inst.add_argument("--dry-run", action="store_true", help="print the rendered plists; change nothing")
@@ -108,6 +110,7 @@ def _summary_or_why(settings: Settings, *, bounded: bool) -> tuple[report.Summar
     return db_read.summary_or_alert(lambda: _summary(settings, bounded=bounded), restart="run ddra-mac install")
 
 
+@plain_errors("ddra-mac")
 def main(
     argv: list[str] | None = None,
     *,

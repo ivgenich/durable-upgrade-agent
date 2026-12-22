@@ -15,7 +15,8 @@ import sys
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
-from ddra.core import keychain
+from ddra.console.errors import plain_errors
+from ddra.core import keychain, version
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import canonical_repo, refusal
@@ -66,16 +67,23 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
     )
 
 
-def main(argv: list[str] | None = None) -> int:
-    settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddra-live", description=__doc__)
+    version.add_flag(p)
     p.add_argument("repo")
     p.add_argument("pr", type=int)
-    p.add_argument("--database-url", default=settings.database_url, help="default: DDRA_DATABASE_URL")
-    p.add_argument("--model", default=settings.model, help="default: DDRA_MODEL")
+    p.add_argument("--database-url", default=None, help="default: DDRA_DATABASE_URL")
+    p.add_argument("--model", default=None, help="default: DDRA_MODEL")
     p.add_argument("--poll-s", type=float, default=20.0)
-    args = p.parse_args(argv)
-    rt = live_runtime(settings, model=args.model, database_url=args.database_url, poll_s=args.poll_s)
+    return p
+
+
+def _prepare(argv: list[str] | None) -> tuple[runtime.Runtime, str, str]:
+    """The runtime, the database URL and the id of the run to go on with; refuses here what must not run."""
+    args = _parser().parse_args(argv)
+    settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
+    database_url = args.database_url or settings.database_url
+    rt = live_runtime(settings, model=args.model or settings.model, database_url=database_url, poll_s=args.poll_s)
     if (why := repo_gate.refusal(rt.repo_policy, args.repo)) is not None:  # before any GitHub call or model call
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
@@ -85,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     # GitHub's spelling of the name, as its webhooks carry it: `Acme/Widget` typed here finds and makes the same
     # run as ddra-serve does for `acme/widget`.
     repo = canonical_repo(args.repo, pull)
-    with connect(args.database_url) as conn:
+    with connect(database_url) as conn:
         migrate(conn)
         # Resume the PR's active run: after our own push the PR head is our commit, not the run's initial head.
         run = runs.active_for(conn, repo, args.pr) or runs.create(
@@ -98,12 +106,18 @@ def main(argv: list[str] | None = None) -> int:
         # A run ddra-serve made from an inbox delivery may still wait for a place: this process starts it now, so it
         # must count as doing work, or the admission limit lets one more run in.
         admission.take(conn, run_id)
+    return rt, database_url, run_id
+
+
+def main(argv: list[str] | None = None) -> int:
+    with plain_errors("ddra-live"):  # not around the run itself: an error out of the workflow keeps its traceback
+        rt, database_url, run_id = _prepare(argv)
     runtime.configure(rt)
-    DBOS(config=dbos_config(args.database_url, name="ddra-live"))
+    DBOS(config=dbos_config(database_url, name="ddra-live"))
     DBOS.launch()
     # A run may belong to a process that died holding another executor slot (e.g. a successor started by an earlier
     # ddra-live that exited). DBOS only recovers its own slot at launch, so pick up dead slots' work here too.
-    recovered = DBOSWorkflows(args.database_url, name="ddra-live").recover_dead_executors()
+    recovered = DBOSWorkflows(database_url, name="ddra-live").recover_dead_executors()
     if recovered:
         print(f"recovered pending work of dead executors: {', '.join(recovered)}", flush=True)
     with SetWorkflowID(run_id):

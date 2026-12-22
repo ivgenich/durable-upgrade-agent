@@ -174,6 +174,28 @@ the API key, can start a container that mounts `/`. The hardening above does not
 `DOCKER_CERT_PATH=/run/docker-tls`. The service refuses to start if the host is not `tcp://` with all three
 client files. Set up the sandbox host before this ([REMOTE-SANDBOX.md](../../docs/REMOTE-SANDBOX.md#set-it-up)).
 
+## Limits
+
+| What | Limit | Change it with |
+|---|---|---|
+| memory of the service container | 8 GB | `DDRA_SERVICE_MEMORY` in `compose.env`, for example `12g` |
+| processes and threads of the service container | 1024 | `DDRA_SERVICE_PIDS` in `compose.env` |
+| log of the service and of Postgres | 5 files of 20 MB each | `x-logging` in `compose.yaml` |
+
+After a change run the `up -d` command from above again; it makes a new container, and the runs go on.
+
+The memory number comes from [OPERATIONS.md](../../docs/OPERATIONS.md#memory-and-size-limits): a run holds its
+repository in memory, at most about 1 GiB, and the one check that runs holds up to two copies more. Five active runs
+(the default) at that cap need about 7 GiB. Most repositories are far smaller. Raise the limit when you raise
+`DDRA_MAX_ACTIVE_RUNS` or `DDRA_MAX_CONCURRENT_CHECKS` and serve large repositories. At the limit the kernel kills a
+process in the container; if that is the service, it starts again and the runs go on where they stopped.
+`docker stats` shows the use now, and `docker events --filter event=oom` shows such a kill as it happens.
+
+The sandbox containers are not under this limit: they run beside the service with their own (3 GiB plus the work
+area each). Postgres has no memory limit on purpose: Postgres killed for memory stops every run. Give the host
+memory for all three ([LINUX.md](../../docs/LINUX.md#1-the-vm) starts with 16 GB). The one-shot jobs have no limits
+and leave no log behind (`run --rm`).
+
 ## Database upkeep
 
 ```sh
@@ -244,7 +266,8 @@ bucket. Why the copy is encrypted and checked, and the bucket rights to give:
 
 `ddra-alert check` sends the Mac alert agent's alerts (a stuck run, spend over 80% of the daily cap, no heartbeat
 for 30 minutes, the database not reachable or refusing our settings, a run waiting to start for over 6 hours) and
-more: `/healthz` not answering 200, no backup in 30 hours (`DDRA_BACKUP_MAX_AGE_H` in `ddra.env`), a configured
+more: `/healthz` not answering 200, no contact with GitHub for over 2 hours (`DDRA_ALERT_GITHUB_H` in `ddra.env`; the
+App key revoked, the App suspended, or GitHub down, while `/healthz` stays 200), no backup in 30 hours (`DDRA_BACKUP_MAX_AGE_H` in `ddra.env`), a configured
 off-host copy missing or over 36 hours old, less than 10% free on the volumes' disk, and, with the `remote`
 profile, a sandbox TLS certificate that expires within 21 days.
 It sends through `DDRA_ALERT_WEBHOOK_URL` (a POST of `{"text": ...}`) and/or `DDRA_ALERT_COMMAND` (the text on

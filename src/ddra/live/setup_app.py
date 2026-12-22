@@ -26,11 +26,12 @@ import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from ddra.core import version
 from ddra.core.config import CONFIG_DIR, SETUP_ENV_FILE
 
 PERMISSIONS = {
@@ -148,8 +149,23 @@ def save_key(config_dir: Path, pem: str) -> tuple[Path, bool]:
     return target, True
 
 
+def _created_app(code: str) -> dict[str, Any]:
+    """The new App's id, slug, key and webhook secret. The error names no URL: it holds the one-time code."""
+    try:
+        resp = httpx.post(f"https://api.github.com/app-manifests/{code}/conversions", timeout=30)
+        resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        why = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        sys.exit(
+            f"ddra-setup-app: GitHub did not give the new App's key ({why}). Nothing was saved. Delete the App"
+            " on GitHub (Settings > Developer settings > GitHub Apps) and run this again."
+        )
+    return dict(resp.json())
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ddra-setup-app", description=__doc__)
+    version.add_flag(p)
     p.add_argument("repo", help="owner/repo the App is meant for")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument(
@@ -184,9 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         server.handle_request()
     server.server_close()
 
-    resp = httpx.post(f"https://api.github.com/app-manifests/{_Handler.code}/conversions", timeout=30)
-    resp.raise_for_status()
-    app = resp.json()
+    app = _created_app(_Handler.code)
     secure_dir(CONFIG_DIR)
     pem, installed = save_key(CONFIG_DIR, app["pem"])
     info = {k: app[k] for k in ("id", "slug", "html_url")}

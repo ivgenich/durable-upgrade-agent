@@ -1,12 +1,16 @@
 """Item: a model turn retries the provider's transient errors with backoff; other errors fail at once."""
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import anthropic
 import httpx
 import pytest
 
-from ddra.workflows.model_retry import MAX_DELAY_S, backoff_s, call_with_retry
+from ddra.agent.provider import TIMEOUT_TEXT
+from ddra.core.outside_calls import KINDS, Calls
+from ddra.workflows import model_errors
+from ddra.workflows.model_retry import MAX_DELAY_S, TRANSIENT_MODEL_ERRORS, backoff_s, call_with_retry
 
 REQ = cast(Any, httpx.Request("POST", "https://api.anthropic.com/v1/messages"))  # the SDK types httpx2
 
@@ -77,3 +81,36 @@ def test_backoff_doubles_and_is_capped() -> None:
     assert backoff_s(2, rand=lambda: 1.0) == 4.0
     assert backoff_s(2, rand=lambda: 0.0) == 2.0
     assert backoff_s(20, rand=lambda: 1.0) == MAX_DELAY_S
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (_status(anthropic.AuthenticationError, 401), "auth"),
+        (_status(anthropic.PermissionDeniedError, 403), "auth"),
+        (_status(anthropic.RateLimitError, 429), "rate_limit"),
+        (_status(anthropic.OverloadedError, 529), "server"),
+        (anthropic.APIConnectionError(request=REQ), "network"),
+        (_status(anthropic.BadRequestError, 400), "other"),
+    ],
+)
+def test_each_failed_call_is_counted_by_kind(monkeypatch: pytest.MonkeyPatch, error: Exception, kind: str) -> None:
+    calls = Calls()
+    monkeypatch.setattr(model_errors, "MODEL", calls)
+
+    def call() -> str:
+        raise error
+
+    with pytest.raises(type(error)):
+        call_with_retry(call, attempts=3, sleep=lambda _s: None)
+    tries = 3 if isinstance(error, TRANSIENT_MODEL_ERRORS) else 1
+    assert calls.failures() == dict.fromkeys(KINDS, 0) | {kind: tries}
+
+
+def test_a_timed_out_call_counts_as_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    monkeypatch.setattr(model_errors, "MODEL", calls)
+    model_errors.note(cast(Any, SimpleNamespace(text="done")))
+    assert calls.failures()["network"] == 0
+    model_errors.note(cast(Any, SimpleNamespace(text=TIMEOUT_TEXT)))
+    assert calls.failures()["network"] == 1

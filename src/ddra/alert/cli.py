@@ -1,7 +1,8 @@
 """`ddra-alert`: the Mac alert agent's checks, plus /healthz, for a Linux host or the compose stack.
 
   check   send each alert that is due: a stuck run, spend over 80% of the daily cap, the service down (no
-          heartbeat), the database not reachable or refusing our settings, /healthz not answering 200
+          heartbeat), the database not reachable or refusing our settings, /healthz not answering 200,
+          the service without contact to GitHub for DDRA_ALERT_GITHUB_H hours (alert/github_contact.py)
           and, when set: a sandbox TLS certificate near expiry, no recent backup, a missing or stale off-host
           backup copy, a disk nearly full (alert/host_checks.py); then the dead-man ping
           (DDRA_ALERT_HEARTBEAT_URL, alert/deadman.py). "No off-host copy configured" is printed, not sent.
@@ -35,7 +36,7 @@ from pydantic import ValidationError
 
 from ddra.alert import deadman, healthz, host_checks
 from ddra.alert.channel import SEND_S, Channel, url_ok
-from ddra.core import secret_files, settings_error
+from ddra.core import secret_files, settings_error, version
 from ddra.core.config import Settings
 from ddra.mac import alerts, db_read
 from ddra.mac.alerts import Alert
@@ -60,11 +61,11 @@ def database_alerts(settings: Settings) -> list[Alert]:
 
 
 def gather(
-    settings: Settings, env: Mapping[str, str], health: Callable[[str], Alert | None] = healthz.check
+    settings: Settings, env: Mapping[str, str], health: Callable[[str, float], list[Alert]] = healthz.alerts
 ) -> list[Alert]:
     found = database_alerts(settings)
-    down = health(env.get("DDRA_HEALTHZ_URL", "").strip() or healthz.DEFAULT_URL)
-    return [*found, *([down] if down else []), *host_checks.check(env)]
+    url = env.get("DDRA_HEALTHZ_URL", "").strip() or healthz.DEFAULT_URL
+    return [*found, *health(url, settings.alert_github_h), *host_checks.check(env)]
 
 
 def main(
@@ -80,6 +81,7 @@ def main(
 ) -> int:
     started = clock()
     p = argparse.ArgumentParser(prog="ddra-alert", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    version.add_flag(p)
     p.add_argument("command", choices=("check", "test"))
     args = p.parse_args(argv)
     write = (out or sys.stdout).write

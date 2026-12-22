@@ -138,9 +138,9 @@ def test_gather_adds_healthz_to_the_database_checks(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(cli, "database_alerts", lambda _s: [Alert("down:never", "No heartbeat")])
     seen: list[str] = []
 
-    def health(url: str) -> Alert | None:
+    def health(url: str, _github_after_h: float) -> list[Alert]:
         seen.append(url)
-        return Alert("healthz:unreachable", "no answer")
+        return [Alert("healthz:unreachable", "no answer")]
 
     found = cli.gather(Settings(), {"DDRA_HEALTHZ_URL": "http://ddra:8000/healthz"}, health)
     assert [a.key for a in found] == ["down:never", "healthz:unreachable"]

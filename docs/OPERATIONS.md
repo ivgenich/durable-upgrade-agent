@@ -113,6 +113,11 @@ lost executor slot, or a database gone for 120 s inside a step) ends the whole p
 stops at once and is replayed after the restart. 5 hard exits within 30 minutes stop the service until you run
 `uv run ddra-mac install`; the log says "had to exit 5 times within 30 min".
 
+A start that fails for something you can fix (a bad or missing setting, a wrong database password, another instance
+running) is logged as one line that names the setting. Its value is not shown, except a `DDRA_REPOS` entry that is not
+owner/name. The exit code is 1 when the settings are refused and 3 when the start-up fails after that. A traceback means a bug or something this list does not know.
+`ddra-serve --version` prints the version; every other command has the flag too.
+
 ## Catch-up after sleep
 
 At start the service polls once at once. It lists, page by page, the open PRs and, for each PR with a run in
@@ -809,8 +814,11 @@ required list, or wait for the open runs to end, and then turn it off.
 - "Re-run" on the check does nothing.
 - `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
 - A write that GitHub refuses 5 times is left until the state changes. Every refusal counts, a 404 or a 422 for example,
-  but not a 401, a 403 for the missing permission, or a rate limit. Ended runs are looked at for 7 days, and a run that
-  never had a check only for 24 hours.
+  but not a 401, a 403 for the missing permission, or a rate limit. If the write was to close a check that is still open
+  (the run ended, or our commit made the old head's check out of date), closing it is tried again once an hour, and at
+  once after a restart. The log says so once. That stops 7 days after the run's last state change, and the check then
+  stays open. A run that ended and never had a check is looked at only for 24 hours.
+- An ended run whose check v0.5.0 gave up on is not tried again. Its check stays open.
 - If another session holds the lock for 8 passes in a row, the log says so once. The runs go on.
 - `GET /healthz` does not watch this loop. Its errors are in the log.
 - Run live on 22 Dec 2026 on one scratch PR with a real App and a scripted model. Not seen live: the states after
@@ -942,7 +950,7 @@ curl -s http://127.0.0.1:8000/metrics
 
 `drain_loop` and `poll_loop` show that the loop is alive, not that its passes work: a pass that failed (GitHub or
 the database down for that pass) still counts as a pass, and its error is in the log. `database` covers the
-database. On the Mac, with `sandbox_runtime` off, nothing here checks that Docker runs: the service starts Docker
+database, and `github_contact_age_s` covers GitHub ([below](#contact-with-github)). On the Mac, with `sandbox_runtime` off, nothing here checks that Docker runs: the service starts Docker
 when a run needs it.
 
 The limits are design choices, not measured pass times: a drain pass that also runs the reaper touches every active
@@ -955,6 +963,23 @@ folder (`DDRA_BACKUP_DIR`, else the Mac layout's): `"ok, last good copy 5 h ago"
 Anything but ok is also listed in `warnings`, and so is a failed attempt after the last good copy, before the copy
 is 36 hours old. It never makes `/healthz` fail: a stale copy does not stop the service, and the alert jobs send
 their own alert for it. A broken record cannot break `/healthz` or `/metrics` either.
+
+#### Contact with GitHub
+
+`github_contact_age_s` in the body, and `ddra_github_last_contact_age_seconds` in `/metrics`, is the time since GitHub
+last did what the service asked with an installation token, or since the start if it never did. A 2xx or a 304 counts.
+An error does not, and neither do the App's own requests for a token. The field is not there when no repo is listed.
+
+An idle service in webhook mode may not call GitHub for hours. So after 15 minutes without contact the service reads one
+listed repo (`GET /repos/OWNER/NAME`), and again every minute until that works, with the next repo of the list each
+time. After a rate limit it waits as long as GitHub says. A busy service, or one in poll mode, makes no such request.
+The log says when it starts to fail and when GitHub answers again.
+
+`/healthz` stays 200 while GitHub is out of reach or refuses the App: a restart does not help, and a supervisor that
+restarts on 503 would only stop the runs in flight. `ddra-alert` (Linux and compose) sends an alert when the age is over
+`DDRA_ALERT_GITHUB_H` hours (default 2, at least 1.5, since a rate limit can hold the service back for an hour). The
+Mac's alert agent does not read `/healthz` and has no such alert. If the only listed repo was renamed or deleted, the
+alert comes too.
 
 ### GET /metrics
 
@@ -982,6 +1007,10 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_install_slots_in_use` | gauge | installs holding an install slot now |
 | `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
+| `ddra_build_info{version}` | gauge | always 1; `version` is the installed version, as `ddra-serve --version` prints it |
+| `ddra_github_errors_total{kind}` | counter | failed requests to GitHub since the process started, by kind (below) |
+| `ddra_model_errors_total{kind}` | counter | failed model calls since the process started, by kind; each retry that fails counts |
+| `ddra_github_last_contact_age_seconds` | gauge | seconds since the last [contact with GitHub](#contact-with-github) (absent with no repo listed) |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
 | `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured, or the record is unreadable |
 | `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
@@ -990,10 +1019,14 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 The counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
 runs the start-up itself creates count too.
 
-The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), and `code` and `outcome` on
-the gate findings, from fixed lists too. There are no repository, PR or run labels: they grow with every PR, and
+The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
+findings, from fixed lists too, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
+
+`kind` is one of `auth` (a 401, or a 403 that is no rate limit), `rate_limit`, `server` (a 5xx), `network` (no answer
+or a timeout) and `other`. For GitHub `other` includes answers that are part of normal work, such as a 404 for a branch
+that is gone, so alert on `auth`, `server` and `network`, not on the sum.
 
 #### Gate findings
 
@@ -1020,7 +1053,9 @@ since the refresh before it. So `ddra-admin prune --export-audit`, which deletes
 starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
 scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
 `/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
-recorded around then can be counted twice or missed.
+recorded around then can be counted twice or missed. A transition whose transaction stayed open for more than a day is
+missed too, and one open for more than 10 minutes under a database role that the service may not see in
+`pg_stat_activity` (the service and `ddra-live` use one role).
 
 One refresh reads at most one day, so after a long time without a scrape the counts catch up over several scrapes. If
 only this read fails, such as on the 5 s statement timeout, the metric is left out of that answer and a warning is

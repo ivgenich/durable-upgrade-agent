@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 import httpx
 
+from ddra.alert import github_contact
 from ddra.mac.alerts import Alert
 
 DEFAULT_URL = "http://127.0.0.1:8000/healthz"
@@ -24,6 +25,19 @@ def http_get(url: str) -> tuple[int, object]:
         return response.status_code, response.json()
     except ValueError:
         return response.status_code, None
+
+
+def alerts(url: str, github_after_h: float, get: Get = http_get) -> list[Alert]:
+    """What one answer of /healthz says: a failed check, and a GitHub that was not reached for a long time."""
+    seen: list[object] = []
+
+    def once(url: str) -> tuple[int, object]:
+        status, body = get(url)
+        seen.append(body)
+        return status, body
+
+    found = [check(url, once), *(github_contact.check(body, github_after_h) for body in seen)]
+    return [a for a in found if a is not None]
 
 
 def check(url: str = DEFAULT_URL, get: Get = http_get) -> Alert | None:

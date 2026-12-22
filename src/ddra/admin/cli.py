@@ -42,7 +42,8 @@ from dbos._error import DBOSException  # not exported by dbos itself (as in app/
 from ddra.admin import prune_errors, prune_run, runs_cli
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.admin.doctor.run import main as doctor
-from ddra.core import keychain, secret_files
+from ddra.console.errors import explain, plain_errors
+from ddra.core import keychain, secret_files, version
 from ddra.core.config import Settings
 from ddra.storage.db import connect
 from ddra.storage.migrate import MigrationError, applied, check, migrate
@@ -52,6 +53,7 @@ from ddra.storage.schema_adopt import AdoptionError
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddra-admin", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    version.add_flag(p)
     p.add_argument(
         "--database-url",
         default=None,
@@ -84,6 +86,7 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+@plain_errors("ddra-admin")
 def main(
     argv: list[str] | None = None,
     *,
@@ -98,7 +101,7 @@ def main(
         try:
             return runs_cli.command(args, settings, write, args.database_url)
         except psycopg.Error as exc:
-            write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
+            write(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
             return 1
         except (MigrationError, AdoptionError) as exc:  # a database this code cannot use, as for prune
             write(f"ddra-admin: {exc}\n")
@@ -118,8 +121,8 @@ def main(
         with connect(url) as conn:
             if args.command == "migrate":
                 migrate(conn)
-                for version, (name, sha) in sorted(applied(conn).items()):
-                    write(f"{version:04d}_{name}  sha256 {sha}\n")
+                for number, (name, sha) in sorted(applied(conn).items()):
+                    write(f"{number:04d}_{name}  sha256 {sha}\n")
                 return 0
             pending = check(conn)
             if pending:
@@ -157,7 +160,7 @@ def main(
         write(f"ddra-admin: audit export refused, nothing deleted: {exc}\n")
         return 1
     except psycopg.Error as exc:
-        write(f"ddra-admin: database error: {type(exc).__name__}: {_one_line(exc)}\n")
+        write(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
         if args.command == "prune":
             write(f"ddra-admin: {prune_errors.after_database_error(apply=apply, deletes=deletes)}\n")
         return 1
@@ -175,7 +178,7 @@ def _top_line(exc: Exception) -> str:
 
 
 def _one_line(exc: psycopg.Error) -> str:
-    """The server's own message on one line. The URL is never printed."""
+    """The server's own message on one line. Not for a failed connect, whose text can hold a part of the URL."""
     primary = exc.diag.message_primary if exc.diag is not None else None
     lines = str(exc).splitlines()
     text = primary or (lines[0] if lines else type(exc).__name__)

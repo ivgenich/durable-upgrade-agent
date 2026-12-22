@@ -56,3 +56,15 @@ def test_the_runtime_default_image_is_the_pinned_one() -> None:
 
     image = next(f.default for f in fields(Runtime) if f.name == "image")
     assert image == NODE_IMAGE
+
+
+def test_every_input_of_the_service_image_is_pinned_by_digest() -> None:
+    text = (ROOT / "deploy" / "image" / "Dockerfile").read_text()
+    images = re.findall(r"^FROM\s+(?:--\S+\s+)*(\S+)", text, re.MULTILINE)
+    assert images
+    assert all(PINNED.fullmatch(i) for i in images), images
+    # A frontend named by tag is code that builds the image; `COPY --from` may name an image as well as a stage.
+    frontends = re.findall(r"^#\s*syntax\s*=\s*(\S+)", text, re.MULTILINE | re.IGNORECASE)
+    assert all(PINNED.fullmatch(f) for f in frontends), frontends
+    stages = set(re.findall(r"^FROM\s+.*\sAS\s+(\S+)", text, re.MULTILINE))
+    assert set(re.findall(r"--from=(\S+)", text)) <= stages

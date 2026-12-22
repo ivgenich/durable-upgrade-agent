@@ -17,6 +17,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from fastapi import FastAPI
@@ -25,10 +26,13 @@ from ddra.app import instance_lock, ops_routes, sandbox_start, status_check_loop
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
+from ddra.app.github_probe import GitHubProbe
 from ddra.app.heartbeat import Heartbeat
 from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
+from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.app.runtime_factory import app_key, build_runtime
+from ddra.app.start_failure import PlainStartFailure
 from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
@@ -117,6 +121,7 @@ def create_app(
         cfg.database_url,
         eng,
         drain_interval_s,
+        cleanup=partial(remove_run_leftovers, root=cfg.runs_dir),
         held=engine_down,
         allowed=policy.allows,
         bots_for=policy.update_bots,
@@ -140,6 +145,7 @@ def create_app(
     checks = None
     if cfg.status_check:
         checks = status_check_loop.StatusCheckLoop(status_check_loop.build(cfg, poll_clients(cfg), policy.allows))
+    probe = GitHubProbe(policy.names, lambda: poll_clients(cfg)) if policy.names else None
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
     ops = OpsState(
         cfg.database_url,
@@ -154,17 +160,14 @@ def create_app(
         backup_dir=offhost_status.backup_dir_from(os.environ),
         offhost_max_age_h=cfg.backup_copy_max_age_h,
         metrics_hosts=cfg.metrics_host_names,
+        watches_github=probe is not None,
     )
 
     @asynccontextmanager
     async def single_instance(app: FastAPI) -> AsyncIterator[None]:
         """Take the instance lock before any work (app/instance_lock.py); a second instance fails here."""
         await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
-        try:
-            ops.lock = await asyncio.to_thread(instance_lock.acquire_when_reachable, cfg.database_url)
-        except instance_lock.InstanceLockHeldError as exc:
-            log.error("%s", exc)
-            raise
+        ops.lock = await asyncio.to_thread(instance_lock.acquire_when_reachable, cfg.database_url)
         ops.lock.watch(interval_s=lock_watch_s, on_lost=on_lock_lost)
         try:
             async with lifespan(app):
@@ -195,9 +198,13 @@ def create_app(
                 poller.start()
             if checks is not None:
                 checks.start()
+            if probe is not None:
+                probe.start()
             yield
         finally:
             await beats.stop()
+            if probe is not None:
+                await probe.stop()
             if checks is not None:
                 await checks.stop()
             if poller is not None:
@@ -206,6 +213,7 @@ def create_app(
             eng.shutdown()
 
     app = FastAPI(title="durable-upgrade-agent", lifespan=single_instance)
+    app.add_middleware(PlainStartFailure)
     app.include_router(ops_routes.router)  # /healthz and /metrics, in both ingest modes
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach
         app.include_router(webhooks.router)

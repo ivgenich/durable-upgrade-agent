@@ -26,6 +26,7 @@ class Written:
     check_id: int | None
     completed: bool
     proposal: int | None = None
+    left_open: bool = False  # GitHub refused the write, and a check we wrote before is still open there
 
 
 @dataclass(frozen=True)
@@ -91,14 +92,23 @@ def _written(conn: Conn, run_ids: list[str]) -> dict[str, dict[str, Written]]:
     out: dict[str, dict[str, Written]] = {}
     for run_id, data in rows:
         assert isinstance(data, dict)
-        w = Written(data["sha"], data["key"], data["check_id"], data["completed"], data["proposal"])
-        out.setdefault(str(run_id), {})[w.sha] = w  # a later event replaces an earlier one
+        of_run = out.setdefault(str(run_id), {})
+        sha = data["sha"]
+        left_open = bool(data.get("refused")) and is_open(of_run.get(sha))
+        w = Written(sha, data["key"], data["check_id"], data["completed"], data["proposal"], left_open)
+        of_run[sha] = w  # a later event replaces an earlier one
     return out
 
 
+def is_open(before: Written | None) -> bool:
+    """Is a check of ours open on the commit, as far as the records say? A refused write changes nothing on GitHub, so
+    what was true before it still is."""
+    return before is not None and (before.left_open or (before.check_id is not None and not before.completed))
+
+
 def record(conn: Conn, run_id: str, written: Written, *, title: str, final: bool, refused: bool = False) -> None:
-    """`final`: the run ended and this was its last write, so the run is not read again. `refused`: GitHub refused
-    the write several times, and it is not tried again until the state changes."""
+    """`final`: the run ended and nothing is left to write, so the run is not read again. `refused`: GitHub refused
+    the write several times. It is tried again when the state changes, and slowly if it was to close an open check."""
     data: dict[str, Any] = {
         "sha": written.sha,
         "key": written.key,

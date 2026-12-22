@@ -8,7 +8,8 @@ from ddra.app.gate_codes import BLOCKED
 from ddra.app.gate_counts import OVERLAP, WINDOW, GateCounts
 from ddra.core.states import State
 from ddra.storage import gate_events, runs
-from ddra.storage.db import Conn
+from ddra.storage.db import Conn, connect
+from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
 CODE = "protected_path"
@@ -76,3 +77,45 @@ def test_a_long_time_without_a_scrape_is_caught_up_a_day_at_a_time(conn: Conn, m
     assert seen[-1] == 6
     assert all(until - since <= WINDOW + OVERLAP for since, until in read)
     assert read[-1] == (now - OVERLAP, now + OVERLAP)  # caught up: back to the small read
+
+
+def test_a_transition_in_a_long_transaction_counts_once(conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its row carries the transaction's start, which is long before the overlap when it is committed."""
+    lock = gate_events.now(conn)
+    conn.commit()
+    counts = GateCounts()
+
+    def refresh(minute: int) -> int:
+        monkeypatch.setattr(gate_events, "now", lambda _conn: lock + timedelta(minutes=minute))
+        counts.update(conn, lock)
+        conn.commit()
+        return _count(counts)
+
+    with connect(db_url(conn)) as slow:
+        run = runs.create(slow, repo="acme/widget", pr_number=9, head_sha="9" * 40, base_sha="b" * 40)
+        assert run is not None
+        runs.transition(slow, run.run_id, State.PREFLIGHT)
+        runs.transition(slow, run.run_id, State.NEEDS_HUMAN, reason=CODE, data={"findings": [CODE]})
+        assert [refresh(m) for m in (0, 30, 60)] == [0, 0, 0]
+        slow.commit()
+    assert [refresh(m) for m in (90, 91, 120)] == [1, 1, 1]
+
+
+def test_a_session_left_open_does_not_make_the_read_grow(conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = gate_events.now(conn)
+    conn.commit()
+    read: list[tuple[datetime, datetime]] = []
+
+    def spy(_conn: Conn, since: datetime, until: datetime, _single: list[str]) -> list[gate_events.GateEvent]:
+        read.append((since, until))
+        return []
+
+    monkeypatch.setattr(gate_events, "oldest_open", lambda _conn: lock)
+    monkeypatch.setattr(gate_events, "between", spy)
+    counts = GateCounts()
+    for hour in range(0, 24 * 5, 6):
+        monkeypatch.setattr(gate_events, "now", lambda _conn, h=hour: lock + timedelta(hours=h))
+        counts.update(conn, lock)
+    assert read[3][0] == lock
+    assert read[-1][0] > lock
+    assert all(until - since <= 2 * WINDOW + OVERLAP for since, until in read)

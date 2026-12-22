@@ -31,7 +31,7 @@ def remove(run_id: str, run_dir: Path) -> None:
     shutil.rmtree(run_dir, ignore_errors=True)
     verify = run_dir.parent / "verify"
     prefix = folder_name(run_id) + "_"
-    if verify.is_dir():
+    if verify.is_dir() and not verify.is_symlink():  # never delete through a link out of the runs folder
         for left in verify.iterdir():
             if left.name.startswith(prefix) and not _LATER_GENERATION.match(left.name[len(prefix) :]):
                 shutil.rmtree(left, ignore_errors=True)

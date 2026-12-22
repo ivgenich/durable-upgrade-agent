@@ -24,8 +24,20 @@ x-hardened: &hardened
   tmpfs:
     - /tmp:size=256m,mode=1777
 
+# The containers that run for months: their logs rotate, so they cannot fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 x-ddra: &ddra
   <<: *hardened
+  logging: *logging
+  # The service alone; the sandbox containers run beside it with limits of their own. How the numbers were chosen,
+  # and how to raise them: README, Limits.
+  mem_limit: ${DDRA_SERVICE_MEMORY:-8g}
+  pids_limit: ${DDRA_SERVICE_PIDS:-1024}
   build:
     context: ../..
     dockerfile: deploy/image/Dockerfile
@@ -74,6 +86,7 @@ services:
   postgres:
     image: mirror.gcr.io/library/postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: unless-stopped
+    logging: *logging  # no memory limit: Postgres killed for memory stops every run
     secrets:
       - postgres-password
     environment:

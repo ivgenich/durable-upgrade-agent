@@ -16,6 +16,8 @@ from collections.abc import Callable
 
 import anthropic
 
+from ddra.workflows import model_errors
+
 TRANSIENT_MODEL_ERRORS: tuple[type[Exception], ...] = (
     anthropic.APIConnectionError,  # includes APITimeoutError
     anthropic.RateLimitError,  # 429
@@ -41,8 +43,9 @@ def call_with_retry[T](
     for attempt in range(1, attempts + 1):
         try:
             return call()
-        except TRANSIENT_MODEL_ERRORS:
-            if attempt == attempts:
+        except anthropic.APIError as exc:
+            model_errors.failed(exc)
+            if attempt == attempts or not isinstance(exc, TRANSIENT_MODEL_ERRORS):
                 raise
             sleep(backoff_s(attempt))
     raise AssertionError("unreachable")
