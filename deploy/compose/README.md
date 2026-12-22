@@ -59,9 +59,9 @@ itself when it loses its instance lock, and `restart: unless-stopped` starts it 
 
 Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image.yml)), starting with v0.4.0. It is
 built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
-version (`0.4.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
-`main`. From the release after v0.4.0 it also asks that the tag is the version in `pyproject.toml`, that the release
-notes are finished, and that the commit is a merge commit of `main` on which CI passed. These checks run in the workflow
+version (`0.5.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
+`main`. From v0.5.0 on it also asks that the tag is the version in `pyproject.toml`, that the release
+notes are finished, and that the commit is one of `main` itself, not the head of a pull request, on which CI passed. These checks run in the workflow
 file at the tagged commit; the signature does not prove them.
 
 CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,
@@ -75,9 +75,9 @@ v3.1.5, in the newer bundle format):
 
 ```sh
 image=ghcr.io/ivgenich/durable-upgrade-agent
-digest=$(docker buildx imagetools inspect "$image:0.4.0" --format '{{json .Manifest}}' | jq -r .digest)
+digest=$(docker buildx imagetools inspect "$image:0.5.0" --format '{{json .Manifest}}' | jq -r .digest)
 cosign verify "$image@$digest" \
-  --certificate-identity https://github.com/ivgenich/durable-upgrade-agent/.github/workflows/image.yml@refs/tags/v0.4.0 \
+  --certificate-identity https://github.com/ivgenich/durable-upgrade-agent/.github/workflows/image.yml@refs/tags/v0.5.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

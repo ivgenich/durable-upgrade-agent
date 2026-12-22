@@ -56,14 +56,14 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 
 ## In progress
 
-- v0.4.0 came out on 22 Dec 2026, v0.3.0 on 20 Dec 2026. In v0.4.0: `ddra-admin runs
-  retry` (#79); `ddra-admin doctor` (#80); migration `0004_repo_case`, one active run per PR in any letter case and
-  two `audit_events` indexes (#81); a renamed repo no longer stops the poller, and a faster stuck-run check (#82);
-  the README rows from clean reruns at tag v0.3.0 (#83, #85); `CITATION.cff`, the `upgrade-notes` CI job and the
-  false-accept annotations (#84); fixes from the pre-release review (#86). Still `ddra-11`.
-- The signed image on GHCR (idea 5, #87): the v0.4.0 tag built, pushed and signed it on 22 Dec 2026. It is public.
-- Not shown live yet: the upgrade from v0.3.0 on a real host, a case-only repo rename on GitHub, an App-token
-  request on a renamed repo, and the Linux and compose forms of `runs retry`.
+- v0.5.0 and v0.4.0 came out on 22 Dec 2026, v0.3.0 on 20 Dec 2026. What each holds: [RELEASES.md](RELEASES.md). Still
+  `ddra-11`.
+- Waits for people: the blind test of the human approver (idea 7).
+- Waits for the owner's decision: the npm write rule
+  ([the options](EVALUATION.md#what-the-npm-write-rule-blocks)) and Poetry (idea 12).
+- Not shown live yet: any upgrade between releases on a real host, a real PR by a listed bot (idea 6), the status check
+  after green CI (idea 15), a case-only repo rename on GitHub, an App-token request on a renamed repo, and the Linux and
+  compose forms of `runs retry`.
 
 ## What still stands between this and other operators
 
@@ -262,9 +262,8 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
 - v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84), 5 (#87) and the CI check of idea 17 (#84) are done.
   Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index (migration
   `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
-- v0.5.0: ideas 7, 8, 12, 6, 15, 16, and the upgrade test of idea 17 (done). Idea 7 starts its pre-registration and
-  recruiting during v0.4.0, with results in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
-- Later or research: ideas 9, 10, 11, 18.
+- v0.5.0: ideas 6 (#92), 8 in part (#113), 12 (#98, #99, #113), 15 (#95), 16 (#94) and the upgrade test of idea 17 (#91).
+- Later or research: ideas 7 (moved from v0.5.0: no participants yet), 9, 10, 11, 18.
 
 Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.
 Each idea lists: the problem, done when (acceptance), the measure of success, failed or inconclusive, tests, and
@@ -354,7 +353,7 @@ security.
   `gh attestation verify`: a GitHub attestation needs `attestations: write`, which the job does not get. Not yet
   shown: compose started from the pulled digest.
 
-**Idea 6. Repos name their own update bots (about two days). Built for v0.5.0; not shown live.**
+**Idea 6. Repos name their own update bots (about two days). Done in v0.5.0 (#92); not shown live.**
 - Problem: only `dependabot[bot]` and `renovate[bot]` were accepted, fixed in code.
 - Built: `extra_update_bots` per repo in the settings file, and one author rule for every path
   ([SETTINGS.md](SETTINGS.md#update-bots)). Shown with tests against Postgres and the fake GitHub. Not shown: a real PR
@@ -369,7 +368,7 @@ security.
 
 ### Research
 
-**Idea 7. Measure the human approver (weeks, needs people).**
+**Idea 7. Measure the human approver (weeks, needs people). Not started; moved out of v0.5.0 on 22 Dec 2026.**
 - Problem: safety rests on a person approving each patch, and no one has measured how well people tell right from
   wrong patches with the evidence card.
 - Done when: a blind study is pre-registered and run. Material: the accepted patches on the 17 graded cases from
@@ -472,7 +471,7 @@ security.
   refuses an unlisted repo ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). `runs retry` (#79)
   now replaces restarting each PR by hand.
 
-**Idea 15. Status as a GitHub Check on the PR (days). Built for v0.5.0.**
+**Idea 15. Status as a GitHub Check on the PR (days). Done in v0.5.0 (#95, #96).**
 - Problem: the run's state is in comments only. The App asks for `checks: read` (`src/ddra/live/setup_app.py`).
 - Done when: each run writes a check run with its state and a link to the proposal.
 - Measure: the check matches the run's state at each step.
@@ -486,7 +485,7 @@ security.
   check off the required list ([OPERATIONS.md](OPERATIONS.md#the-status-check)). Run live on a
   scratch PR on 22 Dec 2026 ([RELEASES.md](RELEASES.md)). Not shown: the states after green CI.
 
-**Idea 16. Metrics scraped from another container, and per-gate counters. Built, not released.**
+**Idea 16. Metrics scraped from another container, and per-gate counters. Done in v0.5.0 (#94).**
 - Correction to the review: the service refuses by Host header, not by source address (`src/ddra/app/ops_routes.py`,
   `local_host_only`). The compose alert container already reads `/healthz` from another container by sending
   `Host: 127.0.0.1` (`src/ddra/alert/healthz.py`).

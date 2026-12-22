@@ -19,8 +19,8 @@ The order is the same each time: look at what is in flight, let it finish, stop 
 settings, get the new code, migrate if needed, start, check. A backup taken while the service is stopped holds
 everything up to the stop.
 
-Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. Skipping a step
-is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
+v0.5.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -32,6 +32,7 @@ at one start.
 | v0.1.0 → v0.2.0 | `ddra-9` → `ddra-10` | `0001_baseline` (adopts the old schema) | none | none |
 | v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation`, `0003_admission` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode, and for `ddra-live`, also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack, remote sandbox and off-host copies are new and optional |
 | v0.3.0 → v0.4.0 | `ddra-11`, unchanged | `0004_repo_case` | none | none |
+| v0.4.0 → v0.5.0 | `ddra-11`, unchanged | none; DBOS changes its own tables at the start | none | a newer build of Postgres 19 in the compose files |
 
 ## From v0.1.0 to v0.2.0
 
@@ -363,10 +364,18 @@ With the image CI publishes instead of a build: [With the published image](#with
 Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
 [Rolling back](#rolling-back).
 
-## From v0.4.0 to v0.5.0 (not released yet)
+## From v0.4.0 to v0.5.0
 
-This section grows as v0.5.0 is built.
+Runs in flight go on: the workflow version is still `ddra-11`. No ddra migration and no setting you must add. This
+upgrade has not been run on a real host; what was tried is under DBOS below.
 
+### What changes
+
+- **New optional settings**, both off by default: `DDRA_STATUS_CHECK`, a check on the PR, which needs the App permission
+  `checks: write` ([OPERATIONS.md](OPERATIONS.md#the-status-check)); and `DDRA_METRICS_HOSTS`, for a Prometheus server on
+  another host or container ([OPERATIONS.md](OPERATIONS.md#scrape-metrics-from-another-host-or-container)).
+- **More npm test setup files are protected.** A run in flight that has already edited such a file ends with a person or
+  `FAILED`, unless its checks are recorded; then it goes on to approval as before.
 - **New optional key in the settings file: `extra_update_bots`**, per repo ([SETTINGS.md](SETTINGS.md#update-bots)).
   Nothing to set: without it the service takes Dependabot and Renovate, as before. No new environment variable, no
   migration, and the workflow version stays `ddra-11`.
@@ -392,10 +401,53 @@ This section grows as v0.5.0 is built.
     already changed.
 - **A newer build of Postgres 19** in the compose files. The major version is the same, so the data stays. The database
   container is made again at the next `up`.
+- **Stricter or new behaviour**, with nothing to set:
+  - `/healthz` and `/metrics` answer 403 to a request with two Host headers or a malformed one. Check a proxy or a probe
+    of your own.
+  - A PR's author must have GitHub's user type `Bot`, not only the right login. Dependabot and Renovate have it.
+  - `expected_value_changed` reports more, and flags some correct edits. Under the default `approve_first` it is a warning.
+  - When the search for npm setup files reaches a limit, such as a config or `package.json` over 1 MB, every edit to a JS
+    or TS file is refused.
+  - A Python run can end with the new reason `metadata_write_failed`.
+- **Going back to v0.4.0, if you turned on `DDRA_STATUS_CHECK`:** let the open runs end before you go back. v0.4.0 reads a
+  check that v0.5.0 left open as CI and waits for it. Turning the setting off does not close it. This comes from reading
+  the code; that way back was not run.
 - **Going back to v0.4.0:** DBOS needs no restore: v0.4.0 works on the changed tables. Take the backup before the upgrade
   anyway. Remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
   keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
   that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.
+
+### Mac
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Back up: `uv run ddra-mac backup`.
+3. Get the release: `git fetch --tags && git checkout v0.5.0 && uv sync`.
+4. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`. DBOS changes its tables now.
+5. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat. From here on `ddra-admin prune` works again.
+
+If Postgres runs from this repository's `compose.yaml`, `docker compose up -d --wait` makes its container again with the newer
+build. Do it between steps 3 and 4.
+
+### Linux (systemd)
+
+1. Stop the prune timer if you use one, then the service: `sudo systemctl stop ddra-prune.timer ddra-serve`.
+2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+3. Get the release:
+
+   ```sh
+   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.5.0
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   ```
+
+   With the local Postgres container of `deploy/linux/postgres/`, make it again with the newer build now:
+   `sudo docker compose -f /opt/ddra/deploy/linux/postgres/compose.yaml up -d --wait`. The data stays in its volume.
+4. Start: `sudo systemctl start ddra-serve`. DBOS changes its tables now, so the user in the service's database URL must
+   own them.
+5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error. If
+   you stopped the prune timer, start it again: `sudo systemctl start ddra-prune.timer`.
+
+**Compose:** [With the published image](#with-the-published-image-compose). If you use the prune timer, stop it before
+step 3 there (`sudo systemctl stop ddra-compose-prune.timer`) and start it again after the last step.
 
 ## With the published image (compose)
 
@@ -417,7 +469,7 @@ Upgrade to vX.Y.Z:
    `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
    digest in that line.
 2. Find the digest of the new image and check its signature, with the two commands in
-   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.4.0. Stop
+   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.5.0. Stop
    here if `cosign verify` fails.
 3. Get the release's compose files: `sudo git fetch --tags && sudo git checkout vX.Y.Z`. `compose.yaml` comes from the
    checkout and the service from the image, so keep both at the same release.

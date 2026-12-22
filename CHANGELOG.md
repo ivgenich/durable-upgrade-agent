@@ -10,15 +10,17 @@ source.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 
 - Three paid Sonnet runs, predicted beforehand, $2.6100 in all: with a larger budget 3 cases finished, 2 right and 1 accepted but wrong;
   Sonnet 5.6 on the 30 npm cases gave 15 right patches (Sonnet 5.5: 14) at a higher cost, with no clear difference; both
   real Python cases were repaired. 4 of the 13 predictions failed
-  ([EVALUATION.md](docs/EVALUATION.md#three-sonnet-runs-for-v050)). The headline does not change.
+  ([EVALUATION.md](docs/EVALUATION.md#three-sonnet-runs-for-v050)). The headline does not change (#100, #113).
 - Prices for `claude-sonnet-5-6` in a new price file, `anthropic-2026-12-22.json`; the old file stays for older records.
   The default model is still Sonnet 5.5. `ddra-bench run` refuses a model with no price before it calls it; until now it
-  paid for one call and then stopped with no record.
+  paid for one call and then stopped with no record (#100).
 - The run's state as a check on its PR, with a link to the proposal comment (ROADMAP idea 15). Off by default:
   `DDRA_STATUS_CHECK=true` turns it on, and the App then needs the permission `checks: write`
   (`ddra-setup-app --status-check`, or by hand). The check is open while the run goes on and `neutral` at every
@@ -26,7 +28,7 @@ source.
   and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). The check is left out
   of the CI reading by App id and name, and its webhooks wake no run. Not for a repo without CI where automerge runs: a
   `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Shown on a
-  real PR with a real App on 22 Dec 2026, with a scripted model ([RELEASES.md](docs/RELEASES.md); #95).
+  real PR with a real App on 22 Dec 2026, with a scripted model ([RELEASES.md](docs/RELEASES.md); #95, #96).
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
   that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or
   redefined unless the test lists it; that the migration leaves DBOS's tables alone; that a run waiting for approval
@@ -56,10 +58,11 @@ source.
   change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip); #98).
 - A second real Python case, inverse/cert-host-scraper 334. It is in-sample: it became valid because the service now
   writes a project's own name and version (see Changed), after it was seen to fail without them. 1 of the 8 picks that
-  failed for a project that is not installed became valid ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip)).
+  failed for a project that is not installed became valid ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip))
+  (#99).
 - The proposal says when a patch edits a file in a test folder that is not a test itself, such as a helper or a setup
   file (`patch_edits_test_helper`, npm only). It is a note for the approver, not a finding: it blocks under no policy
-  and is in no benchmark count. Still workflow version `ddra-11`.
+  and is in no benchmark count. Still workflow version `ddra-11` (#97).
 - `DDRA_METRICS_HOSTS`: exact Host names that may read `/metrics` besides the loopback names, for a Prometheus server
   in another container or on another host (idea 16). No wildcards; a bad entry stops the start. `/healthz` stays on the
   loopback names. Blank by default: nothing changes
@@ -69,44 +72,46 @@ source.
   `ddra-11` (#94).
 - `ddra-bench write-rule` counts, at $0, which files the npm write rule refuses on the 30 real cases, with the chain of
   files that leads from the runner config to each. It refuses part of the human fix on 5 cases. No rule changed; the
-  options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks).
+  options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks) (#97).
 - CI builds the service image on every pull request and on main and starts it (`image-smoke`,
   `scripts/image_smoke.sh`): the image's version, files and commands, every migration on an empty Postgres, then the
   service live, and still live after 5 s, with a read-only root and no capabilities. amd64 only; no GitHub or model
-  call. The required check `check` needs it.
+  call. The required check `check` needs it (#102).
 - Upgrade and rollback steps for compose with the published image
-  ([UPGRADING.md](docs/UPGRADING.md#with-the-published-image-compose)). Not run on a host yet.
+  ([UPGRADING.md](docs/UPGRADING.md#with-the-published-image-compose)). Not run on a host yet (#102).
 
 ### Changed
 
 - Dependencies: DBOS 3.7.0 to 3.9.0, anthropic 2.20.0 to 2.23.0, FastAPI 0.168.0 to 0.168.3, uvicorn 0.56.0 to 0.58.0;
   the image builds with uv 0.14.0 and a newer Python 3.14.11 base; a newer build of Postgres 19 in every place that
-  pins it. Dependabot now groups its weekly PRs, DBOS excepted.
+  pins it. Dependabot now groups its weekly PRs, DBOS excepted (#114).
 - A `v*` tag builds no image unless it is the version in `pyproject.toml`, its release notes exist and are no draft, and
   the tagged commit is a commit of main itself, not a pull request's head, on which `check` succeeded
   (`scripts/release_preflight.py`). The GitHub release now comes after the
-  signed image, not before it ([RELEASES.md](docs/RELEASES.md#release-checklist)). Not run on a real tag yet.
-- "Rolling back" in UPGRADING.md is now for any release. The steps from v0.3.0 to v0.2.0 have their own section.
+  signed image, not before it ([RELEASES.md](docs/RELEASES.md#release-checklist)). Not run on a real tag before
+  this release (#102).
+- "Rolling back" in UPGRADING.md is now for any release. The steps from v0.3.0 to v0.2.0 have their own section
+  (#102).
 - Python projects find their own name and version through `importlib.metadata` during the tests. The service still
   never installs the project; it writes a folder with only those two values after the install, from
   `pyproject.toml`, and runs no build or repository code for it. A dynamic version shows as `0.0.0+ddra.unknown`. No entry
   points are written and an installed package of the same name is never replaced. Projects that uv would not install
   are unchanged. If only this write fails, the run ends `metadata_write_failed`. Still workflow version `ddra-11`
-  ([OPERATIONS.md](docs/OPERATIONS.md#python-projects-what-the-tests-see), [THREAT_MODEL.md](docs/THREAT_MODEL.md) P18).
+  ([OPERATIONS.md](docs/OPERATIONS.md#python-projects-what-the-tests-see), [THREAT_MODEL.md](docs/THREAT_MODEL.md) P18; #99).
 - `/healthz` and `/metrics` refuse a request with two Host headers, or a malformed one such as `[::1]x`. Before, only
   the leading Host was read, and the text after `]` was dropped (#94).
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.
-  GitHub sends the type with every PR, and Dependabot and Renovate have it.
+  GitHub sends the type with every PR, and Dependabot and Renovate have it (#92).
 - A successor run is no longer made for a PR the service would refuse (its author or a fork); before, such a run was
   made and ended `NEEDS_HUMAN` when it loaded the PR (#92).
 - CI runs the test suite in nine parallel shards instead of one job; lint, types and the checks of the committed
   results have a job of their own. No test was dropped: `scripts/ci_shards.py` fails CI when the shards together do
   not run each collected test once, and `scripts/ci_skips.py` fails it when a test is skipped for a reason CI does
   not expect. The required check is still named `check`; it passes only when every job it needs succeeded. A new push
-  to a pull request cancels that pull request's older run; runs on main are never cancelled.
+  to a pull request cancels that pull request's older run; runs on main are never cancelled (#90, #101).
 - CI installs the newest uv that the pinned `setup-uv` action has a checksum for, not the newest uv of the day, so uv
   changes only in a PR that updates the action. A test fails when the Postgres digests in the compose files and the
-  workflows differ, and each CI shard prints its 25 slowest tests.
+  workflows differ, and each CI shard prints its 25 slowest tests (#101).
 - The `expected_value_changed` gate also reports an existing assertion whose tested side and literal expected value
   both changed, in npm and Python tests. It also flags some correct edits, such as one assertion split in two.
   Before, a patch could hide a changed expected value by also changing the tested side: run C's accepted algolia 305
@@ -118,7 +123,7 @@ source.
 
 - RUNBOOK, restoring a compose backup: the steps left the service on a database named `ddra_restored`, while the nightly
   backup job always dumps the one named `ddra`. Backups after such a restore saved the old data. The steps now rename
-  the databases, and say what to do after a restore made the old way. Documentation only.
+  the databases, and say what to do after a restore made the old way. Documentation only (#102).
 - One long value in a test file no longer stalls the `expected_value_changed` gate. A 40 KB number, name or object
   literal in an npm assertion took the gate 15 seconds or more, and twice the size took about four times as long, so a
   hostile or generated test file could hold up every run of the service. The gate now reads such a file in well under a
@@ -132,7 +137,7 @@ source.
   unclosed arrays was slow in the same way; a file may have 1 MB. The new reader takes 0.105 s, 0.188 s and 0.059 s
   for such files at 1 MB. It finds the same strings (see Security for the files it did not look for). Checked
   against the old reader on 64,584 different files of the benchmark repos, 2,300,000 random and generated texts and
-  every short text of seven chosen characters. v0.4.0 has this fault.
+  every short text of seven chosen characters. v0.4.0 has this fault (#97).
 
 ### Security
 
@@ -152,9 +157,10 @@ source.
 - That search has a limit on the text it reads (15 MB) and on the names it tries (3,000,000), next to the 2,000 files.
   It also stops at a config, `package.json` or setup file over 1 MB, which it did not read before, and at a
   `package.json` nested more than 200 levels deep. At a limit every JS or TS file is refused. The message to the agent
-  says which limit it was, and so does the hand-over comment on the PR. Trees with the same files share one search. An ordinary monorepo no longer reaches a limit because of its root folders.
+  says which limit it was, and so does the hand-over comment on the PR. Trees with the same files share one search. An ordinary monorepo no longer reaches a limit because of its root
+  folders (#97).
 - The canonical tree refuses an edit by the agent to a file that is not in the base tree. The `edit_file` tool already
-  could not create one.
+  could not create one (#97).
 
 ## [0.4.0] - 2026-12-22
 
@@ -526,7 +532,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.1.0...v0.2.0
