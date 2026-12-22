@@ -1,4 +1,4 @@
-"""Upgrade a database an older release made with its own code (tests/upgrade/old_seed.py).
+"""Upgrade a database an older release made with its own code (seed.py in from_last_release/ or from_v0_3_0/).
 
 - the last release to this tree: what the next release's operators will do;
 - v0.3.0 to v0.4.0, both from their tags: the upgrade docs/UPGRADING.md describes, with migration 0004.
@@ -18,44 +18,54 @@ from tests.upgrade.release_code import Code
 pytestmark = pytest.mark.integration
 Release = Callable[[str], Code]
 Seed = Callable[[Code], Seeded]
-STEPS = [("last", "tree"), ("v0.3.0", "v0.4.0")]
+Step = tuple[str, str]
+V03_TO_V04 = ("v0.3.0", "v0.4.0")
+STEPS: list[Step] = [("last", "tree"), V03_TO_V04]
+# What a step drops or redefines on purpose, as (kind, table, name): an index, a column's type, a constraint. A
+# migration of this tree that does so goes under ("last", "tree"), and its line is removed after the release.
+DROPPED: dict[Step, set[contents.Part]] = {
+    V03_TO_V04: {("index", "repair_runs", "repair_runs_one_active_per_pr")},
+}
 
 
-def _pair(step: tuple[str, str], release: Release, tree: Code) -> tuple[Code, Code]:
+def _pair(step: Step, release: Release, tree: Code) -> tuple[Code, Code]:
     return release(step[0]), tree if step[1] == "tree" else release(step[1])
 
 
 @pytest.mark.parametrize("step", STEPS, ids="-to-".join)
-def test_the_upgrade_keeps_every_row_and_the_run_in_flight(
-    seed: Seed, release: Release, tree: Code, step: tuple[str, str], new_db: Callable[[], str]
+def test_the_upgrade_keeps_every_row_and_the_runs_in_flight(
+    seed: Seed, release: Release, tree: Code, step: Step, new_db: Callable[[], str]
 ) -> None:
     old, new = _pair(step, release, tree)
     seeded = seed(old)
     before = contents.columns(seeded.url)
     held = contents.rows(seeded.url, before)
-    assert [t for t in held if t[0] == contents.OURS and not held[t]] == []  # a new table: seed it in old_seed.py
+    empty = [t for t in held if t[0] == contents.OURS and not held[t]]
+    assert empty == [], f"{old.name} has tables with no row here: fill them in tests/upgrade/{old.scripts}/seed.py"
+    layout, dbos = contents.layout(seeded.url), contents.layout(seeded.url, contents.DBOS)
 
     code, out = new.migrate(seeded.url)
     assert code == 0, out
     assert contents.lost(before, contents.columns(seeded.url)) == []
-    after = contents.rows(seeded.url, before)
-    assert [t for t in held if after[t] != held[t]] == []
+    assert contents.changed_rows(held, contents.rows(seeded.url, before)) == ""
+    assert contents.gone(layout, contents.layout(seeded.url)) == DROPPED.get(step, set())
+    assert contents.layout(seeded.url, contents.DBOS) == dbos  # DBOS changes its own tables, at launch
 
     fresh = new_db()
     assert new.migrate(fresh)[0] == 0
     assert contents.layout(seeded.url) == contents.layout(fresh)  # every index of the new release included
 
     if new.workflow_version == old.workflow_version:
-        in_flight.finishes(seeded, new)
+        in_flight.finish(seeded, new)
     else:
-        in_flight.is_retired(seeded, new, new.workflow_version)
+        in_flight.are_retired(seeded, new, new.workflow_version)
 
 
-def test_a_new_workflow_version_retires_the_run_in_flight(seed: Seed, release: Release, tree: Code) -> None:
+def test_a_new_workflow_version_retires_the_runs_in_flight(seed: Seed, release: Release, tree: Code) -> None:
     """The next bump, whether or not this tree has one: a version name no release had."""
     seeded = seed(release("last"))
     assert tree.migrate(seeded.url)[0] == 0
-    in_flight.is_retired(seeded, tree, "ddra-upgrade-test-next")
+    in_flight.are_retired(seeded, tree, "ddra-upgrade-test-next")
 
 
 @pytest.mark.parametrize("step", STEPS, ids="-to-".join)
@@ -63,17 +73,17 @@ def test_the_way_back_is_the_backup(
     seed: Seed,
     release: Release,
     tree: Code,
-    step: tuple[str, str],
+    step: Step,
     new_db: Callable[[], str],
     pg_container: str,
 ) -> None:
     """The old release refuses the migrated database. On its own backup, restored, it goes on with the same rows and
-    the same run in flight."""
+    the same runs in flight."""
     old, new = _pair(step, release, tree)
     seeded = seed(old)
     before = contents.columns(seeded.url)
     held = contents.rows(seeded.url, before)
-    dump = old.script("old_backup.py", "backup", seeded.url, str(seeded.work.parent / "backups"), pg_container)
+    dump = old.script("backup.py", "backup", seeded.url, str(seeded.work.parent / "backups"), pg_container)
     assert new.migrate(seeded.url)[0] == 0
 
     code, out = old.migrate(seeded.url)
@@ -84,9 +94,9 @@ def test_the_way_back_is_the_backup(
         assert "newer than this code knows" in out
 
     restored = new_db()
-    old.script("old_backup.py", "restore", restored, dump, pg_container)
+    old.script("backup.py", "restore", restored, dump, pg_container)
     assert contents.columns(restored) == before
-    assert contents.rows(restored, before) == held
+    assert contents.changed_rows(held, contents.rows(restored, before)) == ""
     code, out = old.migrate(restored)
     assert code == 0, out
-    in_flight.finishes(seeded, old, restored)
+    in_flight.finish(seeded, old, restored)

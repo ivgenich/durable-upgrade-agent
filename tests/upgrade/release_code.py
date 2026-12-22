@@ -13,6 +13,7 @@ from scripts.upgrade_notes import VERSION_FILE, app_version
 from tests.upgrade import releases
 
 HERE = Path(__file__).parent
+FROM_LAST = "from_last_release"  # scripts for whatever release is the last one: updated after each release
 _ADMIN = "import sys; from ddra.admin.cli import main; sys.exit(main())"
 
 
@@ -21,6 +22,7 @@ class Code:
     name: str
     root: Path
     python: Path
+    scripts: str = FROM_LAST  # the folder of tests/upgrade whose scripts fit this version's functions
 
     @property
     def workflow_version(self) -> str:
@@ -40,8 +42,8 @@ class Code:
         return env | {"PYTHONPATH": str(self.root), "PYTHONSAFEPATH": "1", "DDRA_ENV_FILES": "none"} | extra
 
     def script(self, name: str, *args: str) -> str:
-        """Run tests/upgrade/NAME (from this tree) with this version's code. Returns the last line it printed."""
-        done = self._run([str(HERE / name), *args], self.env())
+        """Run a script of this tree's tests/upgrade with this version's code. Returns the last line it printed."""
+        done = self.run([str(HERE / self.scripts / name), *args], self.env())
         assert done.returncode == 0, (
             f"{name} with {self.name}'s code failed:\n{done.stdout[-2000:]}{done.stderr[-4000:]}"
         )
@@ -49,7 +51,7 @@ class Code:
 
     def migrate(self, url: str) -> tuple[int, str]:
         """This version's `ddra-admin migrate`: exit code and output."""
-        done = self._run(["-c", _ADMIN, "migrate"], self.env(DDRA_DATABASE_URL=url))
+        done = self.run(["-c", _ADMIN, "migrate"], self.env(DDRA_DATABASE_URL=url))
         return done.returncode, done.stdout + done.stderr
 
     def start_worker(self, url: str, fake_url: str, run_id: str, work: Path, tag: str) -> subprocess.Popen[str]:
@@ -61,19 +63,26 @@ class Code:
                 [*argv, self.workflow_version], cwd=self.root, env=self.env(), stdout=out, stderr=err, text=True
             )
 
-    def _run(self, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    def run(self, args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         argv = [str(self.python), *args]
-        return subprocess.run(argv, cwd=self.root, env=env, capture_output=True, text=True, timeout=300, check=False)
+        return subprocess.run(
+            argv, cwd=self.root, env=env or self.env(), capture_output=True, text=True, timeout=300, check=False
+        )
 
 
 def this_tree() -> Code:
-    return Code("this tree", releases.ROOT, Path(sys.executable))
+    return Code("this tree", releases.ROOT, Path(sys.executable), scripts=".")
 
 
 def install(tag: str, dest: Path) -> Code:
     """The release `tag` in `dest`, with the dependencies its own uv.lock names."""
     releases.extract(tag, dest)
     env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT")}
-    done = subprocess.run(["uv", "sync", "--locked"], cwd=dest, env=env, capture_output=True, text=True, check=False)
+    done = subprocess.run(
+        ["uv", "sync", "--locked"], cwd=dest, env=env, capture_output=True, text=True, timeout=300, check=False
+    )
     assert done.returncode == 0, f"uv sync of {tag} failed:\n{done.stderr[-3000:]}"
-    return Code(tag, dest, dest / ".venv" / "bin" / "python")
+    code = Code(tag, dest, dest / ".venv" / "bin" / "python")
+    found = code.run(["-c", "import ddra; print(ddra.__file__)"]).stdout.strip()
+    assert Path(found).resolve().is_relative_to(dest.resolve()), f"{tag} would run the ddra package at {found}"
+    return code

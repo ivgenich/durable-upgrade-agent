@@ -1,8 +1,8 @@
 """Run with a release's own code: its backup and restore (ddra.mac.backup), with pg_dump and pg_restore from the
 Postgres container, as tests/integration/test_offhost_e2e.py runs them.
 
-    python old_backup.py backup <database_url> <folder> <container>     prints the dump's path
-    python old_backup.py restore <new_database_url> <dump> <container>
+    python backup.py backup <database_url> <folder> <container>     prints the dump's path
+    python backup.py restore <new_database_url> <dump> <container>
 """
 
 import sys

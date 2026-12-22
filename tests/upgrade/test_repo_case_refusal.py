@@ -14,7 +14,6 @@ from tests.upgrade.release_code import Code
 
 pytestmark = pytest.mark.integration
 NEW_INDEXES = {"repair_runs_one_active_per_pr_lower", "audit_events_run_kind", "audit_events_no_run"}
-OLD_INDEX = "repair_runs_one_active_per_pr"
 
 
 def _applied(url: str) -> list[int]:
@@ -27,7 +26,7 @@ def test_two_spellings_stop_the_upgrade_until_one_run_ends(
 ) -> None:
     old, new = release("v0.3.0"), release("v0.4.0")
     seeded = seed(old)
-    clash = old.script("old_case_clash.py", seeded.url, REPO.title(), str(w.PR))
+    clash = old.script("case_clash.py", seeded.url, REPO.title(), str(w.PR))
     layout, before = contents.layout(seeded.url), contents.columns(seeded.url)
     held = contents.rows(seeded.url, before)
 
@@ -38,15 +37,16 @@ def test_two_spellings_stop_the_upgrade_until_one_run_ends(
     assert seeded.flight in out
     assert _applied(seeded.url) == [1, 2, 3]
     assert contents.layout(seeded.url) == layout
-    assert contents.rows(seeded.url, before) == held
+    assert contents.changed_rows(held, contents.rows(seeded.url, before)) == ""
 
     assert old.migrate(seeded.url)[0] == 0  # v0.3.0 starts on it again, as the refusal's hint says
-    in_flight.finishes(seeded, old)
+    in_flight.finish(seeded, old)
     held = contents.rows(seeded.url, before)
 
     code, out = new.migrate(seeded.url)
     assert code == 0, out
     assert _applied(seeded.url) == [1, 2, 3, 4]
-    assert contents.rows(seeded.url, before) == held
-    assert contents.index_names(seeded.url) >= NEW_INDEXES
-    assert OLD_INDEX not in contents.index_names(seeded.url)
+    assert contents.changed_rows(held, contents.rows(seeded.url, before)) == ""
+    after = contents.layout(seeded.url)
+    assert contents.gone(layout, after) == {("index", "repair_runs", "repair_runs_one_active_per_pr")}
+    assert {row[2] for row in after - layout} == NEW_INDEXES

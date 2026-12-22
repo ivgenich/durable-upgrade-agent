@@ -8,7 +8,10 @@ from psycopg import sql
 from ddra.storage import schema_layout
 
 Table = tuple[str, str]  # schema, name
+Part = tuple[str, str, str]  # kind (index, column, constraint, ...), table, name
 OURS = "public"
+DBOS = "dbos"
+SHOWN_ROWS, SHOWN_CHARS = 3, 400
 BOOKKEEPING: Table = (OURS, "schema_migrations")
 
 
@@ -45,12 +48,26 @@ def lost(before: dict[Table, list[str]], after: dict[Table, list[str]]) -> list[
     return [f"{s}.{t}.{c}" for (s, t), names in before.items() for c in names if c not in after.get((s, t), [])]
 
 
-def layout(url: str) -> schema_layout.Layout:
-    """ddra's own tables, columns, indexes, constraints, triggers and sequences (column order left out)."""
-    tables = [table for schema, table in columns(url) if schema == OURS]
+def changed_rows(before: dict[Table, Counter[str]], after: dict[Table, Counter[str]]) -> str:
+    """ "" when equal; else the tables that differ, with a few rows of ddra's own ones. Safe to print: the seed made
+    every row, and none holds a URL or a key. DBOS's rows are only counted."""
+    lines: list[str] = []
+    for table in (t for t in before if before[t] != after[t]):
+        gone, new = before[table] - after[table], after[table] - before[table]
+        lines.append(f"{'.'.join(table)}: {gone.total()} rows lost, {new.total()} new")
+        if table[0] == OURS:
+            lines += [f"  - {row[:SHOWN_CHARS]}" for row in sorted(gone)[:SHOWN_ROWS]]
+            lines += [f"  + {row[:SHOWN_CHARS]}" for row in sorted(new)[:SHOWN_ROWS]]
+    return "\n".join(lines)
+
+
+def layout(url: str, schema: str = OURS) -> schema_layout.Layout:
+    """The schema's tables, columns, indexes, constraints, triggers and sequences (column order left out)."""
+    tables = [table for found, table in columns(url) if found == schema]
     with psycopg.connect(url) as conn:
-        return schema_layout.describe(conn, OURS, tables)
+        return schema_layout.describe(conn, schema, tables)
 
 
-def index_names(url: str) -> set[str]:
-    return {row[2] for row in layout(url) if row[0] == "index"}
+def gone(before: schema_layout.Layout, after: schema_layout.Layout) -> set[Part]:
+    """What an upgrade dropped or redefined: (kind, table, name) of each part that is not there as it was."""
+    return {(row[0], row[1], "" if row[0] == "table" else row[2]) for row in before - after}

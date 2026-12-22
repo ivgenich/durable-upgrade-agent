@@ -18,7 +18,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+_RELEASE = re.compile(r"v([0-9]+)\.([0-9]+)\.([0-9]+)")
 _FIX = "fetch them: `git fetch --tags --unshallow` or `git fetch --tags` (in CI: actions/checkout with fetch-depth: 0)"
 
 

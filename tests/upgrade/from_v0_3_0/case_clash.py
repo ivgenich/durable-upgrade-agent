@@ -1,7 +1,7 @@
 """Run with v0.3.0's own code: a second active run on a pull request, the repo spelled in another letter case, as
 v0.3.0 made it for a delivery in the new spelling. Prints its run id.
 
-    python old_case_clash.py <database_url> <repo> <pr_number>
+    python case_clash.py <database_url> <repo> <pr_number>
 """
 
 import sys
