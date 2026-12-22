@@ -25,6 +25,7 @@ Check = Callable[[Facts], Line]
 CHECKS: tuple[Check, ...] = (
     checks_app.installed,
     checks_app.permissions,
+    checks_app.status_check,
     checks_app.events,
     checks_app.repo_access,
     checks_settings.allowlist,

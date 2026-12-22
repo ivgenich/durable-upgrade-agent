@@ -56,6 +56,7 @@ class Runtime:
     push_policy: PushPolicy = "approve_first"
     auto_rule: AutoRule = "off"  # Settings.auto_rule: off unless set (verification/auto_rule.py)
     bot_login: str | None = None
+    app_id: int | None = None  # our App's id: its own check on a PR is never read as CI (github/own_checks.py)
     wait_poll_s: float = 900.0  # a lost webhook is picked up by the next poll
     # A green CI is read again after this long before it counts: checks that register late (a workflow chained by
     # workflow_run, an external status) get time to show up as pending.

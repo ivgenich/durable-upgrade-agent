@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import instance_lock, ops_routes, sandbox_start, webhooks
+from ddra.app import instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
@@ -121,6 +121,7 @@ def create_app(
         allowed=policy.allows,
         bots_for=policy.update_bots,
         max_active=cfg.active_runs_limit,
+        own_app=cfg.github_app_id,
     )
     log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
     poller = None
@@ -135,6 +136,10 @@ def create_app(
             start_max_age_h=cfg.poll_start_max_age_h,
             bots_for=policy.update_bots,
         )
+    # The run's state as a check on its PR: off unless DDRA_STATUS_CHECK=true. Its own loop, and its own clients.
+    checks = None
+    if cfg.status_check:
+        checks = status_check_loop.StatusCheckLoop(status_check_loop.build(cfg, poll_clients(cfg), policy.allows))
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
     ops = OpsState(
         cfg.database_url,
@@ -188,9 +193,13 @@ def create_app(
                 await poller.catch_up()  # everything still open on GitHub, before the first wait
                 drainer.nudge()
                 poller.start()
+            if checks is not None:
+                checks.start()
             yield
         finally:
             await beats.stop()
+            if checks is not None:
+                await checks.stop()
             if poller is not None:
                 await poller.stop()
             await drainer.stop()

@@ -8,7 +8,8 @@ inside throw-away Docker containers, checks the fix again without the model, ask
 one commit. Almost every call that touches the outside world is a recorded step in Postgres (the exceptions are
 idempotent rebuilds of the work folders, below), so a killed process picks up where it stopped. Durable steps
 alone would repeat a write whose step was killed after GitHub accepted it, so each GitHub write also goes through a
-ledger: at most one write per op key, reconciled against GitHub's state before any retry. Measured: 0 duplicate
+ledger: at most one write per op key, reconciled against GitHub's state before any retry. (The optional
+[status check](#the-status-check) has its own record instead.) Measured: 0 duplicate
 commits or comments observed in 70 runs against a fake GitHub (59 killed and restarted, 1 run that timed out
 before its kill point, 10 no-kill controls; 14 cases, 11 kill points; recorded on `ddra-9`, commit `f5cbb89`, after
 the change to the model step's timeout path). It has no merge call.
@@ -56,7 +57,8 @@ Terms used below:
 | Proposal | Post the diff and its sha256 as one marker comment; the model's summary after it, fenced and labelled. | `src/ddra/approval/proposal.py`, `src/ddra/core/diff.py` |
 | Decision | Read `/ddra approve <hash>` or `/ddra reject` back from GitHub, from a writer only. | `src/ddra/approval/decision.py` |
 | Publisher + ledger | Write one commit with `createCommitOnBranch`; reconcile before any retry. | `src/ddra/publish/publisher.py`, `ledger.py`, `src/ddra/github/commits.py` |
-| Observe | Read CI status and review state for our commit. | `src/ddra/github/observe.py` |
+| Observe | Read CI status and review state for our commit. Our own App's check is left out, by the App's id. | `src/ddra/github/observe.py`, `own_checks.py` |
+| Status check | Off by default: show each run's state as a check on its PR. | `src/ddra/status_check/`, `src/ddra/app/status_check_loop.py` |
 | Live runner | Run one real PR by polling, no webhook needed (the scratch-repo demo). | `src/ddra/live/run_pr.py`, `github_app.py`, `setup_app.py` |
 | Tracing | One JSONL span file per run, `<work_dir>/traces/<run>.spans.jsonl`: a span per executed step (name, run, workflow and step id, attempt, start, end, outcome, and small attributes such as a model call's tokens and cost; never prompts or file contents). Written when a step body runs, so a replay does not trace completed steps again. Optional OTLP export: `DDRA_OTLP_ENDPOINT=http://collector:4318 python -m ddra.core.trace_export <files>` (OTLP/HTTP JSON, no extra dependency). | `src/ddra/core/tracing.py`, `src/ddra/workflows/step_trace.py`, `src/ddra/core/trace_export.py` |
 
@@ -513,6 +515,47 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
    lock (`storage/migrate.py`, [OPERATIONS.md](OPERATIONS.md#schema-migrations)), sweep Docker leftovers (terminal
    runs at once, unknown owners after 12 h, never a run in flight), launch DBOS (which resumes its pending workflows), run `resume_active` once, then start
    the drainer.
+
+## The status check
+
+With `DDRA_STATUS_CHECK=true` each run's state is also a GitHub check run on its PR. It is written by a reconciler
+outside the workflow (`src/ddra/status_check/`), in a loop of its own: every 15 seconds it reads the run rows, works
+out what each check should say, and writes the ones that differ. The workflow has no step for it, so the workflow
+version stays `ddra-11`, and no error there can fail or delay a run.
+
+| Run state | Check |
+|---|---|
+| `RECEIVED` | `queued` |
+| `PREFLIGHT`, `REPAIRING`, `VERIFYING` | `in_progress` |
+| `AWAITING_APPROVAL`, `PUBLISHING`, `AWAITING_CI`, `AWAITING_REVIEW` | `in_progress`, with the proposal link |
+| `APPROVED_AWAITING_HUMAN_MERGE`, `NEEDS_HUMAN`, `FAILED`, `SUPERSEDED`, `CANCELLED` | `completed`, `neutral` |
+
+**Why always `neutral`.** `success` puts a green mark next to the patch, and a reader would take it as "the patch is
+right". Only the approver says that. `failure`, `cancelled` and `action_required` block a merge where the check is
+required, and would blame the PR for the service's own trouble. The title and the reason code say which ending it was.
+
+**Which commit.** The check is on the head the run started from. Once the ledger has our commit confirmed, it is on
+our commit, and the old one is closed with "see the check on the new commit". A superseded run's check is closed on
+its own head; the new head's run has its own. A closed PR, a deleted branch and a run retired by an upgrade end the run
+in Postgres, so their checks are closed the same way. A repo taken off the list has its open checks closed at once, since
+nobody can approve there.
+
+**After a crash.** The check's `external_id` is the run id. What was written is an audit event (`status_check`) of
+the run, made after GitHub answered. A crash before the write leaves a difference the next pass sees. A crash between the
+write and the event leaves a check the next pass finds by App id and `external_id`, and takes over. A pass holds a
+Postgres advisory lock, so two processes do not both make one.
+
+**It is not CI.** GitHub lists our check with the CI checks. An open one would keep the CI wait from ending, and a
+finished one would turn "no checks" (`no_ci`) into "all green". So `ci_status` leaves out the checks of our App's id,
+and the router ignores `check_run` and `check_suite` deliveries about them. The name is not used, because another App
+could take it. Shadow and mining read failed conclusions only, and ours never has one.
+
+**Limits on calls.** A state change is one write, or a list and a write on a new commit and at the end. At most 10 runs
+are written per pass. A failed write is tried again after 30 seconds, then twice as long each time, up to 15 minutes. A
+rate limit pauses the account for the time GitHub gives, and a missing permission for an hour. Three unclear answers in a row
+end the pass.
+
+**What it says.** Fixed text, reason codes the service knows, and the proposal link. An unknown reason is left out.
 
 ## What runs where
 

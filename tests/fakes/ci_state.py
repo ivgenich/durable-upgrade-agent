@@ -1,6 +1,9 @@
 """In-memory CI results and collaborator roles (kept apart from github_state.py to keep files small)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+CI_APP = 15368  # GitHub Actions' App id, on every check a workflow job makes
+OWN_APP = 424242  # our App's id in the fake
 
 
 @dataclass
@@ -9,6 +12,10 @@ class CheckRun:
     name: str
     status: str  # queued | in_progress | completed
     conclusion: str | None  # success | failure | neutral | cancelled | skipped | timed_out | action_required
+    app_id: int = CI_APP
+    external_id: str = ""
+    details_url: str = ""
+    output: dict[str, str | None] = field(default_factory=lambda: {"title": None, "summary": None})
 
 
 @dataclass

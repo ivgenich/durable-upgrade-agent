@@ -51,6 +51,13 @@ repo gets its push policy, its approvers and its daily cap, and the run's accoun
 it had already recorded: a pre-push approval check made with no approver list, and a round with no account (so no
 account cap for that round). The per-run cap still bounds it. Finish such runs before you upgrade.
 
+## The status check is one setting for the service
+
+`DDRA_STATUS_CHECK=true` shows each run's state as a check on its PR, for every listed repo. It is an environment
+setting, not a key of this file. It needs an extra App permission and is off by default
+([OPERATIONS.md](OPERATIONS.md#the-status-check)). When a repo leaves the list, the open checks of its runs are closed
+as `neutral`, and its runs get no new one.
+
 ## The file
 
 ```toml

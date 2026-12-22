@@ -170,7 +170,10 @@ cover.
 - **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
-- **A GitHub Check (idea 15).** Show the run's state as a check on the PR, next to the proposal comment.
+- **A GitHub Check (idea 15). Built; not shown live.** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
+  PR that links to the proposal comment. Off by default, because it needs the App permission `checks: write`. It is
+  `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Open: a run with a real
+  App that has the permission.
 - **Prometheus scrape and per-gate counters (idea 16). Built, not released.** `DDRA_METRICS_HOSTS` lists extra exact
   Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
   `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on

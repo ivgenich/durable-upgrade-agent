@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # harness canary, verification/auto_rule.py). Only with DDRA_PUSH_POLICY=auto too. It awaits more adversarial
     # review and the owner's decision (docs/THREAT_MODEL.md, "The auto rule (off)").
     auto_rule: AutoRule = "off"
+    # Show each run's state as a check run on its PR (status_check/). Off: no GitHub call is made for it. On: the App
+    # needs the permission `checks: write`, which each installation must accept (docs/OPERATIONS.md, "Status check").
+    status_check: bool = False
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "medium"
     # Per-run limits, passed to the Runtime; each repair round records the values it started with.

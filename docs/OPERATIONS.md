@@ -711,6 +711,7 @@ It checks, for that one repo:
 
 - the App is installed on the repo, not suspended, and names its account;
 - the installation's permissions and events, against what the service needs (`src/ddra/live/setup_app.py`);
+- the status check: off, or on with or without the permission it needs ([below](#the-status-check));
 - the repo is listed (`DDRA_REPO_SETTINGS` or `DDRA_REPOS`, read by the service's own loader). A listed name in
   another letter case than GitHub's is fine: the service matches names ignoring case and works under GitHub's
   spelling. Doctor shows both;
@@ -736,6 +737,53 @@ Each reason for giving a repo no run, at the places in the service's code the te
 (`src/ddra/admin/doctor/reasons.py`). The test fails on a new reason there without a doctor line, and on any
 reason there it cannot read. Findings about a PR's own patch (an install script, a changed `.npmrc`) are not in
 it: they come after a run starts, and the run hands them to a person.
+
+## The status check
+
+Off by default. With `DDRA_STATUS_CHECK=true`, `ddra-serve` shows each run's state as a check named `ddra repair run`
+on the PR's Checks list, with a link to the proposal comment. With it off, the service makes no GitHub call for it.
+How it works: [ARCHITECTURE.md](ARCHITECTURE.md#the-status-check).
+
+It is not an approval and not a verdict. The check never shows a green mark: it is open while the run goes on, and
+`neutral` when the run ended, whatever the ending. You still approve by replying to the proposal comment. The check
+has no button for it.
+
+**Turn it on:**
+
+1. Give the App the permission. A new App: `ddra-setup-app owner/repo --status-check ...` asks for `checks: write`
+   and writes `DDRA_STATUS_CHECK=true`. An App you have: GitHub > Settings > Developer settings > the App >
+   Permissions > Checks: read and write. Read what it allows before you do ([THREAT_MODEL.md](THREAT_MODEL.md), T34).
+2. Accept the new permission on each installation. GitHub asks the account's owner.
+3. Set `DDRA_STATUS_CHECK=true` and restart the service.
+4. Run `ddra-admin doctor owner/repo`. The `status_check` line says whether the installation has the permission.
+
+Without the permission the runs go on as before. The log has one warning per account, and the service tries again
+every hour, so accepting it later needs no restart.
+
+**If you make it a required check,** the PR cannot be merged while the run is open. That can be long: a proposal
+waits up to 7 days for a decision, CI up to 6 hours and a review up to 14 days. Ways out:
+
+- reply `/ddra reject <hash>` to the proposal comment: the run ends and the check turns `neutral`, which GitHub counts
+  as passing;
+- before there is a proposal, or after the push: take the check off the required list, or merge with an admin's bypass.
+
+We advise against requiring it. A PR that gets no run has no check, so GitHub would wait for one that never comes: a
+PR by a person, or a repo that is not listed. Automation that waits for every
+check to finish (some automerge setups do) waits for this one too.
+
+**Turning it off** leaves open checks open: with the setting off nothing writes to them. Take the check off any
+required list, or wait for the open runs to end, and then turn it off.
+
+**Limits:**
+
+- A state that lasts less than 15 seconds may never show. The next one does.
+- GitHub marks a check that stays open for 14 days as `stale`. The service writes the check again when the run's state
+  changes.
+- "Re-run" on the check does nothing.
+- `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
+- A write GitHub refuses 5 times (a 404 or a 422) is left until the state changes. Ended runs are looked at for
+  7 days, and a run that never had a check only for 24 hours.
+- Tested on the fake GitHub only, not with a real App.
 
 ## One instance per database
 
@@ -1021,7 +1069,8 @@ needed to receive the approval comment (`issue_comment`); the PR comments are po
 requests write. This is tested on the fake GitHub only and is unproven live with a real App. An App created
 earlier keeps its old permission (issues write) until you change it in the App's settings. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
 `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
-(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
+(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. With `--status-check` it also asks
+for checks write ([The status check](#the-status-check)); without it the permissions are the ones above. Without
 `--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only
 (the command prints the link).
 

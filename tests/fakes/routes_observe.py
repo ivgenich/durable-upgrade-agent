@@ -9,7 +9,7 @@ import re
 
 import httpx
 
-from tests.fakes.ci_state import ROLE_TO_PERMISSION, CheckRun
+from tests.fakes.ci_state import ROLE_TO_PERMISSION
 from tests.fakes.github_state import Repo
 from tests.fakes.wire import Ctx, Handler, error, json_response, not_found, page_of, user
 
@@ -27,22 +27,6 @@ def get_permission(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx
     role = repo.roles.get(p["user"], "none")
     body = {"permission": ROLE_TO_PERMISSION[role], "role_name": role, "user": user(p["user"])}
     return json_response(200, body)
-
-
-def list_check_runs(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
-    repo = _repo(ctx, p)
-    if repo is None:
-        return not_found()
-    latest: dict[str, CheckRun] = {}  # GitHub's default filter=latest: the newest run per name
-    for run in repo.check_runs.get(p["sha"], []):
-        if run.name not in latest or run.id > latest[run.name].id:
-            latest[run.name] = run
-    runs = list(latest.values())
-    items = [
-        {"id": r.id, "name": r.name, "head_sha": p["sha"], "status": r.status, "conclusion": r.conclusion}
-        for r in page_of(request, runs)
-    ]
-    return json_response(200, {"total_count": len(runs), "check_runs": items})
 
 
 def combined_status(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.Response:
@@ -88,7 +72,6 @@ def get_contents(ctx: Ctx, request: httpx.Request, p: dict[str, str]) -> httpx.R
 
 ROUTES: list[tuple[str, str, re.Pattern[str], Handler]] = [
     ("GET", "rest.get_permission", re.compile(rf"{_REPO}/collaborators/(?P<user>[^/]+)/permission"), get_permission),
-    ("GET", "rest.list_check_runs", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)/check-runs"), list_check_runs),
     ("GET", "rest.combined_status", re.compile(rf"{_REPO}/commits/(?P<sha>[^/]+)/status"), combined_status),
     ("GET", "rest.get_contents", re.compile(rf"{_REPO}/contents/?(?P<path>.*)"), get_contents),
 ]

@@ -20,7 +20,7 @@ from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import canonical_repo, refusal
 from ddra.live import repo_gate
-from ddra.live.github_app import app_from
+from ddra.live.github_app import app_from, app_id_from
 from ddra.pricing import load_prices
 from ddra.sandbox import check_limits
 from ddra.storage import admission, runs
@@ -56,6 +56,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
         push_policy=settings.push_policy,
         auto_rule=settings.auto_rule,
         bot_login=bot,
+        app_id=app_id_from(settings),
         wait_poll_s=poll_s,
         budget_usd_per_run=settings.budget_usd_per_run,
         budget_usd_per_day=settings.budget_usd_per_day,

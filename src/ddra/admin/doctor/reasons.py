@@ -44,6 +44,7 @@ _HOOK = "app/webhooks.py"
 
 REASONS: dict[str, Entry] = {
     # Webhook routing: what a delivery means.
+    "a check of our own App": _e("events", _ROUTER, "the status check's own webhook; it is not CI"),
     "event {}": _e("events", _ROUTER, "an event the service does not route"),
     "comment on an issue, not a PR": _e("events", _ROUTER, "a comment wakes only a PR's run"),
     "pull_request.{}": _e("bump_prs", _ROUTER, "a PR action that starts no run (only opened, synchronize, reopened)"),

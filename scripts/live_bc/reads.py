@@ -15,6 +15,7 @@ from ddra.github.app_auth import app_jwt
 from ddra.github.app_clients import repo_clients
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
+from ddra.github.own_checks import is_own
 from ddra.storage.db import connect
 
 
@@ -94,9 +95,14 @@ def proposal_body(gh: GitHubClient, repo: str, pr: int, bot: str) -> str | None:
     return found[-1] if found else None
 
 
-def check_conclusions(gh: GitHubClient, repo: str, sha: str) -> list[dict[str, Any]]:
+def check_conclusions(gh: GitHubClient, repo: str, sha: str, own_app: int | None) -> list[dict[str, Any]]:
+    """The CI checks on the commit: our own App's status check is left out."""
     runs = gh.get(f"/repos/{repo}/commits/{sha}/check-runs", per_page=100).get("check_runs", [])
-    return [{"name": r["name"], "status": r["status"], "conclusion": r["conclusion"]} for r in runs]
+    return [
+        {"name": r["name"], "status": r["status"], "conclusion": r["conclusion"]}
+        for r in runs
+        if not is_own(r, own_app)
+    ]
 
 
 def database(database_url: str, repo: str, pr: int) -> dict[str, Any]:
