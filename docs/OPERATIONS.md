@@ -763,7 +763,7 @@ every hour, so accepting it later needs no restart.
 **If you make it a required check,** the PR cannot be merged while the run is open. That can be long: a proposal
 waits up to 7 days for a decision, CI up to 6 hours and a review up to 14 days. Ways out:
 
-- reply `/ddra reject <hash>` to the proposal comment: the run ends and the check turns `neutral`, which GitHub counts
+- while a proposal waits, reply `/ddra reject` on the PR: the run ends and the check turns `neutral`, which GitHub counts
   as passing;
 - before there is a proposal, or after the push: take the check off the required list, or merge with an admin's bypass.
 
@@ -783,6 +783,7 @@ required list, or wait for the open runs to end, and then turn it off.
 - `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
 - A write GitHub refuses 5 times (a 404 or a 422) is left until the state changes. Ended runs are looked at for
   7 days, and a run that never had a check only for 24 hours.
+- `GET /healthz` does not watch this loop. Its errors are in the log.
 - Tested on the fake GitHub only, not with a real App.
 
 ## One instance per database

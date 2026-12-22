@@ -273,16 +273,16 @@ def test_two_processes_at_once_make_one_check(world: World) -> None:
         other.execute("SELECT pg_advisory_lock(hashtext(%s))", (LOCK,))
         assert world.reconciler().run_once() == 0  # the other process is in its pass
         assert world.requests() == 0
-    first, second = world.reconciler(), world.reconciler()
+    one, two = world.reconciler(), world.reconciler()
     overlapped: list[int] = []
-    make = first.clients
+    make = one.clients
 
     def meanwhile(repo: str) -> GitHubClient:
-        overlapped.append(second.run_once())  # the second one's pass, in the middle of the first one's
+        overlapped.append(two.run_once())  # its whole pass, in the middle of the other's
         return make(repo)
 
-    first.clients = meanwhile
-    assert first.run_once() == 1
+    one.clients = meanwhile
+    assert one.run_once() == 1
     assert overlapped == [0]
     assert len(world.checks(run.initial_head_sha)) == 1
 
