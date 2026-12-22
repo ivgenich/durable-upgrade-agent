@@ -6,7 +6,8 @@ AWAITING_APPROVAL has the `warnings` shown in the proposal. Only the codes are s
 and the agent's words, and those never leave the database here.
 
 A transition sets its run's updated_at in the same transaction, so the runs changed since a time lead to every
-transition since then, through the index on (run_id, kind). audit_events, the large table, is never scanned.
+transition since then, through the index on (run_id, kind). A run made after the window has none inside it.
+audit_events, the large table, is never scanned.
 """
 
 from dataclasses import dataclass
@@ -21,9 +22,9 @@ SELECT e.id, e.created_at, e.reason, e.blocked, e.warned FROM repair_runs r CROS
          jsonb_path_query_array(a.data, '$.findings[*]') || jsonb_path_query_array(a.data, '$.reasons[*]') AS blocked,
          jsonb_path_query_array(a.data, '$.warnings[*].code') AS warned
   FROM audit_events a
-  WHERE a.run_id = r.run_id AND a.kind = 'transition' AND a.created_at >= %(since)s
+  WHERE a.run_id = r.run_id AND a.kind = 'transition' AND a.created_at >= %(since)s AND a.created_at < %(until)s
     AND (a.data ?| ARRAY['findings', 'reasons', 'warnings'] OR a.data->>'reason' = ANY(%(single)s)) OFFSET 0) e
-WHERE r.updated_at >= %(since)s
+WHERE r.updated_at >= %(since)s AND r.created_at < %(until)s
 """
 
 
@@ -35,10 +36,11 @@ class GateEvent:
     warned: frozenset[str]
 
 
-def since(conn: Conn, at: datetime, single: list[str]) -> list[GateEvent]:
-    """The transitions at or after `at` (the database's clock) that name a gate's codes. `single`: the codes that
-    count when an ending has only its `reason`; any other lone reason (a CI failure, a human's reject) is no gate's."""
-    rows = conn.execute(SQL, {"since": at, "single": single}).fetchall()
+def between(conn: Conn, since: datetime, until: datetime, single: list[str]) -> list[GateEvent]:
+    """The transitions from `since` up to, not including, `until` (the database's clock) that name a gate's codes.
+    `single`: the codes that count when an ending has only its `reason`; any other lone reason (a CI failure, a
+    human's reject) is no gate's."""
+    rows = conn.execute(SQL, {"since": since, "until": until, "single": single}).fetchall()
     out = []
     for event_id, created_at, reason, blocked, warned in rows:
         assert isinstance(created_at, datetime)

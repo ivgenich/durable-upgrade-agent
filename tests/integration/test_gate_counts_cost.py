@@ -41,7 +41,7 @@ def test_a_refresh_never_scans_the_audit_table_and_reads_only_recently_changed_r
     seed_large(conn, 20_000, 10)
     conn.execute("SET max_parallel_workers_per_gather = 0")
     now = gate_events.now(conn)
-    args = {"since": now - OVERLAP, "single": sorted(gate_codes.RULES)}
+    args = {"since": now - OVERLAP, "until": now + OVERLAP, "single": sorted(gate_codes.RULES)}
     plan = [str(r[0]) for r in conn.execute(f"EXPLAIN (ANALYZE, COSTS OFF) {gate_events.SQL}", args).fetchall()]
     audit = [line for line in plan if "on audit_events" in line]
     assert any("audit_events_run_kind" in line for line in audit), plan  # an index or a bitmap index scan

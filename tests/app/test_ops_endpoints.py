@@ -21,7 +21,7 @@ from ddra.app.single_flight import SingleFlight
 from ddra.core.config import Settings
 from ddra.core.states import State
 from ddra.offhost import status as offhost_status
-from ddra.storage import inbox, runs
+from ddra.storage import gate_events, inbox, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
 from tests.fakes import FakeGitHub
@@ -237,6 +237,40 @@ def test_a_slow_metrics_read_is_cut_by_the_statement_timeout(served: Served, mon
     r = served.client.get("/metrics")
     assert time.monotonic() - t0 < 10.0
     assert "ddra_database_up 0" in r.text
+
+
+def _blocked(conn: Conn) -> None:
+    run = runs.create(conn, repo="acme/widget", pr_number=7, head_sha="a" * 40, base_sha="b" * 40)
+    assert run is not None
+    runs.transition(conn, run.run_id, State.PREFLIGHT)
+    runs.transition(conn, run.run_id, State.NEEDS_HUMAN, reason="install_script", data={"findings": ["install_script"]})
+    conn.commit()
+
+
+def test_a_gate_count_read_that_times_out_leaves_out_only_its_metric(
+    served: Served, conn: Conn, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    _blocked(conn)
+    with monkeypatch.context() as m:
+        m.setattr(health_probe, "STATEMENT_TIMEOUT_MS", 500)
+        m.setattr(gate_events, "between", lambda c, *_args: c.execute("SELECT pg_sleep(30)").fetchall())
+        text = served.client.get("/metrics").text
+    assert "ddra_gate_findings_total" not in text
+    assert "gate findings left out of /metrics: QueryCanceled" in caplog.text
+    assert "ddra_runs_ended_total 1\n" in text
+    assert "ddra_database_up 1\n" in text
+    text = served.client.get("/metrics").text  # the next refresh covers what the failed one did not read
+    assert 'ddra_gate_findings_total{code="install_script",outcome="blocked"} 1\n' in text
+
+
+def test_a_connection_lost_in_the_gate_count_read_is_a_database_down(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    lost = "SELECT pg_terminate_backend(pg_backend_pid())"
+    monkeypatch.setattr(gate_events, "between", lambda c, *_args: c.execute(lost).fetchall())
+    assert "ddra_database_up 0\n" in served.client.get("/metrics").text
 
 
 def test_metrics_while_the_only_refresh_is_running_is_503_not_a_wait(

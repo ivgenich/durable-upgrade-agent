@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ddra.core import host_names
+from ddra.core import host_names, settings_error
 from ddra.core.config import Settings
 
 
@@ -17,7 +17,7 @@ def test_the_default_adds_no_name(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_exact_names_are_taken_in_any_case_and_blanks_dropped() -> None:
-    s = _settings(" DDRA, ddra_service-1,metrics.internal.example ,, 10.0.0.5,[FD00::1]")
+    s = _settings(" DDRA, ddra_service-1,metrics.internal.example ,, 10.0.0.5,[FD00:0::1]")
     assert s.metrics_host_names == {"ddra", "ddra_service-1", "metrics.internal.example", "10.0.0.5", "[fd00::1]"}
 
 
@@ -54,6 +54,7 @@ def test_a_bad_entry_stops_the_start_naming_the_setting_and_the_entry(entry: str
     assert "DDRA_METRICS_HOSTS" in message
     assert repr(entry) in message
     assert why in message
+    assert settings_error.line(failed.value).count("DDRA_METRICS_HOSTS") == 1
 
 
 @pytest.mark.parametrize(
@@ -65,6 +66,12 @@ def test_a_bad_entry_stops_the_start_naming_the_setting_and_the_entry(entry: str
         ("ddra.:8000", "ddra."),  # another name: a trailing dot is not dropped
         ("[FD00::1]:8000", "[fd00::1]"),
         ("[::1]", "[::1]"),
+        ("[fd00:0:0::0001]:8000", "[fd00::1]"),
+        ("[1.2.3.4]", None),
+        ("[fd00::1::2]", None),
+        (" ddra\t", "ddra"),
+        ("ddra\xa0", None),
+        ("ddra\x85", None),
         ("[::1].evil.example", None),
         ("[::1]evil", None),
         ("ddra:8000:9", None),

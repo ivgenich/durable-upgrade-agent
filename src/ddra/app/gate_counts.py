@@ -8,6 +8,9 @@ the runs changed in the last minutes and not the whole history.
 It starts at the time the process took its instance lock, so what ended before the initial scrape counts too, as in
 ddra_runs_ended_total. A row's created_at is its transaction's start, so a row can become visible after a later one:
 each refresh reads OVERLAP before the last one again, and rows already counted are skipped by id.
+
+One refresh reads at most WINDOW. After a long time without a scrape the counts catch up over several refreshes, so
+no read grows until it hits the statement timeout, which every later refresh would then hit too.
 """
 
 from collections import Counter
@@ -19,6 +22,7 @@ from ddra.storage import gate_events
 from ddra.storage.db import Conn
 
 OVERLAP = timedelta(minutes=10)
+WINDOW = timedelta(days=1)
 NAME = "ddra_gate_findings_total"
 HELP = "Runs a gate finding stopped (blocked) or was shown on (warned, note), by code, since the instance lock."
 
@@ -32,19 +36,21 @@ class GateCounts:
         self._seen: dict[int, datetime] = {}  # event id -> its time, for the events inside the overlap
 
     def update(self, conn: Conn, since: datetime) -> None:
-        """Add what was recorded since the last update, or since `since` (the lock's time) on the initial one. A
-        failed read changes nothing, so the next one covers it."""
+        """Add what was recorded since the last update, or since `since` (the lock's time) on the initial one, at most
+        WINDOW of it. A failed read changes nothing, so the next one covers it."""
         start = since if self._read_to is None else max(since, self._read_to - OVERLAP)
         now = gate_events.now(conn)
-        for e in gate_events.since(conn, start, sorted(gate_codes.RULES)):
+        until = min(now, start + WINDOW)
+        end = until if until < now else now + OVERLAP  # caught up: a row may be a moment newer than `now`
+        for e in gate_events.between(conn, start, end, sorted(gate_codes.RULES)):
             if e.id in self._seen:
                 continue
             self._seen[e.id] = e.at
             series = {gate_codes.label(gate_codes.BLOCKED, c) for c in e.blocked}
             series |= {gate_codes.label(gate_codes.WARNED, c) for c in e.warned}
             self._counts.update(series)  # a set: a run counts once per series, however many files a code names
-        self._read_to = now
-        self._seen = {i: at for i, at in self._seen.items() if at >= now - OVERLAP}
+        self._read_to = until
+        self._seen = {i: at for i, at in self._seen.items() if at >= until - OVERLAP}
 
     def metric(self) -> Metric:
         """Every series, 0 included: Prometheus sees the step from 0 to 1 only if the 0 was there."""

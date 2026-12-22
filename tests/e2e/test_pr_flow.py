@@ -17,10 +17,11 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.provider import Turn
+from ddra.app.gate_counts import GateCounts
 from ddra.approval import handover, proposal
 from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
-from ddra.storage import runs
+from ddra.storage import gate_events, runs
 from ddra.storage.db import Conn
 from ddra.verification import outcomes
 from ddra.workflows import runtime
@@ -280,6 +281,8 @@ TRIES_PROTECTED = [
 @pytest.mark.parametrize("script", [TRIES_PROTECTED])
 def test_a_tried_edit_of_a_protected_path_stops_the_run_for_a_human(world: tuple[FakeGitHub, Conn]) -> None:
     fake, conn = world
+    since = gate_events.now(conn)
+    conn.commit()
     pr = fake.repo(REPO).pulls[7]
     run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
     assert run is not None
@@ -294,3 +297,7 @@ def test_a_tried_edit_of_a_protected_path_stops_the_run_for_a_human(world: tuple
     assert body.startswith(handover.marker(run.run_id, runs.instance_id(conn, run.run_id)) + "\n")
     assert "Reason: `protected_edit_attempted`" in body
     assert "/ddra approve" not in body
+    counts = GateCounts()  # /metrics reads the ending as the workflow recorded it
+    counts.update(conn, since)
+    counted = [(dict(s.labels), s.value) for s in counts.metric().samples if s.value]
+    assert counted == [({"code": "protected_edit_attempted", "outcome": "blocked"}, 1.0)]
