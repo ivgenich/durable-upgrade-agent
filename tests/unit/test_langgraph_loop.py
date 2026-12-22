@@ -65,9 +65,8 @@ def _tree() -> CanonicalTree:
 def _drive(loop: Loop, script: list[Turn], overrides: dict[str, Any], nonce: str | None = None) -> dict[str, Any]:
     tree = _tree()
     mock = MockProvider(list(script))
-    budget = Budget(
-        **({"max_usd": 1.0, "max_llm_calls": 25, "max_tool_calls": 60, "worst_case_call_usd": 0.1} | overrides)
-    )
+    limits: dict[str, Any] = {"max_usd": 1.0, "max_llm_calls": 25, "max_tool_calls": 60, "worst_case_call_usd": 0.1}
+    budget = Budget(**(limits | overrides))
     usage = Usage()
     checks = 0
 

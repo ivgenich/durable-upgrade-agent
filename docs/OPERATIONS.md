@@ -810,7 +810,8 @@ required list, or wait for the open runs to end, and then turn it off.
   7 days, and a run that never had a check only for 24 hours.
 - If another session holds the lock for 8 passes in a row, the log says so once. The runs go on.
 - `GET /healthz` does not watch this loop. Its errors are in the log.
-- Tested on the fake GitHub only, not with a real App.
+- Run live on 22 Dec 2026 on one scratch PR with a real App and a scripted model. Not seen live: the states after
+  green CI, and beside an automerge tool.
 
 ## One instance per database
 

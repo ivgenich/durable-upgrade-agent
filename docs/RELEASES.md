@@ -13,7 +13,7 @@ record for every claim.
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
 | [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Out, 20 Dec 2026 |
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Out, 22 Dec 2026 |
-| [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
+| [v0.5.0](#v050-measure-the-claim) | Measure the claim | Out, 22 Dec 2026 |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
@@ -77,7 +77,8 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 Out, 22 Dec 2026. It holds every item below. The upgrade test of idea 17 moved to v0.5.0. The signed image is built
 only from the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0
-(#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
+(#73). Idea 7 was to start its recruiting during v0.4.0; that did not happen, and it moved to
+[Later](#later-or-research).
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
@@ -134,22 +135,26 @@ build and find out quickly what is wrong with their setup.
 
 ## v0.5.0: measure the claim
 
-The README claims a person catches what the gates miss. This release measures that, and widens what the cases
-cover.
+Out, 22 Dec 2026. It holds every item below. What is still open is said in each item.
+Notes: [release-notes/v0.5.0.md](release-notes/v0.5.0.md).
 
-- **What the wrong patches are, and the gate one of them passed. Built, not released.** Three parts. The
+The README claims a person catches what the gates miss. This release was planned to measure that. It does not: the blind
+test needs developers to take part, none are recruited yet, and it moved to [Later](#later-or-research). What the release
+does measure is the model side: larger budgets, a second model, and real Python cases.
+
+- **What the wrong patches are, and the gate one of them passed. Done (#93).** Three parts. The
   `expected_value_changed` gate also reports an assertion whose tested side and literal expected value both changed
   (run C's algolia 305). The proposal says when a patch edits only files that look like tests; that note never
   blocks. The README shows the 8 wrong patches of the headline by kind, as a reading of the cases and not a second
   measurement ([EVALUATION.md](EVALUATION.md#the-wider-expected-value-rule)). The headline stays 8 of 25. The gate change is
   in-sample: only new cases can show whether it helps.
-- **Read npm runner configs in linear time. Built, not released.** The search for quoted paths in runner configs was
+- **Read npm runner configs in linear time. Done (#97).** The search for quoted paths in runner configs was
   quadratic on some inputs: 25.42 s of CPU at 80 KB, and a file may have 1 MB. It is now a small scanner
   (`src/ddra/ecosystems/npm/config_strings.py`) that takes 0.105 s for such a file at 1 MB. The step that drops
   folder options had the same fault on unclosed arrays, and is fixed too. The scanner finds the same strings as the
   old search, with no difference on the texts compared. Meeting the slow case needed an odd file already in the
   repository, since PRs from forks and other authors are refused.
-- **A pre-registered rerun of budget-stopped cases with the production cap. Done on 3 of the 6 (run L).** All 3
+- **A pre-registered rerun of budget-stopped cases with the production cap. Done on 3 of the 6 (run L; #100, #113).** All 3
   finished: 2 are right, 1 was accepted and is wrong. Only 1 spent more than the old limit allowed
   ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). In
   runs A to C the agent stopped on its budget on 6 cases: decap-cms 5178, resium 609, resium 625, crowdin 700,
@@ -157,34 +162,34 @@ cover.
   before the run (written, for 3 of the 6 cases, with the reason: [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md)).
   No gain is promised: decap-cms 5178 also carries `expected_value_changed`, so finishing it does not
   make it accepted when every finding blocks.
-- **Count which files the npm write rule blocks on the real cases, before any change to it. Counted; the owner
-  decides.** The rule refuses part of the human fix on 5 of 30 cases: matrix-js-sdk 4052, resium 609 and 625, and two
+- **Count which files the npm write rule blocks on the real cases, before any change to it. Counted (#97);
+  the owner decides.** The rule refuses part of the human fix on 5 of 30 cases: matrix-js-sdk 4052, resium 609 and 625, and two
   silent breaks, promptfoo 8808 and simorgh 9275. In runs A to C it refused a write of the model on matrix-js-sdk 4052
   (every run) and resium 625 (run C). None of the options below is built. The count, the reasons and eight options with their risk:
   [EVALUATION.md](EVALUATION.md#what-the-npm-write-rule-blocks).
-- **Protect more of the files an npm test config loads. Built, not released.** The search missed setup files in
+- **Protect more of the files an npm test config loads. Done (#97).** The search missed setup files in
   ordinary layouts: a package's own config in a monorepo, a shared base config, files named only by a script,
   `require('..')`, and the forms listed in [THREAT_MODEL.md](THREAT_MODEL.md), "Config files". It is best effort, so the
   proposal also says when a patch edits a file in a test folder that is not a test.
-- **A blind test of the human approver (idea 7).** Show approvers a mix of right and wrong patches, graded by
-  hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
-  Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records
-  (done), not the `-dirty` runs.
-- **Model comparison, case by case (idea 8). Done for Sonnet 5.6 beside 5.5, one run (run M).** No clear difference in
+- **CI and the release order. Done (#90, #101, #102).** Nine parallel test shards; the service image is built and started
+  on every pull request ([The image in CI](#the-image-in-ci)); a tag is checked before its image is built, and the GitHub
+  release comes after the signed image ([Release checklist](#release-checklist)).
+- **Dependencies. Done (#114).** DBOS 3.9.0 and ten other updates, tested together ([CHANGELOG.md](../CHANGELOG.md)).
+- **Model comparison, case by case (idea 8). Done for Sonnet 5.6 beside 5.5, one run (run M; #100, #113).** No clear difference in
   repairs; Sonnet 5.6 cost more ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid; the owner approved Sonnet 5.6 beside Sonnet 5.5 on 22 Dec 2026, predictions
   in [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md).
-- **Real Python cases; Poetry (idea 12). Mined: 1 valid case, and 1 more after a change.** None of DepBench's 10 `pip`
+- **Real Python cases; Poetry (idea 12). Mined: 1 valid case, and 1 more after a change (#98, #99).** None of DepBench's 10 `pip`
   tasks is a valid case. A search written down beforehand read 18,493 merged bot PRs; 31 reached the sandbox and 1 was
   valid, graded by its visible tests in effect ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)). The human fix
   passes on it at $0. The service now writes a project's own name and version for `importlib.metadata`, without
   installing it; that made a second case valid (cert-host-scraper 334, in-sample). 28 PRs were dropped only for a
   Poetry lock, which is refused today (`lockfile_unsupported`, [DECISIONS.md](DECISIONS.md)). The paid run repaired both cases (run P). Open: the
   decision on Poetry.
-- **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
+- **Repos name their own update bots (idea 6). Done (#92); not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
-- **A GitHub Check (idea 15). Built, not released.** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
+- **A GitHub Check (idea 15). Done (#95, #96).** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
   PR that links to the proposal comment. Off by default, because it needs the App permission `checks: write`. It is
   `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Run live on 22 Dec 2026
   on a scratch PR with a real App and a scripted model, $0: scenarios 09 (CI fails after our push) and 10 (the service
@@ -193,18 +198,24 @@ cover.
   runs. Scenario 10 failed in the earlier of them: the test tool's service did not know its App's id, read our own open
   check as CI and waited for it. The tool is fixed and the rerun passed; `ddra-serve` and `ddra-live` always set the
   id. Not seen live: the check at the states after green CI, and beside an automerge tool.
-- **Prometheus scrape and per-gate counters (idea 16). Built, not released.** `DDRA_METRICS_HOSTS` lists extra exact
+- **Prometheus scrape and per-gate counters (idea 16). Done (#94).** `DDRA_METRICS_HOSTS` lists extra exact
   Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
   `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on
   ([OPERATIONS.md](OPERATIONS.md#gate-findings)). Shown with a real Prometheus server and a stub workflow engine; not
   shown on a deployed service or with the compose file itself.
-- **An upgrade test from the last release (idea 17). Built.** CI upgrades a database that the last release made with
+- **An upgrade test from the last release (idea 17). Done (#91).** CI upgrades a database that the last release made with
   its own code, and v0.3.0 to v0.4.0 with the refusal of `0004_repo_case`
   ([The upgrade test in CI](#the-upgrade-test-in-ci)). No upgrade has been run on a real host yet.
 
 ## Later or research
 
 Not planned for a release. Each is assessed on its own before any work starts.
+
+- **A blind test of the human approver (idea 7).** Moved here from v0.5.0 on 22 Dec 2026. Show approvers a mix of right
+  and wrong patches, graded by hidden tests, without the grade. Count how many wrong ones they approve and how many
+  right ones they reject. It starts when developers have agreed to take part; the predictions are written before it. Its
+  patches come from idea 1's clean-tag records (done), not the `-dirty` runs. Until then nobody has measured how well a
+  person tells these patches apart.
 
 - **A signed approval attestation (idea 9).** A signed record that a named person approved a given patch hash.
 - **Bring your own agent (idea 10).** Let another repair agent propose the patch, with the same gates, sandbox
@@ -409,7 +420,7 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
    [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
-   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.4.0.
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.5.0.
 7. Publish the release, last of all, from a checkout of the tag:
    `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
    stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.
@@ -440,5 +451,6 @@ No release exists yet, so nothing is locked. Read the failed job's log, then:
   version. The wrong tag stays, so until the next tag the upgrade test takes it as the last release, if main descends
   from it.
 
-The preflight was run by hand on v0.4.0's real check runs and main's real history. It has not run on a real tag yet,
-and neither has this order of steps.
+This order of steps ran on a real tag with v0.5.0, on 22 Dec 2026: the preflight passed, the image was built and signed,
+`cosign verify` passed on its digest, and only then the release was published. None of the failures above has happened on
+a real tag yet.
