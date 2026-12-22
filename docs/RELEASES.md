@@ -170,10 +170,15 @@ cover.
 - **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
-- **A GitHub Check (idea 15). Built; not shown live.** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
+- **A GitHub Check (idea 15). Built, not released.** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
   PR that links to the proposal comment. Off by default, because it needs the App permission `checks: write`. It is
-  `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Open: a run with a real
-  App that has the permission.
+  `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Run live on 22 Dec 2026
+  on a scratch PR with a real App and a scripted model, $0: scenarios 09 (CI fails after our push) and 10 (the service
+  is killed twice). Each run had one check per commit; it followed the run's state and ended `neutral` when CI
+  failed. Evidence: `results/live/status-check-20261222.jsonl` (what GitHub showed) and the two `e2e-matrix-20261222*`
+  runs. Scenario 10 failed in the earlier of them: the test tool's service did not know its App's id, read our own open
+  check as CI and waited for it. The tool is fixed and the rerun passed; `ddra-serve` and `ddra-live` always set the
+  id. Not seen live: the check at the states after green CI, and beside an automerge tool.
 - **Prometheus scrape and per-gate counters (idea 16). Built, not released.** `DDRA_METRICS_HOSTS` lists extra exact
   Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
   `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on

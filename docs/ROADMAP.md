@@ -465,7 +465,7 @@ security.
   refuses an unlisted repo ([RUNBOOK.md](RUNBOOK.md#start-a-run-by-hand-with-ddra-live)). `runs retry` (#79)
   now replaces restarting each PR by hand.
 
-**Idea 15. Status as a GitHub Check on the PR (days). Built for v0.5.0; not shown live.**
+**Idea 15. Status as a GitHub Check on the PR (days). Built for v0.5.0.**
 - Problem: the run's state is in comments only. The App asks for `checks: read` (`src/ddra/live/setup_app.py`).
 - Done when: each run writes a check run with its state and a link to the proposal.
 - Measure: the check matches the run's state at each step.
@@ -476,8 +476,8 @@ security.
 - Status: built, off by default (`DDRA_STATUS_CHECK`, `src/ddra/status_check/`). A reconciler outside the workflow writes
   the check, with no migration and no new workflow version. The state-by-state, crash and two-process tests run
   on Postgres and a fake GitHub (`tests/integration/test_status_check.py`). The way out is `/ddra reject`, or taking the
-  check off the required list ([OPERATIONS.md](OPERATIONS.md#the-status-check)). Not shown: a real App with the
-  permission, and how GitHub's PR page shows the check.
+  check off the required list ([OPERATIONS.md](OPERATIONS.md#the-status-check)). Run live on a
+  scratch PR on 22 Dec 2026 ([RELEASES.md](RELEASES.md)). Not shown: the states after green CI.
 
 **Idea 16. Metrics scraped from another container, and per-gate counters. Built, not released.**
 - Correction to the review: the service refuses by Host header, not by source address (`src/ddra/app/ops_routes.py`,
