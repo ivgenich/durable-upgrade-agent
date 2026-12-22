@@ -431,9 +431,11 @@ security.
 - Correction to the review: Poetry support would not by itself add 3 cases. 3 of the 10 are refused for a poetry
   lockfile (`lockfile_unsupported`); support would take them to the next screens (pins, hidden tests, install),
   which they may still fail. Check that at $0 before building a third installer ([DECISIONS.md](DECISIONS.md)).
-- Status: 1 real case passes `ddra-bench cases validate` (tschm/pyhrp 279), out of 18,493 PRs read. Its hidden tests add
-  no check to the visible ones. 28 PRs were dropped only for a Poetry lock, not run in the sandbox. More picks were lost
-  because the project is not installed (8) or a test package is missing (7) than to any other cause. The paid run is open.
+- Status: 2 real cases pass `ddra-bench cases validate`, out of 18,493 PRs read. tschm/pyhrp 279 passed with the
+  service as it was. Its hidden tests add no check to the visible ones. 28 PRs were dropped only for a Poetry lock,
+  not run in the sandbox. More picks were lost because the project is not installed (8) or a test package is missing
+  (7) than to any other cause. The paid run is open. The service now writes a project's own name and version for
+  `importlib.metadata`; that made 1 of the 8 valid (inverse/cert-host-scraper 334, in-sample).
 - Done when: at least one real Python case passes `ddra-bench cases validate`, then a paid run on it.
 - Measure: per-case results with hidden tests; no rate from so few cases.
 - Failed: no case survives the screens; then this is reported and Poetry is not built.

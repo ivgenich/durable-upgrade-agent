@@ -163,11 +163,13 @@ cover.
   (done), not the `-dirty` runs.
 - **Model comparison, case by case (idea 8).** Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid: needs the owner's OK.
-- **Real Python cases; Poetry (idea 12). Mined: 1 valid case.** None of DepBench's 10 `pip` tasks is a valid case. A
-  search written down beforehand read 18,493 merged bot PRs; 31 reached the sandbox and 1 was valid, graded by its
-  visible tests in effect ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)). The human fix passes on it at $0. 28
-  PRs were dropped only for a Poetry lock, which is refused today (`lockfile_unsupported`,
-  [DECISIONS.md](DECISIONS.md)). Open: the paid run on the one case, and the decision on Poetry.
+- **Real Python cases; Poetry (idea 12). Mined: 1 valid case, and 1 more after a change.** None of DepBench's 10 `pip`
+  tasks is a valid case. A search written down beforehand read 18,493 merged bot PRs; 31 reached the sandbox and 1 was
+  valid, graded by its visible tests in effect ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)). The human fix
+  passes on it at $0. The service now writes a project's own name and version for `importlib.metadata`, without
+  installing it; that made a second case valid (cert-host-scraper 334, in-sample). 28 PRs were dropped only for a
+  Poetry lock, which is refused today (`lockfile_unsupported`, [DECISIONS.md](DECISIONS.md)). Open: the paid run, and
+  the decision on Poetry.
 - **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
