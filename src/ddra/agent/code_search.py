@@ -50,8 +50,17 @@ def search(tree: CanonicalTree, pattern: str) -> str:
     regex = compile_pattern(pattern)
     deadline = time.monotonic() + SEARCH_BUDGET_S
     hits: list[str] = []
+    skipped = 0
     for rel in itertools.chain(tree.list_files(), tree.deps_files()):  # deps: Python's site-packages only
-        text = _text(tree.read(rel).content, rel)
+        try:
+            found = tree.read(rel)
+        except PolicyError, FileNotFoundError:
+            # A name the path policy refuses (a backslash, a tab, a zero-width character), a link among the installed
+            # files, or a repo folder named like the dependency folder: read_file cannot open it either. One such file
+            # must not end every search.
+            skipped += 1
+            continue
+        text = _text(found.content, rel)
         for n, line in enumerate(text.splitlines(), 1):
             if time.monotonic() > deadline:
                 return "\n".join([*hits, f"(search stopped after {SEARCH_BUDGET_S}s; results incomplete)"])
@@ -59,4 +68,5 @@ def search(tree: CanonicalTree, pattern: str) -> str:
                 hits.append(f"{rel}:{n}: {line.strip()[:MAX_HIT_CHARS]}")
                 if len(hits) >= MAX_SEARCH_HITS:
                     return "\n".join(hits)
-    return "\n".join(hits) or "no matches"
+    note = [f"({skipped} files not searched: their paths cannot be read)"] if skipped else []
+    return "\n".join([*(hits or ["no matches"]), *note])
