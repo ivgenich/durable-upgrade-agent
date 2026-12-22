@@ -86,6 +86,23 @@ def branch_head(gh: GitHubClient, repo: str, branch: str) -> str:
     return str(ref["object"]["sha"])
 
 
+def branch_gone(gh: GitHubClient, repo: str, branch: str) -> bool:
+    """True only when the branch itself answers 404 while the repo can still be read. GitHub answers 404 for a repo
+    we lost access to as well (the App uninstalled), and that says nothing about the branch."""
+    try:
+        branch_head(gh, repo, branch)
+    except RequestRejectedError as exc:
+        if not _MISSING.search(str(exc)):
+            return False
+    else:
+        return False
+    try:
+        gh.get(f"/repos/{repo}")
+    except RequestRejectedError:
+        return False
+    return True
+
+
 GITHUB_COMMITTER = "web-flow"  # createCommitOnBranch commits are committed and signed by GitHub
 
 
@@ -170,4 +187,5 @@ def find_removed_commit(
     return None
 
 
+_MISSING = re.compile(r"^[^:]*: HTTP 404\b")
 _GONE = re.compile(r": HTTP (404|422)\b")  # the client's RequestRejectedError text: "<method> <path>: HTTP <status>"

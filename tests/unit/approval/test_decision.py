@@ -1,7 +1,8 @@
 import pytest
 
-from ddra.approval.decision import Decision, find_decision
+from ddra.approval.decision import STALE_COMMENTS, Decision, find_decision
 from ddra.approval.proposal import render
+from ddra.github import observe
 from tests.unit.approval.conftest import BOT, OLD_SHA, PATCH_SHA, REPO, RUN, World
 
 
@@ -61,6 +62,22 @@ def test_a_closed_pr_cannot_be_approved(world: World) -> None:
     world.fake.repo().pulls[1].state = "closed"
     for decision in (decide(world, pid), _recheck(world, pid)):
         assert (decision.kind, decision.reason) == ("stale", "PR is closed")
+
+
+def test_a_reject_past_the_last_page_read_does_not_leave_the_approval_standing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Comments come oldest in front, so a cut list misses the newest: here, the reject. No decision then."""
+    monkeypatch.setattr(observe, "PER_PAGE", 2)
+    monkeypatch.setattr(observe, "MAX_PAGES", 2)
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    assert _recheck(world, pid).kind == "approved"
+    for text in ("one", "two", "/ddra reject"):
+        world.fake.add_comment(1, text, user="mona")
+    for decision in (decide(world, pid), _recheck(world, pid)):
+        assert decision.kind == "stale"
+        assert decision.reason.startswith(STALE_COMMENTS)
 
 
 def test_approval_before_the_proposal_rejected(world: World) -> None:

@@ -26,8 +26,16 @@ class CIStatus(TypedDict):
     failing: list[str]
 
 
-def list_all(gh: GitHubClient, path: str, key: str | None = None, **params: Any) -> Iterator[dict[str, Any]]:
-    """Every item of a paginated list endpoint; `key` names the array when the page is an object."""
+class ListCutError(Exception):
+    """The list goes on past MAX_PAGES full pages, so its end was not read."""
+
+
+def list_all(
+    gh: GitHubClient, path: str, key: str | None = None, *, cut: bool = False, **params: Any
+) -> Iterator[dict[str, Any]]:
+    """Every item of a paginated list endpoint, up to MAX_PAGES pages; `key` names the array when the page is an
+    object. `cut`: raise ListCutError after the last page read when it was full, for a caller that must not decide
+    on a part of the list. Without it the list just ends there."""
     for page in range(1, MAX_PAGES + 1):
         body = gh.get(path, per_page=PER_PAGE, page=page, **params)
         items = (body.get(key) if isinstance(body, dict) else None) if key else body
@@ -36,6 +44,8 @@ def list_all(gh: GitHubClient, path: str, key: str | None = None, **params: Any)
         yield from items
         if len(items) < PER_PAGE:
             return
+    if cut:
+        raise ListCutError(f"at least {MAX_PAGES * PER_PAGE}, more than are read")
 
 
 def ci_status(gh: GitHubClient, repo: str, sha: str, own_app: int | None = None) -> CIStatus:
