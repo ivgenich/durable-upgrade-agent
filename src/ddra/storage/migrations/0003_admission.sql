@@ -7,3 +7,4 @@ ALTER TABLE repair_runs ADD COLUMN IF NOT EXISTS waiting boolean NOT NULL DEFAUL
 
 -- The admission pass reads the oldest waiting runs.
 CREATE INDEX IF NOT EXISTS repair_runs_waiting ON repair_runs (created_at, run_id) WHERE waiting AND NOT terminal;
+-- test only: this edit must be refused by the upgrade-notes check
