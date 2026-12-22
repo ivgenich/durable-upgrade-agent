@@ -39,7 +39,7 @@ class GitHubProbe:
         tick_s: float = TICK_S,
     ) -> None:
         self._repos = repos
-        self._make_clients = clients  # made at the first probe: a service that never needs one needs no App key for it
+        self._make_clients = clients  # made when a probe is due: until then no App key is read
         self._clients: Clients | None = None
         self._calls = calls
         self._clock = clock

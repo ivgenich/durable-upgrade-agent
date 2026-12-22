@@ -14,9 +14,9 @@ source.
 
 - `--version` on every command, and `ddra_build_info{version=...}` in `/metrics`.
 - Failed GitHub requests and failed model calls are counted in `/metrics` by kind (`ddra_github_errors_total`,
-  `ddra_model_errors_total`), with the age of the last contact with GitHub (`ddra_github_last_contact_age_seconds`, also
-  in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default 2). An
-  idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200.
+  `ddra_model_errors_total`), with the age of the last contact with GitHub (`ddra_github_last_contact_age_seconds`,
+  also in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default
+  2). An idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200.
 - Compose: the service container has a memory limit (8 GB, `DDRA_SERVICE_MEMORY`) and a process limit (1024,
   `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate.
 
@@ -33,12 +33,14 @@ source.
 - Docs: the settings `ddra-serve` requires, the variables no list named (a test now checks this), Python 3.14 as a supported
   version, and what to do in the v0.5.0 upgrade when the database user does not own DBOS's tables.
   `ddra-bench ablate --check` says that it does not check `today-gates.json`.
-- A status check that GitHub refused to let us close 5 times stayed open for good. Closing it is now tried again every hour,
-  up to 7 days after the run's last state change. The check of an ended run that v0.5.0 already gave up on stays as it is.
+- A status check that GitHub refused to let us close 5 times stayed open for good. Closing it is now tried again every
+  hour, up to 7 days after the run's last state change. The check of an ended run that v0.5.0 already gave up on stays
+  as it is.
 - The status check looks for a proposal once per run state, not every 15 seconds, on a run that has none.
-- `ddra_gate_findings_total` also counts a transition whose transaction was open for more than 10 minutes, up to a day.
-- The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It refuses a
-  run id that names no folder of its own, and follows no link.
+- `ddra_gate_findings_total` also counts a transition whose transaction was open for more than 10 minutes, up to a
+  day.
+- The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It
+  refuses a run id that names no folder of its own, and follows no link.
 - A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
   minute, at most 5 times.
 - A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
