@@ -81,11 +81,14 @@ source.
   GitHub sends the type with every PR, and Dependabot and Renovate have it.
 - A successor run is no longer made for a PR the service would refuse (its author or a fork); before, such a run was
   made and ended `NEEDS_HUMAN` when it loaded the PR (#92).
-- CI runs the test suite in five parallel shards instead of one job; lint, types and the checks of the committed
+- CI runs the test suite in nine parallel shards instead of one job; lint, types and the checks of the committed
   results have a job of their own. No test was dropped: `scripts/ci_shards.py` fails CI when the shards together do
   not run each collected test once, and `scripts/ci_skips.py` fails it when a test is skipped for a reason CI does
   not expect. The required check is still named `check`; it passes only when every job it needs succeeded. A new push
   to a pull request cancels that pull request's older run; runs on main are never cancelled.
+- CI installs the newest uv that the pinned `setup-uv` action has a checksum for, not the newest uv of the day, so uv
+  changes only in a PR that updates the action. A test fails when the Postgres digests in the compose files and the
+  workflows differ, and each CI shard prints its 25 slowest tests.
 - The `expected_value_changed` gate also reports an existing assertion whose tested side and literal expected value
   both changed, in npm and Python tests. It also flags some correct edits, such as one assertion split in two.
   Before, a patch could hide a changed expected value by also changing the tested side: run C's accepted algolia 305

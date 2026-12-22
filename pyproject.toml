@@ -69,7 +69,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "-ra"]
+addopts = ["--strict-markers", "-ra", "--durations=25"]
 markers = [
     "integration: needs Postgres (DDRA_TEST_DATABASE_URL)",
     "real: real cases (GitHub + npm network; e2e: ~1 GB images); opt in with DDRA_REAL_CASES=1",
