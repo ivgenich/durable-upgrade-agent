@@ -28,7 +28,8 @@ from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
-SAMPLE = re.compile(r'[a-z0-9_]+(\{(state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+")\})? -?[0-9.e+]+')
+LABELS = r'state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+"|kind="[a-z_]+"|version="[0-9a-z.+]+"'
+SAMPLE = re.compile(rf"[a-z0-9_]+(\{{({LABELS})\}})? -?[0-9.e+]+")
 
 
 @dataclass

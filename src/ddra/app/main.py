@@ -31,6 +31,7 @@ from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
 from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.app.runtime_factory import app_key, build_runtime
+from ddra.app.start_failure import PlainStartFailure
 from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
@@ -163,11 +164,7 @@ def create_app(
     async def single_instance(app: FastAPI) -> AsyncIterator[None]:
         """Take the instance lock before any work (app/instance_lock.py); a second instance fails here."""
         await asyncio.to_thread(wait_for_postgres, cfg.database_url)  # down: wait; misconfigured: fail now
-        try:
-            ops.lock = await asyncio.to_thread(instance_lock.acquire_when_reachable, cfg.database_url)
-        except instance_lock.InstanceLockHeldError as exc:
-            log.error("%s", exc)
-            raise
+        ops.lock = await asyncio.to_thread(instance_lock.acquire_when_reachable, cfg.database_url)
         ops.lock.watch(interval_s=lock_watch_s, on_lost=on_lock_lost)
         try:
             async with lifespan(app):
@@ -209,6 +206,7 @@ def create_app(
             eng.shutdown()
 
     app = FastAPI(title="durable-upgrade-agent", lifespan=single_instance)
+    app.add_middleware(PlainStartFailure)
     app.include_router(ops_routes.router)  # /healthz and /metrics, in both ingest modes
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach
         app.include_router(webhooks.router)

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from ddra.storage.db import Conn
 from tests.helpers import db_url
@@ -71,6 +72,7 @@ def test_the_second_process_refuses_and_a_restart_after_the_holder_dies_starts(c
         _, err = second.communicate(timeout=60)
         assert second.returncode != 0
         assert b"holds the ddra-serve instance lock" in err
+        assert b"Traceback" not in err
         assert not _listening(second_port)  # it never bound its port
         assert httpx.get(f"http://127.0.0.1:{holder_port}/healthz", timeout=5.0).status_code == 200
 
@@ -81,3 +83,13 @@ def test_the_second_process_refuses_and_a_restart_after_the_holder_dies_starts(c
         for proc in (holder, second, third):
             if proc is not None:
                 _stop(proc)
+
+
+def test_a_wrong_password_is_one_line_and_never_shown(conn: Conn) -> None:
+    info = conninfo_to_dict(db_url(conn)) | {"password": "s3cr3t-wrong"}
+    proc = _start(make_conninfo("", **info), _free_port())
+    out, err = proc.communicate(timeout=60)
+    assert proc.returncode == 3  # uvicorn's code for a failed start-up
+    assert b"DDRA_DATABASE_URL" in err
+    assert b"Traceback" not in err
+    assert b"s3cr3t" not in out + err

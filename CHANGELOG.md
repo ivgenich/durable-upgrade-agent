@@ -10,6 +10,10 @@ source.
 
 ## [Unreleased]
 
+### Added
+
+- `--version` on every command, and `ddra_build_info{version=...}` in `/metrics`.
+
 ### Fixed
 
 - Corrections to v0.5.0's release notes as published. The three paid runs cost $2.6099, not $2.6100. The
@@ -31,6 +35,9 @@ source.
   run id that names no folder of its own, and follows no link.
 - A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
   minute, at most 5 times.
+- A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
+  `ddra-live`, `ddra-admin` and `ddra-mac` with one line that names the setting, not a traceback. Exit codes are the
+  same. `ddra-admin` could print a password that had a bad `%` in it; it no longer does.
 
 ## [0.5.0] - 2026-12-22
 

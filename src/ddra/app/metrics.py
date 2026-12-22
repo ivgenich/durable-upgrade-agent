@@ -19,8 +19,9 @@ from datetime import datetime
 
 import psycopg
 
-from ddra.app.metrics_text import Metric, by_label, counter, gauge
+from ddra.app.metrics_text import Metric, Sample, by_label, counter, gauge
 from ddra.app.ops_state import OpsState
+from ddra.core import version
 from ddra.core.states import TERMINAL, State
 from ddra.mac import report
 from ddra.sandbox import check_limits
@@ -117,6 +118,12 @@ def _gate_findings(conn: Conn, state: OpsState, since: datetime) -> list[Metric]
 def from_process(state: OpsState, *, now: Callable[[], float] = time.monotonic) -> list[Metric]:
     t = now()
     return [
+        Metric(
+            "ddra_build_info",
+            "gauge",
+            "Always 1; the label is the installed version.",
+            [Sample(1.0, (("version", version.installed()),))],
+        ),
         gauge("ddra_drain_pass_age_seconds", "Seconds since the inbox drain loop's last pass.", state.drain_age_s(t)),
         gauge(
             "ddra_poll_pass_age_seconds",

@@ -19,6 +19,7 @@ from ddra.bench.records import load_dir
 from ddra.bench.score import score
 from ddra.bench.site import cli as site_cli
 from ddra.bench.write_rule import cli as write_rule_cli
+from ddra.core import version
 from ddra.shadow import cli as shadow_cli
 
 
@@ -51,6 +52,7 @@ def diff(expected: object, actual: object) -> list[str]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ddra-bench", description=__doc__)
+    version.add_flag(parser)
     sub = parser.add_subparsers(dest="command", required=True)
     sc = sub.add_parser("score", help="score a directory of run records")
     sc.add_argument("runs_dir", type=Path)

@@ -18,7 +18,7 @@ from typing import TextIO
 
 from pydantic import ValidationError
 
-from ddra.core import secret_files, settings_error
+from ddra.core import secret_files, settings_error, version
 from ddra.core.config import Settings
 from ddra.mac.alerts import Alert
 from ddra.offhost import config, copy, envelope, status
@@ -34,6 +34,7 @@ def backup_dir() -> Path:
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddra-offhost", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    version.add_flag(p)
     sub = p.add_subparsers(dest="command", required=True)
     cp = sub.add_parser("copy", help="copy a dump off the host (default: the newest)")
     cp.add_argument("file", type=Path, nargs="?", default=None)

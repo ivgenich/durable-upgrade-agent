@@ -35,7 +35,7 @@ from pydantic import ValidationError
 
 from ddra.alert import deadman, healthz, host_checks
 from ddra.alert.channel import SEND_S, Channel, url_ok
-from ddra.core import secret_files, settings_error
+from ddra.core import secret_files, settings_error, version
 from ddra.core.config import Settings
 from ddra.mac import alerts, db_read
 from ddra.mac.alerts import Alert
@@ -80,6 +80,7 @@ def main(
 ) -> int:
     started = clock()
     p = argparse.ArgumentParser(prog="ddra-alert", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    version.add_flag(p)
     p.add_argument("command", choices=("check", "test"))
     args = p.parse_args(argv)
     write = (out or sys.stdout).write

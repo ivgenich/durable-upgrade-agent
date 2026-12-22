@@ -26,6 +26,8 @@ def app_from(settings: Settings, config_dir: Path = CONFIG_DIR) -> tuple[Clients
         ):
             raise SystemExit("set DDRA_GITHUB_PRIVATE_KEY_PATH and DDRA_GITHUB_APP_SLUG with DDRA_GITHUB_APP_ID")
         key = app_key(settings)
+        if isinstance(key, Path) and not key.is_file():
+            raise SystemExit(f"DDRA_GITHUB_PRIVATE_KEY_PATH: no file at {key}")
         bot = f"{settings.github_app_slug}[bot]"
         clients, accounts = app_access(settings.github_app_id, key, settings.github_api_url)
         return clients, accounts, bot

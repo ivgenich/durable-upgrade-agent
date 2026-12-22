@@ -205,6 +205,10 @@ class Settings(BaseSettings):
         return None if isinstance(value, str) and not value.strip() else value
 
 
+class MissingSettingsError(RuntimeError):
+    """The service cannot start: the message names every setting it still needs."""
+
+
 def missing_for_service(settings: Settings) -> list[str]:
     """What the webhook service cannot run without, as setting names. Empty: ready."""
     key_set = settings.github_private_key_path or settings.github_private_key
@@ -230,7 +234,7 @@ def missing_for_service(settings: Settings) -> list[str]:
 def require_service(settings: Settings) -> None:
     """Raise one clear error naming every missing setting. Called at service start, never at import."""
     if missing := missing_for_service(settings):
-        raise RuntimeError(
+        raise MissingSettingsError(
             "missing settings: " + ", ".join(missing) + ". Set them in the environment, or in .env or "
             "~/.config/ddra/ddra.env (not read with DDRA_ENV_FILES=none). ddra-setup-app writes the App's settings to "
             "~/.config/ddra/ddra.env; ANTHROPIC_API_KEY, the repo list and DDRA_BUDGET_USD_PER_DAY are yours to "

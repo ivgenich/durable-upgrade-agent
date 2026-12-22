@@ -113,6 +113,11 @@ lost executor slot, or a database gone for 120 s inside a step) ends the whole p
 stops at once and is replayed after the restart. 5 hard exits within 30 minutes stop the service until you run
 `uv run ddra-mac install`; the log says "had to exit 5 times within 30 min".
 
+A start that fails for something you can fix (a bad or missing setting, a wrong database password, another instance
+running) is logged as one line that names the setting. The value is not shown. The exit code is 1 when the settings are
+refused and 3 when the start-up fails after that. A traceback means a bug or something this list does not know.
+`ddra-serve --version` prints the version; every other command has the flag too.
+
 ## Catch-up after sleep
 
 At start the service polls once at once. It lists, page by page, the open PRs and, for each PR with a run in
@@ -985,6 +990,7 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_install_slots_in_use` | gauge | installs holding an install slot now |
 | `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
+| `ddra_build_info{version}` | gauge | always 1; `version` is the installed version, as `ddra-serve --version` prints it |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
 | `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured, or the record is unreadable |
 | `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
@@ -993,8 +999,8 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 The counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
 runs the start-up itself creates count too.
 
-The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), and `code` and `outcome` on
-the gate findings, from fixed lists too. There are no repository, PR or run labels: they grow with every PR, and
+The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
+findings, from fixed lists too, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
 
