@@ -474,7 +474,7 @@ security.
 - Security: needs `checks: write`, a new permission every installation must accept. As a required check it blocks
   merging the bot PR until the run ends, so a person who does not want the repair needs a way out.
 
-**Idea 16. Metrics scraped from another container, and per-gate counters (about a day).**
+**Idea 16. Metrics scraped from another container, and per-gate counters. Built, not released.**
 - Correction to the review: the service refuses by Host header, not by source address (`src/ddra/app/ops_routes.py`,
   `local_host_only`). The compose alert container already reads `/healthz` from another container by sending
   `Host: 127.0.0.1` (`src/ddra/alert/healthz.py`).
@@ -484,6 +484,11 @@ security.
 - Measure: a scrape from the compose network works; a rebinding Host still gets 403.
 - Tests: allowed and refused Host names; the counters against recorded runs.
 - Security: the Host check guards against DNS rebinding from a browser; extra names must be exact, never wildcards.
+- Status: built. `DDRA_METRICS_HOSTS` opens `/metrics` to exact names, and `/healthz` stays on the loopback names
+  (`src/ddra/app/host_check.py`). `ddra_gate_findings_total{code,outcome}` is read from the transitions the workflow
+  already records, with no migration and no workflow change (`src/ddra/app/gate_counts.py`). There is no `gate` label:
+  the code says which rule fired. A Prometheus 3.17.0 container scraped the service's web app by name over a Docker
+  network, and an unlisted name got 403. Not shown: the shipped compose file, a real host, or counts from real PRs.
 
 **Idea 17. Upgrade path between releases (days). Done in CI; no upgrade has been run on a real host.**
 - Problem: the v0.2.0 notes list no upgrade steps. Since v0.2.0, main added migrations `0002_isolation` and

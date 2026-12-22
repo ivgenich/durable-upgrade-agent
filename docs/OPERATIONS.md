@@ -830,7 +830,8 @@ local user could not learn from `ddra-mac report`. The Linux Caddy file forwards
 not reachable from the internet there. Keep `--host 127.0.0.1`.
 
 Both answer only when the request's Host header is `127.0.0.1`, `localhost` or `[::1]` (any port); any other gets
-403. A web page that points its own name at 127.0.0.1 (DNS rebinding) cannot read them. Each answer is kept for a
+403. A web page that points its own name at 127.0.0.1 (DNS rebinding) cannot read them. `DDRA_METRICS_HOSTS` adds
+exact names for `/metrics` only ([below](#scrape-metrics-from-another-host-or-container)). Each answer is kept for a
 short time (1 s for `/healthz`, 5 s for `/metrics`) and refreshed by one caller at a time, with a 5 s statement
 timeout. A caller that asks while a refresh is running gets the previous answer without waiting. If there is none
 yet, or it is older than 10 times its keep time (a refresh that hangs), the caller gets 503 with `"status": "busy"`,
@@ -886,6 +887,7 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_runs_ended_24h{state}` | gauge | runs that ended in the last 24 h, by end state |
 | `ddra_runs_started_total` | counter | runs created since this process took its instance lock (from the database; `ddra-live` runs count too) |
 | `ddra_runs_ended_total` | counter | runs that reached an end state since this process took its instance lock |
+| `ddra_gate_findings_total{code,outcome}` | counter | runs a gate finding stopped or was shown on, since this process took its instance lock ([below](#gate-findings)) |
 | `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
 | `ddra_spend_usd_24h` | gauge | paid model usage in the last 24 h, USD. The daily cap also counts the worst case of calls in flight, so the room left can be smaller than the cap minus this |
 | `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
@@ -905,13 +907,67 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
 | `ddra_backup_offhost_last_ok_timestamp_seconds` | gauge | when the last off-host copy that was read back and matched was made, Unix time (absent when none) |
 
-The two counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
+The counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
 runs the start-up itself creates count too.
 
-The only label is `state`, a run state from `src/ddra/core/states.py` (13 fixed values). There are no repository,
-PR or run labels: they grow with every PR, and they would put repository names on a localhost endpoint. Per-repo
-detail stays in `ddra-mac report` and the database. Spend is the last 24 hours, not the calendar day, to match the
-daily cap.
+The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), and `code` and `outcome` on
+the gate findings, from fixed lists too. There are no repository, PR or run labels: they grow with every PR, and
+they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
+database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
+
+#### Gate findings
+
+`ddra_gate_findings_total` counts runs, by finding code. A run counts once per code, however many files the code
+names. `outcome` says what the finding did:
+
+- `blocked`: the code is among the reasons that ended the run `NEEDS_HUMAN`. This includes the preflight's findings,
+  the per-test check, and the test runs themselves (`still_failing`, `check_timed_out`, `base_already_red`,
+  `nothing_to_fix`, `no_patch`).
+- `warned`: the code was shown to the approver as a warning above the patch hash.
+- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`).
+
+The codes are fixed lists in `src/ddra/app/gate_codes.py`. A code that is in none of them counts as `other`, so the
+metric always has the same 82 series and never shows text from a repository or a model. All series are there from the
+start, at 0, so `increase()` sees a code's initial hit.
+
+What it does not count: a gate finding on a patch whose own tests failed (the run ended for `still_failing`), a
+warning on a run that another finding stopped (the approver never saw it), and endings that are no gate's, such as a
+failed CI or a person's reject. The run's `gate_findings` evidence row has every code.
+
+It is a counter kept in the process, not a count of stored rows. Each refresh adds the runs' transitions recorded
+since the refresh before it. So `ddra-admin prune --export-audit`, which deletes audit rows, never lowers it. It
+starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
+scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
+`/metrics` between the ending and the prune (prune keeps at least 7 days).
+
+Cost, measured on a Mac with Postgres 19 in Docker, on a seeded database of 200,000 ended runs over 90 days and
+2,000,000 audit rows: the whole database read for `/metrics` took 49.1 ms (median of 20) with these counts and
+36.8 ms without. The initial read after a start covers the time since the start: 42.0 ms for one day of those runs,
+2472.4 ms for all 90 (medians of 3). Each query has the 5 s statement timeout, so on a database that large, start
+scraping soon after the service starts.
+
+#### Scrape /metrics from another host or container
+
+A Prometheus server on the same host can scrape `127.0.0.1:8000` with no setting. Prometheus sends the target's name
+as Host, so any other target, such as `ddra:8000`, gets 403 until that name is listed:
+
+```sh
+DDRA_METRICS_HOSTS=ddra    # comma list; restart the service after a change
+```
+
+- An entry is one exact name or IP address, in any letter case, without a port: any port is accepted. An IPv6 address
+  goes in brackets. `ddra` does not cover `ddra.example.com` or `ddra.` (trailing dot).
+- A wildcard, a leading dot, a port, a URL or anything that is not a host name stops the start with an error that
+  names the entry.
+- It opens `/metrics` only. `/healthz` stays on the loopback names: a scraper does not need it, and the alert job sends
+  `Host: 127.0.0.1` itself. The webhook endpoint has its signature check and is not affected.
+- `X-Forwarded-Host` and `Forwarded` are never read. A request with two Host headers gets 403, on both endpoints.
+- List only names that no outsider can point somewhere else in DNS. For a listed name the guard against rebinding is
+  off ([THREAT_MODEL.md](THREAT_MODEL.md), T34).
+
+The Host check is not access control: any client that reaches the port can write any Host. Keep the port on loopback
+or a private network. The compose example is in
+[deploy/compose/README.md](../deploy/compose/README.md#prometheus).
 
 ## Settings, the GitHub App and run behaviour (any host)
 

@@ -207,8 +207,9 @@ The report should say `service: alive, last heartbeat ... ago`. The service also
 `curl -s http://127.0.0.1:8000/healthz` gives 200 and `"status": "ok"` when the database answers, the instance
 lock is held, the loops tick and gVisor is registered (`sandbox_runtime`, since this setup sets
 `DDRA_REQUIRE_SANDBOX_RUNTIME=runsc`); 503 names each failing check. `curl -s http://127.0.0.1:8000/metrics` gives
-the Prometheus metrics. Both are listed in [OPERATIONS.md](OPERATIONS.md) "Health and metrics". Caddy forwards only
-`/webhooks/github`, so neither is reachable from outside. In webhook mode, an unsigned POST must get 401:
+the Prometheus metrics. Both are listed in [OPERATIONS.md](OPERATIONS.md) "Health and metrics", with
+`DDRA_METRICS_HOSTS` for a scraper that uses another name than 127.0.0.1. Caddy forwards only `/webhooks/github`,
+so neither is reachable from outside. In webhook mode, an unsigned POST must get 401:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-GitHub-Event: ping' -H 'X-GitHub-Delivery: check-1'
 -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
