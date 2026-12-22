@@ -66,6 +66,13 @@ source.
 - A long run of blanks after a `<` in a tool result no longer slows the escaping of untrusted text (40,000 blanks took
   about 5 seconds).
 
+### Fixed
+
+- One long value in a test file no longer stalls the `expected_value_changed` gate. A 40 KB number, name or object
+  literal in an npm assertion took the gate 15 seconds or more, and twice the size took about four times as long, so a
+  hostile or generated test file could hold up every run of the service. The gate now reads such a file in well under a
+  second. v0.4.0 has this fault. What the gate finds does not change.
+
 ## [0.4.0] - 2026-12-22
 
 Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`;
