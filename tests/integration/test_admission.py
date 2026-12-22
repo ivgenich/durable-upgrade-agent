@@ -28,7 +28,7 @@ def _opened(conn: Conn, pr: int) -> None:
             "number": pr,
             "head": {"sha": f"h{pr}", "ref": f"dependabot/npm_and_yarn/x-{pr}", "repo": {"full_name": REPO}},
             "base": {"sha": "b", "ref": "main"},
-            "user": {"login": "dependabot[bot]"},
+            "user": {"login": "dependabot[bot]", "type": "Bot"},
             "updated_at": "2026-12-20T10:00:00Z",
         },
     }

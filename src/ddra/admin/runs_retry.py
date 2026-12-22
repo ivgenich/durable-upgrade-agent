@@ -97,7 +97,8 @@ def _one(conn: Conn, service: Service, c: Candidate, run: _Pass) -> Line:
         return Line(c.run_id, ended, skip=f"could not read the PR from GitHub: {type(exc).__name__}")
     ours = own_commits.is_our_commit(conn, head)
     head_runs = retry_select.runs_for_head(conn, c.repo, c.pr_number, head)
-    why = retry_check.from_pull(c, pull, our_commit=ours, head_runs=head_runs)
+    bots = service.policy.update_bots(c.repo)
+    why = retry_check.from_pull(c, pull, our_commit=ours, head_runs=head_runs, bots=bots)
     if why is None and head != c.head_sha and head_runs > 0:  # force-pushed back to a head a person may have rejected
         why = "the PR's head moved to one that already had a run"
     scopes = retry_caps.caps(service.policy, service.daily_usd, c.repo, account)

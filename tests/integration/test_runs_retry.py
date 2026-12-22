@@ -26,7 +26,7 @@ def _pull(pr: int, head: str, *, state: str = "open", merged: bool = False, auth
         "number": pr,
         "state": state,
         "merged": merged,
-        "user": {"login": author},
+        "user": {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"},
         "head": {"sha": head, "ref": f"dependabot/npm_and_yarn/x-{pr}", "repo": {"full_name": REPO}},
         "base": {"sha": "base2", "ref": "main"},
     }

@@ -23,7 +23,7 @@ def _opened(repo: str, number: int = 3, head: str = "h1") -> dict[str, Any]:
         "repository": {"full_name": repo},
         "pull_request": {
             "number": number,
-            "user": {"login": "dependabot[bot]"},
+            "user": {"login": "dependabot[bot]", "type": "Bot"},
             "head": {"sha": head, "repo": {"full_name": repo}},
             "base": {"sha": "b1"},
         },

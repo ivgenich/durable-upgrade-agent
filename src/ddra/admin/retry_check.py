@@ -33,13 +33,16 @@ def from_database(run: Candidate, policy: RepoPolicy, reasons: frozenset[str]) -
     return None
 
 
-def from_pull(run: Candidate, pull: dict[str, Any], *, our_commit: bool, head_runs: int) -> str | None:
-    """`pull`: the REST pull object read now. `head_runs`: how many runs its current head has had."""
+def from_pull(
+    run: Candidate, pull: dict[str, Any], *, our_commit: bool, head_runs: int, bots: frozenset[str]
+) -> str | None:
+    """`pull`: the REST pull object read now. `head_runs`: how many runs its current head has had. `bots`: the
+    repo's update bots."""
     if pull.get("merged"):
         return "the PR is merged"
     if pull.get("state", "open") != "open":
         return "the PR is closed"
-    if (why := refusal(run.repo, pull)) is not None:
+    if (why := refusal(run.repo, pull, bots)) is not None:
         return why
     if our_commit:
         return "the PR's head is a commit ddra pushed"

@@ -20,7 +20,7 @@ def test_python_update_prs_start_a_run(author: str, branch: str) -> None:
         "repository": {"full_name": "acme/app"},
         "pull_request": {
             "number": 7,
-            "user": {"login": author},
+            "user": {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"},
             "head": {"sha": "a" * 40, "ref": branch, "repo": {"full_name": "acme/app"}},
         },
     }

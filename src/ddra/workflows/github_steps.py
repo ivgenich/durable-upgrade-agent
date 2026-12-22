@@ -89,6 +89,7 @@ def decision_step(
         last_wins=last_wins,
         deadline_s=deadline_s,
         approvers=rt.approvers_for(repo),
+        bots=rt.update_bots_for(repo),
     )
     annotate(kind=d.kind)
     return {"kind": d.kind, "by": d.by, "reason": d.reason}

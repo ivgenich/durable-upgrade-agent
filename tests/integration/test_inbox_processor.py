@@ -16,7 +16,7 @@ def _pr(action: str, head: str = "h1") -> dict[str, Any]:
         "repository": {"full_name": "o/r"},
         "pull_request": {
             "number": 3,
-            "user": {"login": "dependabot[bot]"},
+            "user": {"login": "dependabot[bot]", "type": "Bot"},
             "head": {"sha": head, "repo": {"full_name": "o/r"}},
             "base": {"sha": "b1"},
         },

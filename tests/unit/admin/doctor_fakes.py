@@ -32,7 +32,7 @@ def pull(
     return {
         "number": number,
         "id": 1000 + number,
-        "user": {"login": login},
+        "user": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
         "head": {"sha": f"sha{number}", "ref": f"bump-{number}", "repo": {"full_name": head_repo}},
         "created_at": created,
     }

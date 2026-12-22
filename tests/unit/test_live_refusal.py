@@ -7,6 +7,7 @@ import pytest
 from ddra.core import keychain
 from ddra.core.config import Settings
 from ddra.core.repo_settings import RepoPolicy
+from ddra.core.update_bots import DEFAULT_UPDATE_BOTS
 from ddra.github.event_router import refusal
 from ddra.live import run_pr
 
@@ -16,18 +17,20 @@ REPO = "acme/widget"
 def _pull(author: str = "dependabot[bot]", head_repo: str = REPO) -> dict[str, Any]:
     return {
         "number": 7,
-        "user": {"login": author},
+        "user": {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"},
         "head": {"sha": "h", "ref": "release", "repo": {"full_name": head_repo}},
         "base": {"sha": "b", "ref": "main"},
     }
 
 
 def test_refusal_names_the_reason() -> None:
-    assert refusal(REPO, _pull()) is None
-    assert refusal(REPO, _pull(author="renovate[bot]")) is None
-    assert refusal(REPO, _pull(author="mallory")) == "author mallory is not an update bot"
-    assert refusal(REPO, _pull(head_repo="mallory/widget")) == "head branch is in a fork"
-    assert refusal(REPO, {"user": None, "head": {"repo": None}}) is not None  # a deleted fork has no head repo
+    assert refusal(REPO, _pull(), DEFAULT_UPDATE_BOTS) is None
+    assert refusal(REPO, _pull(author="renovate[bot]"), DEFAULT_UPDATE_BOTS) is None
+    assert refusal(REPO, _pull(author="mallory"), DEFAULT_UPDATE_BOTS) == "author mallory is not an update bot"
+    assert refusal(REPO, _pull(head_repo="mallory/widget"), DEFAULT_UPDATE_BOTS) == "head branch is in a fork"
+    assert (
+        refusal(REPO, {"user": None, "head": {"repo": None}}, DEFAULT_UPDATE_BOTS) is not None
+    )  # a deleted fork has no head repo
 
 
 class _GitHub:
@@ -46,6 +49,9 @@ class _Runtime:
 
     def github(self, repo: str) -> _GitHub:
         return self._gh
+
+    def update_bots_for(self, repo: str) -> frozenset[str]:
+        return self.repo_policy.update_bots(repo)
 
 
 @pytest.mark.parametrize(("pull", "why"), [(_pull(head_repo="mallory/widget"), "fork"), (_pull("alice"), "alice")])
@@ -82,7 +88,9 @@ def test_load_pr_step_carries_the_refusal(
     monkeypatch.setattr(
         runtime,
         "current",
-        lambda: SimpleNamespace(database_url="x", github=lambda repo: _GitHub(pull)),
+        lambda: SimpleNamespace(
+            database_url="x", github=lambda repo: _GitHub(pull), update_bots_for=lambda repo: DEFAULT_UPDATE_BOTS
+        ),
     )
     loaded = inspect.unwrap(checkout_steps.load_pr_step)("r1")
     assert loaded["refused"] == code
@@ -135,6 +143,9 @@ def test_ddra_live_serves_a_repo_listed_in_another_case_under_github_s_spelling(
 
         def github(self, repo: str) -> SimpleNamespace:
             return SimpleNamespace(get=lambda path: pull)
+
+        def update_bots_for(self, repo: str) -> frozenset[str]:
+            return self.repo_policy.update_bots(repo)
 
     monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
     monkeypatch.setattr(keychain, "apply", lambda s: s)

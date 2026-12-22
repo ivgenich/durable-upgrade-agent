@@ -27,6 +27,7 @@ from typing import Any, Literal
 from ddra.approval import shapes
 from ddra.approval.proposal import HASH_PREFIX_MIN
 from ddra.github.client import GitHubClient
+from ddra.github.event_router import author_refusal
 from ddra.github.observe import list_all
 from ddra.github.permissions import WRITE_ROLES, can_write
 
@@ -102,16 +103,21 @@ def find_decision(
     last_wins: bool = False,
     deadline_s: float | None = None,
     approvers: frozenset[int] | None = None,
+    bots: frozenset[str] | None = None,
 ) -> Decision:
     """`approvers`: the user ids on the repo's approver list (core/repo_settings.py), or None for any writer. It
     narrows who may approve; an empty set means nobody may (the repo is no longer listed). A reject from any writer
-    still counts, since it only stops a push."""
+    still counts, since it only stops a push. `bots`: the repo's update bots; when the PR's author is not one (its bot
+    was taken off the operator's list), nobody may approve either. None: not checked."""
     pull = gh.get(f"/repos/{repo}/pulls/{pr}")
     head = shapes.pull_head(pull, f"/repos/{repo}/pulls/{pr}")
     if head != expected_head:
         return Decision("stale", reason=f"{STALE_HEAD_MOVED}{head}")
     if pull.get("state", "open") != "open":
         return Decision("stale", reason=f"{STALE_NOT_OPEN}{pull.get('state')}")
+    unlisted = "the repo is no longer listed"
+    if bots is not None and author_refusal(pull, bots) is not None:
+        approvers, unlisted = frozenset(), "the PR's author is not an update bot of this repo"
     path = f"/repos/{repo}/issues/{pr}/comments"
     comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
@@ -136,7 +142,7 @@ def find_decision(
         elif kind == "approved" and _edited(comment):
             why = "edited or hidden after it was posted (post a new comment to approve)"
         elif kind == "approved" and approvers is not None and _user_id(comment) not in approvers:
-            why = "not on the repo's approver list" if approvers else "the repo is no longer listed: nobody may approve"
+            why = "not on the repo's approver list" if approvers else f"{unlisted}: nobody may approve"
         elif kind != "pending" and not _writer(writers, gh, repo, who):
             why = "no write access"
         if kind == "pending" or why:

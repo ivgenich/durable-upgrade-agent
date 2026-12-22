@@ -119,6 +119,7 @@ def create_app(
         drain_interval_s,
         held=engine_down,
         allowed=policy.allows,
+        bots_for=policy.update_bots,
         max_active=cfg.active_runs_limit,
     )
     log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
@@ -132,6 +133,7 @@ def create_app(
             interval_s=interval_s,
             nudge=lambda: drainer.nudge(),
             start_max_age_h=cfg.poll_start_max_age_h,
+            bots_for=policy.update_bots,
         )
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
     ops = OpsState(

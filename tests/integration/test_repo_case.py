@@ -19,7 +19,7 @@ def _pr(action: str, head: str, spelling: str, updated_at: str | None = None) ->
     repo = {"full_name": spelling, "id": 41}
     pull: dict[str, Any] = {
         "number": 3,
-        "user": {"login": "dependabot[bot]"},
+        "user": {"login": "dependabot[bot]", "type": "Bot"},
         "head": {"sha": head, "repo": repo},
         "base": {"sha": "b1", "repo": repo},
     }

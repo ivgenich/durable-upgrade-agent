@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 def _pr(action: str, head: str, updated_at: str | None = None) -> dict[str, Any]:
     pull: dict[str, Any] = {
         "number": 3,
-        "user": {"login": "dependabot[bot]"},
+        "user": {"login": "dependabot[bot]", "type": "Bot"},
         "head": {"sha": head, "repo": {"full_name": "o/r"}},
         "base": {"sha": "b1"},
     }

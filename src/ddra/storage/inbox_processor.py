@@ -20,7 +20,9 @@ give an already-seen head a new generation of run, and only within storage.reope
 head's last run, at most 3 runs per head), so a replayed signed `reopened` body cannot buy run after run.
 
 The allowlist applies here, so webhook mode and poll mode share it: a delivery that would start a run for a repo
-not on it starts nothing. Wake-ups still reach a run that exists (one started before the repo left the list).
+not on it starts nothing. Wake-ups still reach a run that exists (one started before the repo left the list). The
+repo's update bots (`bots_for`) work the same way: a PR by another author starts nothing, and a run started before
+its bot left the operator's list is still woken.
 """
 
 import json
@@ -31,6 +33,7 @@ from typing import Any
 
 import psycopg
 
+from ddra.core.update_bots import BotsFor, default_bots
 from ddra.github.event_router import Action, canonical_repo, route
 from ddra.storage import own_commits, reopen_guard, runs
 from ddra.storage.db import Conn
@@ -133,11 +136,18 @@ def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
     return str(row[0])
 
 
-def _route(conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None) -> tuple[str, list[str]]:
+def _route(
+    conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None, bots_for: BotsFor
+) -> tuple[str, list[str]]:
     head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
-    decision = route(event, payload, is_our_commit=bool(head) and own_commits.is_our_commit(conn, str(head)))
+    ours = bool(head) and own_commits.is_our_commit(conn, str(head))
+    decision = route(event, payload, is_our_commit=ours, bots_for=bots_for)
     run_ids: list[str] = []
     action: str = decision.action
+    if decision.wake_active and decision.pr_number is not None:
+        # Refused, so no new run; a run the PR already has reads the new state and ends, as for an unlisted repo.
+        active = _active_runs(conn, decision.repo, decision.pr_number)
+        return ("wake_run", active) if active else ("ignore", [])
     if decision.action == "start_run" and allowed is not None and not allowed(decision.repo):
         log.info("not starting a run for %s#%s: the repo is not on the allowlist", decision.repo, decision.pr_number)
         # A run still active on the PR is woken, so it reads the new head (or the reopen) and ends; no new run.
@@ -160,10 +170,11 @@ def process_one(
     lease_s: float = LEASE_S,
     max_attempts: int = MAX_ATTEMPTS,
     allowed: RepoGate | None = None,
+    bots_for: BotsFor = default_bots,
 ) -> Processed | None:
     """Handle the oldest unclaimed delivery. `allowed`: the allowlist; a run-starting delivery for a repo it refuses
     starts nothing (`ignore_not_allowed`). The service always passes it (app/main.py); None, for tests of the
-    processor alone, lets every repo through."""
+    processor alone, lets every repo through. `bots_for`: each repo's update bots, passed by the service too."""
     delivery_id = _claim(conn, lease_s, max_attempts)
     if delivery_id is None:
         return None
@@ -178,7 +189,7 @@ def process_one(
         payload: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(str(row[1]))
         try:
             with conn.transaction():  # a savepoint: a failure undoes only this delivery's work
-                action, run_ids = _route(conn, event, payload, allowed)
+                action, run_ids = _route(conn, event, payload, allowed, bots_for)
                 conn.execute(
                     "UPDATE webhook_inbox SET processed_at = now(), claimed_at = NULL, run_id = %s"
                     " WHERE delivery_id = %s",
@@ -212,11 +223,14 @@ def drain(
     lease_s: float = LEASE_S,
     max_attempts: int = MAX_ATTEMPTS,
     allowed: RepoGate | None = None,
+    bots_for: BotsFor = default_bots,
 ) -> list[Processed]:
     """Process up to `limit` deliveries. A delivery that fails is recorded and skipped: it never blocks the rest."""
     done: list[Processed] = []
     while len(done) < limit and (
-        item := process_one(conn, start, wake, lease_s=lease_s, max_attempts=max_attempts, allowed=allowed)
+        item := process_one(
+            conn, start, wake, lease_s=lease_s, max_attempts=max_attempts, allowed=allowed, bots_for=bots_for
+        )
     ):
         done.append(item)
     return done

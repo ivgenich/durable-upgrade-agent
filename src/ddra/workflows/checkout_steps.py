@@ -45,7 +45,7 @@ def load_pr_step(run_id: str) -> dict[str, Any]:
         "base_ref": pull["base"]["ref"],
         "title": pull.get("title", ""),
         "state": pull.get("state", "open"),
-        "refused": refusal_code(run.repo, pull),
+        "refused": refusal_code(run.repo, pull, runtime.current().update_bots_for(run.repo)),
     }
 
 

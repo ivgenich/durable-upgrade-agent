@@ -27,6 +27,13 @@ def load(settings: Settings) -> RepoPolicy:
         raise SystemExit(f"ddra-live: {exc}") from None
 
 
+def refuse_own_app(policy: RepoPolicy, bot_login: str) -> None:
+    try:
+        repo_settings_file.refuse_own_app(policy, bot_login)
+    except RepoSettingsError as exc:
+        raise SystemExit(f"ddra-live: {exc}") from None
+
+
 def refusal(policy: RepoPolicy | None, repo: str) -> str | None:
     """Why ddra-live will not run on this repo, or None. Checked before any GitHub call. No settings: refused."""
     if policy is None:  # live_runtime always sets one; kept so a future caller that forgets fails closed
