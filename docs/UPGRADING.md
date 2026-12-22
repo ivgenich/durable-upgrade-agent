@@ -394,6 +394,12 @@ upgrade has not been run on a real host; what was tried is under DBOS below.
 - **DBOS 3.7.0 to 3.9.0.** DBOS changes its own tables at the service's start: it adds columns, a table and
   indexes. This is not one of ddra's migrations. The database user must own the `dbos` tables, as in the setups described
   here. Runs in progress go on.
+  - **If your database user does not own them,** the start stops with `must be owner of table workflow_status`. With the
+    service stopped, run DBOS's own migration once from the new code, as the owner:
+    `uv run dbos migrate --sys-db-url <the owner's URL> --app-role <your service's user>`. `--app-role` gives
+    your user its rights on the tables, the new one included. Then start the service. The URL is on the command line,
+    so other users of the host can see it in `ps` while it runs. Tried on a scratch database on 22 December 2026 with a
+    one-step DBOS workflow, not with the service.
   - **Start the new service once before `ddra-admin prune`.** Until then prune stops with `column
     workflow_status.object_name does not exist` and deletes nothing. If you use a prune timer, stop it during the upgrade.
   - Tried on 22 December 2026 with a fake GitHub and a scripted model, not on a host: runs of v0.4.0 that waited for

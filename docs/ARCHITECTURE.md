@@ -2,7 +2,8 @@
 
 > Commit ids in this file are from before the history was rewritten; [COMMIT-MAP.md](COMMIT-MAP.md) gives the new ones.
 
-How the service works, in one page. Short version: one Python process takes GitHub webhooks, stores them in
+How the service works, module by module. This is the long reference. Short version: one
+Python process takes GitHub webhooks, stores them in
 Postgres, and runs one durable workflow per pull request. Each workflow checks out the PR, lets a model fix the code
 inside throw-away Docker containers, checks the fix again without the model, asks a human to approve, then writes
 one commit. Almost every call that touches the outside world is a recorded step in Postgres (the exceptions are
@@ -449,7 +450,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 
 ### Python sandbox
 
-- **Image.** `python:3.11/3.12/3.13-slim-bookworm`, each pinned by digest, plus the uv binary copied from
+- **Image.** `python:3.11/3.12/3.13/3.14-slim-bookworm`, each pinned by digest, plus the uv binary copied from
   `ghcr.io/astral-sh/uv:0.13.13`, also pinned by digest (`ecosystems/python/images.py`; the build is in `sandbox/python_images.py`). The image is built locally
   once and tagged by its Dockerfile hash. The minor version is the lowest supported one that fits `requires-python`
   (from `pyproject.toml`, else `uv.lock`); default 3.12. `.python-version` is ignored.
