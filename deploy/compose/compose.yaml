@@ -72,7 +72,7 @@ x-repo-settings: &repo-settings ${DDRA_REPO_SETTINGS_FILE:-/dev/null}:/etc/ddra/
 
 services:
   postgres:
-    image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: mirror.gcr.io/library/postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: unless-stopped
     secrets:
       - postgres-password
@@ -160,7 +160,7 @@ services:
   # `docker compose ... run --rm --no-deps backup` (systemd/ddra-compose-backup.timer, nightly). Keeps the newest
   # 14. The volume is external: `docker compose down -v` does not delete it (README, Backups).
   backup:
-    image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: mirror.gcr.io/library/postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     profiles: [backup]
     user: "0:0"  # root without capabilities: it owns the new backups volume; Postgres is reached over TCP
     read_only: true

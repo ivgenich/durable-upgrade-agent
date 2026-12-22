@@ -159,7 +159,7 @@ jobs:
     services:
       postgres:
         # Docker Hub's official image via Google's mirror (same digest): Docker Hub refused runner pulls on 16 Dec 2026.
-        image: mirror.gcr.io/library/postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        image: mirror.gcr.io/library/postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
         env:
           POSTGRES_PASSWORD: ddra
         ports:

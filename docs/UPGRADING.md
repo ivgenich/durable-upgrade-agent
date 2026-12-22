@@ -382,7 +382,18 @@ This section grows as v0.5.0 is built.
   - The PR's head checked without it, the patch with it: a head that failed only because the metadata was missing can
     make a patch that was not needed look like a repair. With the default settings it is a
     proposal that a person must approve, and it is never pushed by itself.
-- **Going back to v0.4.0:** remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
+- **DBOS 3.7.0 to 3.9.0.** DBOS changes its own tables at the service's start: it adds columns, a table and
+  indexes. This is not one of ddra's migrations. The database user must own the `dbos` tables, as in the setups described
+  here. Runs in progress go on.
+  - **Start the new service once before `ddra-admin prune`.** Until then prune stops with `column
+    workflow_status.object_name does not exist` and deletes nothing. If you use a prune timer, stop it during the upgrade.
+  - Tried on 22 December 2026 with a fake GitHub and a scripted model, not on a host: runs of v0.4.0 that waited for
+    approval or CI finished on the new version after a kill, and v0.4.0 finished them on a database that DBOS 3.9.0 had
+    already changed.
+- **A newer build of Postgres 19** in the compose files. The major version is the same, so the data stays. The database
+  container is made again at the next `up`.
+- **Going back to v0.4.0:** DBOS needs no restore: v0.4.0 works on the changed tables. Take the backup before the upgrade
+  anyway. Remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
   keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
   that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.
 

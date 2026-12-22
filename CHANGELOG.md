@@ -79,6 +79,9 @@ source.
 
 ### Changed
 
+- Dependencies: DBOS 3.7.0 to 3.9.0, anthropic 2.20.0 to 2.23.0, FastAPI 0.168.0 to 0.168.3, uvicorn 0.56.0 to 0.58.0;
+  the image builds with uv 0.14.0 and a newer Python 3.14.11 base; a newer build of Postgres 19 in every place that
+  pins it. Dependabot now groups its weekly PRs, DBOS excepted.
 - A `v*` tag builds no image unless it is the version in `pyproject.toml`, its release notes exist and are no draft, and
   the tagged commit is a commit of main itself, not a pull request's head, on which `check` succeeded
   (`scripts/release_preflight.py`). The GitHub release now comes after the
