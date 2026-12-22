@@ -79,3 +79,12 @@ def test_models_without_a_long_card_keep_one_price() -> None:
     small = PRICES.cost_usd("claude-sonnet-5-5", Usage(1_000_000, 0)) / 1_000_000
     big = PRICES.cost_usd("claude-sonnet-5-5", Usage(2_000_000, 0)) / 2_000_000
     assert small == pytest.approx(big)
+
+
+def test_the_price_file_of_older_records_stays_and_sonnet_keeps_its_price() -> None:
+    """Records name the price file they were counted with, so an old file is never edited or removed."""
+    from ddra.pricing import load_prices
+
+    old, now = load_prices("anthropic-2026-12-13.json"), load_prices()
+    assert {m: now.models[m] for m in old.models} == old.models
+    assert now.models["claude-sonnet-5-6"] == now.models["claude-sonnet-5-5"]

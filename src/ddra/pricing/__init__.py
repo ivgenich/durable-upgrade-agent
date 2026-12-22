@@ -5,7 +5,13 @@ from importlib import resources
 
 from ddra.agent.pricing import PriceTable
 
-DEFAULT_PRICE_FILE = "anthropic-2026-12-13.json"
+DEFAULT_PRICE_FILE = "anthropic-2026-12-22.json"
+
+
+def require_priced(prices: PriceTable, model: str) -> None:
+    """Before a paid run: a model with no price would be called once, paid, and stop with no record."""
+    if model not in prices.models:
+        raise SystemExit(f"no price for {model} in {prices.version}: add it to a new file in src/ddra/pricing")
 
 
 def load_prices(name: str = DEFAULT_PRICE_FILE) -> PriceTable:

@@ -786,9 +786,8 @@ all 20; twice each.
   tests cannot be seen on it.
 - Reference run (the human fix as the agent, $0): proposed, gates passed, tests passed
   (`results/real-python-reference-run1`). Its `hidden_tests_pass: true` says no more than the visible tests do.
-- Paid run, not done: `uv run ddra-bench run --suite real/python --cases minedpy__tschm__pyhrp__279 --agent
-  claude-sonnet-5-5 --max-usd-per-case 1 --total-usd 1`. That is a budget of $1, which could be passed in rare cases (see
-  "Limits").
+- Paid run, not done yet: planned on both real Python cases, predictions and command in
+  [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md).
 - To validate it: `uv run ddra-bench cases validate --suite real/python --repeat 2 --cases minedpy__tschm__pyhrp__279`.
 
 **The case a later change made valid (in-sample):** `minedpy__inverse__cert-host-scraper__334`,

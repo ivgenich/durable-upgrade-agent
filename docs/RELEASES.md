@@ -154,7 +154,8 @@ cover.
 - **A pre-registered rerun of the 6 budget-stopped cases with the production cap. Paid: needs the owner's OK.** In
   runs A to C the agent stopped on its budget on 6 cases: decap-cms 5178, resium 609, resium 625, crowdin 700,
   rust-test-executor 25 and tldr 161. Service runs have a cap of $2 (`budget_usd_per_run`). Write the predictions
-  before the run. No gain is promised: decap-cms 5178 also carries `expected_value_changed`, so finishing it does not
+  before the run (written, for 3 of the 6 cases, with the reason: [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md)).
+  No gain is promised: decap-cms 5178 also carries `expected_value_changed`, so finishing it does not
   make it accepted when every finding blocks.
 - **Count which files the npm write rule blocks on the real cases, before any change to it. Counted; the owner
   decides.** The rule refuses part of the human fix on 5 of 30 cases: matrix-js-sdk 4052, resium 609 and 625, and two
@@ -170,7 +171,8 @@ cover.
   Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records
   (done), not the `-dirty` runs.
 - **Model comparison, case by case (idea 8).** Run more than one model on the same cases and report each case,
-  not only totals, with intervals. Paid: needs the owner's OK.
+  not only totals, with intervals. Paid; the owner approved Sonnet 5.6 beside Sonnet 5.5 on 22 Dec 2026, predictions
+  in [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md).
 - **Real Python cases; Poetry (idea 12). Mined: 1 valid case, and 1 more after a change.** None of DepBench's 10 `pip`
   tasks is a valid case. A search written down beforehand read 18,493 merged bot PRs; 31 reached the sandbox and 1 was
   valid, graded by its visible tests in effect ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)). The human fix
