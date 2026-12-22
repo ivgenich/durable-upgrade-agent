@@ -17,7 +17,19 @@ A, B = "tests/unit/test_a.py::test_a", "tests/app/test_b.py::test_b[x y]"
 def test_the_shards_come_from_the_workflow_and_are_what_it_runs() -> None:
     found = ci_shards.shards(WORKFLOW)
     assert "tests/unit" in found["unit-app"]
-    assert "uv run pytest -q ${{ matrix.paths }} " in WORKFLOW
+
+
+def test_nothing_in_the_workflow_can_drop_a_test_unseen() -> None:
+    """The guards read the shard paths only, so an extra option, condition or ignored failure must fail here."""
+    step = WORKFLOW[WORKFLOW.index("\n      - name: Tests\n") : WORKFLOW.index("\n      # The optional LangGraph loop")]
+    assert re.findall(r"^        run: (.*)$", step, re.MULTILINE) == [
+        'uv run pytest -q ${{ matrix.paths }} --junitxml="$RUNNER_TEMP/tests.xml"',
+        'uv run python -m scripts.ci_skips "$RUNNER_TEMP/tests.xml"',
+    ]
+    assert "\n        if:" not in step
+    assert "\n        run: uv run python -m scripts.ci_shards\n" in WORKFLOW
+    assert "PYTEST_ADDOPTS" not in WORKFLOW
+    assert "continue-on-error" not in WORKFLOW
 
 
 def test_a_shard_without_paths_or_named_twice_is_an_error() -> None:
@@ -46,12 +58,13 @@ def _check_job() -> str:
 
 
 def test_the_check_job_always_runs_and_needs_every_other_job() -> None:
-    jobs = re.findall(r"^  ([\w-]+):$", WORKFLOW[WORKFLOW.index("\njobs:\n") :], re.MULTILINE)
+    jobs = re.findall(r"^  ([\w-]+):(?: *#.*)?$", WORKFLOW[WORKFLOW.index("\njobs:\n") :], re.MULTILINE)
     needs = re.search(r"^    needs: \[(.*)\]$", _check_job(), re.MULTILINE)
     assert needs is not None
     # upgrade-notes is a required check of its own, and it is skipped on main.
     assert set(needs[1].split(", ")) == set(jobs) - {"check", "upgrade-notes"}
     assert "\n    if: always()\n" in _check_job()
+    assert "\n    name:" not in _check_job()  # a name would replace `check`, the context main requires
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")

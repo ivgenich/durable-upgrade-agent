@@ -16,8 +16,10 @@ from pathlib import Path
 EXPECTED = (
     "real cases are opt-in",  # DDRA_REAL_CASES=1: network and large images
     "DepBench dataset not downloaded",
-    "could not import 'langgraph'",  # the LangGraph parity step installs it and runs these with --none
 )
+# The LangGraph parity step installs langgraph and runs these two modules with --none. No other module may skip so.
+LANGGRAPH = "could not import 'langgraph'"
+LANGGRAPH_MODULES = {"test_langgraph_loop", "test_langgraph_bench_parity"}
 
 
 def skips(report: str) -> tuple[int, list[tuple[str, str]]]:
@@ -32,14 +34,19 @@ def skips(report: str) -> tuple[int, list[tuple[str, str]]]:
     return len(cases), found
 
 
+def is_expected(test: str, reason: str) -> bool:
+    if LANGGRAPH in reason:
+        return not LANGGRAPH_MODULES.isdisjoint(test.replace(":", ".").split("."))
+    return any(e in reason for e in EXPECTED)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("report", type=Path)
     parser.add_argument("--none", action="store_true")
     args = parser.parse_args(argv)
     total, found = skips(args.report.read_text(encoding="utf-8"))
-    expected = () if args.none else EXPECTED
-    wrong = [(test, reason) for test, reason in found if not any(e in reason for e in expected)]
+    wrong = [(test, reason) for test, reason in found if args.none or not is_expected(test, reason)]
     print(f"{total} tests, {len(found)} skipped, {len(wrong)} for a reason CI does not expect")
     for test, reason in wrong:
         print(f"{test}: {reason}")

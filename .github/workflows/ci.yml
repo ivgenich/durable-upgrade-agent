@@ -100,8 +100,8 @@ jobs:
       - name: Build the evidence page
         run: uv run ddra-bench site --check-readme README.md
 
-  # The test suite in parallel shards. Every shard has the same services and environment, so moving a folder from one
-  # shard to another changes nothing for its tests. A step with an `if` prepares or adds what only that shard runs.
+  # The test suite in parallel shards. Every shard has the same services and environment variables. If you move
+  # `tests/unit` or `tests/sandbox` to another shard, move its preparation step (the `if` below) too.
   # Balanced from the log of run 50885084587 (one job, 1225 s of tests), about: unit-app 290 s, e2e 350 s,
   # integration 360 s, sandbox 230 s plus 67 s for the LangGraph parity. Run 50867295380 took 1663 s for its tests.
   tests:

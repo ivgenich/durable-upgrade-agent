@@ -9,9 +9,10 @@ from scripts import ci_skips
 PASSED = '<testcase classname="tests.unit.test_a" name="test_a"/>'
 REAL = '<testcase classname="t" name="b"><skipped message="real cases are opt-in: X=1">f:1</skipped></testcase>'
 MODULE = (
-    '<testcase classname="" name="tests.unit.test_lg"><skipped message="collection skipped">'
-    "('test_lg.py', 10, \"Skipped: could not import 'langgraph': no module\")</skipped></testcase>"
+    '<testcase classname="" name="tests.unit.test_langgraph_loop"><skipped message="collection skipped">'
+    "('test_langgraph_loop.py', 10, \"Skipped: could not import 'langgraph': no module\")</skipped></testcase>"
 )
+OTHER_MODULE = MODULE.replace("test_langgraph_loop", "test_langgraph_loop_two")  # no CI step runs it
 NO_DB = '<testcase classname="t" name="c"><skipped message="DDRA_TEST_DATABASE_URL not set"/></testcase>'
 
 
@@ -20,6 +21,7 @@ NO_DB = '<testcase classname="t" name="c"><skipped message="DDRA_TEST_DATABASE_U
     [
         (PASSED + REAL + MODULE, [], 0),
         (PASSED + NO_DB, [], 1),
+        (PASSED + OTHER_MODULE, [], 1),
         (PASSED, ["--none"], 0),
         (PASSED + MODULE, ["--none"], 1),
         ("", [], 1),
