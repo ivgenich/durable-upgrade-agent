@@ -17,6 +17,8 @@ source.
   `ddra_model_errors_total`), with the age of the last contact with GitHub (`ddra_github_last_contact_age_seconds`, also
   in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default 2). An
   idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200.
+- Compose: the service container has a memory limit (8 GB, `DDRA_SERVICE_MEMORY`) and a process limit (1024,
+  `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate.
 
 ### Fixed
 
@@ -42,6 +44,7 @@ source.
 - A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
   `ddra-live`, `ddra-admin` and `ddra-mac` with one line that names the setting, not a traceback. Exit codes are the
   same. `ddra-admin` could print a password that had a bad `%` in it; it no longer does.
+- The service image's Dockerfile has no `# syntax=` line any more. It was the one input not pinned by digest.
 
 ## [0.5.0] - 2026-12-22
 
