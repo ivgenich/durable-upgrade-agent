@@ -61,7 +61,9 @@ def case_options(case: Case) -> dict[str, Any]:
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("run", help="run a benchmark suite (Docker required)")
     p.add_argument("--suite", default="synthetic", choices=sorted(SUITES))
-    p.add_argument("--agent", default="reference", help="reference | shallow | claude-sonnet-5-5 | claude-haiku-5-5")
+    p.add_argument(
+        "--agent", default="reference", help="reference | shallow | claude-sonnet-5-6 (or -5-5) | claude-haiku-5-5"
+    )
     p.add_argument("--effort", default="medium")
     p.add_argument("--cases", nargs="*", help="only these case ids")
     p.add_argument("--out", type=Path, help="record folder (default: .cache/bench-runs/<timestamp>, see DDRA_WORK_DIR)")
@@ -99,9 +101,10 @@ def _agent(args: argparse.Namespace) -> tuple[Agent, str, str]:
         raise SystemExit("a paid agent needs --total-usd > 0")
     provenance.require_clean("ddra-bench run", allow_dirty=args.allow_dirty)
     from ddra.agent.anthropic_provider import make_client
-    from ddra.pricing import load_prices
+    from ddra.pricing import load_prices, require_priced
 
     prices = load_prices()
+    require_priced(prices, args.agent)
     # No step-level retry in the benchmark: the SDK retries twice, with the same request timeout as the service.
     client = make_client(api_key=os.environ.get("ANTHROPIC_API_KEY"), sdk_retries=2)
     real = functools.partial(

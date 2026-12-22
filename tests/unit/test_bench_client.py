@@ -24,3 +24,10 @@ def test_the_benchmark_client_has_sdk_retries_and_the_request_timeout(monkeypatc
     args.loop = "native"
     run_cli._agent(args)
     assert made == [{"api_key": "sk-test", "sdk_retries": 2}]
+
+
+def test_a_model_with_no_price_is_refused_before_any_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(anthropic_provider, "make_client", lambda **_: pytest.fail("a client was made"))
+    args = argparse.Namespace(agent="claude-not-listed", total_usd=1.0, allow_dirty=True)
+    with pytest.raises(SystemExit, match="no price for claude-not-listed"):
+        run_cli._agent(args)

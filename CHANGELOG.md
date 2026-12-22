@@ -12,6 +12,9 @@ source.
 
 ### Added
 
+- Prices for `claude-sonnet-5-6` in a new price file, `anthropic-2026-12-22.json`; the old file stays for older records.
+  The default model is still Sonnet 5.5. `ddra-bench run` refuses a model with no price before it calls it; until now it
+  paid for one call and then stopped with no record.
 - The run's state as a check on its PR, with a link to the proposal comment (ROADMAP idea 15). Off by default:
   `DDRA_STATUS_CHECK=true` turns it on, and the App then needs the permission `checks: write`
   (`ddra-setup-app --status-check`, or by hand). The check is open while the run goes on and `neutral` at every

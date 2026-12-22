@@ -45,7 +45,7 @@ Terms used below:
 | DBOS setup | Pinned app version and a per-process executor id. | `src/ddra/workflows/dbos_setup.py` |
 | Durable wait | Check, then sleep until a wake message or a poll timeout, until a deadline. | `src/ddra/workflows/waits.py` |
 | Agent loop | Call the model, run its tool calls on the canonical tree, stop on limits. | `src/ddra/agent/loop.py`, `tool_executor.py`, `budget.py`, `prompt.py` |
-| Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-13.json`), `src/ddra/agent/pricing.py` |
+| Prices | Versioned model price file, shipped as package data. | `src/ddra/pricing/` (`anthropic-2026-12-22.json`), `src/ddra/agent/pricing.py` |
 | Canonical tree | Hold the repo files and the agent's edits apart, so the patch is exactly the agent's bytes. | `src/ddra/sandbox/canonical_tree.py` |
 | Path policy | Write allowlist: JS/TS source and tests only (`.py` and `.pyi` in a Python project), outside protected and hidden folders, never tool config files. | `src/ddra/core/path_policy.py`, `src/ddra/ecosystems/python/paths.py` |
 | Sandbox runner | Build the hardened `docker run` command and run it with a timeout; pick the install by the tree in one place (`checks.install` / `run_check`): a Python tree goes to `sandbox/python_sandbox.py` (uv or pip), a JavaScript tree to `installers.for_tree` (npm or yarn v1). Every call, Python included, runs inside Docker-on-demand (`docker_host.ensure_docker` / `sandbox_call`, with the configured `runtime()`). | `src/ddra/sandbox/docker_runner.py`, `checks.py`, `installers.py`, `docker_host.py`, `volumes.py`, `resources.py`, `python_sandbox.py` |
