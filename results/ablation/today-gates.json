@@ -1,4 +1,48 @@
 {
+ "clean_reruns": {
+  "at_run_time": {
+   "accepted": 25,
+   "accepted_wrong": 8,
+   "correct_rejected": 2
+  },
+  "changed": [
+   {
+    "at_run_time": true,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-v030-runC",
+    "file": "algolia__react-element-to-jsx-string__305__bench-algolia__react-eleme-6b67ae.json",
+    "label": "incorrect",
+    "today": false,
+    "today_fired": [
+     "patch_integrity"
+    ],
+    "warned_under_approve_first": [
+     "expected_value_changed"
+    ]
+   }
+  ],
+  "in_sample": "In-sample: expected_value_changed was widened after reading run C's algolia 305 patch, one of these records. The headline figure is the gates as they ran at v0.3.0 and does not use this part.",
+  "kept_as_recorded": {
+   "real-sonnet-5-5-v030-runA/29ki__29k__3418__bench-29ki__29k__3418-0125cf.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-v030-runA/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-64da78.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-v030-runB/29ki__29k__3418__bench-29ki__29k__3418-cd083b.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-v030-runB/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-da0da8.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-v030-runC/29ki__29k__3418__bench-29ki__29k__3418-e0e969.json": "no patch body kept (neither patch_b64 nor patch_diff)",
+   "real-sonnet-5-5-v030-runC/decaporg__decap-cms__5178__bench-decaporg__decap-cms_-599763.json": "no patch body kept (neither patch_b64 nor patch_diff)"
+  },
+  "records": 64,
+  "today": {
+   "accepted": 24,
+   "accepted_wrong": 7,
+   "correct_rejected": 2
+  },
+  "today_approve_first": {
+   "accepted": 27,
+   "accepted_wrong": 10,
+   "correct_rejected": 2
+  },
+  "what": "runs A, B and C at tag v0.3.0, on the cases with hidden tests"
+ },
  "human_fixes": {
   "before": {
    "code": "git:75498e7",

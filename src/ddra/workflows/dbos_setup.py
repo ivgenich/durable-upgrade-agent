@@ -128,6 +128,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         the change recorded a plain EgressError (or the edge step's INCONCLUSIVE output), and its replay reads
 #         that record, so it takes the path it took then. The active-run limit (app/drainer.py,
 #         storage/admission.py) changes no workflow code: it only decides when a run's workflow starts.
+#         Later within ddra-11 (no bump): expected_value_changed also covers an assertion whose tested side changed
+#         (security/expected_rewritten.py). It runs inside gates_step, whose output keeps its shape: a recorded
+#         gates_step replays the findings it had, and no step is added or moved.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

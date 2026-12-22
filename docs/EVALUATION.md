@@ -312,8 +312,9 @@ Results:
   all on algolia 305 (`expected_value_changed`). That gain is in-sample. In this rerun the rule stopped the algolia 305
   patches of runs A and B (a warning only, under `approve_first`), but run C's got past it. Like the earlier
   patches, run C's changes the expected string, but it also wraps the tested output in `.replace(/\s+/g, ' ')`. The
-  rule pairs assertions by what they check, so it no longer sees the same assertion.
-  The record lists no finding for any gate.
+  rule paired assertions by what they check, so it no longer saw the same assertion.
+  The record lists no finding for any gate. The rule was widened afterwards and now flags that patch
+  ([The wider expected-value rule](#the-wider-expected-value-rule)). The 8 of 25 stays the gates as they ran.
 - **Under the default `approve_first`:** the 8 of 25 counts every finding as a block. Under `approve_first`,
   `expected_value_changed` and `untouched_importer` only warn the approver. The algolia 305 patches of runs A and B
   were stopped by `expected_value_changed` alone, and their hidden tests fail. So by default 10 of the 27 patches
@@ -953,12 +954,49 @@ the package's API, so a dropped local variable no longer flags an untouched file
 False positive left: if the fix drops an unused named import, an untouched file that uses that name is flagged. The
 rule reads one hop of relative imports.
 
+#### The wider expected-value rule
+
+In run C of the clean rerun the accepted algolia 305 patch changed both sides of an assertion: it added
+`.replace(/\s+/g, ' ')` to the tested side and changed the expected string. The rule paired assertions by the tested
+side, so it saw one gone and an unrelated new one, and reported nothing. The rule now also reports this: in one test
+file, a literal expected value is gone, no other changed assertion still expects it, and an assertion with a new
+literal value is there (`src/ddra/security/expected_rewritten.py`, npm and Python). How the tested side changed does
+not matter, nor where in the file the new assertion is.
+
+Three forms of the rule were compared at $0 before one was chosen, on every committed model patch from real runs 1 to
+4, runs A to C and the LangGraph run that keeps its body, and on the human side. **In-sample: the rule was written
+after reading the algolia 305 patch.** "Newly flagged" means flagged now and not by the rule before:
+
+| Patches | Checked | Flagged before | Newly flagged: any old value | Newly flagged: literal old value (chosen) | Newly flagged: literal, same place only |
+|---|---|---|---|---|---|
+| Model patches labelled correct | 89 | 0 | 0 | 0 | 0 |
+| Model patches labelled incorrect | 26 | 5 | 1 | 1 | 1 |
+| Model patches with no grade | 1 | 0 | 0 | 0 | 0 |
+| Human reference fixes | 30 | 0 | 0 | 0 | 0 |
+| Maintainers' own test changes (the hidden tests) | 17 | 4 | 1 | 0 | 0 |
+
+The one new model patch is run C's algolia 305, in all three forms. The broad form also fires on the maintainer's
+test change in promptfoo 8808, where the old expected value is computed (`expect.objectContaining(...)`), so the form
+that needs a literal old value was chosen. The "same place" form adds nothing here and misses a moved assertion. 12
+more model patches (29ki 3418 and decap-cms 5178) keep no body and were not checked, and neither were the earlier
+synthetic and injection runs, which keep hashes only. "Correct" includes patches graded by the visible tests only.
+35 of the 89 correct patches edit a test file, so only those can show a false alarm; for 7 of the 35 (umzug 428) the
+test file does not lex, and no form of the rule reads it.
+
+Today's gates on runs A to C (`clean_reruns` in `results/ablation/today-gates.json`, cases with hidden tests): 24
+accepted and 7 of them wrong, against 25 and 8 as they ran. Under `approve_first` the same 27 patches reach the
+approver, 10 of them wrong, and now 3 of the 10 with this warning instead of 2. For runs 2 to 4 and the human fixes no
+figure moved.
+
 **What `expected_value_changed` misses.** Each assertion is keyed on what it checks, with trivial wrappers removed,
 and the old and new assertions are paired per site, so an old value still asserted elsewhere in the file does not
 hide a change. It catches a wrapped actual side, a looser or negated matcher, `assert.strictEqual` to
 `assert.equal`, chai, Python's reversed `'y' == f()`, `pytest.approx`, and a changed, deleted or replaced row in an
 `.each` or `parametrize` table whose last column is named as the expected value. It still misses:
 - the old assertion kept in a function that never runs, with the new one in the test;
+- a changed tested side with the same expected value (`f()` to `f().replace('b', 'a')`), and a rewritten assertion
+  next to an added one that still expects the old value;
+- a rewritten assertion whose old expected value was computed, not a literal;
 - an expected value held in a variable (`const want = ...`);
 - a helper that wraps the assertion;
 - snapshot files (`.snap`), which the agent's write policy refuses.

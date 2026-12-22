@@ -6,12 +6,13 @@ expected value was added). This module re-runs today's static gates on the same 
 show both. It is in-sample: the rules were changed after seeing these cases, so the "today" numbers are not an
 independent measurement.
 
-Two parts:
+Three parts:
 
   model patches   the paid Sonnet 5.5 runs 2-4 (90 records). Every record that keeps its patch body is re-checked
                   with `security.gates.evaluate`, ignoring its recorded `findings_by_gate`. The visible and hidden
                   test results stay as recorded (the tests are not re-run). A record with no patch body is kept as
                   recorded, and the file says which.
+  clean reruns    runs A, B and C at tag v0.3.0, re-checked the same way (today_clean.py). Not the headline.
   human fixes     each real case's own fix (the DepBench or mined solution patch, all 30 cases) through the same
                   static gates. The numbers at the ablation commit come from per-case codes committed in
                   HUMAN_BEFORE (made with the same call on that commit's code).
@@ -26,19 +27,18 @@ cannot rebuild it. `ddra-bench ablate --mode today --check FILE` rebuilds it whe
 """
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 
-from ddra.bench.ablation import gate_map, recheck
+from ddra.bench.ablation import gate_map, today_clean, today_record
 from ddra.bench.ablation.cases import Attempt, case_level
 from ddra.bench.ablation.configs import BY_ID, C0
 from ddra.bench.ablation.datasets import BY_NAME, GROUPS
-from ddra.bench.ablation.items import Item, case_kinds, record_item
+from ddra.bench.ablation.items import Item, case_kinds
 from ddra.bench.ablation.metrics import evaluate, rate
 from ddra.bench.ablation.regrade import accepted, fired_gates
+from ddra.bench.ablation.today_record import Regraded
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.suite import load_entry
-from ddra.bench.records import RunRecord
 from ddra.core.paths import work_dir
 from ddra.security import gates as security_gates
 from ddra.security.risk_rules import Bump
@@ -67,30 +67,8 @@ POLICIES = (
 )
 
 
-@dataclass(frozen=True)
-class Regraded:
-    recorded: Item
-    today: Item  # every finding blocks (as under auto)
-    approve_first: Item  # the warn-route findings do not block (the default policy)
-    warned: tuple[str, ...]  # warn-route codes the patch carries under approve_first
-    kept: str | None  # why the record was kept as recorded; None if it was re-checked
-
-
 def regrade(root: Path, ds_name: str, path: Path, kinds: dict[str, str]) -> Regraded:
-    ds = BY_NAME[ds_name]
-    rec = RunRecord.model_validate_json(path.read_bytes())
-    recorded = record_item(ds, path.name, rec, kinds)
-    try:
-        codes = recheck.record_codes(root, rec.model_copy(update={"findings_by_gate": None}))
-    except recheck.NotEvaluableError as exc:
-        return Regraded(recorded, recorded, recorded, (), str(exc))
-    if codes is None:  # no edits: nothing to re-check
-        return Regraded(recorded, recorded, recorded, (), None)
-    blocking = [c for c in codes if c not in WARN_UNDER_APPROVE_FIRST]
-    warned = tuple(sorted({c for c in codes if c in WARN_UNDER_APPROVE_FIRST}))
-    return Regraded(
-        recorded, recheck.with_codes(recorded, codes, ds), recheck.with_codes(recorded, blocking, ds), warned, None
-    )
+    return today_record.regrade(root, BY_NAME[ds_name], path, kinds)
 
 
 def _warned(rows: list[Regraded]) -> dict[str, int]:
@@ -131,6 +109,18 @@ def _why_rejected(correct: list[Item], enabled: frozenset[str]) -> dict[str, int
     return out
 
 
+def _need_cases(rows: list[Regraded]) -> None:
+    built = [r for r in rows if r.kept and "not built locally" in r.kept]
+    if built:
+        raise CasesNotBuiltError(f"{len(built)} records need cases that are not built locally (ddra-bench cases fetch)")
+
+
+def clean_part(root: Path) -> dict[str, object]:
+    rows = today_clean.rows(root)
+    _need_cases(rows)
+    return today_clean.part(root, rows)
+
+
 def model_part(root: Path) -> dict[str, object]:
     kinds = case_kinds(root)
     group = next(g for g in GROUPS if g.name == MODEL_GROUP)
@@ -139,9 +129,7 @@ def model_part(root: Path) -> dict[str, object]:
         for name in group.members
         for path in sorted((root / BY_NAME[name].folder).glob("*.json"))
     ]
-    built = [r for r in rows if r.kept and "not built locally" in r.kept]
-    if built:
-        raise CasesNotBuiltError(f"{len(built)} records need cases that are not built locally (ddra-bench cases fetch)")
+    _need_cases(rows)
     enabled = BY_ID[C0].enabled
     changed = [
         {
@@ -225,6 +213,7 @@ def build(root: Path) -> str:
         "policies": POLICIES,
         "tests": "visible and hidden test results are the recorded ones; only the static gates are re-run",
         "model_patches": model_part(root),
+        "clean_reruns": clean_part(root),
         "human_fixes": human_part(root),
     }
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
