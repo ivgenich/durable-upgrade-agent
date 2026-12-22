@@ -21,6 +21,10 @@ def scripts(*lines: str) -> str:
     return json.dumps({"scripts": {f"s{i}": line for i, line in enumerate(lines)}})
 
 
+def uncounted(work: int) -> None:
+    """config_roots tells its caller how much it reads; these texts are short."""
+
+
 def test_a_package_has_its_own_config() -> None:
     """podium 11: the root script runs the tests of `server`, whose config names the setup file."""
     files = {
@@ -183,7 +187,7 @@ def test_eight_projects_on_one_line_do_not_reach_a_limit() -> None:
     )
     config = f"export default {{ test: {{ projects: [{projects}] }} }};"
     files = {"vitest.config.ts": config, **{f"p{i}/s.js": "" for i in range(8)}, "src/a.ts": "", "n1/s.js": ""}
-    assert config_refs.config_roots(config) == [f"p{i}" for i in range(8)]
+    assert config_refs.config_roots(config, uncounted) == [f"p{i}" for i in range(8)]
     assert scan(files) == config_refs.Protection(frozenset(f"p{i}/s.js" for i in range(8)))
 
 
@@ -203,7 +207,7 @@ def test_eight_projects_on_one_line_do_not_reach_a_limit() -> None:
     ],
 )
 def test_the_value_of_a_root_option(value: str, roots: set[str]) -> None:
-    found = set(config_refs.config_roots(f"module.exports = {{ rootDir: {value}"))
+    found = set(config_refs.config_roots(f"module.exports = {{ rootDir: {value}", uncounted))
     assert "x" not in found
     assert found == roots
 
@@ -231,7 +235,7 @@ def test_a_hundred_packages_leave_other_code_writable() -> None:
     ("limit", "module", "value", "message"),
     [
         ("MAX_FILES", config_refs, 2, "name more files than ddra follows"),
-        ("MAX_TOTAL_BYTES", config_refs, 200, "load more text than ddra reads"),
+        ("MAX_TOTAL_BYTES", config_lookup, 200, "load more text than ddra reads"),
         ("MAX_LOOKUPS", config_lookup, 60, "name more paths and folders than ddra looks up"),
     ],
 )

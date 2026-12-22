@@ -143,6 +143,7 @@ from ddra.storage.lock_conn import connect_for_lock
 #         person's approval under approve_first.
 #         Later within ddra-11 (no bump): `where` may also hold `patch_edits_test_helper` entries
 #         (security/helper_edits.py), a note of the same shape, handled like `patch_edits_only_tests` above.
+#         The hand-over step reads the npm search's limit from the checkout itself, so no recorded output changes.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

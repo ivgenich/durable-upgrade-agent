@@ -65,6 +65,15 @@ def test_it_is_posted_once_with_the_diff(conn: Conn, setup: tuple[FakeGitHub, st
     assert ledger.for_run(conn, run_id) == []  # not a branch write
 
 
+def test_it_names_the_limit_that_closed_the_code_to_the_agent(setup: tuple[FakeGitHub, str, Path]) -> None:
+    fake, run_id, head = setup
+    (head / "package.json").write_text('{"jest": ' + "[" * 300 + "]" * 300 + "}")
+    step = handover_steps.handover_comment_step.__wrapped__  # type: ignore[attr-defined]
+    assert step(run_id, REPO, 7, "NEEDS_HUMAN", "protected_edit_attempted", str(head), None, "") == "CONFIRMED"
+    [body] = _ours(fake)
+    assert "**Note:** The agent could not change any JS or TS file: the test-runner configs on the base branch" in body
+
+
 def test_a_post_whose_ledger_update_was_lost_is_not_posted_again(
     conn: Conn, setup: tuple[FakeGitHub, str, Path]
 ) -> None:

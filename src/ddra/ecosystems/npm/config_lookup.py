@@ -2,11 +2,12 @@
 
 Which file a runner takes depends on its settings, so every file a value fits counts: with any suffix, the TypeScript
 source of a .js name, a folder's index file, and the entry file of a folder that has its own package.json. Every try
-is counted: a search that needs more than MAX_LOOKUPS stops (Stopped), and its caller fails closed.
+is counted, and so is the text read: a search that reaches a limit stops (Stopped), and its caller fails closed.
 """
 
 import json
 import posixpath
+import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
@@ -20,8 +21,12 @@ INDEX = tuple(f"/index{s}" for s in SUFFIXES if s)
 CODE_SUFFIXES = tuple(s for s in SUFFIXES if s and s != ".json")
 COMPILED = (".js", ".jsx", ".mjs", ".cjs")  # TypeScript code imports ./h.js and means ./h.ts
 MAIN_FIELDS = ("main", "module", "browser")  # what loading a folder may run (browser: only when it is one path)
+MAX_BYTES = 1_000_000  # one file
+MAX_TOTAL_BYTES = 15_000_000  # all the text one search reads (the largest seen in a real repository: 6.2 MB)
+MAX_DEPTH = 200  # brackets inside brackets in a package.json
 MAX_LOOKUPS = 3_000_000  # names tried in one search, each value in each folder it may be relative to
 _GLOB = set("*?{}[]!")
+_BRACKET = re.compile(r""""(?:[^"\\]|\\.)*+"?|([\[{])|[\]}]""", re.DOTALL)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,10 +47,19 @@ class Stopped(Exception):  # noqa: N818 - not an error: the search ends here and
         self.limit = limit
 
 
-def package_json(data: bytes) -> dict[str, object]:
+def package_json(text: str) -> dict[str, object]:
+    """Stopped when it nests deeper than MAX_DEPTH: how deep json reads depends on the stack that is left."""
+    depth = 0
+    for match in _BRACKET.finditer(text):
+        if match.group(1):
+            depth += 1
+            if depth > MAX_DEPTH:
+                raise Stopped("depth")
+        elif match.group()[0] != '"':
+            depth -= 1
     try:
-        found = json.loads(data.decode("utf-8", "replace"))
-    except ValueError, RecursionError:
+        found = json.loads(text)
+    except ValueError:
         return {}
     return found if isinstance(found, dict) else {}
 
@@ -56,7 +70,21 @@ class Lookup:
     def __init__(self, read: Reader) -> None:
         self._read = read
         self._known: dict[tuple[str, bool, bool], tuple[str, ...]] = {}
+        self._entries: dict[str, list[str]] = {}  # folder -> the names its package.json gives for its entry
         self._tries = 0
+        self._bytes = 0
+
+    def text(self, path: str) -> str | None:
+        """A base file's text, counted. A file over MAX_BYTES stops the search: it could name a setup file."""
+        data = self._read(path)
+        if data is None:
+            return None
+        if len(data) > MAX_BYTES:
+            raise Stopped("size")
+        self._bytes += len(data)
+        if self._bytes > MAX_TOTAL_BYTES:
+            raise Stopped("bytes")
+        return data.decode("utf-8", "replace")
 
     def count(self, tries: int) -> None:
         self._tries += tries
@@ -99,11 +127,13 @@ class Lookup:
         return names
 
     def _entry(self, folder: str) -> list[str]:
-        """The files a folder's own package.json names as its entry."""
-        data = self._read(posixpath.join(folder, PACKAGE))
-        if data is None:
-            return []
-        package = package_json(data)
-        entries = [v for field in MAIN_FIELDS if isinstance(v := package.get(field), str) and 0 < len(v) <= MAX_PATH]
-        paths = [posixpath.normpath(posixpath.join(folder, v.lstrip("/"))) for v in entries]
-        return [n for p in paths if p != "." and not p.startswith("..") for n in self._names(p, index=True)]
+        """The files a folder's own package.json names as its entry. Read once for each folder."""
+        if folder not in self._entries:
+            self._entries[folder] = []
+            if (text := self.text(posixpath.join(folder, PACKAGE))) is not None:
+                package = package_json(text)
+                entries = [v for f in MAIN_FIELDS if isinstance(v := package.get(f), str) and 0 < len(v) <= MAX_PATH]
+                paths = [posixpath.normpath(posixpath.join(folder, v.lstrip("/"))) for v in entries]
+                inside = [p for p in paths if p != "." and not p.startswith("..")]
+                self._entries[folder] = [n for p in inside for n in self._names(p, index=True)]
+        return self._entries[folder]

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.ecosystems.npm import config_readings, config_refs
+from ddra.ecosystems.npm import config_lookup, config_readings, config_refs
 from ddra.ecosystems.npm.config_strings import OptionDropper, strings
 
 BENCHMARKS = Path(__file__).parents[3] / "benchmarks"
@@ -93,7 +93,7 @@ def test_random_texts_read_the_same() -> None:
         assert_same("".join(rnd.choices(atoms, k=rnd.randint(1, 30))))
 
 
-MB = config_refs.MAX_BYTES
+MB = config_lookup.MAX_BYTES
 
 
 @pytest.mark.parametrize(

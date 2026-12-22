@@ -1142,7 +1142,8 @@ to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
 code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
 before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
-folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
+folded under "not pushed", with no approve line. If the agent could change no JS or TS file because the search of the
+test configs reached a limit ([THREAT_MODEL.md](THREAT_MODEL.md), "Config files"), a note in it names the limit. Endings before checkout and outages post nothing; their reason
 code is in `repair_runs` and the run's audit events. A run checks again when it loads the PR that the PR is not
 from a fork and was opened by an update bot (Dependabot, Renovate or one listed for the repo,
 [SETTINGS.md](SETTINGS.md#update-bots)); if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`

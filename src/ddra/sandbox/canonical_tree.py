@@ -8,6 +8,7 @@ so nothing a container does can change it. Agent edits are kept apart from the b
 import hashlib
 import os
 import stat
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
@@ -23,6 +24,7 @@ MAX_REFUSALS = 16  # write allowlists kept, oldest dropped (at most a few thousa
 DEPS_TEXT_SUFFIXES = frozenset({".py", ".pyi", ".md", ".rst", ".txt"})
 
 _refusals: dict[str, Callable[[str], str | None]] = {}  # a digest of a tree's base files -> its write allowlist
+_refusals_lock = threading.Lock()  # the runs of one process use the cache from several threads
 
 
 def sha256(data: bytes) -> str:
@@ -84,13 +86,17 @@ class CanonicalTree:
         seconds. It depends on nothing else, so a replayed step gets the same answer."""
         digest = hashlib.sha256()
         for path, file in sorted(self._base.items()):
-            digest.update(f"{len(path.encode())}:{path}{file.sha256}".encode())
+            name = path.encode("utf-8", "surrogatepass")  # a file name need not be valid UTF-8
+            digest.update(b"%d:%b%b" % (len(name), name, file.sha256.encode()))
         key = digest.hexdigest()
-        if (known := _refusals.get(key)) is None:
+        with _refusals_lock:
+            known = _refusals.get(key)
+        if known is None:  # searched outside the lock: another tree need not wait for it
             known = dispatch.write_refusal_for(self.layout, self._base_bytes, self._base.keys())
-            while len(_refusals) >= MAX_REFUSALS:
-                _refusals.pop(next(iter(_refusals), key), None)
-            _refusals[key] = known
+            with _refusals_lock:
+                while len(_refusals) >= MAX_REFUSALS:
+                    del _refusals[next(iter(_refusals))]
+                _refusals[key] = known
         return known
 
     def _base_bytes(self, rel: str) -> bytes | None:

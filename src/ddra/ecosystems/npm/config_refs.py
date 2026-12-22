@@ -21,9 +21,10 @@ whole library. Options that name folders or patterns (DIR_OPTIONS) are not read 
 no file and are left alone. Refusing a file that only looks like a reference costs the agent a write, never a check.
 
 The search goes level by level, so every file a config names directly comes before files found through imports. It
-stops at MAX_FILES files, MAX_TOTAL_BYTES of text or config_lookup.MAX_LOOKUPS names. Then it is incomplete, and
-dispatch refuses writes to every JS or TS file of the tree, with a reason the agent sees (fails closed: a file left
-unread could be a setup file). What is still missed: docs/THREAT_MODEL.md, "Config files".
+stops at MAX_FILES files and at the limits of config_lookup: MAX_TOTAL_BYTES of text, MAX_LOOKUPS names, a file over
+MAX_BYTES, a package.json nested deeper than MAX_DEPTH. Then it is incomplete, and dispatch refuses writes to every JS
+or TS file of the tree, with a reason the agent sees (fails closed: a file left unread could be a setup file). What is
+still missed: docs/THREAT_MODEL.md, "Config files".
 """
 
 import posixpath
@@ -58,8 +59,6 @@ DIR_OPTIONS = ("roots", "rootDir", "testPathIgnorePatterns", "moduleDirectories"
                "transformIgnorePatterns", "testMatch", "testRegex", "collectCoverageFrom", "coverageDirectory",
                "cacheDirectory", "dir", "root", "include", "exclude", "ignore", "watchExclude", "outputFile",
                "reportsDirectory")  # fmt: skip
-MAX_BYTES = 1_000_000  # one file: a larger one is protected, but not read
-MAX_TOTAL_BYTES = 15_000_000  # all the text one search reads (the largest seen in a real repository: 6.2 MB)
 _IMPORT = re.compile(r"""(?:\brequire\s*\(|\bimport\s*\(|\bfrom|\bimport)\s*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`$\n]+)`)""")
 _drop_dir_options = OptionDropper(DIR_OPTIONS)
 _ROOT_OPTION = re.compile(r"""\b(?:rootDir|root)\b["']?\s*:\s*""")
@@ -77,7 +76,8 @@ SCRIPT_CONFIG, SCRIPT_LOAD, FIELD, CONFIG, CODE = "script_config", "script_load"
 
 @dataclass(frozen=True, slots=True)
 class Protection:
-    """The protected paths. `stopped`: the limit the search stopped at ("files", "bytes" or "lookups"), or None."""
+    """The protected paths. `stopped`: the limit the search stopped at ("files", "bytes", "lookups", "size" or
+    "depth"), or None."""
 
     paths: frozenset[str]
     stopped: str | None = None
@@ -158,12 +158,11 @@ def is_start(path: str) -> bool:
 
 class _Search:
     def __init__(self, read: Reader, files: Collection[str], seen: Callable[[Edge], None] | None) -> None:
-        self._read, self._seen = read, seen
+        self._seen = seen
         self._packages = sorted((f for f in files if posixpath.basename(f) == PACKAGE), key=lambda f: (f.count("/"), f))
         self._package_folders = {posixpath.dirname(f) for f in self._packages} | {""}
         self._names = config_names(files)
         self._lookup = Lookup(read)
-        self._bytes = 0
         self._nested = False  # following the configs of other folders than the root
         self._configs: dict[str, _Config | None] = {}
         self._script_roots: dict[str, tuple[str, ...]] = {}  # package folder -> the root folders its scripts name
@@ -202,15 +201,6 @@ class _Search:
             folder = posixpath.dirname(folder)
         return folder
 
-    def _text(self, path: str) -> str | None:
-        data = self._read(path)
-        if data is None or len(data) > MAX_BYTES:
-            return None
-        self._bytes += len(data)
-        if self._bytes > MAX_TOTAL_BYTES:
-            raise Stopped("bytes")
-        return data.decode("utf-8", "replace")
-
     def _edges(self, source: str, reading: str, refs: Iterable[Ref], folders: list[str]) -> Iterator[Edge]:
         for ref in refs:
             for target in self._lookup.targets(ref, folders):
@@ -224,17 +214,17 @@ class _Search:
         return where.folders(here)
 
     def _package(self, path: str) -> None:
-        if (text := self._text(path)) is None:
+        if (text := self._lookup.text(path)) is None:
             return
         folder = posixpath.dirname(path)
-        package = package_json(text.encode())
+        package = package_json(text)
         named = package.get("scripts")
         scripts = [v for v in named.values() if isinstance(v, str)] if isinstance(named, dict) else []
         self._script_roots[folder] = tuple(dict.fromkeys(r for s in scripts for r in config_scripts.roots(s)))
         for script in dict.fromkeys(scripts):
             self._script(path, folder, script)
         opts = posixpath.join(folder, MOCHA_OPTS)
-        if (flags := self._text(opts)) is not None:
+        if (flags := self._lookup.text(opts)) is not None:
             self._script(opts, folder, flags)
         refs, roots = package_values(package)
         where = Where((folder,), (*roots, *self._script_roots[folder]))
@@ -260,15 +250,15 @@ class _Search:
 
     def _flags(self, path: str, folder: str) -> None:
         """The files an options file named by `mocha --opts` names."""
-        if path not in self._configs and (text := self._text(path)) is not None:
+        if path not in self._configs and (text := self._lookup.text(path)) is not None:
             self._configs[path] = None
             self._script(path, folder, text)
 
     def _config(self, path: str, where: Where) -> None:
         if path not in self._configs:
             readable = path.endswith(_CONFIG_SUFFIXES) and posixpath.basename(path) != PACKAGE  # _package reads it
-            text = self._text(path) if readable else None
-            self._configs[path] = _read_config(path, text) if text is not None else None
+            text = self._lookup.text(path) if readable else None
+            self._configs[path] = self._read_config(path, text) if text is not None else None
         config = self._configs[path]
         if config is None:
             return
@@ -283,8 +273,14 @@ class _Search:
             as_config = (edge.ref.nearest and (where.start or config.is_base)) or config.names_configs
             self._todo.append((edge.target, below if as_config else None))
 
+    def _read_config(self, path: str, text: str) -> _Config:
+        names_configs = ".workspace." in posixpath.basename(path) or _NAMES_CONFIGS.search(text) is not None
+        is_base = _is_config(path) or _RUNS_FILES.search(text) is not None
+        roots = config_roots(text, self._lookup.count)  # counted while they are collected: a text may hold millions
+        return _Config(tuple(config_values(path, text)), tuple(roots), names_configs, is_base)
+
     def _code(self, path: str) -> None:
-        if not is_code(path) or (text := self._text(path)) is None:
+        if not is_code(path) or (text := self._lookup.text(path)) is None:
             return
         far = () if self._nested else ("",)  # `./src` in packages/a is not the root's src/
         folders = list(dict.fromkeys((posixpath.dirname(path), self._package_of(path), *far)))
@@ -294,12 +290,6 @@ class _Search:
 def is_code(path: str) -> bool:
     """A JS or TS file (what a runner can load)."""
     return path.endswith(CODE_SUFFIXES)
-
-
-def _read_config(path: str, text: str) -> _Config:
-    names_configs = ".workspace." in posixpath.basename(path) or _NAMES_CONFIGS.search(text) is not None
-    is_base = _is_config(path) or _RUNS_FILES.search(text) is not None
-    return _Config(tuple(config_values(path, text)), tuple(config_roots(text)), names_configs, is_base)
 
 
 def _pathlike(value: str) -> bool:
@@ -329,9 +319,14 @@ def code_values(text: str) -> list[Ref]:
     return list(dict.fromkeys([*refs, *(Ref(v, index=True) for v in joined(text))]))
 
 
-def config_roots(text: str) -> list[str]:
-    """Each literal `rootDir` or `root` of a config."""
-    return [v for part in option_values(text, _ROOT_OPTION) for v in (*segments(part), *joined(part))]
+def config_roots(text: str, count: Callable[[int], None]) -> list[str]:
+    """Each literal `rootDir` or `root` of a config. `count` is told the work of each option, and may stop it."""
+    roots: dict[str, None] = {}
+    for part in option_values(text, _ROOT_OPTION):
+        pieces = (*segments(part), *joined(part))
+        count(1 + len(pieces) + len(part) // 10)
+        roots.update(dict.fromkeys(pieces))
+    return list(roots)
 
 
 def package_values(package: dict[str, object]) -> tuple[list[Ref], list[str]]:
@@ -351,16 +346,18 @@ def imports(text: str) -> list[str]:
     return [next(g for g in m.groups() if g is not None) for m in _IMPORT.finditer(text)]
 
 
-def _walk(value: object, index: bool = True) -> Iterable[tuple[str, bool]]:
-    """Every string of a package.json field, and whether it may name a folder's index file (no alias may)."""
-    if isinstance(value, str):
-        yield value, index
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key in DIR_OPTIONS:
-                continue
-            yield key, False  # jest `transform` keys are patterns, values are paths: both are tried
-            yield from _walk(item, index and key not in ("alias", "moduleNameMapper"))
-    elif isinstance(value, list):
-        for item in value:
-            yield from _walk(item, index)
+def _walk(field_value: object) -> Iterator[tuple[str, bool]]:
+    """Every string of a package.json field, and whether it may name a folder's index file (no alias may). Without
+    recursion: how deep a value nests is up to the repository."""
+    todo = [(field_value, True)]
+    while todo:
+        value, index = todo.pop()
+        if isinstance(value, str):
+            yield value, index
+        elif isinstance(value, dict):
+            kept = [(k, v) for k, v in value.items() if k not in DIR_OPTIONS]
+            # jest `transform` keys are patterns, values are paths: both are tried.
+            yield from ((k, False) for k, _ in kept)
+            todo += [(v, index and k not in ("alias", "moduleNameMapper")) for k, v in reversed(kept)]
+        elif isinstance(value, list):
+            todo += [(item, index) for item in reversed(value)]

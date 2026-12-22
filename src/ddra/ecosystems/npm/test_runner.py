@@ -70,7 +70,7 @@ def detect(package_json: bytes) -> Runner | None:
     """The runner `npm test` starts for this package.json, or None when it is not one we can run directly."""
     try:
         data = json.loads(package_json)
-    except ValueError:
+    except ValueError, RecursionError:  # RecursionError: nested deeper than json reads
         return None
     if not isinstance(data, dict):
         return None

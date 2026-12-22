@@ -326,8 +326,10 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    - **Where it looks.** Runner configs by name and runner fields of `package.json`, in any folder; configs and files to
      load that a `package.json` script names (`jest --config`, `mocha -r`, `node --import`, `--setupFiles`), and
      `test/mocha.opts`; the files a config imports, read as configs too; and what all of these import.
-   - **Limits.** It stops at 2,000 files, 15 MB of text or 3,000,000 names tried. When it stops early, every JS or TS
-     file is refused, and the agent is told which limit it was (fails closed).
+   - **Limits.** It stops at 2,000 files, 15 MB of text or 3,000,000 names tried, and at a config, a `package.json` or a
+     file it follows that is over 1 MB, or a `package.json` nested more than 200 levels deep. When it stops early, every
+     JS or TS file is refused (fails closed). The agent is told which limit it was, and so is the person who gets the
+     run in a hand-over comment.
    - **Missed in v0.1.0 to v0.4.0.** The model could edit a setup file that one of these forms names: a `.js` import of
      a `.ts` file (`import './h.js'` for `h.ts`); the second of two files one name fits; a folder with an index file
      (`setupFiles: ['./test/env']`); `path.join(__dirname, 'test', 'env.js')` and `__dirname + '/...'`; a path after
@@ -346,8 +348,9 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
      a package of the same repository imported by its name; a path built from variables, from a string added to one,
      or written with escapes, such as `require(path.join(__dirname, '..'))` for the root folder; a root folder that is
      not written as the option's own value (`{ root }`); a config with a name of its own that only a pattern finds; a
-     script that starts the runner itself (`node tools/test.js`), and flags in shell files, CI files or `.npmrc`; what a
-     config, or a file it loads, over 1 MB names. Folder and pattern options (jest `roots`, `modulePaths`, ignore
+     script that starts the runner itself (`node tools/test.js`), and flags in shell files, CI files or `.npmrc`; a chain
+     of base configs whose middle file has neither a config's name nor a runner option; `mocha -rx` with no space; a
+     comment between `root` and its value. Folder and pattern options (jest `roots`, `modulePaths`, ignore
      patterns, vitest `include`, `dir`) are not read, and a comment that looks like one of them can hide what follows
      it. A lone `.` or word, and an alias value, do not name a folder's index file, so they do not pull in a whole
      library.

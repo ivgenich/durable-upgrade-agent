@@ -108,8 +108,9 @@ source.
   files". Still workflow version `ddra-11`: a run in flight that edited such a file ends with a person or `FAILED`,
   unless its checks are already recorded; then it goes on to approval as before.
 - That search has a limit on the text it reads (15 MB) and on the names it tries (3,000,000), next to the 2,000 files.
-  At a limit every JS or TS file is refused, and the message says which limit it was. Trees with the same files share one
-  search. An ordinary monorepo no longer reaches a limit because of its root folders.
+  It also stops at a config, `package.json` or setup file over 1 MB, which it did not read before, and at a
+  `package.json` nested more than 200 levels deep. At a limit every JS or TS file is refused. The message to the agent
+  says which limit it was, and so does the hand-over comment on the PR. Trees with the same files share one search. An ordinary monorepo no longer reaches a limit because of its root folders.
 - The canonical tree refuses an edit by the agent to a file that is not in the base tree. The `edit_file` tool already
   could not create one.
 
