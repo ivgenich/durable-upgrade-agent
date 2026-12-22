@@ -12,7 +12,7 @@ record for every claim.
 | v0.1.0 | Repair, approval before push, crash-safe writes | Out, 16 Dec 2026 |
 | v0.2.0 | Operations basics, fixes from an outside review, e2e on real GitHub | Out, 17 Dec 2026 |
 | [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Out, 20 Dec 2026 |
-| [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Release PR |
+| [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Out, 22 Dec 2026 |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Planned |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
@@ -75,9 +75,9 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Every item below is merged. The upgrade test of idea 17 moved to v0.5.0. The signed image is built only
-from the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7
-starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
+Out, 22 Dec 2026. It holds every item below. The upgrade test of idea 17 moved to v0.5.0. The signed image is built
+only from the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0
+(#73). Idea 7 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed
 build and find out quickly what is wrong with their setup.
@@ -91,17 +91,15 @@ build and find out quickly what is wrong with their setup.
 - **CITATION.cff (idea 4). Done (#84).** [CITATION.cff](../CITATION.cff) names release 0.4.0 (21 Dec 2026), the
   repository and the license; it validates with `uvx cffconvert --validate`, and a unit test checks that its version
   and license match `pyproject.toml`. No DOI yet: a Zenodo DOI per release is the owner's switch to turn on.
-- **A signed image on GHCR with provenance (idea 5). Workflow merged (#87); the v0.4.0 tag builds the image.**
+- **A signed image on GHCR with provenance (idea 5). Done (#87).**
   [image.yml](../.github/workflows/image.yml) runs on `v*` tags only. It builds `deploy/image/Dockerfile` for
   linux/amd64 and linux/arm64, pushes it to `ghcr.io/ivgenich/durable-upgrade-agent` (tags `0.4.0` and
   `sha-<commit>`, no `latest`), and signs the digest with keyless cosign. BuildKit adds a provenance attestation
   and an SBOM to the image index. How to verify it: [deploy/compose/README.md](../deploy/compose/README.md#the-published-image).
-  Owner steps after the v0.4.0 tag run: GHCR makes a new package private, so open the package settings
-  (github.com/users/ivgenich/packages/container/durable-upgrade-agent/settings), set its visibility to public, and
-  check that the package is linked to this repository. Then run the `cosign verify` command from the compose README
-  on the pushed digest. If the run pushed the image but failed to sign it, re-run the job (it pushes and signs a
-  new digest), or delete that package version before making the package public. Not done: a GitHub artifact
-  attestation, so `gh attestation verify` does not apply; the check is `cosign verify`.
+  It ran on the v0.4.0 tag on 22 Dec 2026, and the package is public: an anonymous pull works. The GitHub release
+  was public at 07:14:54 UTC and the image run ended at 07:17:12, so for about two minutes the release named an image
+  that was not built and signed yet. From now on the release comes last ([Release checklist](#release-checklist)). Not done: a GitHub
+  artifact attestation, so `gh attestation verify` does not apply; the check is `cosign verify`.
 - **`ddra-admin doctor owner/repo` (idea 13). Done (#80, #86).** A read-only command that says why a repo gets no
   run: installed on the repo, the installation's permissions, on the allowlist, lockfile kind supported, push
   policy and approvers in effect, caps and waiting runs. Each refusal reason the service has maps to one doctor
@@ -353,7 +351,7 @@ When it fails:
 - a migration that removes or rewrites data on purpose: say so in UPGRADING.md, and change the test to expect it;
 - a migration that drops or redefines a column, an index or a constraint on purpose: list it in `DROPPED`;
 - right after a release, a table the release added has no rows, or a function that `from_last_release/seed.py` or
-  `backup.py` calls has changed: update that folder in the next pull request (step 7 of the checklist below).
+  `backup.py` calls has changed: update that folder in the next pull request (step 9 of the checklist below).
 
 What it does not show: an upgrade on a real host, the steps in UPGRADING.md, `launchd`, `systemd` or compose, new
 settings, a run stopped at any other point (during the repair, or waiting for the review), DBOS's own migration when
@@ -361,6 +359,31 @@ its version changes, a large or old database, real GitHub, the real sandbox, or 
 was never merged.
 
 Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDRA_TEST_DATABASE_URL` set.
+
+### The image in CI
+
+The `image-smoke` job in `.github/workflows/ci.yml` runs on every pull request and on main. It builds
+`deploy/image/Dockerfile` for amd64 and runs `scripts/image_smoke.sh`: the version in the image is the one in
+`pyproject.toml`; the image holds every file of `src/ddra`; its commands and the docker CLI start;
+`ddra-admin migrate` applies every migration of the checkout to an empty Postgres; the service, started by the image's own command
+with a read-only root and no capabilities, goes live, stays live for 5 s and answers another container. The network is
+internal and the App key is a throwaway, so nothing reaches GitHub or a model. Run it locally:
+`docker build -f deploy/image/Dockerfile -t ddra:smoke . && scripts/image_smoke.sh ddra:smoke`.
+
+What it does not show: the arm64 image, the image a tag publishes (that one is built again), the compose file, a
+sandbox engine, or an upgrade of a database with data.
+
+### What GitHub enforces
+
+Turned on by the owner on 22 Dec 2026:
+
+- **Required checks have no bypass, admins included.** A pull request with a red or missing required check cannot be
+  merged by anyone. Fix it or re-run it. Auto-merge is on: `gh pr merge --auto` merges once the checks pass.
+- **Releases are immutable**, from the next one on. Publishing a release locks its tag and its assets. The title and
+  the notes can still be edited. If a release is deleted, its tag name cannot be used again. So a mistake in the code
+  of a published release is fixed by the next patch version, never by moving the tag.
+
+That is why the release comes last: until it exists, a wrong tag can still be taken back.
 
 ### Release checklist
 
@@ -376,12 +399,46 @@ Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDR
    - The release notes in `docs/release-notes/vX.Y.Z.md`, each claim checked against its PR or record. Remove
      the draft HTML comment at the top.
    - ROADMAP.md "In progress".
-3. CI green on that PR, then merge. The log of its `upgrade` shard ends with the releases it installed: check that
-   the release before this one is named as the last release.
-4. Tag the merge commit: `git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z`.
-5. Check that no draft note is left: `grep -n '<!--' docs/release-notes/vX.Y.Z.md` prints nothing. Then
-   publish: `gh release create vX.Y.Z --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
-6. Read the release page once more, and check that its links open.
-7. The next pull request updates the upgrade test, before other work: from the tag on, the last release is the new
+3. CI green on that PR, then merge (auto-merge may do it; nobody can merge past a red required check). The log
+   of its `upgrade` shard ends with the releases it installed: check that the release before this one is named as the last release.
+4. Wait until `check` is green on the merge commit itself, on main. Then tag that commit:
+   `git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Do not create the release yet.
+5. Watch the image run: `gh run list --workflow image.yml --limit 1`, then `gh run watch <run id> --exit-status`. Its
+   `Preflight` job stops before anything is built unless the tag is the version in `pyproject.toml`,
+   `docs/release-notes/vX.Y.Z.md` exists with no `<!--` in it, and the tagged commit is a commit of main itself (the
+   merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
+   [When the image run fails](#when-the-image-run-fails).
+6. Verify the signature of the pushed digest with the `cosign verify` command in
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.4.0.
+7. Publish the release, last of all, from a checkout of the tag:
+   `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
+   stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.
+8. Read the release page once more, and check that its links open. The notes can still be edited.
+9. The next pull request updates the upgrade test, before other work: from the tag on, the last release is the new
    one. Fill any table it added in `tests/upgrade/from_last_release/seed.py`, follow its changed functions there, and
    empty the `("last", "tree")` entry of `DROPPED`. Leave `from_v0_3_0/` as it is.
+
+### When the image run fails
+
+No release exists yet, so nothing is locked. Read the failed job's log, then:
+
+- **The preflight failed because `check` was still running, or GitHub did not answer.** The tag is fine. Wait for
+  `check`, then re-run: `gh run rerun <run id> --failed`.
+- **`check` failed on the tagged commit.** If the cause was outside the code (a registry that did not answer), re-run
+  CI on that commit until `check` is green, then re-run the image run. If it was the code, treat the tag as wrong.
+- **The tag is wrong**: it is not the version in `pyproject.toml`, the notes are missing or a draft, or it is on the
+  wrong commit. A re-run cannot help, because it reads the same commit. The preflight stopped before the build, so
+  no image has this version. Delete the tag: `git push --delete origin vX.Y.Z && git tag -d vX.Y.Z`. Fix it in a pull
+  request, then start again at step 4 with the new merge commit. Do not leave the wrong tag: the upgrade test takes the
+  highest `v*` tag as the last release.
+- **The build or the push failed.** Re-run the failed job. It builds and pushes again under the same tag.
+- **The image was pushed but not signed.** Re-run the failed job: it pushes and signs a new digest. The unsigned one
+  stays in the registry without a version tag. Its digest is in the log of the failed attempt; delete the package
+  version with that digest.
+- **An image was signed, and then the tag turns out wrong.** Do not move the tag. Signatures name the tag, so two
+  different images would both pass `cosign verify` for one version. Publish no release for it, and make the next patch
+  version. The wrong tag stays, so until the next tag the upgrade test takes it as the last release, if main descends
+  from it.
+
+The preflight was run by hand on v0.4.0's real check runs and main's real history. It has not run on a real tag yet,
+and neither has this order of steps.

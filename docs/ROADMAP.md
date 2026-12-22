@@ -56,12 +56,12 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 
 ## In progress
 
-- v0.4.0 is in its release PR (21 Dec 2026). v0.3.0 came out on 20 Dec 2026. Merged since then: `ddra-admin runs
+- v0.4.0 came out on 22 Dec 2026, v0.3.0 on 20 Dec 2026. In v0.4.0: `ddra-admin runs
   retry` (#79); `ddra-admin doctor` (#80); migration `0004_repo_case`, one active run per PR in any letter case and
   two `audit_events` indexes (#81); a renamed repo no longer stops the poller, and a faster stuck-run check (#82);
   the README rows from clean reruns at tag v0.3.0 (#83, #85); `CITATION.cff`, the `upgrade-notes` CI job and the
   false-accept annotations (#84); fixes from the pre-release review (#86). Still `ddra-11`.
-- The signed image on GHCR (idea 5): workflow merged (#87); the v0.4.0 tag builds the image.
+- The signed image on GHCR (idea 5, #87): the v0.4.0 tag built, pushed and signed it on 22 Dec 2026. It is public.
 - Not shown live yet: the upgrade from v0.3.0 on a real host, a case-only repo rename on GitHub, an App-token
   request on a renamed repo, and the Linux and compose forms of `runs retry`.
 
@@ -259,9 +259,9 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5's workflow
-  is merged (#87) and the tag builds the image. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
-  (migration `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
+- v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84), 5 (#87) and the CI check of idea 17 (#84) are done.
+  Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index (migration
+  `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16, and the upgrade test of idea 17 (done). Idea 7 starts its pre-registration and
   recruiting during v0.4.0, with results in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
@@ -347,12 +347,12 @@ security.
 - Measure: `gh attestation verify` passes on the published digest.
 - Failed: the build is not repeatable from the tag, or the attestation does not verify.
 - Tests: the workflow runs on a test tag; compose starts from the pulled digest.
-- Security: the workflow gets `packages: write` and `id-token: write` only on tags. Owner: making the package public.
-- Status: workflow merged ([image.yml](../.github/workflows/image.yml)); no image yet: the v0.4.0 tag builds one.
+- Security: the workflow gets `packages: write` and `id-token: write` only on tags. The package is public.
+- Status: done ([image.yml](../.github/workflows/image.yml)); it ran on the v0.4.0 tag on 22 Dec 2026.
   It signs the image digest with keyless cosign, and BuildKit adds the provenance attestation and an SBOM to the
   image index. The check is `cosign verify` (deploy/compose/README.md "The published image"), not
   `gh attestation verify`: a GitHub attestation needs `attestations: write`, which the job does not get. Not yet
-  shown: a run on a real tag, and compose started from the pulled digest.
+  shown: compose started from the pulled digest.
 
 **Idea 6. Repos name their own update bots (about two days). Built for v0.5.0; not shown live.**
 - Problem: only `dependabot[bot]` and `renovate[bot]` were accepted, fixed in code.

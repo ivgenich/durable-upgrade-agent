@@ -68,6 +68,10 @@ def test_each_special_step_runs_in_the_shards_that_need_it() -> None:
     assert runs["Sandbox images"] & set(shards) >= sandbox
     # Without this step the parity tests skip in every shard, and scripts/ci_skips.py accepts that.
     assert runs["LangGraph parity"] & set(shards)
+    step = WORKFLOW[WORKFLOW.index("- name: LangGraph parity") :].split("\n\n")[0]
+    for file in ("tests/unit/test_langgraph_loop.py", "tests/e2e/test_langgraph_bench_parity.py"):
+        assert file in step
+    assert step.rstrip().endswith('scripts.ci_skips "$RUNNER_TEMP/langgraph.xml" --none')
 
 
 def test_the_upgrade_shard_gets_the_release_tags() -> None:

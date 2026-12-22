@@ -4,7 +4,10 @@ name: image
 # ghcr.io/ivgenich/durable-upgrade-agent, and signs the pushed digest with cosign (keyless: the job's GitHub OIDC
 # token, recorded in the public Rekor log). The build adds a provenance attestation and an SBOM to the image index.
 # Tags: the version without the v (0.4.0) and sha-<short commit>. No `latest`.
-# A tag whose commit is not on main fails before the build.
+# A tag whose commit is not on main fails before the build. So does a tag that is not pyproject.toml's version, that
+# has no finished release notes, or whose commit is not a merge commit of main with a successful `check` (the preflight
+# job).
+# The GitHub release comes after this run (docs/RELEASES.md, "Release checklist").
 # How to verify the image: deploy/compose/README.md "The published image".
 # The workflow's file name is part of the signing identity: renaming it changes what `cosign verify` must match.
 
@@ -20,8 +23,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # scripts/release_preflight.py says what must hold. A job of its own, so it cannot push or sign, and the job below
+  # cannot start without it. It runs with the runner's own python3: no tool to install.
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # main's history, for the list of its own commits
+          persist-credentials: false
+
+      - name: Version, release notes, place on main and CI of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checks="$RUNNER_TEMP/checks.json"
+          if ! gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=check&filter=latest&per_page=100" \
+            > "$checks"; then
+            echo "::error::release preflight: GitHub did not answer about the check runs; re-run this job"
+            exit 1
+          fi
+          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main.txt"
+          python3 -m scripts.release_preflight --tag "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --checks "$checks" \
+            --main "$RUNNER_TEMP/main.txt"
+
   image:
     name: Build, push and sign
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 45  # the arm64 half builds under QEMU emulation
     permissions:

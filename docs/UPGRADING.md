@@ -1,8 +1,9 @@
 # Upgrading
 
 How to move a running install from one release to the next. Each section lists what changes, what you must set
-before the restart, and the steps for a Mac (launchd) and a Linux server (systemd). The release plan and its rules
-are in [RELEASES.md](RELEASES.md); the list of changes is in [CHANGELOG.md](../CHANGELOG.md).
+before the restart, and the steps for a Mac (launchd) and a Linux server (systemd). For compose with the released
+image, see [With the published image](#with-the-published-image-compose). The release plan and its rules are in
+[RELEASES.md](RELEASES.md); the list of changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 Two things hold for every upgrade:
 
@@ -357,6 +358,8 @@ step 1 check query with `$c exec -T postgres psql -U ddra -d ddra -c "..."`, tak
 `$c run --rm --no-deps admin ddra-admin migrate` and `$c up -d --wait`. With the local profile, stop `ddra-local`
 instead. On the same refusal, check out v0.3.0, rebuild, and start again.
 
+With the image CI publishes instead of a build: [With the published image](#with-the-published-image-compose).
+
 Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
 [Rolling back](#rolling-back).
 
@@ -383,10 +386,124 @@ This section grows as v0.5.0 is built.
   keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
   that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.
 
+## With the published image (compose)
+
+From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general
+steps. Read the section of your release above before you start: it has the settings to add and what the migration may
+refuse. `$c` is the command from [deploy/compose/README.md](../deploy/compose/README.md#start-check-stop). Run
+everything from the checkout (`/opt/ddra`). With the local profile, write `ddra-local` in place of `ddra-remote`.
+
+Upgrade to vX.Y.Z:
+
+1. Write down what runs now. You need both lines to go back:
+
+   ```sh
+   sudo git describe --tags
+   sudo grep '^DDRA_IMAGE=' /etc/ddra/compose.env
+   ```
+
+   If that is an image you built (`ddra:local`), give it a second name, because the next build takes this one:
+   `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
+   digest in that line.
+2. Find the digest of the new image and check its signature, with the two commands in
+   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.4.0. Stop
+   here if `cosign verify` fails.
+3. Get the release's compose files: `sudo git fetch --tags && sudo git checkout vX.Y.Z`. `compose.yaml` comes from the
+   checkout and the service from the image, so keep both at the same release.
+4. In `/etc/ddra/compose.env`, set `DDRA_IMAGE=ghcr.io/ivgenich/durable-upgrade-agent@sha256:<the digest you checked>`.
+   Add the release's new settings to `/etc/ddra/ddra.env`.
+5. Pull it while the old service still runs: `$c pull ddra-remote`. Stop here if it fails.
+6. Stop the service, then back up, so that the backup holds everything up to the stop. Postgres keeps running:
+
+   ```sh
+   $c stop ddra-remote
+   $c run --rm --no-deps backup       # it prints the file's name: write it down
+   ```
+
+   Do not go on without a backup. The job keeps the newest 14 dumps, so copy this one elsewhere if you may need it for
+   longer.
+7. Migrate and start. `--no-build` stops compose from building an image when the one you named is missing:
+
+   ```sh
+   $c run --rm --no-deps admin ddra-admin migrate
+   $c up -d --wait --no-build
+   ```
+
+8. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `$c logs --tail 50 ddra-remote` shows no error.
+
+If `migrate` stops with an error, the migration that failed changed nothing. But each migration is committed on its own,
+so one before it in the same upgrade may be applied already. Look:
+
+```sh
+$c exec -T postgres psql -U ddra -d ddra -c 'SELECT version, name FROM schema_migrations ORDER BY version'
+```
+
+If none of this upgrade's migrations (the summary table lists them) is there, the database is as it was: do step 2 of
+the way back, then `$c up -d --wait --no-build`. If one is there, do the whole way back, with the restore.
+
+The way back to the release before:
+
+1. `$c stop ddra-remote`.
+2. Check out the old tag, and set `DDRA_IMAGE` to the old image from step 1 above: its digest, or
+   `ddra:before-upgrade`. Do not build it again. Take out of `ddra.env` and the repo
+   settings file what the old release does not know.
+3. If the upgrade applied a migration, restore the backup from step 6 above. The stack's backup job always dumps the
+   database named `ddra`, so give the restored one that name:
+
+   ```sh
+   $c exec -T postgres createdb -U ddra ddra_restored
+   $c run --rm --no-deps --entrypoint sh backup -c 'PGPASSWORD=$(cat /run/secrets/postgres-password) \
+     pg_restore --exit-on-error -h postgres -U ddra -d ddra_restored /backups/<file>.dump'
+   $c exec -T postgres psql -U ddra -d postgres \
+     -c 'ALTER DATABASE ddra RENAME TO ddra_newer' -c 'ALTER DATABASE ddra_restored RENAME TO ddra'
+   ```
+
+   Stop if one of these fails. This is for a `database-url` that ends in `/ddra`, as the compose README sets it up. A
+   rename that fails, and a `ddra_restored` or `ddra_newer` that already exists:
+   [RUNBOOK.md](RUNBOOK.md#backups-and-restore-compose) (there `ddra_newer` is called `ddra_old`). Drop `ddra_newer`
+   when the old release has run for a day.
+4. `$c up -d --wait --no-build`, then check as in step 8 above.
+
+**Not run on a host:** neither the upgrade nor the way back, as written here. Tried on a Mac, 22 December 2026: the
+dump, the restore and the two renames, on a small database in one Postgres 19 container, without compose. CI starts the
+amd64 image it builds on an empty database ([RELEASES.md](RELEASES.md#the-image-in-ci)); it does not upgrade with it,
+and it does not start the published image or the arm64 one.
+
 ## Rolling back
 
-The only way back is the backup you took before the upgrade. The older code refuses a database that the newer
-release migrated, so you cannot just check out the old tag. From v0.3.0 to v0.2.0:
+An older release refuses a database that a newer one migrated further, so the old code alone is not enough when the
+upgrade applied a migration. The way back is the old code and the backup you took before the upgrade:
+
+1. Stop the service.
+2. Go back to the previous version: the previous tag, or with the published image the previous digest
+   ([the steps for compose](#with-the-published-image-compose)). On a Mac: `git checkout <old tag> && uv sync`. On
+   Linux, the `git checkout` and `uv sync` lines of the upgrade steps, with the old tag. Put back the units and the
+   settings the old release expects.
+3. Restore the backup into a new database and point the service at it: [RUNBOOK.md](RUNBOOK.md#restore-from-backup) on
+   a Mac, the "Restore" part of [LINUX.md](LINUX.md#backups) on Linux.
+4. Start, and check that the heartbeat shows the old release's workflow version.
+
+If the upgrade applied no migration (the summary table says so), the old release accepts the database as it is, and
+step 3 is not needed. When the workflow version changed, the old release then ends the runs still in flight, as the
+upgrade did.
+
+If a migration stopped with an error, that one changed nothing, but each migration is committed on its own. When none of
+the upgrade's migrations is in the table `schema_migrations`, step 2 and a start are enough. When an earlier one of the
+same upgrade is there, restore the backup.
+
+What to undo besides that is in the section of each release: for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
+next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by
+v0.3.0 and runs v0.3.0 on it again. No rollback has been run on a real host.
+
+What a rollback does not undo:
+
+- **GitHub keeps every write made after the backup**: comments, notices and any push. The restored database does
+  not know about them. Look at each PR that had activity after the backup before you approve anything there.
+- **Notices about ended runs stay on GitHub**, if the upgrade changed the workflow version (see the next section).
+
+## Going back from v0.3.0 to v0.2.0
+
+The steps above, with what is special to these two releases.
 
 On a Mac:
 
@@ -407,11 +524,9 @@ On Linux:
    [LINUX.md](LINUX.md#backups). That block starts the service at its end.
 6. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and the `ddra-report` heartbeat line shows `ddra-10`.
 
-What a rollback does not undo:
+The notices v0.3.0 posted:
 
 - **The retirement notices stay on GitHub.** Each PR whose run v0.3.0 ended says the run ended and that
   `/ddra approve` and `/ddra reject` are no longer read. If runs were in flight when you took the backup, they are
   in flight again in the restored database under `ddra-10`, and they do read those replies. Tell the maintainers
   of those PRs, or close and reopen them.
-- **GitHub keeps every write made after the backup**: comments, notices and any push. The restored database does
-  not know about them. Look at each PR that had activity after the backup before you approve anything there.
