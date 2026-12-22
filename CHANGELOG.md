@@ -106,7 +106,7 @@ source.
   files than in v0.4.0, on 4 cases, and no other human fix is refused. The search is best effort: the approver, who
   reads the diff, is the last control. What is still not seen is in [THREAT_MODEL.md](docs/THREAT_MODEL.md), "Config
   files". Still workflow version `ddra-11`: a run in flight that edited such a file ends with a person or `FAILED`,
-  unless its checks are already recorded; then it goes on to approval as before.
+  unless its checks are already recorded; then it goes on to approval as before (#97).
 - That search has a limit on the text it reads (15 MB) and on the names it tries (3,000,000), next to the 2,000 files.
   It also stops at a config, `package.json` or setup file over 1 MB, which it did not read before, and at a
   `package.json` nested more than 200 levels deep. At a limit every JS or TS file is refused. The message to the agent
