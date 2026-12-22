@@ -1,0 +1,38 @@
+{
+ "schema_version": "1",
+ "what": "the part of the human fix the npm write rule allows, on the bump, with the case's own test command; paths and counts only",
+ "how": "run once by hand on 2026-12-22 at commit eba7303, in the project's own sandbox (network only for the install); no model",
+ "error_files": "the repo files named by a type error in the last 3,072 characters of output the sandbox keeps, so a longer run names more",
+ "cases": {
+  "reearth__resium__609": {
+   "command": "yarn run type",
+   "bump_alone_exit_code": 2,
+   "applied": [
+    "src/ImageryLayer/ImageLayer.stories.tsx",
+    "src/ParticleSystem/ParticleSystem.stories.tsx",
+    "src/PostProcessStage/PostProcessStage.stories.tsx"
+   ],
+   "exit_code": 2,
+   "refused_files_with_errors": [
+    "src/Cesium3DTileset/Cesium3DTileset.ts",
+    "src/ClassificationPrimitive/ClassificationPrimitive.ts",
+    "src/GroundPolylinePrimitive/GroundPolylinePrimitive.ts",
+    "src/GroundPrimitive/GroundPrimitive.ts",
+    "src/Model/Model.ts",
+    "src/Primitive/Primitive.ts",
+    "src/TimeDynamicPointCloud/TimeDynamicPointCloud.ts",
+    "src/Viewer/Viewer.ts"
+   ]
+  },
+  "reearth__resium__625": {
+   "command": "yarn run type",
+   "bump_alone_exit_code": 2,
+   "applied": [],
+   "exit_code": null,
+   "refused_files_with_errors": [
+    "src/Billboard/Billboard.ts",
+    "src/Label/Label.ts"
+   ]
+  }
+ }
+}

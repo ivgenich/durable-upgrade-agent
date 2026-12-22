@@ -48,6 +48,9 @@ source.
 - `ddra_gate_findings_total{code,outcome}` in `/metrics`: the runs each gate finding stopped (`blocked`) or was shown
   on (`warned`, `note`). A fixed set of labels, with an unknown code as `other`. No migration; still workflow version
   `ddra-11` (#94).
+- `ddra-bench write-rule` counts, at $0, which files the npm write rule refuses on the 30 real cases, with the chain of
+  files that leads from the runner config to each. It refuses part of the human fix on 5 cases. No rule changed; the
+  options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks).
 
 ### Changed
 
