@@ -30,6 +30,26 @@
       "hidden_adds_checks": false,
       "platform": "linux/amd64",
       "note": "scipy 1.15.2 checks the observation counts in a linkage matrix; build_tree wrote the wrong ones. The human's test change only adds two print calls, so this case is graded by the visible tests in effect. ecos 2.0.14 (locked) has a Linux wheel for x86_64 only."
+    },
+    {
+      "task_id": "minedpy__inverse__cert-host-scraper__334",
+      "package": "mcp",
+      "old_version": "1.30.0",
+      "new_version": "2.3.0",
+      "lock": "uv",
+      "python": "3.11",
+      "license": "MIT",
+      "repo_url": "https://github.com/inverse/cert-host-scraper",
+      "pr": 334,
+      "parent_sha": "1ddf884977fd4d1247fd5dfc47874d34d62107f2",
+      "bump_sha": "9b5342f9e05dc51b9a42dd958e642c0492574891",
+      "fix_sha": "a2f8ca43bb58c944898834ee6f644b7664a553d6",
+      "set": "trigger",
+      "hidden_tests": true,
+      "live_preflight": "",
+      "hidden_adds_checks": true,
+      "platform": "",
+      "note": "mcp 2 removed the server decorators and the test helper this project used. In-sample: the case failed validation until the service began to write the project's own name and version (0+ddra.unknown here, the version is dynamic), a change made after seeing this failure. The human's test change adds no assertion: it moves tests/test_mcp.py to the new client. The visible copy of that file cannot be imported on mcp 2, so the hidden copy checks what the visible one cannot."
     }
   ],
   "rejected": [
