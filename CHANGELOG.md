@@ -10,11 +10,25 @@ source.
 
 ## [Unreleased]
 
+### Fixed
+
+- Corrections to v0.5.0's published release notes, which cannot change. The three paid runs cost $2.6099, not $2.6100. The
+  "eleven dependency updates" were eleven Dependabot PRs with nine different updates (three PRs were for Postgres). The
+  live runs of the status check used DBOS 3.7.0, not the release's 3.9.0, and scenario 09 (CI fails after our push) ran
+  from a tree with local changes in two test-tool files. Scenario 09 passed again after the release on clean code and
+  DBOS 3.9.0, with a scripted model, $0 (`results/live/e2e-matrix-20261222T192224Z.json`).
+- The headline names where the wrong patches come from: 6 of the 8 are from one repository, and with the repository as
+  the unit the interval is 0.00 to 0.68. The results page gives no false-accept interval for a run that has cases without
+  hidden tests.
+- Docs: the settings `ddra-serve` requires, the variables no list named (a test now checks this), Python 3.14 as a supported
+  version, and what to do in the v0.5.0 upgrade when the database user does not own DBOS's tables.
+  `ddra-bench ablate --check` says that it does not check `today-gates.json`.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
 
-- Three paid Sonnet runs, predicted beforehand, $2.6100 in all: with a larger budget 3 cases finished, 2 right and 1 accepted but wrong;
+- Three paid Sonnet runs, predicted beforehand, $2.6099 in all: with a larger budget 3 cases finished, 2 right and 1 accepted but wrong;
   Sonnet 5.6 on the 30 npm cases gave 15 right patches (Sonnet 5.5: 14) at a higher cost, with no clear difference; both
   real Python cases were repaired. 4 of the 13 predictions failed
   ([EVALUATION.md](docs/EVALUATION.md#three-sonnet-runs-for-v050)). The headline does not change (#100, #113).
@@ -28,7 +42,7 @@ source.
   and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). The check is left out
   of the CI reading by App id and name, and its webhooks wake no run. Not for a repo without CI where automerge runs: a
   `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Shown on a
-  real PR with a real App on 22 Dec 2026, with a scripted model ([RELEASES.md](docs/RELEASES.md); #95, #96).
+  real PR with a real App on 22 Dec 2026, with a scripted model, on DBOS 3.7.0 ([RELEASES.md](docs/RELEASES.md); #95, #96).
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
   that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or
   redefined unless the test lists it; that the migration leaves DBOS's tables alone; that a run waiting for approval
