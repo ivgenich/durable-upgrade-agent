@@ -34,6 +34,7 @@ jobs:
         with:
           version: latest-known
           python-version: "3.14"
+          enable-cache: false  # this job installs nothing: it would save an empty cache under the other jobs' key
 
       - name: Upgrade notes
         env:
@@ -103,12 +104,29 @@ jobs:
       - name: Build the evidence page
         run: uv run ddra-bench site --check-readme README.md
 
+  # The service image, built as a release builds it (amd64 only) and started against an empty Postgres
+  # (scripts/image_smoke.sh). Without this, a broken image shows only after a release tag. No path filter: `check`
+  # fails on a skipped job. Nothing is pushed.
+  image-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: docker build --platform linux/amd64 -f deploy/image/Dockerfile -t ddra:smoke .
+
+      - name: Smoke test
+        run: scripts/image_smoke.sh ddra:smoke
+
   # The test suite in parallel shards. Every shard has the same services and environment variables. Some steps below
   # run only in the shards their `if` names. A name that is no shard never matches, with no error: if you rename a
   # shard or move tests/unit/npm or tests/sandbox, change those steps too (tests/unit/test_ci_shards.py checks it).
   # `--ignore` instead of a list of files: a new test file lands in a shard by itself.
-  # Before these 9 shards there were 5: the whole run took 7m15 to 11m15 over 20 runs, median 8m34. Expected now: about
-  # 5.5 to 6 min. That is an estimate, not measured yet; each shard's log ends with its 25 slowest tests.
+  # Before these 9 shards there were 5: the whole run took 7m15 to 11m15 over 20 runs, median 8m34. With 9 it took 5m47
+  # and 5m07 in the PR runs of #101 and #102. Each shard's log ends with its 25 slowest tests.
   # `upgrade` took 3m16 to 4m13 over 19 runs, median 3m52. It upgrades a database the last release made with its own
   # code (tests/upgrade), so its checkout needs the release tags and the history; without them it fails.
   tests:
@@ -233,7 +251,7 @@ jobs:
   # runs, because GitHub counts a skipped required job as passed. Only `success` of every needed job passes: failed,
   # cancelled and skipped jobs all fail it.
   check:
-    needs: [static, tests]
+    needs: [static, image-smoke, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

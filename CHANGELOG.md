@@ -66,9 +66,20 @@ source.
 - `ddra-bench write-rule` counts, at $0, which files the npm write rule refuses on the 30 real cases, with the chain of
   files that leads from the runner config to each. It refuses part of the human fix on 5 cases. No rule changed; the
   options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks).
+- CI builds the service image on every pull request and on main and starts it (`image-smoke`,
+  `scripts/image_smoke.sh`): the image's version, files and commands, every migration on an empty Postgres, then the
+  service live, and still live after 5 s, with a read-only root and no capabilities. amd64 only; no GitHub or model
+  call. The required check `check` needs it.
+- Upgrade and rollback steps for compose with the published image
+  ([UPGRADING.md](docs/UPGRADING.md#with-the-published-image-compose)). Not run on a host yet.
 
 ### Changed
 
+- A `v*` tag builds no image unless it is the version in `pyproject.toml`, its release notes exist and are no draft, and
+  the tagged commit is a commit of main itself, not a pull request's head, on which `check` succeeded
+  (`scripts/release_preflight.py`). The GitHub release now comes after the
+  signed image, not before it ([RELEASES.md](docs/RELEASES.md#release-checklist)). Not run on a real tag yet.
+- "Rolling back" in UPGRADING.md is now for any release. The steps from v0.3.0 to v0.2.0 have their own section.
 - Python projects find their own name and version through `importlib.metadata` during the tests. The service still
   never installs the project; it writes a folder with only those two values after the install, from
   `pyproject.toml`, and runs no build or repository code for it. A dynamic version shows as `0.0.0+ddra.unknown`. No entry
@@ -98,6 +109,9 @@ source.
 
 ### Fixed
 
+- RUNBOOK, restoring a compose backup: the steps left the service on a database named `ddra_restored`, while the nightly
+  backup job always dumps the one named `ddra`. Backups after such a restore saved the old data. The steps now rename
+  the databases, and say what to do after a restore made the old way. Documentation only.
 - One long value in a test file no longer stalls the `expected_value_changed` gate. A 40 KB number, name or object
   literal in an npm assertion took the gate 15 seconds or more, and twice the size took about four times as long, so a
   hostile or generated test file could hold up every run of the service. The gate now reads such a file in well under a
