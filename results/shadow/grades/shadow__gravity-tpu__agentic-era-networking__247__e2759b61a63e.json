@@ -1,0 +1,15 @@
+{
+ "case_id": "gravity-tpu/agentic-era-networking#247@e2759b61a63e",
+ "graded_at": "2026-12-22T11:05:21+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": "https://github.com/gravity-tpu/agentic-era-networking/pull/251",
+ "outcome": "not_gradeable",
+ "reason": "superseded by bot PR #251; any fix is on another head",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-18T10:19:27Z"
+ }
+}

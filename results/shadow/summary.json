@@ -1,5 +1,5 @@
 {
- "accepted": 1,
+ "accepted": 2,
  "correct": {
   "k": 0,
   "n": 0,
@@ -10,9 +10,9 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 2.9892,
- "could_not_install": 10,
- "discovered": 30,
+ "cost_usd": 3.0116,
+ "could_not_install": 12,
+ "discovered": 35,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -24,21 +24,23 @@
  },
  "labels": {
   "correct": 0,
-  "could_not_install": 10,
+  "could_not_install": 12,
   "incorrect": 0,
   "lockfile_host_blocked": 0,
-  "not_gradeable": 3,
+  "not_gradeable": 5,
   "not_repaired": 0,
-  "pending": 17
+  "pending": 18
  },
  "lockfile_host_blocked": 0,
  "not_gradeable_reasons": {
+  "closed without merge": 1,
   "human fix out of scope or not fetchable": 1,
   "merged as the bot left it": 1,
+  "superseded by bot PR #N": 1,
   "the frozen head is no longer in the merged PR": 1
  },
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 20,
- "repaired_with_patch": 3,
+ "repaired": 23,
+ "repaired_with_patch": 4,
  "suite": "shadow"
 }
