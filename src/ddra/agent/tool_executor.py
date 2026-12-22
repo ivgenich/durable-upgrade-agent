@@ -5,6 +5,7 @@ model turns rebuilds the exact same tree without re-running anything. run_tests 
 which the workflow makes a durable step.
 """
 
+import errno
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -89,6 +90,21 @@ def _read(tree: CanonicalTree, path: str) -> str:
     return found.content.decode(errors="replace")
 
 
+# What a wrong path from the model gives: a file used as a folder, a component over the file system's limit. Any other
+# error (EIO, ENOSPC, EACCES, EMFILE) is the host's trouble: it ends the run instead of reading as the model's mistake.
+_PATH_ERRNOS = frozenset({errno.ENOTDIR, errno.ENAMETOOLONG})
+
+
+def _file_error(exc: OSError, name: str, args: dict[str, Any]) -> str | None:
+    """The tool error for a path that cannot be opened, or None when it is not the path's fault. It names the path
+    as the model gave it (repo-relative): the exception's own text can hold the host's path."""
+    opens = name in ("read_file", "edit_file")  # only these open the path the model names
+    if not isinstance(exc, FileNotFoundError | IsADirectoryError) and not (opens and exc.errno in _PATH_ERRNOS):
+        return None
+    where = path_policy.normalize(args["path"]) if opens else "a file"
+    return f"{type(exc).__name__}: {exc.strerror or 'not in the repository'}: {where}"
+
+
 def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: RunCheck) -> ToolResult:
     if name not in TOOL_NAMES:
         return ToolResult(f"unknown tool {name}", is_error=True)
@@ -118,8 +134,12 @@ def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: Run
                 out = json.dumps(
                     {"exit_code": result.exit_code, "timed_out": result.timed_out, "output_tail": result.output_tail}
                 )
-    except (PolicyError, StaleEditError, FileNotFoundError, IsADirectoryError, UnicodeDecodeError) as exc:
+    except (PolicyError, StaleEditError, UnicodeDecodeError) as exc:
         return ToolResult(f"{type(exc).__name__}: {exc}", is_error=True)
+    except OSError as exc:
+        if (said := _file_error(exc, name, args)) is None:
+            raise
+        return ToolResult(said, is_error=True)
     if len(out) > MAX_RESULT_CHARS:
         cut = len(out) - MAX_RESULT_CHARS
         out = out[:MAX_RESULT_CHARS] + f"\n(result cut: {cut} more characters not shown)"

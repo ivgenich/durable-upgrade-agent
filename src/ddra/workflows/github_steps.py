@@ -18,10 +18,10 @@ from ddra.github.commits import CommitRequest
 from ddra.github.errors import RateLimitedError, RequestRejectedError
 from ddra.github.event_router import author_refusal
 from ddra.github.retry import TRANSIENT, transient_retry
-from ddra.publish.publisher import PublishResult, publish
+from ddra.publish.publisher import BRANCH_GONE, PublishResult, publish
 from ddra.storage import runs
 from ddra.storage.db import connect
-from ddra.workflows import runtime
+from ddra.workflows import push_check, runtime
 from ddra.workflows.checkout_steps import read_or_empty
 from ddra.workflows.step_trace import annotate, traced
 
@@ -106,7 +106,10 @@ def publish_step(
     Never raises for GitHub or database trouble: the outcome is then UNKNOWN (the write may have landed), and the
     workflow sleeps durably and calls this again. Safe, because every call reconciles against the ledger and the
     branch first. No in-step retry: the backoff is the workflow's, so it survives a restart. A rate limit adds
-    `retry_after_s`, which the workflow waits at least."""
+    `retry_after_s`, which the workflow waits at least.
+
+    STALE: the branch was deleted, or the PR is closed or no longer an update bot's (push_check.py, read before every
+    write), and no commit of ours is there. Nothing was written, and the workflow stops retrying."""
     rt = runtime.current()
     req = CommitRequest(
         repo=repo,
@@ -125,14 +128,27 @@ def publish_step(
     except (*TRANSIENT, psycopg.OperationalError) as exc:
         annotate(status="UNKNOWN")
         return {"status": "UNKNOWN", "sha": None, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    if result.stopped:
+        # GitHub closes a PR when its branch is deleted, so that is the reason the run ends with (_stale).
+        deleted = f"{decision.STALE_NOT_OPEN}closed: its branch was deleted"
+        annotate(status="STALE")
+        return {"status": "STALE", "sha": None, "reason": deleted if result.reason == BRANCH_GONE else result.reason}
     annotate(status=result.status.value)
     return {"status": result.status.value, "sha": result.sha, "reason": result.reason}
 
 
 def _publish(run_id: str, req: CommitRequest, write: bool) -> PublishResult:
     rt = runtime.current()
+    gh = rt.github(req.repo)
     with connect(rt.database_url) as conn:
-        return publish(conn, rt.github(req.repo), run_id, req, write=write)
+        run = runs.get(conn, run_id)
+        if run is None:
+            raise KeyError(run_id)
+        number = run.pr_number
+        bots = rt.update_bots_for(req.repo)
+        return publish(
+            conn, gh, run_id, req, write=write, may_write=lambda: push_check.why_not(gh, req.repo, number, bots)
+        )
 
 
 @DBOS.step()

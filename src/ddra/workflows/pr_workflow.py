@@ -15,7 +15,7 @@ from typing import Any
 from dbos import DBOS, SetWorkflowID
 
 from ddra.approval import evidence_card
-from ddra.approval.decision import STALE_HEAD_MOVED, STALE_NOT_OPEN, STALE_PROPOSAL
+from ddra.approval.decision import STALE_AUTHOR, STALE_COMMENTS, STALE_HEAD_MOVED, STALE_NOT_OPEN, STALE_PROPOSAL
 from ddra.core import failpoints
 from ddra.core.states import State
 from ddra.ecosystems import dispatch
@@ -28,7 +28,7 @@ from ddra.security.risk_rules import Bump
 from ddra.storage.db_errors import is_connection_loss
 from ddra.verification import declared, npm_compare, outcomes, warnings
 from ddra.verification.verify import Decision, decide
-from ddra.workflows import auto_route, durable_retry, push_route, runtime
+from ddra.workflows import auto_route, durable_retry, error_reasons, push_route, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
 from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
@@ -132,12 +132,15 @@ def _error_reason(exc: Exception) -> tuple[str, bool]:
     """(reason code, whether it was an outage). An outage that outlasted the durable retries has its own reason, and
     so does a lost database connection that escaped a step: most step database blocks wait one out
     (workflows/db_retry.py) and exit the process through the crash guard when it lasts, but a few cannot be run
-    twice (the proposal post holds its lock connection across the GitHub write). Anything else is a bug. An outage
+    twice (the proposal post holds its lock connection across the GitHub write). A repo or a setup ddra cannot work
+    with has a reason of its own too (error_reasons.py). Anything else is a bug. An outage
     gets no hand-over comment: it is the operator's trouble, not the maintainer's, and must not read as a bug."""
     if isinstance(exc, OutageError):
         return exc.reason, True
     if is_connection_loss(exc):
         return "database_unavailable", True
+    if (known := error_reasons.reason_for(exc)) is not None:
+        return known.value, False
     return f"internal_error:{type(exc).__name__}", False
 
 
@@ -419,7 +422,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, headline, recheck)
     if pub["status"] == "WITHDRAWN":
         return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn_during_publish", detail=pub["reason"])
-    if pub["status"] == "STALE":  # the PR was closed, or the proposal deleted, during the retries
+    if pub["status"] == "STALE":  # the PR was closed (or its branch deleted), or the proposal, during the push
         return _stale(run_id, repo, number, pub["reason"])
     if pub["status"] == "REJECTED":
         return _superseded(run_id, repo, number, "branch_moved")
@@ -496,11 +499,15 @@ def _mergeable_known(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 
 
 def _stale(run_id: str, repo: str, number: int, detail: str) -> dict[str, Any]:
-    """Why the proposal went stale decides the ending (reason strings from approval/decision.py)."""
+    """Why the proposal went stale decides the ending (the STALE_* strings in approval/decision.py)."""
     if detail.startswith(STALE_NOT_OPEN):
         return _end(run_id, State.CANCELLED, "pr_closed", detail=detail)
     if detail.startswith(STALE_PROPOSAL):
         return _end(run_id, State.NEEDS_HUMAN, "proposal_missing", detail=detail)
+    if detail.startswith(STALE_AUTHOR):
+        return _end(run_id, State.NEEDS_HUMAN, "not_a_bump_pr", detail=detail)
+    if detail.startswith(STALE_COMMENTS):
+        return _end(run_id, State.NEEDS_HUMAN, "too_many_comments", detail=detail)
     return _superseded(run_id, repo, number, "stale_before_push", detail=detail)
 
 
@@ -514,6 +521,8 @@ def _publish(
     recheck: Callable[[], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """An UNKNOWN outcome is never an ending: sleep durably and reconcile again until it is certain, or the cap.
+    publish_step itself reads the PR before every write and answers STALE when it is closed, its branch is deleted or
+    its bot was taken off the list; that ends the loop under every policy.
 
     `recheck` reads the approval again (the approver's write access and list included) before each retry:
     - a reject, or an approval that no longer counts, stops the retries: {"status": "WITHDRAWN"};
@@ -560,7 +569,7 @@ def _publish(
 def _after_gone(pub: dict[str, Any], gone: str) -> dict[str, Any] | None:
     """A reconcile-only answer after the PR closed or the proposal went: None to reconcile again (GitHub did not
     answer, so a commit may have landed); STALE when the branch was read in full without our commit (on the
-    expected head, or moved by someone else); else the answer itself (CONFIRMED, or a NEEDS_HUMAN such as
+    expected head, or moved by someone else); else the answer itself (CONFIRMED, STALE, or a NEEDS_HUMAN such as
     `commit_removed`, which must not be hidden behind the PR's state)."""
     status = pub["status"]
     if status == "UNKNOWN":

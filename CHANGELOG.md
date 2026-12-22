@@ -10,8 +10,30 @@ source.
 
 ## [Unreleased]
 
+### Added
+
+- Reason codes for endings that a repo or the setup causes, each with its next step on the PR where a comment is
+  posted: `checkout_refused`, `github_refused`, `repo_moved` and `sandbox_failed` instead of `internal_error:<type>`, and
+  `too_many_comments`. The state stays `FAILED` for the four, and `ddra-admin runs retry` does not restart them. No
+  migration; still workflow version `ddra-11`.
+- Tests for eight safety rules that worked but that no test guarded: an approval is the whole comment and names the start
+  of the hash, a closed PR cannot be approved, a refused permission lookup is no write access, a refused or handed-over
+  commit is final, and a retried push reads the approval again with the last command winning.
+
 ### Fixed
 
+- The PR is read again right before every write of the commit, retries included: a PR that closed, or whose author is no
+  longer an update bot of the repo, gets no commit. Under a recorded `auto` a retry did not read it.
+- A PR branch deleted during the push ends the run `pr_closed`, or goes on as pushed when the activity log shows our
+  commit had landed. It ended `internal_error_during_publish`.
+- A PR with 5,000 comments or more cannot be approved: the newest ones are not read, and one may be a reject. The run
+  ends `too_many_comments`.
+- A model's `read_file` or `edit_file` path that uses a file as a folder, or has a name over the file system's limit, is a
+  tool error, not the end of the run. File errors shown to the model name the path it gave, never the host's path.
+- One repo file with a name the path policy refuses no longer makes every `search_code` call fail: it is skipped, and the
+  answer says how many files were.
+- A Python file with a bare carriage return the tokenizer cannot read is refused as `python_unreadable`, in the base or
+  the patched version. It ended the run with an internal error, or was compared as raw text.
 - Corrections to v0.5.0's release notes as published. The three paid runs cost $2.6099, not $2.6100. The
   "eleven dependency updates" were eleven Dependabot PRs with nine different updates (three PRs were for Postgres). The
   live runs of the status check used DBOS 3.7.0, not the release's 3.9.0, and scenario 09 (CI fails after our push) ran
