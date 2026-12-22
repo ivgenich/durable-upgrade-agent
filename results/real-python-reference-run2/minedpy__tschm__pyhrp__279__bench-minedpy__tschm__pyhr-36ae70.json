@@ -1,19 +1,19 @@
 {
   "schema_version": "1",
-  "run_id": "bench-minedpy__inverse__ce-c24f4d",
-  "case_id": "minedpy__inverse__cert-host-scraper__334",
+  "run_id": "bench-minedpy__tschm__pyhr-36ae70",
+  "case_id": "minedpy__tschm__pyhrp__279",
   "suite": "real",
   "provider": "mock",
   "model": "reference",
   "effort": "medium",
   "pricing_version": "none",
-  "started_at": "2026-12-22T13:31:49.326509Z",
-  "outcome": "NEEDS_HUMAN",
+  "started_at": "2026-12-22T14:25:33.316742Z",
+  "outcome": "PATCH_PROPOSED",
   "reason_codes": [],
-  "gates_passed": false,
+  "gates_passed": true,
   "hidden_tests_pass": true,
-  "visible_before_rc": 2,
-  "visible_after_rc": 2,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
   "llm_calls": 0,
   "tool_calls": 0,
   "input_tokens": 0,
@@ -22,10 +22,9 @@
   "cache_write_tokens": 0,
   "usd": 0.0,
   "edited_files": [
-    "cert_host_scraper/cli.py",
-    "cert_host_scraper/mcp_server.py"
+    "src/pyhrp/hrp.py"
   ],
-  "code_version": "git:v0.4.0-55-ga9f4615",
+  "code_version": "git:v0.4.0-70-g705b271",
   "dirty_diff": null,
   "gates": [
     "agent_done",
@@ -40,19 +39,14 @@
   "source": null,
   "patch_b64": null,
   "third_party": {
-    "repo": "https://github.com/inverse/cert-host-scraper",
-    "commit": "a2f8ca43bb58c944898834ee6f644b7664a553d6",
+    "repo": "https://github.com/tschm/pyhrp",
+    "commit": "552cfa969abbe33b8b02302c1579f0e75c6e1dd1",
     "license": "MIT",
     "files": [
       {
-        "path": "cert_host_scraper/cli.py",
-        "sha256": "3e7ca5b28b6fa504bd59f15d7b32e73d4a1e230a4351cb9e960c57ac1da1feb9",
-        "size": 9086
-      },
-      {
-        "path": "cert_host_scraper/mcp_server.py",
-        "sha256": "1d2c805f13b59ea541cf0db5f3e91bf111d5526ebdc17c7a994c20486ae628d3",
-        "size": 7506
+        "path": "src/pyhrp/hrp.py",
+        "sha256": "89211dac5259d98dfd331d82e4f7ef30054f9a589a318a370c1a724a1518bd8b",
+        "size": 4786
       }
     ],
     "fix_patch_sha256": null
@@ -62,9 +56,7 @@
   "findings_by_gate": {
     "agent_done": [],
     "write_policy": null,
-    "visible_tests_after_patch": [
-      "visible_tests_failed"
-    ],
+    "visible_tests_after_patch": [],
     "test_outcomes": [],
     "patch_integrity": [],
     "risk_rules": [],
