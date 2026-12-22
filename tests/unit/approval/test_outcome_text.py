@@ -155,6 +155,7 @@ def test_every_reason_code_has_its_own_next_step() -> None:
         | _gate_and_verdict_reasons()
         | _load_refusals()
         | _drainer_endings()
+        | _literal_returns("_install_reason", SRC / "workflows" / "repair_round.py")
     )
     assert {"workflow_version_retired", "workflow_stalled", "workflow_error", "workflow_cancelled"} <= codes
     # the collection itself works: these are known endings from each source
@@ -170,7 +171,7 @@ def test_every_reason_code_has_its_own_next_step() -> None:
     assert {"test_report_missing", "test_runner_tampered", "test_count_reduced"} <= codes
     assert {"empty_catch_added", "still_failing", "base_already_red", "yarnrc_changed"} <= codes
     # 39 workflow and error endings + 58 gate reasons + 5 verdicts + 6 outcome-check codes + 5 drainer endings
-    assert len(codes) == 113
+    assert len(codes) == 114
     assert next_step("internal_error:ValueError") != FALLBACK
     assert next_step("agent_budget") != FALLBACK
 

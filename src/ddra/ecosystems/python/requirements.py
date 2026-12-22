@@ -75,6 +75,16 @@ def normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def is_name(text: str) -> bool:
+    """A distribution name as PyPI accepts it: ASCII letters, digits and inner `.`, `_`, `-`; nothing else."""
+    return re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?", text) is not None
+
+
+def is_version(text: str) -> bool:
+    """A PEP 440 version and nothing around it."""
+    return text.isascii() and _PEP440.fullmatch(text) is not None
+
+
 def comment_at(line: str) -> int:
     """Where pip's COMMENT_RE `(^|\\s+)#.*$` would start its match in `line`, or -1: the whitespace run before the
     first `#` that starts the line or follows whitespace. A linear scan (the regex backtracks quadratically on

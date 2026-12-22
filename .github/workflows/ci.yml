@@ -81,6 +81,7 @@ jobs:
           for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3 \
             results/real-sonnet-5-5-run1 results/real-reference-run1 results/real-reference-run2 \
             results/real-reference-run3 results/real-python-reference-run1 \
+            results/real-python-reference-run2 \
             results/real-sonnet-5-5-run2 results/real-sonnet-5-5-run3 results/real-sonnet-5-5-run4 \
             results/synthetic-sonnet-5-5-langgraph-run1 results/holdout-sonnet-5-5-run1 \
             results/real-reference-v030 results/real-sonnet-5-5-v030-runA results/real-sonnet-5-5-v030-runB \

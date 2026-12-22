@@ -741,7 +741,8 @@ with its reason:
 `uv run ddra-bench cases validate --suite real/python` repeats the screening (GitHub fetch of each pinned commit; a
 sandbox install for any task that passes screening) and fails if the manifest no longer matches.
 
-**Mined real cases** (22 December 2026, $0, no model run): **1 valid case from 18,493 merged bot PRs.** The queries,
+**Mined real cases** (22 December 2026, $0, no model run): **1 valid case from 18,493 merged bot PRs** with the service
+as it was. A second became valid after a change to the service made because of it (below). The queries,
 screens and stop rule were committed before the search ([PLAN-python-cases.md](PLAN-python-cases.md), which also lists
 what changed on the way). The search stopped at its limit of 2,000 GitHub requests.
 
@@ -760,11 +761,11 @@ what changed on the way). The search stopped at its limit of 2,000 GitHub reques
 | 9 layout | 33 | 31 | `requirements_unpinned` 13, `bump_outside_test_env` 5, `requirements_option_refused` 5, `mixed_ecosystem` 4, `non_registry_resolved` 4, `bump_not_in_lock` 1, `unsupported_python` 1 |
 | sandbox | 30 | 1 | next table |
 
-What ended the 30 picks in the sandbox. Each is counted once, by the last run:
+What ended the 30 picks in the sandbox, before that change. Each is counted once, by the last run:
 
 | Reason | Picks |
 |---|---|
-| The project itself is not installed (the service never installs it), and its tests import it or read its metadata | 8 |
+| The project itself is not installed, and its tests import it or read its metadata | 8 |
 | pytest or another package the tests import is not in the installed environment | 7 |
 | The install fails on arm64 and on x86_64: a pin has no wheel, or is not offered for the Python version used | 6 |
 | The tests need a service, Docker, an API key or a login | 5 |
@@ -774,13 +775,15 @@ What ended the 30 picks in the sandbox. Each is counted once, by the last run:
 
 Installs that failed on the arm64 Mac were run again on an emulated x86_64 image. On arm64 alone no pick was valid.
 
-**The case:** `minedpy__tschm__pyhrp__279`, [tschm/pyhrp PR #279](https://github.com/tschm/pyhrp/pull/279), MIT,
-scipy 1.15.1 to 1.15.2, uv, Python 3.11, x86_64 only (`ecos` has no Linux wheel for arm64). scipy began to check the
-observation counts in a linkage matrix, and the project had been writing wrong ones. The commit before the bump passes
-all 20 tests, the bump fails 1 of 20, and the human fix passes all 20; twice each.
+**The case found by the search:** `minedpy__tschm__pyhrp__279`, [tschm/pyhrp PR
+#279](https://github.com/tschm/pyhrp/pull/279), MIT, scipy 1.15.1 to 1.15.2, uv, Python 3.11, x86_64 only (`ecos` has
+no Linux wheel for arm64). scipy began to check the observation counts in a linkage matrix, and the project had been
+writing wrong ones. The commit before the bump passes all 20 tests, the bump fails 1 of 20, and the human fix passes
+all 20; twice each.
 
-- **It is graded by the visible tests in effect.** The person changed the test file, but only added two `print` calls and swapped a comment.
-  The manifest says so (`hidden_adds_checks: false`). A wrong patch that passes the visible tests cannot be seen on it.
+- **It is graded by the visible tests in effect.** The person changed the test file, but only added two `print` calls
+  and swapped a comment. The manifest says so (`hidden_adds_checks: false`). A wrong patch that passes the visible
+  tests cannot be seen on it.
 - Reference run (the human fix as the agent, $0): proposed, gates passed, tests passed
   (`results/real-python-reference-run1`). Its `hidden_tests_pass: true` says no more than the visible tests do.
 - Paid run, not done: `uv run ddra-bench run --suite real/python --cases minedpy__tschm__pyhrp__279 --agent
@@ -788,19 +791,55 @@ all 20 tests, the bump fails 1 of 20, and the human fix passes all 20; twice eac
   "Limits").
 - To validate it: `uv run ddra-bench cases validate --suite real/python --repeat 2 --cases minedpy__tschm__pyhrp__279`.
 
-**What this sample can and cannot say.** One case gives no rate.
+**The case a later change made valid (in-sample):** `minedpy__inverse__cert-host-scraper__334`,
+[inverse/cert-host-scraper PR #334](https://github.com/inverse/cert-host-scraper/pull/334), MIT, mcp 1.30.0 to 2.3.0, uv,
+Python 3.11. The project asks `importlib.metadata` for its own version on import, so it failed as "not installed". After
+that was seen, the service began to write a project's own name and version into the environment
+([OPERATIONS.md](OPERATIONS.md#python-projects-what-the-tests-see)). This case says nothing about how often that helps.
+
+- Its version is dynamic, so it sees the marker `0.0.0+ddra.unknown`. Marking dynamic versions, instead of leaving them out,
+  is what makes the case valid.
+- The commit before the bump passes all 78 tests. The bump with the hidden tests fails 3 of 78, and the human fix with
+  them passes all 78. The commit before the bump ran twice, the other two three times each.
+- The visible `tests/test_mcp.py` imports a helper that mcp 2 removed, so no fix of the source alone passes the visible
+  tests: the agent has to change that file as well. The human's test change adds no assertion; it moves the file to
+  the new client.
+- A full success is possible: the human's source fix together with the human's edit of `tests/test_mcp.py` passes every
+  gate and the hidden tests (`PATCH_PROPOSED`, no findings).
+- The hidden tests do not ask for the human's style. The human moved to `MCPServer`; a repair we wrote that keeps the
+  low-level `Server` and passes its handlers to the constructor also passes all 78 (twice in the sandbox), and with
+  the same test edit it is `PATCH_PROPOSED` with no findings too. We tried only these two styles.
+- Reference run ($0, `results/real-python-reference-run2`): hidden tests pass, outcome `NEEDS_HUMAN`
+  (`visible_tests_failed`), because it applies the source fix alone. pyhrp 279 in the same run is as before: proposed, gates passed.
+
+**The 8 picks that failed as "not installed", before and after that change.** 1 of 8 became valid:
+
+| Pick | Before | After |
+|---|---|---|
+| cert-host-scraper 334 | no metadata for itself | valid |
+| codex-context-monitoring 65 | no metadata for itself | the tests pass on the bump: nothing is broken |
+| BGmi 966 | no metadata for itself | the tests need a folder that does not exist (`.bgmi/scripts`) |
+| meltano 10346 | no metadata for itself, and `azure` is missing | `azure` is missing |
+| nestor 295, nestor 84 | no metadata for itself, and `pipecat` is missing | `pipecat` is missing |
+| unblob 1213, unblob 1154 (x86_64) | the module is not importable from the checkout | the same |
+
+The 5 synthetic Python cases validate as before. uv would not install them (`virtual` in uv.lock), so they get no
+metadata.
+
+**What this sample can and cannot say.** Two cases, one of them in-sample, give no rate.
 
 - 14 of the 31 picks bump a linter, formatter or type checker (ruff, ty, mypy, pylint), where a test failure is unlikely
   to come from the bump. No screen removes them.
-- No pick was given a `.github/ddra.toml`. A maintainer could name the dependency groups there, so some of the 7 with a
-  missing test package might run. An independent check then retried 11 picks with a
-  `ddra.toml`, a stand-in for the project's own metadata, or both. No setting rescued any of the 7. The stand-in
-  metadata made inverse/cert-host-scraper 334 valid; the service writes no such metadata, so it is not counted here.
+- No pick was given a `.github/ddra.toml`. A maintainer could name the dependency groups there, so some of the 7 with
+  a missing test package might run. An independent check then retried 11 picks with a `ddra.toml`, a stand-in for the
+  project's own metadata, or both. No setting rescued any of the 7. The stand-in metadata made
+  inverse/cert-host-scraper 334 valid, which led to the change above.
 - Only PRs with the bot's "somebody edited this" comment are found, and only repairs made in the same PR.
 
-**Poetry.** 28 PRs passed every other screen and were dropped only for a Poetry lock; 14 of them bump a linter, formatter
-or type checker. 20 more have a Poetry lock and another reason, and 1 was dropped only for Pipenv. The 28 were not run in
-the sandbox, so they are an upper bound, not 28 cases. 31 uv and pip PRs reached the same point and 1 was valid.
+**Poetry.** 28 PRs passed every other screen and were dropped only for a Poetry lock; 14 of them bump a linter,
+formatter or type checker. 20 more have a Poetry lock and another reason, and 1 was dropped only for Pipenv. The 28
+were not run in the sandbox, so they are an upper bound, not 28 cases. 31 uv and pip PRs reached the same point; 1 was
+valid, and 1 more after the change above.
 
 ## Ablation
 
@@ -1321,9 +1360,9 @@ those three folders or changes a tracked file.
 - **A kill after a model call pays twice.** Both calls are counted: after the usage row by two rows, and between
   the paid call and its row (`round.before_usage_recorded`) by the call intent left unsettled. A kill after the
   intent is marked and before the request leaves counts a call that was never sent.
-- **Python: one real case and no paid run.** The 10 DepBench pip tasks are all out of scope, and mining 18,493 PRs gave
-  one valid case, graded by its visible tests in effect. Every other Python number comes from cases we wrote. The
-  pytest gates have not met a real model's patch yet.
+- **Python: two real cases and no paid run.** The 10 DepBench pip tasks are all out of scope. Mining 18,493 PRs gave
+  one valid case, graded by its visible tests in effect, and a second that a later change made valid (in-sample).
+  Every other Python number comes from cases we wrote. The pytest gates have not met a real model's patch yet.
 - **The budgets of a benchmark run are not hard maximums.** `--max-usd-per-case` holds back a fixed $0.40 per call, and
   one call can cost more in rare cases, because it may bill two attempts. `--total-usd` is checked only before a
   case starts. The service and shadow mode hold back each call's own worst case instead.

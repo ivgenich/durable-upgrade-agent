@@ -10,7 +10,8 @@ install  The deps volume gets the base tree. A virtual environment is made at /s
                 -r <root requirement files>`, with pip's config file set to /dev/null.
          The project itself is never built or installed: building it runs its build backend (setup.py, hatchling
          plugins), which is repository code, so it is treated like an npm install script and not run. Tests import
-         the project from the work tree instead (PYTHONPATH = src/ and the repo root). No source distribution is
+         the project from the work tree instead (PYTHONPATH = src/ and the repo root), and a folder with only its
+         name and version is added so importlib.metadata finds it (sandbox.python_metadata). No source distribution is
          built either (`--no-build`, `--only-binary`): a package with no wheel stops the install with `needs_build`.
          The only network is the run's egress proxy, which tunnels to pypi.org:443 and files.pythonhosted.org:443.
          site-packages is then copied to a host snapshot the agent's read_file and search_code can read.
@@ -28,8 +29,9 @@ from pathlib import Path
 
 from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
+from ddra.ecosystems.python.project_metadata import WRITE_FAILED_MARK
 from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
-from ddra.sandbox import check_limits, docker_host, egress_proxy, python_images, volumes
+from ddra.sandbox import check_limits, docker_host, egress_proxy, python_images, python_metadata, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.check_result import CHECK_TIMEOUT_S, INSTALL_TIMEOUT_S, SETUP_FAILED, CheckResult, deps_volume
 from ddra.sandbox.docker_runner import (
@@ -178,6 +180,13 @@ def install(
         log = egress.records()
     if done.exit_code == 0 and pins:
         done = _build(image, volume, run_id, timeout_s, done)
+    if done.exit_code == 0 and not done.timed_out:
+        wrote = python_metadata.write(tree, layout, image=image, volume=volume, venv=VENV, run_id=run_id,
+                                      workdir=INSTALL_WORKDIR)  # fmt: skip
+        if wrote is not None and (wrote.exit_code != 0 or wrote.timed_out):
+            why = "timed out" if wrote.timed_out else wrote.output[-800:]
+            note = f"{done.output}\n{WRITE_FAILED_MARK}: could not write the project's name and version: {why}"
+            done = Completed(wrote.exit_code or 1, note, done.duration_s, wrote.timed_out)
     tail = done.output[-2000:]
     if done.exit_code != 0 and not done.timed_out and _NEEDS_BUILD.search(tail):
         tail = f"{tail}\n{NEEDS_BUILD_MARK}: a package has no wheel; building it would run its build backend"
