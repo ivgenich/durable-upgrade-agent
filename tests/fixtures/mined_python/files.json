@@ -1,0 +1,36 @@
+{
+ "example/uv#1": [
+  "pyproject.toml",
+  "uv.lock",
+  "src/app.py",
+  "tests/test_app.py"
+ ],
+ "example/poetry#3": [
+  "poetry.lock",
+  "pyproject.toml",
+  "app.py"
+ ],
+ "example/npm-side#4": [
+  "web/package.json",
+  "web/index.js"
+ ],
+ "example/group#5": [
+  "pyproject.toml",
+  "uv.lock",
+  "src/app.py",
+  "tests/test_app.py"
+ ],
+ "example/docs#7": [
+  "pyproject.toml",
+  "uv.lock",
+  "src/app.py",
+  "tests/test_app.py",
+  "CHANGELOG.md"
+ ],
+ "example/green#8": [
+  "pyproject.toml",
+  "uv.lock",
+  "src/app.py",
+  "tests/test_app.py"
+ ]
+}

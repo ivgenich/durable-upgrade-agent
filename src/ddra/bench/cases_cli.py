@@ -12,6 +12,7 @@ from ddra.bench.python import real_cli as python_real
 from ddra.bench.real import depbench_source, validate_cli
 from ddra.bench.real.manifest import load_manifest
 from ddra.bench.real.mined import cli as mine_cli
+from ddra.sandbox import python_images
 
 
 def _synthetic(
@@ -31,7 +32,9 @@ def _synthetic(
 VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int]] = {
     "synthetic": _synthetic,
     "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
-    "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
+    "real/python": lambda suite_dir, ids, a: python_real.main(
+        suite_dir, ids, write=a.write_manifest, repeats=a.repeat, platform=a.platform
+    ),
     "real": lambda suite_dir, ids, a: validate_cli.main(
         suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
     ),
@@ -63,6 +66,12 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         help="real: add --maxsockets=N to the sandbox install (keeps npm under the egress proxy's tunnel cap)",
     )
     v.add_argument("--repeat", type=int, default=1, help="real: run each check N times; a changed verdict is flaky")
+    v.add_argument(
+        "--platform",
+        default="",
+        choices=["", *python_images.PLATFORMS],
+        help="real/python, mined: run on an emulated image (a locked package has no wheel for this host)",
+    )
     f = cases_sub.add_parser("fetch", help="download DepBench at the pinned revision, check its sha256, extract it")
     f.add_argument("--archive", type=Path, help="use this local archive instead of downloading (still hash-checked)")
     f.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")

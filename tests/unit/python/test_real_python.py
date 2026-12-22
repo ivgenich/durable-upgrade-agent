@@ -12,6 +12,7 @@ from ddra.bench.python.real_cli import Entry, Manifest
 from ddra.bench.real import depbench
 from ddra.bench.real.depbench import TaskError
 from ddra.bench.real.manifest import Rejected
+from ddra.bench.real.mined.screen import ALLOWED_LICENSES
 from tests.unit.test_real_cases_build import diff_of, git, write
 
 IMAGE = "python:3.11-bullseye@sha256:" + "0" * 64
@@ -111,12 +112,24 @@ def test_an_npm_task_is_not_a_python_task(tmp_path: Path) -> None:
         real.load(task_id, data)
 
 
-def test_the_committed_manifest_parses_and_names_only_pip_tasks() -> None:
+def test_the_committed_manifest_parses_and_names_every_task_once() -> None:
     manifest = Manifest.model_validate_json((SUITE / "manifest.json").read_text())
-    rows: list[Entry | Rejected] = [*manifest.cases, *manifest.rejected]
-    ids = [r.task_id for r in rows]
-    assert len(ids) == len(set(ids)) == 10
+    depbench: list[Entry | Rejected] = [*manifest.cases, *(r for r in manifest.rejected if r.source == "depbench")]
+    assert len({r.task_id for r in depbench}) == len(depbench) == 10  # DepBench's 10 pip tasks
+    mined = [e.task_id for e in manifest.mined] + [r.task_id for r in manifest.rejected if r.source == "mined"]
+    assert len(mined) == len(set(mined))
     assert all(r.reason for r in manifest.rejected)
+
+
+def test_every_committed_mined_case_is_validated_and_labelled() -> None:
+    mined = Manifest.model_validate_json((SUITE / "manifest.json").read_text()).mined
+    assert mined
+    for e in mined:
+        assert e.set is not None
+        assert e.python
+        assert e.hidden_tests is not None
+        assert e.hidden_adds_checks is not None
+        assert e.license in ALLOWED_LICENSES
 
 
 def test_the_python_suites_are_registered() -> None:

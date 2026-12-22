@@ -226,7 +226,7 @@ DDRA_TEST_DATABASE_URL=postgresql://postgres:ddra@127.0.0.1:55432/postgres uv ru
 uv run ddra-bench score results/runs --check results/expected-scores.json
 uv run ddra-bench run --agent reference   # the 7 synthetic cases at $0 (Docker)
 uv run ddra-bench run --agent shallow     # the negative control: must show false accepts
-# paid: ANTHROPIC_API_KEY exported, explicit cap
+# paid: ANTHROPIC_API_KEY exported; both amounts are budgets that a rare call can pass, not hard maximums
 uv run ddra-bench run --agent claude-sonnet-5-5 --total-usd 2 --max-usd-per-case 0.5
 ```
 

@@ -6,6 +6,7 @@ folders. Manifests, lockfiles, CI and config are never allowed, and a fix may no
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -37,7 +38,19 @@ class FixSplit:
     problems: tuple[str, ...]
 
 
-def split_fix(changed: list[Changed], project_dir: str) -> FixSplit:
+@dataclass(frozen=True, slots=True)
+class Rules:
+    """What differs per ecosystem: which files are manifests or locks, which are tests, what the agent may write."""
+
+    is_manifest: Callable[[str], bool]  # by file name
+    is_test: Callable[[str], bool]  # by path
+    write_refusal: Callable[[str], str | None]
+
+
+NPM = Rules(MANIFEST_NAMES.__contains__, is_test, write_refusal)
+
+
+def split_fix(changed: list[Changed], project_dir: str, rules: Rules = NPM) -> FixSplit:
     source: list[str] = []
     tests: list[str] = []
     problems: list[str] = []
@@ -45,13 +58,15 @@ def split_fix(changed: list[Changed], project_dir: str) -> FixSplit:
         name = PurePosixPath(c.path).name
         if c.status not in ("added", "modified", "changed"):
             problems.append(f"fix {c.status} {c.path} (a patch can only write files)")
-        elif name in MANIFEST_NAMES:
+        elif rules.is_manifest(name):
             problems.append(f"fix edits manifest or lockfile {c.path}")
         elif not inside(c.path, project_dir):
             problems.append(f"fix edits {c.path}, outside the npm project {project_dir or '.'}")
-        elif is_test(c.path):
+        elif rules.is_test(c.path):
             rel = strip(c.path, project_dir)
-            if (why := write_refusal(rel)) is not None and PurePosixPath(rel).suffix.lower() not in _DATA_SUFFIXES:
+            if (why := rules.write_refusal(rel)) is not None and PurePosixPath(
+                rel
+            ).suffix.lower() not in _DATA_SUFFIXES:
                 problems.append(f"fix edits test harness {c.path}: {why}")
             else:
                 tests.append(rel)
@@ -59,7 +74,7 @@ def split_fix(changed: list[Changed], project_dir: str) -> FixSplit:
             rel = strip(c.path, project_dir)
             if any(p in GENERATED_DIRS for p in PurePosixPath(rel).parts[:-1]):
                 problems.append(f"fix edits generated output {c.path}")
-            elif (why := write_refusal(rel)) is not None:
+            elif (why := rules.write_refusal(rel)) is not None:
                 problems.append(f"fix edits {c.path}, which the agent may not write: {why}")
             else:
                 source.append(rel)

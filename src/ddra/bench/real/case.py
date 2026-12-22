@@ -18,6 +18,7 @@ class RealCase(Case):
     project_dir: str
     license: str
     fix_sha: str = ""  # mined cases: the commit the human fix's files come from (DepBench pins only the base)
+    platform: str = ""  # Python: the Docker platform its locked wheels need ("": any; sandbox.python_images.emulated)
     fix_patch_sha256: str = ""  # sha256 of DepBench's solution/code.patch (the human fix), named in run records
 
     @property

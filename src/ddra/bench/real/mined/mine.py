@@ -182,12 +182,16 @@ def pull_nodes(gh: Gh, refs: list[tuple[str, int]]) -> list[dict[str, Any]]:
     return out
 
 
-def with_checks(gh: Gh, prs: list[PullRequest]) -> list[PullRequest]:
-    """`prs` with the check state of each PR's last bot commit and final commit filled in, for the PRs whose commit
-    shape passed the first pass (the others are returned as they are)."""
+def _npm_shape(pr: PullRequest) -> str:
+    return first_pass(pr, checks=False)
+
+
+def with_checks(gh: Gh, prs: list[PullRequest], shape: Callable[[PullRequest], str] = _npm_shape) -> list[PullRequest]:
+    """`prs` with the check state of each PR's last bot commit and final commit filled in, for the PRs `shape` finds
+    no problem with (the others are returned as they are)."""
     wanted: list[tuple[str, str]] = []
     for pr in prs:
-        if not first_pass(pr, checks=False):
+        if not shape(pr):
             found = anchor(pr)
             assert isinstance(found, Anchor)
             wanted += [(pr.repo, found.bump.sha), (pr.repo, found.fix.sha)]

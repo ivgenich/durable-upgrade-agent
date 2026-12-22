@@ -15,6 +15,7 @@ validation because the tests already pass on the bump. Pure functions over REST 
 import json
 import re
 import shlex
+from collections.abc import Callable
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -90,14 +91,14 @@ def is_test_job(name: str) -> bool | None:
     return None
 
 
-def bump_failure_not_test(check_runs: Any) -> str:
+def bump_failure_not_test(check_runs: Any, is_test: Callable[[str], bool | None] = is_test_job) -> str:
     """Why the bump's failure is not a test failure ("" if it may be, or the check runs do not say)."""
     runs = check_runs.get("check_runs") if isinstance(check_runs, dict) else None
     if not isinstance(runs, list):
         return ""
     failed = sorted({str(r.get("name", "")) for r in runs if isinstance(r, dict) and r.get("conclusion") in
                      FAILED_CONCLUSIONS})  # fmt: skip
-    if not failed or any(is_test_job(n) is not False for n in failed):
+    if not failed or any(is_test(n) is not False for n in failed):
         return ""
     return f"{BUMP_FAILURE_NOT_TEST}: only non-test checks failed on the bump: {failed[:4]}"[:300]
 
