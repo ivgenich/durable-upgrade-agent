@@ -10,7 +10,8 @@ from ddra.github.event_router import author_refusal
 SHOWN = 5  # bot PRs named on the line; the rest are counted
 FIX = (
     "if an ignored bot opens dependency PRs, list it under `extra_update_bots` of this repo in the settings file"
-    " (docs/SETTINGS.md), then restart the service"
+    ' (docs/SETTINGS.md, "Update bots": read its note on shared logins such as github-actions[bot] before you do),'
+    " then restart the service"
 )
 
 NOT_A_BOT = "nothing to do: GitHub does not mark that account as a bot, so its PRs are never taken"

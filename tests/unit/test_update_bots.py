@@ -129,6 +129,13 @@ def test_another_login_is_refused_even_as_a_bot(login: str) -> None:
     assert why == f"author {login} is not an update bot"
 
 
+def test_a_look_alike_letter_that_lower_cases_to_ascii_is_refused() -> None:
+    fake = "\N{KELVIN SIGN}it[bot]"
+    assert fake.lower() == "kit[bot]"
+    assert author_refusal(_pull("Kit[bot]"), _policy("kit[bot]").update_bots(REPO)) is None
+    assert author_refusal(_pull(fake), _policy("kit[bot]").update_bots(REPO)) is not None
+
+
 def test_a_listed_bots_fork_pr_is_still_refused() -> None:
     assert refusal(REPO, _pull(head_repo="mallory/widget"), _policy(BOT).update_bots(REPO)) == FORK
 

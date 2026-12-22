@@ -50,7 +50,7 @@ def bump_prs(f: Facts, now: datetime | None = None) -> Line:
     ignored, fix = pr_authors.ignored(others, bots)
     also = f"; {ignored}" if ignored else ""
     if not taken:
-        why = f"no open PR by {' or '.join(sorted(bots))} to repair ({len(others)} other open PR(s) are never taken)"
+        why = f"no open PR by {' or '.join(sorted(bots))} to repair ({len(others)} other open PR(s) are not taken)"
         if forks:
             why += f"; bot PR(s) from a fork, never taken: {forks}"
         return warn("bump_prs", why + also, fix or "nothing to do: a run starts when a bot opens or updates a PR")

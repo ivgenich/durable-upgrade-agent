@@ -56,7 +56,7 @@ def author_refusal(pr: dict[str, Any], bots: frozenset[str]) -> str | None:
     `Bot`; a payload with no type is refused, as GitHub always sends one."""
     user = pr.get("user") or {}
     login = str(user.get("login") or "")
-    if login.lower() not in bots:
+    if not login.isascii() or login.lower() not in bots:  # str.lower turns the Kelvin sign into a plain k
         return f"author {login} is not an update bot"
     if user.get("type") != "Bot":
         return f"author {login} is not a bot account"
