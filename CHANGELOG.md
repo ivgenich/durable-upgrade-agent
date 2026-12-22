@@ -46,7 +46,7 @@ source.
   ([PLAN-python-cases.md](docs/PLAN-python-cases.md)): 18,493 merged bot PRs, 31 run in the sandbox, 1 valid. Its hidden
   tests add no check to the visible ones. The human fix passes at $0; no model has been run on it. 28 PRs were
   dropped only for a Poetry lock. `cases validate --platform linux/amd64` runs mined cases on an emulated image. No
-  change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip)).
+  change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip); #98).
 - The proposal says when a patch edits a file in a test folder that is not a test itself, such as a helper or a setup
   file (`patch_edits_test_helper`, npm only). It is a note for the approver, not a finding: it blocks under no policy
   and is in no benchmark count. Still workflow version `ddra-11`.
