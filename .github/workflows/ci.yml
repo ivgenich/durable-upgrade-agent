@@ -101,6 +101,23 @@ jobs:
       - name: Build the evidence page
         run: uv run ddra-bench site --check-readme README.md
 
+  # The service image, built as a release builds it (amd64 only) and started against an empty Postgres
+  # (scripts/image_smoke.sh). Without this, a broken image shows only after a release tag. No path filter: `check`
+  # fails on a skipped job. Nothing is pushed.
+  image-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: docker build --platform linux/amd64 -f deploy/image/Dockerfile -t ddra:smoke .
+
+      - name: Smoke test
+        run: scripts/image_smoke.sh ddra:smoke
+
   # The test suite in parallel shards. Every shard has the same services and environment variables. If you move
   # `tests/unit` or `tests/sandbox` to another shard, move its preparation step (the `if` below) too.
   # Balanced from the log of run 50885084587 (one job, 1225 s of tests), about: unit-app 290 s, e2e 350 s,
@@ -220,7 +237,7 @@ jobs:
   # runs, because GitHub counts a skipped required job as passed. Only `success` of every needed job passes: failed,
   # cancelled and skipped jobs all fail it.
   check:
-    needs: [static, tests]
+    needs: [static, image-smoke, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
