@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__nonagenticai_-8cc139",
+  "case_id": "mined__nonagenticai__rust-test-executor__25",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T14:47:00.957727Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 8,
+  "tool_calls": 11,
+  "input_tokens": 18,
+  "output_tokens": 1090,
+  "cache_read_tokens": 136367,
+  "cache_write_tokens": 42466,
+  "usd": 0.130738,
+  "edited_files": [
+    "src/rust_repo_run.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/nonagenticai/rust-test-executor",
+    "commit": "55ccd6a721fbce280e707d6cfd3974c13542f176",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "src/rust_repo_run.js",
+        "sha256": "61ec181b4c7f79a7f7a089d6215660d4ce3394025f19b8511024c84201afbbd4",
+        "size": 23995
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/rust_repo_run.js\n+++ b/src/rust_repo_run.js\n@@ -61,12 +61,7 @@\n  * (non-root, uid 65532) is the boundary.\n  */\n async function extractArchive(buf, dest) {\n-    await new Promise((resolve, reject) => {\n-        const x = tar.x({ cwd: dest, preserveOwner: false });\n-        x.on('error', reject);\n-        x.on('close', resolve);\n-        x.end(buf);\n-    }).catch((e) => {\n+    await tar.x({ cwd: dest, preserveOwner: false, input: new Uint8Array(buf) }).catch((e) => {\n         throw new InputError(`archive rejected: ${e.message}`);\n     });\n }\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

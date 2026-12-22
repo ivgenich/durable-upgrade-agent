@@ -1,0 +1,73 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-decaporg__decap-cms_-f1cf9e",
+  "case_id": "decaporg__decap-cms__5178",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:09:37.551981Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 1,
+  "llm_calls": 6,
+  "tool_calls": 20,
+  "input_tokens": 14,
+  "output_tokens": 2852,
+  "cache_read_tokens": 97171,
+  "cache_write_tokens": 30422,
+  "usd": 0.11432,
+  "edited_files": [
+    "packages/netlify-cms-core/src/constants/configSchema.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/decaporg/decap-cms",
+    "commit": "9662331c517d02d3d79540ff019a0f39e3f202ce",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "packages/netlify-cms-core/src/constants/configSchema.js",
+        "sha256": "37e7a00a3e57e24e4838851b790cbfb4f430cd851abc8ae3453e54caf4960c3d",
+        "size": 11494
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/packages/netlify-cms-core/src/constants/configSchema.js\n+++ b/packages/netlify-cms-core/src/constants/configSchema.js\n@@ -327,8 +327,8 @@\n class ConfigError extends Error {\n   constructor(errors, ...args) {\n     const message = errors\n-      .map(({ message, dataPath }) => {\n-        const dotPath = dataPath\n+      .map(({ message, instancePath }) => {\n+        const dotPath = instancePath\n           .slice(1)\n           .split('/')\n           .map(seg => (seg.match(/^\\d+$/) ? `[${seg}]` : `.${seg}`))\n@@ -366,7 +366,7 @@\n       switch (e.keyword) {\n         // TODO: remove after https://github.com/ajv-validator/ajv-keywords/pull/123 is merged\n         case 'uniqueItemProperties': {\n-          const path = e.dataPath || '';\n+          const path = e.instancePath || '';\n           let newError = e;\n           if (path.endsWith('/fields')) {\n             newError = { ...e, message: 'fields names must be unique' };\n@@ -378,12 +378,12 @@\n           return newError;\n         }\n         case 'instanceof': {\n-          const path = e.dataPath || '';\n+          const path = e.instancePath || '';\n           let newError = e;\n           if (/fields\\/\\d+\\/pattern\\/\\d+/.test(path)) {\n             newError = {\n               ...e,\n-              message: 'should be a regular expression',\n+              message: 'must be a regular expression',\n             };\n           }\n           return newError;\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [
+      "visible_tests_failed"
+    ],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

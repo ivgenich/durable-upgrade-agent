@@ -12,6 +12,10 @@ source.
 
 ### Added
 
+- Three paid Sonnet runs, predicted beforehand, $2.6100 in all: with a larger budget 3 cases finished, 2 right and 1 accepted but wrong;
+  Sonnet 5.6 on the 30 npm cases gave 15 right patches (Sonnet 5.5: 14) at a higher cost, with no clear difference; both
+  real Python cases were repaired. 4 of the 13 predictions failed
+  ([EVALUATION.md](docs/EVALUATION.md#three-sonnet-runs-for-v050)). The headline does not change.
 - Prices for `claude-sonnet-5-6` in a new price file, `anthropic-2026-12-22.json`; the old file stays for older records.
   The default model is still Sonnet 5.5. `ddra-bench run` refuses a model with no price before it calls it; until now it
   paid for one call and then stopped with no record.
@@ -47,7 +51,7 @@ source.
 - The benchmark's real Python case tschm/pyhrp 279 (`real/python`), and the miner that found it
   (`ddra-bench cases mine --ecosystem python`). The search was written down before it ran
   ([PLAN-python-cases.md](docs/PLAN-python-cases.md)): 18,493 merged bot PRs, 31 run in the sandbox, 1 valid. Its hidden
-  tests add no check to the visible ones. The human fix passes at $0; no model has been run on it. 28 PRs were
+  tests add no check to the visible ones. The human fix passes at $0. 28 PRs were
   dropped only for a Poetry lock. `cases validate --platform linux/amd64` runs mined cases on an emulated image. No
   change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip); #98).
 - A second real Python case, inverse/cert-host-scraper 334. It is in-sample: it became valid because the service now

@@ -151,7 +151,9 @@ cover.
   folder options had the same fault on unclosed arrays, and is fixed too. The scanner finds the same strings as the
   old search, with no difference on the texts compared. Meeting the slow case needed an odd file already in the
   repository, since PRs from forks and other authors are refused.
-- **A pre-registered rerun of the 6 budget-stopped cases with the production cap. Paid: needs the owner's OK.** In
+- **A pre-registered rerun of budget-stopped cases with the production cap. Done on 3 of the 6 (run L).** All 3
+  finished: 2 are right, 1 was accepted and is wrong. Only 1 spent more than the old limit allowed
+  ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). In
   runs A to C the agent stopped on its budget on 6 cases: decap-cms 5178, resium 609, resium 625, crowdin 700,
   rust-test-executor 25 and tldr 161. Service runs have a cap of $2 (`budget_usd_per_run`). Write the predictions
   before the run (written, for 3 of the 6 cases, with the reason: [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md)).
@@ -170,7 +172,8 @@ cover.
   hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
   Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records
   (done), not the `-dirty` runs.
-- **Model comparison, case by case (idea 8).** Run more than one model on the same cases and report each case,
+- **Model comparison, case by case (idea 8). Done for Sonnet 5.6 beside 5.5, one run (run M).** No clear difference in
+  repairs; Sonnet 5.6 cost more ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). Run more than one model on the same cases and report each case,
   not only totals, with intervals. Paid; the owner approved Sonnet 5.6 beside Sonnet 5.5 on 22 Dec 2026, predictions
   in [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md).
 - **Real Python cases; Poetry (idea 12). Mined: 1 valid case, and 1 more after a change.** None of DepBench's 10 `pip`
@@ -178,8 +181,8 @@ cover.
   valid, graded by its visible tests in effect ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)). The human fix
   passes on it at $0. The service now writes a project's own name and version for `importlib.metadata`, without
   installing it; that made a second case valid (cert-host-scraper 334, in-sample). 28 PRs were dropped only for a
-  Poetry lock, which is refused today (`lockfile_unsupported`, [DECISIONS.md](DECISIONS.md)). Open: the paid run, and
-  the decision on Poetry.
+  Poetry lock, which is refused today (`lockfile_unsupported`, [DECISIONS.md](DECISIONS.md)). The paid run repaired both cases (run P). Open: the
+  decision on Poetry.
 - **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.

@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__mrcgrtz__geld-957369",
+  "case_id": "mined__mrcgrtz__geld-cli__104",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:32:23.738881Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 12,
+  "input_tokens": 10,
+  "output_tokens": 1483,
+  "cache_read_tokens": 25375,
+  "cache_write_tokens": 14364,
+  "usd": 0.053298,
+  "edited_files": [
+    "cli.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mrcgrtz/geld-cli",
+    "commit": "b58a545837e76109c7ab1adb147c42c23f86cad7",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "cli.js",
+        "sha256": "f0b45b94c239a9ffbd797ff4f4c223de851d2f62d6790bc3726fb9480755c912",
+        "size": 1189
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/cli.js\n+++ b/cli.js\n@@ -24,31 +24,31 @@\n \tflags: {\n \t\tcurrency: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'c',\n+\t\t\tshortFlag: 'c',\n \t\t},\n \t\tcurrencyPosition: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'cp',\n+\t\t\tshortFlag: 'cp',\n \t\t},\n \t\tdecimals: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'd',\n+\t\t\tshortFlag: 'd',\n \t\t},\n \t\tdecimalSeparator: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'ds',\n+\t\t\tshortFlag: 'ds',\n \t\t},\n \t\torderSeparator: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'os',\n+\t\t\tshortFlag: 'os',\n \t\t},\n \t\tzeroDecimals: {\n \t\t\ttype: 'string',\n-\t\t\talias: 'z',\n+\t\t\tshortFlag: 'z',\n \t\t},\n \t\tspace: {\n \t\t\ttype: 'string',\n-\t\t\talias: 's',\n+\t\t\tshortFlag: 's',\n \t\t},\n \t},\n });\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

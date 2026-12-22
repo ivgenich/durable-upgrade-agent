@@ -387,8 +387,10 @@ security.
 - Tests: the card builder leaves out the grade; the order file is committed before the sessions.
 - Security: no repository secrets on the cards; results kept without names. Owner: recruiting and consent.
 
-**Idea 8. Compare models on the 17 graded cases, case by case (days, plus paid runs).**
-- Problem: real cases ran on Sonnet 5.5 only. Haiku 5.5 ran on the injection suite only
+**Idea 8. Compare models on the 17 graded cases, case by case (days, plus paid runs). Partly done.**
+- Status: one run of Sonnet 5.6 beside Sonnet 5.5, 22 Dec 2026
+  ([EVALUATION.md](EVALUATION.md#three-sonnet-runs-for-v050)). No Opus or Haiku run.
+- Problem: real cases ran on Sonnet 5.5, and once on Sonnet 5.6. Haiku 5.5 ran on the injection suite only
   (`results/injection-haiku-5-5-run*`); Opus 5.5 is priced (`src/ddra/pricing/anthropic-2026-12-13.json`) but
   never ran.
 - Done when: Opus and Haiku runs, from a tag (idea 1), with per-case tables next to Sonnet's.
@@ -434,7 +436,7 @@ security.
 - Status: 2 real cases pass `ddra-bench cases validate`, out of 18,493 PRs read. tschm/pyhrp 279 passed with the
   service as it was. Its hidden tests add no check to the visible ones. 28 PRs were dropped only for a Poetry lock,
   not run in the sandbox. More picks were lost because the project is not installed (8) or a test package is missing
-  (7) than to any other cause. The paid run is open. The service now writes a project's own name and version for
+  (7) than to any other cause. The paid run repaired both cases. The service now writes a project's own name and version for
   `importlib.metadata`; that made 1 of the 8 valid (inverse/cert-host-scraper 334, in-sample).
 - Done when: at least one real Python case passes `ddra-bench cases validate`, then a paid run on it.
 - Measure: per-case results with hidden tests; no rate from so few cases.

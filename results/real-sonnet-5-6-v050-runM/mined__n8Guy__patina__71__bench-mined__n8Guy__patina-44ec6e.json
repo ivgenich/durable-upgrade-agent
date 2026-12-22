@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__n8Guy__patina-44ec6e",
+  "case_id": "mined__n8Guy__patina__71",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:19:06.108044Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 9,
+  "input_tokens": 10,
+  "output_tokens": 1186,
+  "cache_read_tokens": 14906,
+  "cache_write_tokens": 9308,
+  "usd": 0.036641,
+  "edited_files": [
+    "src/cli.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/n8Guy/patina",
+    "commit": "6771c1fa7894e82980b3fa5a19e2e5dfaf134d05",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "sha256": "bbd28a8e76269bfa7347f737456717ca7b1c280d4a61f39511379b75cfcbe211",
+        "size": 2483
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/cli.ts\n+++ b/src/cli.ts\n@@ -44,7 +44,9 @@\n registerCommands(program);\n \n // Default: run wizard when no subcommand given; error on unrecognized commands.\n-program.action(function (this: Command) {\n+// Excess arguments are allowed on the root only, so the action below can report them.\n+// Set after the subcommands are created so they don't inherit it.\n+program.allowExcessArguments().action(function (this: Command) {\n   if (this.args.length > 0) {\n     console.error(chalk.red(`Unknown command: ${this.args[0]}`));\n     console.error(chalk.dim(\"Run 'patina --help' for available commands.\"));\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

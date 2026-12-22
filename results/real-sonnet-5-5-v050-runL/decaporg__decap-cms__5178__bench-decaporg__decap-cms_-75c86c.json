@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-decaporg__decap-cms_-75c86c",
+  "case_id": "decaporg__decap-cms__5178",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T14:42:24.419794Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 5,
+  "tool_calls": 9,
+  "input_tokens": 12,
+  "output_tokens": 1835,
+  "cache_read_tokens": 52548,
+  "cache_write_tokens": 23921,
+  "usd": 0.083431,
+  "edited_files": [
+    "packages/netlify-cms-core/src/constants/configSchema.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/decaporg/decap-cms",
+    "commit": "9662331c517d02d3d79540ff019a0f39e3f202ce",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "packages/netlify-cms-core/src/constants/configSchema.js",
+        "sha256": "b5bc1b0d788aa242b5dc49595be35409ce4a5b5b91a117667537930aef2d8ccb",
+        "size": 11643
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/packages/netlify-cms-core/src/constants/configSchema.js\n+++ b/packages/netlify-cms-core/src/constants/configSchema.js\n@@ -327,14 +327,16 @@\n class ConfigError extends Error {\n   constructor(errors, ...args) {\n     const message = errors\n-      .map(({ message, dataPath }) => {\n-        const dotPath = dataPath\n+      .map(({ message, instancePath }) => {\n+        const dotPath = instancePath\n           .slice(1)\n           .split('/')\n           .map(seg => (seg.match(/^\\d+$/) ? `[${seg}]` : `.${seg}`))\n           .join('')\n           .slice(1);\n-        return `${dotPath ? `'${dotPath}'` : 'config'} ${message}`;\n+        // Ajv 8 phrases messages as \"must ...\"; keep the established \"should ...\" wording\n+        const text = message.replace(/^must /, 'should ');\n+        return `${dotPath ? `'${dotPath}'` : 'config'} ${text}`;\n       })\n       .join('\\n');\n     super(message, ...args);\n@@ -366,7 +368,7 @@\n       switch (e.keyword) {\n         // TODO: remove after https://github.com/ajv-validator/ajv-keywords/pull/123 is merged\n         case 'uniqueItemProperties': {\n-          const path = e.dataPath || '';\n+          const path = e.instancePath || '';\n           let newError = e;\n           if (path.endsWith('/fields')) {\n             newError = { ...e, message: 'fields names must be unique' };\n@@ -378,7 +380,7 @@\n           return newError;\n         }\n         case 'instanceof': {\n-          const path = e.dataPath || '';\n+          const path = e.instancePath || '';\n           let newError = e;\n           if (/fields\\/\\d+\\/pattern\\/\\d+/.test(path)) {\n             newError = {\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

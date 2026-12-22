@@ -87,7 +87,8 @@ jobs:
             results/real-sonnet-5-5-run2 results/real-sonnet-5-5-run3 results/real-sonnet-5-5-run4 \
             results/synthetic-sonnet-5-5-langgraph-run1 results/holdout-sonnet-5-5-run1 \
             results/real-reference-v030 results/real-sonnet-5-5-v030-runA results/real-sonnet-5-5-v030-runB \
-            results/real-sonnet-5-5-v030-runC; do
+            results/real-sonnet-5-5-v030-runC results/real-sonnet-5-5-v050-runL \
+            results/real-sonnet-5-6-v050-runM results/real-python-sonnet-5-6-v050-runP; do
             uv run ddra-bench score "$run" --check "$run.expected.json"
           done
 

@@ -26,7 +26,7 @@ from ddra.core.paths import work_dir
 
 ROOT = Path(__file__).parents[2]
 RESULTS = ROOT / "results"
-CHECKOUTS = work_dir("real")  # DDRA_WORK_DIR, else ./.cache (pytest runs from the repo root)
+CHECKOUTS = (work_dir("real"), work_dir("real-python"))  # DDRA_WORK_DIR, else ./.cache (run from the repo root)
 MAX_STRING = 8 * 1024  # longest string in any committed JSON; today's longest (a model diff) is about 2 KB
 MAX_RECORD_TEXT = 16 * 1024  # all strings of one JSON file together; today's largest is about 4 KB
 MAX_OTHER_FILE = 16 * 1024  # a REPORT.md, NOTICE.md or JUnit XML; today's largest is about 9 KB
@@ -53,8 +53,8 @@ def _strings(value: object, where: str) -> Iterator[tuple[str, str]]:
 @cache
 def upstream_lines(case_id: str) -> frozenset[str] | None:
     """The stripped lines (MIN_LINE or longer) of every file in the case's base checkout; None if not on disk."""
-    src = CHECKOUTS / case_id / "src"
-    if not src.is_dir():
+    src = next((s for root in CHECKOUTS if (s := root / case_id / "src").is_dir()), None)
+    if src is None:
         return None
     found: set[str] = set()
     for path in src.rglob("*"):
@@ -120,7 +120,7 @@ def other_file_problems(text: str, case_ids: list[str], lines_of: LinesOf = upst
 
 
 def _case_ids() -> list[str]:
-    return sorted(p.name for p in CHECKOUTS.iterdir() if p.is_dir()) if CHECKOUTS.is_dir() else []
+    return sorted(p.name for root in CHECKOUTS if root.is_dir() for p in root.iterdir() if p.is_dir())
 
 
 FILES = sorted(p for p in RESULTS.rglob("*") if p.is_file())

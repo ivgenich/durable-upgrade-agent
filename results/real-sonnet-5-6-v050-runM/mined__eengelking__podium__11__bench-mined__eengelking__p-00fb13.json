@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__eengelking__p-00fb13",
+  "case_id": "mined__eengelking__podium__11",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:19:42.564266Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 6,
+  "tool_calls": 11,
+  "input_tokens": 14,
+  "output_tokens": 1268,
+  "cache_read_tokens": 44368,
+  "cache_write_tokens": 21261,
+  "usd": 0.070297,
+  "edited_files": [
+    "server/src/index.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/eengelking/podium",
+    "commit": "05cb51a7eef14d56281f2921ae060708dc6c7a2b",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "server/src/index.ts",
+        "sha256": "bbf500b2a03e9c1a158ac61a01f10fbebef7f037d2e6740e1b2ea378dec96d45",
+        "size": 6255
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/server/src/index.ts\n+++ b/server/src/index.ts\n@@ -5,7 +5,8 @@\n \n const __dirname = path.dirname(fileURLToPath(import.meta.url));\n const REPO_ROOT = path.join(__dirname, \"..\", \"..\");\n-loadEnv({ path: path.join(REPO_ROOT, \".env\") });\n+// quiet: dotenv otherwise prints its own line at startup, ahead of the logger and outside its format.\n+loadEnv({ path: path.join(REPO_ROOT, \".env\"), quiet: true });\n \n import fs from \"node:fs\";\n import express from \"express\";\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
