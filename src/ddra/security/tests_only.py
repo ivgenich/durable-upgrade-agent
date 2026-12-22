@@ -12,8 +12,7 @@ with no test-like name or folder is not seen as one, and any edit to a source fi
 from collections.abc import Mapping
 
 from ddra.security import js_source, py_source
-
-CODE = "patch_edits_only_tests"
+from ddra.verification.warnings import TESTS_ONLY
 
 
 def is_test(path: str) -> bool:
@@ -28,4 +27,4 @@ def edited(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> list[str]:
 
 def places(base: Mapping[str, bytes], patch: Mapping[str, bytes]) -> list[dict[str, object]]:
     """`edited`, as entries for the proposal warning."""
-    return [{"code": CODE, "path": p, "lines": []} for p in edited(base, patch)]
+    return [{"code": TESTS_ONLY, "path": p, "lines": []} for p in edited(base, patch)]

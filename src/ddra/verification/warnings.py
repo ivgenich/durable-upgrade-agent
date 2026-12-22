@@ -35,13 +35,13 @@ Two notes are shown and are never findings, so they block under no policy: a dec
 from collections.abc import Sequence
 from typing import Any
 
-from ddra.security.tests_only import CODE as TESTS_ONLY
 from ddra.verification.declared import CODE as DECLARED_REMOVAL
 from ddra.verification.declared import UNKNOWN as DECLARED_UNKNOWN
 from ddra.verification.npm_compare import REPORT_MISSING as NPM_REPORT_MISSING
 from ddra.verification.outcomes import CHECKED
 
 WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
+TESTS_ONLY = "patch_edits_only_tests"  # security/tests_only.py makes it (security may import this package)
 NOTES = frozenset({DECLARED_UNKNOWN, TESTS_ONLY})  # shown to the approver, never a finding
 WARN_WHEN_OUTCOMES_CLEAN = frozenset({"test_skip_added", "test_file_deleted", "process_exit_added"})
 
