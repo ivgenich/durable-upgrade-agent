@@ -1123,7 +1123,7 @@ These variables are not in `.env.example`. Set them in the environment of the co
 | `DDRA_ALERT_COMMAND` | `ddra-alert` | A command that gets the alert text on stdin. It is run without a shell. `ddra-alert` needs this or the webhook URL. |
 | `DDRA_ALERT_WEBHOOK_URL` | `ddra-alert` | Gets a POST of `{"text": ...}`. |
 | `DDRA_ALERT_TITLE` | your alert command | Not a setting: `ddra-alert` sets it to the alert's title for `DDRA_ALERT_COMMAND`. |
-| `DDRA_ALERT_HEARTBEAT_URL` | `ddra-alert` | A dead-man URL, called at the end of each pass ([LINUX.md](LINUX.md#alerts)). |
+| `DDRA_ALERT_HEARTBEAT_URL` | `ddra-alert` | A dead-man URL, called at the end of each pass, except when an alert could not be sent or recorded ([LINUX.md](LINUX.md#alerts)). |
 | `DDRA_ALERT_STATE` | `ddra-alert` | The file that remembers sent alerts. Default `/var/lib/ddra/alerts-sent.json`. |
 | `DDRA_ALERT_DISK_PATHS` | `ddra-alert` | Paths separated by colons: an alert when one has less than 10% free. Unset: no check. |
 | `DDRA_HEALTHZ_URL` | `ddra-alert` | Default `http://127.0.0.1:8000/healthz`. |

@@ -40,7 +40,7 @@ class Evidence:
 MODEL_GROUP = "real-sonnet-5-5-runs2-4"
 HUMAN_FIXES = "real-reference-run3"
 REAL_MANIFEST = "benchmarks/real/manifest.json"
-HOLDOUT_SUITE = "benchmarks/holdout"
+HOLDOUT_SUITES = ("benchmarks/holdout", "benchmarks/holdout-2")
 
 
 def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
@@ -56,10 +56,12 @@ def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
 
 
 def unseen_cases(root: Path, real: dict[str, bool]) -> frozenset[str]:
-    try:
-        marks = real | hidden_tests(root / HOLDOUT_SUITE)
-    except (OSError, ValueError) as exc:
-        raise SiteSourceError(f"{HOLDOUT_SUITE}/manifest.json: {exc}") from exc
+    marks = dict(real)
+    for suite in HOLDOUT_SUITES:
+        try:
+            marks |= hidden_tests(root / suite)
+        except (OSError, ValueError) as exc:
+            raise SiteSourceError(f"{suite}/manifest.json: {exc}") from exc
     return frozenset(case for case, hidden in marks.items() if not hidden)
 
 

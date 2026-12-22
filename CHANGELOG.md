@@ -12,7 +12,7 @@ source.
 
 ### Fixed
 
-- Corrections to v0.5.0's published release notes, which cannot change. The three paid runs cost $2.6099, not $2.6100. The
+- Corrections to v0.5.0's release notes as published. The three paid runs cost $2.6099, not $2.6100. The
   "eleven dependency updates" were eleven Dependabot PRs with nine different updates (three PRs were for Postgres). The
   live runs of the status check used DBOS 3.7.0, not the release's 3.9.0, and scenario 09 (CI fails after our push) ran
   from a tree with local changes in two test-tool files. Scenario 09 passed again after the release on clean code and
