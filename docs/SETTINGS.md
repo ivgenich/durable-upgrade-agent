@@ -141,7 +141,7 @@ A repo's `push_policy` can only narrow the service's. `auto` holds for a repo on
 progress. With `DDRA_AUTO_RULE=pristine_canary` and `DDRA_PUSH_POLICY=auto`, a repo's `push_policy` also decides
 whether the rule's checks run, read in workflow code (`src/ddra/workflows/auto_route.py`). Changing it while a run of
 that repo is in flight can stop the resumed run with a replay error: it ends `workflow_error` and pushes nothing.
-Change it with no run of the repo in flight.
+Taking the repo off the list has the same effect. Change either with no run of the repo in flight.
 
 ## Approvers
 

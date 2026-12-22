@@ -1043,7 +1043,8 @@ approves again. A crash and resume of the same run keeps its proposal, so an app
 counts. A review ends the run approved only if GitHub dated it after this run's proposal.
 
 Right before the push, the approval is read again: the same hash, the approver's write access, the same head, and
-posted after this run's proposal.
+posted after this run's proposal. The PR's author is checked just before that: if its bot left the list, the run
+ends `NEEDS_HUMAN not_a_bump_pr`.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
 Since ddra-11 each retry after an unclear write reads it again too, before it writes: a reject, or an approval that
 no longer counts, stops the retries and ends the run `NEEDS_HUMAN approval_withdrawn_during_publish` (the earlier
