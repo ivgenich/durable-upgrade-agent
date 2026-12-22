@@ -367,6 +367,12 @@ This section grows as v0.5.0 is built.
 - **New optional key in the settings file: `extra_update_bots`**, per repo ([SETTINGS.md](SETTINGS.md#update-bots)).
   Nothing to set: without it the service takes Dependabot and Renovate, as before. No new environment variable, no
   migration, and the workflow version stays `ddra-11`.
+- **Python projects see their own name and version.** After the install the service writes them for
+  `importlib.metadata` ([OPERATIONS.md](OPERATIONS.md#python-projects-what-the-tests-see)). A project whose tests ended
+  `base_already_red` for this reason may now get a proposal. A project whose tests expect not to find itself may now
+  fail on the base branch. No setting, no migration, and the workflow version stays `ddra-11`. A run in progress
+  during the upgrade may have checked the base branch without the metadata and its patch with it; a test that then
+  stops passing sends the run to a person.
 - **Going back to v0.4.0:** remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
   keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
   that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.

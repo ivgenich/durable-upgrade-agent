@@ -1075,6 +1075,19 @@ A paid run refuses to start on uncommitted code: a changed tracked file, or an u
 ([EVALUATION.md](EVALUATION.md#commands)). The $0 agents are not checked, and neither is an installed copy (no
 `.git` above it, or under `site-packages`).
 
+### Python projects: what the tests see
+
+The project itself is never installed, because that would run its build code. Its tests import it from the checkout.
+After the install the service adds the project's own name and version, so `importlib.metadata.version("<project>")`
+works. There is nothing to set.
+
+- It is done for a project that uv would install (`editable = "."` in `uv.lock`), or a pip project with a
+  `[build-system]` table, whose `[project]` table has a name and a version.
+- A version listed under `dynamic` shows as `0+ddra.unknown`. A test that checks the real number fails on the base
+  branch too, and the run ends `base_already_red`.
+- Entry points are not added. Console commands and plugins that the project declares are not found.
+- Compiled or generated files (`_version.py`, a Rust or C extension) are not made.
+
 ### Settings
 
 `ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): the environment

@@ -135,6 +135,10 @@ from ddra.storage.lock_conn import connect_for_lock
 #         the approver that is never in `findings` (security/tests_only.py). A gates_step recorded before has none,
 #         so its replay shows no note; older code that replays a new record ignores the entries. The route is the
 #         same either way.
+#         Later within ddra-11 (no bump): a Python install also writes the project's own name and version into the
+#         venv (sandbox/python_metadata.py). It runs inside install_step, the base check's install and the rebuild
+#         after a restart, whose outputs keep their shape; no step is added or moved. A recorded install replays
+#         as it was; only a rebuild made after the change has the metadata.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
