@@ -9,7 +9,8 @@ real cases built locally. In-sample: the gates were changed after seeing these c
 
 Writes results/ablation/ablation-v1.json plus its two .jsonl parts next to it. `--check FILE` rebuilds all three
 and exits 1 if any byte differs. Production (C0) must reproduce every record's recorded acceptance, or nothing is
-written and the command exits 2.
+written and the command exits 2. That check does not read today-gates.json, and says so: rebuilding it needs the real
+cases (`--mode today --check`).
 """
 
 import argparse
@@ -81,6 +82,11 @@ def main(args: argparse.Namespace) -> int:
         stale = [p for p, text in files.items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
         for path in stale:
             print(f"{path}: not current (run: uv run ddra-bench ablate --out {header})", file=sys.stderr)
+        if not stale and mode == "recorded":
+            print(
+                f"{header} and its two parts are current. {today.DEFAULT} is not checked: that needs the real cases "
+                f"built locally (uv run ddra-bench ablate --mode today --check {today.DEFAULT})"
+            )
         return 1 if stale else 0
     header.parent.mkdir(parents=True, exist_ok=True)
     for path, text in files.items():

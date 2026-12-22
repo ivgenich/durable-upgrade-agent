@@ -23,10 +23,11 @@ def test_production_reproduces_every_committed_record(ds: Dataset) -> None:
     assert mismatches(load(ROOT, ds, case_kinds(ROOT)).items, BY_ID[C0]) == []
 
 
-def test_the_committed_ablation_is_current() -> None:
+def test_the_committed_ablation_is_current(capsys: pytest.CaptureFixture[str]) -> None:
     if not HEADER.is_file():
         pytest.skip("results/ablation/ablation-v1.json not written yet")
     assert cli.main(argparse.Namespace(root=ROOT, out=None, check=HEADER)) == 0
+    assert "results/ablation/today-gates.json is not checked" in capsys.readouterr().out
 
 
 def _small_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

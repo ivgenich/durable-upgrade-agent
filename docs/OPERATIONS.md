@@ -1,9 +1,11 @@
-# Running it on one Mac
+# Operations
 
-This is the production setup for one person: the service runs on your own Mac, for your own repos, at no hosting
-cost. It needs no public URL. For what to do when something breaks, see [RUNBOOK.md](RUNBOOK.md).
+Two things are here. The setup for one person on one Mac: the service runs on your own Mac, for your own repos, at no
+hosting cost, with no public URL. And the parts that hold on any host: schema migrations, pruning, the status check,
+health and metrics, and the [settings](#settings-the-github-app-and-run-behaviour-any-host).
 
-To run it on a Linux server instead (systemd, gVisor, no Keychain), see [LINUX.md](LINUX.md).
+For what to do when something breaks, see [RUNBOOK.md](RUNBOOK.md). To install it on a Linux server (systemd, gVisor,
+no Keychain), see [LINUX.md](LINUX.md).
 
 ## What runs
 
@@ -806,8 +808,9 @@ required list, or wait for the open runs to end, and then turn it off.
 - When the proposal's comment id cannot be read, the check of an ended run is closed after 5 tries without the link.
 - "Re-run" on the check does nothing.
 - `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
-- A write GitHub refuses 5 times (a 404 or a 422) is left until the state changes. Ended runs are looked at for
-  7 days, and a run that never had a check only for 24 hours.
+- A write that GitHub refuses 5 times is left until the state changes. Every refusal counts, a 404 or a 422 for example,
+  but not a 401, a 403 for the missing permission, or a rate limit. Ended runs are looked at for 7 days, and a run that
+  never had a check only for 24 hours.
 - If another session holds the lock for 8 passes in a row, the log says so once. The runs go on.
 - `GET /healthz` does not watch this loop. Its errors are in the log.
 - Run live on 22 Dec 2026 on one scratch PR with a real App and a scripted model. Not seen live: the states after
@@ -1098,10 +1101,38 @@ works. There is nothing to set.
 
 `ddra-serve` and `ddra-live` read one set of settings (`src/ddra/core/config.py`): the environment
 variables, then `.env` in the working directory, then `~/.config/ddra/ddra.env`. With `DDRA_ENV_FILES=none`
-(set by the Linux units and the compose file) only the environment is read: the service's user owns both files there. Every setting, with its
-default, is listed in `.env.example`; a blank value means the default. `ANTHROPIC_API_KEY` may sit in `.env`: it is
-read as a secret and passed to the SDK, never logged. `ddra-serve` refuses to start, with one error naming each
-missing setting, until it has the App id, slug, key path, webhook secret and API key.
+(set by the Linux units and the compose file) only the environment is read: the service's user owns both files there.
+`.env.example` lists these settings with their defaults; a blank value means the default. `ANTHROPIC_API_KEY` may sit in
+`.env`: it is read as a secret and passed to the SDK, never logged.
+
+`ddra-serve` refuses to start, with one error naming each missing setting, until it has:
+
+- the App's id, slug and private key (`DDRA_GITHUB_APP_ID`, `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH`, or
+  the key in the Keychain), and `ANTHROPIC_API_KEY`;
+- `DDRA_WEBHOOK_SECRET`, in webhook mode only. Poll mode (`DDRA_INGEST=poll`) does not need it;
+- a repo list: `DDRA_REPOS` or `DDRA_REPO_SETTINGS`;
+- `DDRA_BUDGET_USD_PER_DAY`. It has no default.
+
+These variables are not in `.env.example`. Set them in the environment of the command: they are not read from `.env`.
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `DDRA_ENV_FILES` | every command that reads the settings | `none`: read no env file, only the environment. Unset: both files are read. |
+| `DDRA_DATABASE_URL_FILE` | `ddra-serve`, `ddra-admin`, `ddra-alert`, `ddra-offhost` | A file that holds `DDRA_DATABASE_URL`. Set one of the two, not both. The same works for `ANTHROPIC_API_KEY_FILE`, `DDRA_WEBHOOK_SECRET_FILE` and `DDRA_BACKUP_S3_SECRET_ACCESS_KEY_FILE`. |
+| `DDRA_BACKUP_DIR` | `ddra-serve`, `ddra-alert`, `ddra-offhost` | The backups folder. Unset: `ddra-alert` does not check backups; the other two use the Mac's folder. |
+| `DDRA_ALERT_COMMAND` | `ddra-alert` | A command that gets the alert text on stdin. It is run without a shell. `ddra-alert` needs this or the webhook URL. |
+| `DDRA_ALERT_WEBHOOK_URL` | `ddra-alert` | Gets a POST of `{"text": ...}`. |
+| `DDRA_ALERT_TITLE` | your alert command | Not a setting: `ddra-alert` sets it to the alert's title for `DDRA_ALERT_COMMAND`. |
+| `DDRA_ALERT_HEARTBEAT_URL` | `ddra-alert` | A dead-man URL, called at the end of each pass, except when an alert could not be sent or recorded ([LINUX.md](LINUX.md#alerts)). |
+| `DDRA_ALERT_STATE` | `ddra-alert` | The file that remembers sent alerts. Default `/var/lib/ddra/alerts-sent.json`. |
+| `DDRA_ALERT_DISK_PATHS` | `ddra-alert` | Paths separated by colons: an alert when one has less than 10% free. Unset: no check. |
+| `DDRA_HEALTHZ_URL` | `ddra-alert` | Default `http://127.0.0.1:8000/healthz`. |
+| `DDRA_OTLP_ENDPOINT` | `python -m ddra.core.trace_export` | The OTLP/HTTP collector that span files are sent to. Or pass `--endpoint`. |
+| `DDRA_OTLP_HEADERS` | the same | Extra headers, as `name=value,name=value`. |
+
+`DDRA_ANTHROPIC_API_KEY` is read as another name for `ANTHROPIC_API_KEY`. Some variables are for tests and benchmarks
+only: `DDRA_FAILPOINT` (the kill tests), `DDRA_DEPBENCH_DIR` ([DEPBENCH.md](DEPBENCH.md)), and `DDRA_SHADOW_PAID`,
+`DDRA_SHADOW_NIGHT_USD` and `DDRA_SHADOW_CASE_USD` ([SHADOW.md](SHADOW.md)).
 
 **1. Create the GitHub App** (once; two clicks in the browser):
 

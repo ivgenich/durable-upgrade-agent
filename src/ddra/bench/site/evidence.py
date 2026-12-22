@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddra.bench.ablation.cases import CaseLevel
+from ddra.bench.graded import hidden_tests
 from ddra.bench.site.ablation import Ablation, case_level_c0, load_ablation
 from ddra.bench.site.clean import COST_RUN, CleanRuns, clean_runs
 from ddra.bench.site.graded import GradedEvidence, graded_evidence
@@ -31,6 +32,7 @@ class Evidence:
     today: TodayGates  # the same stored patches under today's static gates (in-sample)
     graded: GradedEvidence  # the same figures on the cases graded by hidden tests (bench.graded)
     clean: CleanRuns  # the clean reruns from tag v0.3.0: the README's wrong-patch, correct-fix and cost rows
+    unseen: frozenset[str]  # real and hold-out cases with no hidden tests: a false accept there cannot be seen
     nightly: NightlyRun | NightlyGap | None = None  # the latest nightly summary, when a folder of them is given
 
 
@@ -38,6 +40,7 @@ class Evidence:
 MODEL_GROUP = "real-sonnet-5-5-runs2-4"
 HUMAN_FIXES = "real-reference-run3"
 REAL_MANIFEST = "benchmarks/real/manifest.json"
+HOLDOUT_SUITES = ("benchmarks/holdout", "benchmarks/holdout-2")
 
 
 def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
@@ -50,6 +53,16 @@ def package_managers(root: Path, case_ids: set[str]) -> dict[str, int]:
     if missing:
         raise SiteSourceError(f"{REAL_MANIFEST}: no entry for {', '.join(missing)}")
     return dict(sorted(Counter(found[c] for c in case_ids).items()))
+
+
+def unseen_cases(root: Path, real: dict[str, bool]) -> frozenset[str]:
+    marks = dict(real)
+    for suite in HOLDOUT_SUITES:
+        try:
+            marks |= hidden_tests(root / suite)
+        except (OSError, ValueError) as exc:
+            raise SiteSourceError(f"{suite}/manifest.json: {exc}") from exc
+    return frozenset(case for case, hidden in marks.items() if not hidden)
 
 
 def collect(root: Path, nightly_dir: Path | None = None) -> Evidence:
@@ -84,6 +97,7 @@ def collect(root: Path, nightly_dir: Path | None = None) -> Evidence:
         today,
         graded,
         clean_runs(runs, graded.hidden, graded.trigger),
+        unseen_cases(root, graded.hidden),
         load_or_gap(nightly_dir) if nightly_dir is not None else None,
     )
 

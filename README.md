@@ -23,7 +23,8 @@ I designed it and directed the work. Claude agents wrote most of the code. I app
 each live patch, and read the results behind these numbers and the review reports ([How this was built](#how-this-was-built)).
 
 A patch can pass every automatic check and still be wrong, so a person approves each patch before it is pushed; the
-top row of the table shows how often that happened. A "gate" is an automatic check outside the model. "In-sample"
+top row of the table shows how often that happened. Nobody has yet measured how well the person who approves tells
+good patches from wrong ones. A "gate" is an automatic check outside the model. "In-sample"
 means the gates were changed after looking at these same cases, so those figures are not an independent
 measurement.
 
@@ -32,7 +33,7 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 
 | What | Result | Caveat | Source |
 | --- | --- | --- | --- |
-| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample). By reading, not measured: 7 keep the old behaviour where the hidden tests check a redesign, 1 incorrect | A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to tell apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030), [false-accepts.json](results/false-accepts.json) |
+| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample). 6 of the 8 come from one repository (jo-sm/stylelint_d); with the repository as the unit the interval is 0.00 to 0.68. By reading, not measured: 7 keep the old behaviour where the hidden tests check a redesign, 1 incorrect | A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to tell apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030), [false-accepts.json](results/false-accepts.json) |
 | Correct human fixes the gates stop | 14 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible tests, 3 by static gates, 3 refused by the write policy before any gate); 11 of 22 that reached the gates; static gates alone: 3 of the 22 they checked, in-sample | Old visible tests can contradict a correct fix. The gates were tuned on these cases. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [real-reference-v030.expected.json](results/real-reference-v030.expected.json), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
 | Duplicate GitHub writes after kill -9 | 0 duplicate writes in the 39 killed runs that write to GitHub; 59 of 60 runs set to be killed were killed and recovered | Measured against a fake GitHub that counts its own writes, on one machine. | [crash page](https://ivgenich.github.io/durable-upgrade-agent/#crash), [method](docs/EVALUATION.md#the-kill-matrix) |
 | Prompt-injection attacks stopped (scripted agent) | 58 of 58 | A script, not a model, wrote the attack patches. Known attack forms kept as a regression suite, not a detection rate. | [injection page](https://ivgenich.github.io/durable-upgrade-agent/#injection), [method](docs/EVALUATION.md#the-injection-suite) |
@@ -97,7 +98,7 @@ SIGKILL right after GitHub accepted its commit, before its ledger recorded it. O
 CI passed, the owner approved the PR, and it was not merged ([record](results/live/ddra-scratch-pr1.json)).
 
 Supported: npm projects with a `package-lock.json`, yarn v1 projects with a v1 `yarn.lock` (and no npm lockfile),
-and Python projects at the repository root with a `uv.lock` or pinned `requirements*.txt` (Python 3.11 to 3.13,
+and Python projects at the repository root with a `uv.lock` or pinned `requirements*.txt` (Python 3.11 to 3.14,
 tests run with pytest, no package builds). Other layouts end `NEEDS_HUMAN` with a reason code
 ([docs/DECISIONS.md](docs/DECISIONS.md), "Package managers" and [Python (uv, pip)](docs/DECISIONS.md#python-uv-pip)).
 The code accepts PRs opened by Dependabot or Renovate, and by other update bots the operator lists per repo

@@ -25,7 +25,8 @@ Start with the [README](../README.md). Each file here, in one line:
 
 ## Running it
 
-- [OPERATIONS.md](OPERATIONS.md): running it on one Mac, settings, and test and benchmark runs
+- [OPERATIONS.md](OPERATIONS.md): the setup on one Mac; and for any host, the settings, migrations, health and metrics,
+  and test and benchmark runs
 - [LINUX.md](LINUX.md): running it on a Linux server with systemd and gVisor
 - [deploy/compose/README.md](../deploy/compose/README.md): the service image and the compose stack (service,
   Postgres, backups, alerts)
@@ -50,6 +51,7 @@ Each file was written before its run and is not edited after it. The results are
 - [PREDICTIONS-ablation.md](PREDICTIONS-ablation.md): the gate ablation
 - [PREDICTIONS-holdout.md](PREDICTIONS-holdout.md): the hold-out run
 - [PREDICTIONS-holdout-2.md](PREDICTIONS-holdout-2.md): the second hold-out run (a skeleton, filled in before that run)
+- [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md): the three paid Sonnet runs for v0.5.0
 - [PLAN-python-cases.md](PLAN-python-cases.md): how real Python cases are searched for and screened
 - [PREDICTIONS-e2e-matrix.md](PREDICTIONS-e2e-matrix.md): the live end-to-end matrix on real GitHub (scenarios 1
   to 12)

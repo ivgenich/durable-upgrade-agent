@@ -12,6 +12,7 @@ No model, Docker or network.
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from ddra.bench.ablation import gate_map
@@ -20,7 +21,7 @@ from ddra.bench.ablation.configs import BY_ID, C0
 from ddra.bench.ablation.datasets import Dataset, Kind
 from ddra.bench.ablation.items import Item, record_item
 from ddra.bench.ablation.regrade import accepted
-from ddra.bench.graded import Count, Graded, Split, count, split
+from ddra.bench.graded import Count, Graded, Split, count, repo_of, split
 from ddra.bench.records import RunRecord
 from ddra.bench.site.repair import Run
 from ddra.bench.site.sources import SiteSourceError
@@ -74,6 +75,15 @@ class CleanHuman:
 class CleanRuns:
     model: CleanModel
     human: CleanHuman
+
+
+def top_repo(m: CleanModel) -> tuple[str, int, int] | None:
+    """The repository with the most accepted wrong patches: its name, how many, and on how many of its cases. None
+    when no repository has more than one."""
+    if not m.wrong:
+        return None
+    repo, n = min(Counter(repo_of(case) for _, case in m.wrong).items(), key=lambda kv: (-kv[1], kv[0]))
+    return (repo, n, len({case for _, case in m.wrong if repo_of(case) == repo})) if n > 1 else None
 
 
 def label(name: str) -> str:

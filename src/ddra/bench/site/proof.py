@@ -7,7 +7,7 @@ from ddra.bench.ablation import gate_map
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.graded import Count, Split
 from ddra.bench.site import wrong_kinds
-from ddra.bench.site.clean import from_ref, ref, uncommitted
+from ddra.bench.site.clean import from_ref, ref, top_repo, uncommitted
 from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, cost_run, headline_kills
 from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
 from ddra.bench.site.live import DONE
@@ -443,6 +443,21 @@ def _versions_note(versions: tuple[str, ...]) -> str:
     return ""
 
 
+def _by_repository(ev: Evidence) -> str:
+    """Where the wrong patches come from, and the interval with the repository as the unit."""
+    m = ev.clean.model
+    top = top_repo(m)
+    if top is None:
+        return ""
+    repo, n, cases = top
+    r = m.graded.by_repo
+    return (
+        f"{n} of the {len(m.wrong)} wrong patches come from one repository ({repo}, {_plural(cases, 'case')} over the "
+        f"{len(m.runs)} runs). With the repository as the unit ({r.cases} repositories, same seed and method) the "
+        f"interval is {interval(*r.ratio_interval)}. "
+    )
+
+
 def _clean_headline(ev: Evidence) -> ProofItem:
     m = ev.clean.model
     g, h = m.graded, m.graded.graded
@@ -459,7 +474,7 @@ def _clean_headline(ev: Evidence) -> ProofItem:
         "figure is in-sample. The runs repeat the same cases, so the attempts are not independent; the case is the "
         "unit. "
         f"95% interval {interval(*h.ratio_interval)} (case-level bootstrap over the {g.cases} cases; with only "
-        f"{h.cases_wrong_any} cases having a false accept, this interval is approximate). "
+        f"{h.cases_wrong_any} cases having a false accept, this interval is approximate). {_by_repository(ev)}"
         f"Per case: {h.cases_wrong_any} of the {h.cases_accepted_any} graded cases with an accepted patch had a "
         f"wrong one (95% interval {interval(*h.cases_wrong_interval)}), {h.cases_wrong_all} of them in all "
         f"{h.runs} runs. {warned_reach(ev)}"
