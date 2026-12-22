@@ -60,8 +60,9 @@ itself when it loses its instance lock, and `restart: unless-stopped` starts it 
 Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image.yml)), starting with v0.4.0. It is
 built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
 version (`0.4.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
-`main`, the tag is the version in `pyproject.toml`, the release notes are finished and CI passed on that commit (these
-checks run in the workflow file at the tagged commit; the signature does not prove them).
+`main`. From the release after v0.4.0 it also asks that the tag is the version in `pyproject.toml`, that the release
+notes are finished, and that the commit is a merge commit of `main` on which CI passed. These checks run in the workflow
+file at the tagged commit; the signature does not prove them.
 
 CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,
 and it is recorded in Sigstore's public Rekor log. No key is kept anywhere. The image index also holds a BuildKit
@@ -312,13 +313,13 @@ webhook mode with the catch-up off, so the service made no GitHub or model call:
   files mounted. With the engine stopped and the service restarted, the service stayed up (0 restarts, container
   healthy), logged "Starting anyway", and `/healthz` gave 503 naming `sandbox_runtime`; with the engine started
   again, `sandbox_runtime` went back to `ok`.
-- In an earlier run of the same day: the documented restore into `ddra_restored`, and the alert job sending "no
-  backup" and "/healthz did not answer" through a stub command.
+- In an earlier run of the same day: the restore as it was documented then (into `ddra_restored`, with `database-url`
+  changed, no renames), and the alert job sending "no backup" and "/healthz did not answer" through a stub command.
 
 On two AWS EC2 hosts (Ubuntu 24.04, arm64), 20 December 2026 (code bf4559d), `remote` profile with gVisor on the
-sandbox host
-([ec2-two-host-2026-12-20.json](../../results/live/ec2-two-host-2026-12-20.json)): healthy; a repo settings file mounted from the host loaded; one real repair from proposal to push; the
-`backup` job and the restore above, with the run going on from the restored database; `alert-remote` sent the
+sandbox host ([ec2-two-host-2026-12-20.json](../../results/live/ec2-two-host-2026-12-20.json)): healthy; a repo
+settings file mounted from the host loaded; one real repair from proposal to push; the `backup` job and that same
+older form of the restore, with the run going on from the restored database; `alert-remote` sent the
 certificate-expiry alert (10-day certificates) and, from the alert timer, "/healthz did not answer".
 
 On a Mac, 22 December 2026, the scrape above with Prometheus 3.17.0: three containers on a Docker network of their own
@@ -327,6 +328,7 @@ On a Mac, 22 December 2026, the scrape above with Prometheus 3.17.0: three conta
 `ddra_gate_findings_total`; a second, unlisted name of the same container got 403, and so did `ddra` without the
 setting.
 
-Not tested: webhook mode behind Caddy (a smee relay was used), the backup and prune timers on a real host (the
-backup job ran by hand), `--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy
-unit on a real host (they ran in a local container only).
+Not tested: the restore with the two renames that the RUNBOOK has now, in this stack or on a host; webhook mode behind
+Caddy (a smee relay was used), the backup and prune timers on a real host (the backup job ran by hand),
+`--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy unit on a real host (they ran
+in a local container only).

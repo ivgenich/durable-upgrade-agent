@@ -402,8 +402,9 @@ Upgrade to vX.Y.Z:
    sudo grep '^DDRA_IMAGE=' /etc/ddra/compose.env
    ```
 
-   If that is an image you built (`ddra:local`), keep it under a second name, because the next build takes the name:
-   `sudo docker tag ddra:local ddra:before-upgrade`.
+   If that is an image you built (`ddra:local`), give it a second name, because the next build takes this one:
+   `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
+   digest in that line.
 2. Find the digest of the new image and check its signature, with the two commands in
    [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.4.0. Stop
    here if `cosign verify` fails.
@@ -430,13 +431,21 @@ Upgrade to vX.Y.Z:
 
 8. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `$c logs --tail 50 ddra-remote` shows no error.
 
-If the migration refuses, it changed nothing. Do step 2 of the way back, then `$c up -d --wait --no-build`. No
-restore is needed.
+If `migrate` stops with an error, the migration that failed changed nothing. But each migration is committed on its own,
+so one before it in the same upgrade may be applied already. Look:
+
+```sh
+$c exec -T postgres psql -U ddra -d ddra -c 'SELECT version, name FROM schema_migrations ORDER BY version'
+```
+
+If none of this upgrade's migrations (the summary table lists them) is there, the database is as it was: do step 2 of
+the way back, then `$c up -d --wait --no-build`. If one is there, do the whole way back, with the restore.
 
 The way back to the release before:
 
 1. `$c stop ddra-remote`.
-2. Check out the old tag, and set `DDRA_IMAGE` to the old value from step 1 above. Take out of `ddra.env` and the repo
+2. Check out the old tag, and set `DDRA_IMAGE` to the old image from step 1 above: its digest, or
+   `ddra:before-upgrade`. Do not build it again. Take out of `ddra.env` and the repo
    settings file what the old release does not know.
 3. If the upgrade applied a migration, restore the backup from step 6 above. The stack's backup job always dumps the
    database named `ddra`, so give the restored one that name:
@@ -450,7 +459,8 @@ The way back to the release before:
    ```
 
    Stop if one of these fails. This is for a `database-url` that ends in `/ddra`, as the compose README sets it up. A
-   rename fails while something is connected to that database, such as an alert pass: run it again. Drop `ddra_newer`
+   rename that fails, and a `ddra_restored` or `ddra_newer` that already exists:
+   [RUNBOOK.md](RUNBOOK.md#backups-and-restore-compose) (there `ddra_newer` is called `ddra_old`). Drop `ddra_newer`
    when the old release has run for a day.
 4. `$c up -d --wait --no-build`, then check as in step 8 above.
 
@@ -475,7 +485,11 @@ upgrade applied a migration. The way back is the old code and the backup you too
 
 If the upgrade applied no migration (the summary table says so), the old release accepts the database as it is, and
 step 3 is not needed. When the workflow version changed, the old release then ends the runs still in flight, as the
-upgrade did. If the migration itself refused, nothing changed: step 2 and a start are enough.
+upgrade did.
+
+If a migration stopped with an error, that one changed nothing, but each migration is committed on its own. When none of
+the upgrade's migrations is in the table `schema_migrations`, step 2 and a start are enough. When an earlier one of the
+same upgrade is there, restore the backup.
 
 What to undo besides that is in the section of each release: for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
 next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by

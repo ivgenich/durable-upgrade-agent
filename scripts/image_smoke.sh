@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test of the service image, local and $0: its version is pyproject.toml's, `ddra-admin migrate` applies every
-# migration of this checkout to an empty Postgres, and the service, started by the image's own command, goes live.
+# Smoke test of the service image, local and $0: its version is pyproject.toml's, it holds every file of src/ddra, its
+# commands and the docker CLI start, `ddra-admin migrate` applies every migration of this checkout to an empty Postgres,
+# and the service, started by the image's own command, goes live, stays live and answers another container.
 # It runs hardened as in deploy/compose/compose.yaml. The network is internal: nothing reaches GitHub or a model.
 # Webhook mode with the catch-up off makes no GitHub call at start, and no Docker engine is needed.
 # The App key and every secret are throwaway values made here. Everything it creates has one random name and is
@@ -10,6 +11,7 @@ set -euo pipefail
 IMAGE="${1:?usage: scripts/image_smoke.sh IMAGE}"
 PG_WAIT_S=60
 LIVE_WAIT_S=90
+STAY_S=5
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 NAME="ddra-smoke-$(openssl rand -hex 4)"
@@ -18,6 +20,8 @@ TMP="$(mktemp -d)"
 cleanup() {
   status=$?
   trap - EXIT
+  trap '' PIPE  # a closed output (`| head`) must not stop the clean-up
+  set +e
   if [ "$status" -ne 0 ]; then
     echo "image smoke: FAILED (exit $status)" >&2
     for c in "$NAME-pg" "$NAME-serve"; do
@@ -72,13 +76,31 @@ service=(
   -v "$NAME-state:/var/lib/ddra"
 )
 
+# One command in a throwaway container of the image.
+once() { docker run --rm --name "$NAME-once" "${hardened[@]}" "$IMAGE" "$@"; }
+
 docker network create --internal "$NAME" >/dev/null
 
 want="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
-got="$(docker run --rm --name "$NAME-once" "${hardened[@]}" "$IMAGE" \
-  python -c 'from importlib.metadata import version; print(version("durable-upgrade-agent"))')"
+got="$(once python -c 'from importlib.metadata import version; print(version("durable-upgrade-agent"))')"
 [ -n "$want" ] && [ "$got" = "$want" ] || fail "the image holds version '$got', pyproject.toml says '$want'"
 echo "version: $got"
+
+# Some files are read only while a repair runs (the npm reporters), so a missing one would not stop the start.
+find_files='find . -type f ! -path "*/__pycache__/*" | LC_ALL=C sort'
+(cd src/ddra && sh -c "$find_files") >"$TMP/files-source"
+once sh -c "cd \"\$(python -c 'import ddra; print(ddra.__path__[0])')\" && $find_files" >"$TMP/files-image"
+[ -s "$TMP/files-source" ] || fail "no files under src/ddra"
+diff "$TMP/files-source" "$TMP/files-image" >&2 || fail "the ddra package in the image (>) is not src/ddra (<)"
+echo "files: $(wc -l <"$TMP/files-image" | tr -d ' ')"
+
+once docker --version
+once docker buildx version
+# Every command of pyproject.toml but ddra-mac, which the Dockerfile removes.
+commands="$(sed -n '/^\[project.scripts\]$/,/^$/s/^\(ddra-[a-z-]*\) = .*$/\1/p' pyproject.toml | grep -vx ddra-mac)"
+# shellcheck disable=SC2016,SC2086  # $c is for the container's shell; the names are split on purpose
+once sh -c 'for c; do "$c" --help >/dev/null || { echo "$c --help failed" >&2; exit 1; }; done' sh $commands
+echo "commands: $(tr '\n' ' ' <<<"$commands")"
 
 docker image inspect "$PG_IMAGE" >/dev/null 2>&1 || docker pull -q "$PG_IMAGE" >/dev/null
 # The data folder is a tmpfs, so no volume is left behind.
@@ -92,7 +114,7 @@ until docker exec "$NAME-pg" pg_isready -q -h 127.0.0.1 -U ddra -d ddra; do
 done
 
 # A last migration file missing from the image leaves no gap that the service could see, so compare with the source.
-applied="$(docker run --rm --name "$NAME-once" "${hardened[@]}" "$IMAGE" ddra-admin migrate | awk '{print $1}')"
+applied="$(once ddra-admin migrate | awk '{print $1}')"
 expected="$(for f in src/ddra/storage/migrations/*.sql; do basename "$f" .sql; done)"
 [ "$applied" = "$expected" ] || fail "migrations applied:
 $applied
@@ -110,4 +132,14 @@ until state="$(docker exec "$NAME-serve" python -m ddra.app.liveness 2>&1)"; do
   sleep 1
 done
 echo "service: $state after $((SECONDS - began)) s"
+
+# Live once is not enough: a loop may stop the service right after.
+sleep "$STAY_S"
+[ "$(docker inspect -f '{{.State.Running}}' "$NAME-serve")" = true ] || fail "the service exited after it was live"
+state="$(docker exec "$NAME-serve" python -m ddra.app.liveness 2>&1)" || fail "no longer live after $STAY_S s: $state"
+# The check above is on the container's loopback. Compose publishes the port, so it must listen on every address. Any
+# HTTP answer counts: /healthz refuses this Host name with 403.
+once python -c 'import sys; from ddra.app.liveness import read; sys.exit(read(sys.argv[1]) is None)' \
+  "http://$NAME-serve:8000/healthz" || fail "port 8000 does not answer another container"
+echo "service: still live after $STAY_S s, and port 8000 answers another container"
 echo "image smoke: ok"

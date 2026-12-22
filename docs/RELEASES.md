@@ -361,9 +361,10 @@ Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDR
 
 The `image-smoke` job in `.github/workflows/ci.yml` runs on every pull request and on main. It builds
 `deploy/image/Dockerfile` for amd64 and runs `scripts/image_smoke.sh`: the version in the image is the one in
-`pyproject.toml`; `ddra-admin migrate` applies every migration of the checkout to an empty Postgres; the service,
-started by the image's own command with a read-only root and no capabilities, goes live. The network is internal and
-the App key is a throwaway, so nothing reaches GitHub or a model. Run it locally:
+`pyproject.toml`; the image holds every file of `src/ddra`; its commands and the docker CLI start;
+`ddra-admin migrate` applies every migration of the checkout to an empty Postgres; the service, started by the image's own command
+with a read-only root and no capabilities, goes live, stays live for 5 s and answers another container. The network is
+internal and the App key is a throwaway, so nothing reaches GitHub or a model. Run it locally:
 `docker build -f deploy/image/Dockerfile -t ddra:smoke . && scripts/image_smoke.sh ddra:smoke`.
 
 What it does not show: the arm64 image, the image a tag publishes (that one is built again), the compose file, a
@@ -401,8 +402,9 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    `git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Do not create the release yet.
 5. Watch the image run: `gh run list --workflow image.yml --limit 1`, then `gh run watch <run id> --exit-status`. Its
    `Preflight` job stops before anything is built unless the tag is the version in `pyproject.toml`,
-   `docs/release-notes/vX.Y.Z.md` exists with no `<!--` in it, and `check` succeeded on the tagged commit. If the run
-   fails: [When the image run fails](#when-the-image-run-fails).
+   `docs/release-notes/vX.Y.Z.md` exists with no `<!--` in it, and the tagged commit is a commit of main itself (the
+   merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
+   [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
    [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.4.0.
 7. Publish the release, last of all, from a checkout of the tag:
@@ -428,10 +430,12 @@ No release exists yet, so nothing is locked. Read the failed job's log, then:
   highest `v*` tag as the last release.
 - **The build or the push failed.** Re-run the failed job. It builds and pushes again under the same tag.
 - **The image was pushed but not signed.** Re-run the failed job: it pushes and signs a new digest. The unsigned one
-  stays in the registry without a version tag; delete that package version.
+  stays in the registry without a version tag. Its digest is in the log of the failed attempt; delete the package
+  version with that digest.
 - **An image was signed, and then the tag turns out wrong.** Do not move the tag. Signatures name the tag, so two
   different images would both pass `cosign verify` for one version. Publish no release for it, and make the next patch
-  version.
+  version. The wrong tag stays, so until the next tag the upgrade test takes it as the last release, if main descends
+  from it.
 
-The preflight was run by hand on v0.4.0's real check runs. It has not run on a real tag yet, and neither has this
-order of steps.
+The preflight was run by hand on v0.4.0's real check runs and main's real history. It has not run on a real tag yet,
+and neither has this order of steps.

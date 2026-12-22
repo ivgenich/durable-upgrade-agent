@@ -29,10 +29,12 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _run(repo: Path, checks: str, tag: str = "v1.2.3") -> int:
-    answer = repo / "checks.json"
+def _run(repo: Path, checks: str, tag: str = "v1.2.3", main: str | None = f"{'c' * 40}\n{SHA}\n") -> int:
+    answer, line = repo / "checks.json", repo / "main.txt"
     answer.write_text(checks)
-    return rp.main(["--tag", tag, "--sha", SHA, "--checks", str(answer)], root=repo)
+    if main is not None:
+        line.write_text(main)
+    return rp.main(["--tag", tag, "--sha", SHA, "--checks", str(answer), "--main", str(line)], root=repo)
 
 
 def test_a_good_tag_passes(repo: Path) -> None:
@@ -78,6 +80,12 @@ def test_an_answer_it_cannot_read_fails(repo: Path, answer: str) -> None:
     assert _run(repo, answer) == 1
 
 
+@pytest.mark.parametrize("main", [None, "", "c" * 40 + "\n", SHA[:12] + "\n"])
+def test_a_commit_not_on_mains_own_line_fails(repo: Path, main: str | None) -> None:
+    """A pull request's head is an ancestor of main and has a green `check` of its own; it is not in this list."""
+    assert _run(repo, json.dumps({"check_runs": [GOOD]}), main=main) == 1
+
+
 def test_the_script_parses_on_the_runners_python() -> None:
     source = (ROOT / "scripts/release_preflight.py").read_text(encoding="utf-8")
     ast.parse(source, feature_version=(3, 12))
@@ -92,6 +100,8 @@ def test_the_image_job_waits_for_the_preflight() -> None:
     assert "\n    permissions:\n      contents: read\n      checks: read\n    steps:\n" in preflight
     assert "continue-on-error" not in IMAGE_YML
     assert "scripts.release_preflight" in preflight
+    assert "\n          fetch-depth: 0 " in preflight  # without it origin/main is not there
+    assert 'git rev-list --first-parent origin/main > "$RUNNER_TEMP/main.txt"' in preflight
 
 
 def test_no_expression_is_pasted_into_a_shell_script() -> None:

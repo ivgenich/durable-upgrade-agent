@@ -462,10 +462,34 @@ $c exec -T postgres psql -U ddra -d postgres \
 $c up -d --wait --force-recreate ddra-remote
 ```
 
-Stop if one of these fails. `database-url` stays as it is: it ends in `/ddra`, as the compose README sets it up. A
-rename fails while something is connected to that database, such as an alert pass: run it again. Drop `ddra_old` when
-the service has run for a day. If you restored with an older version of this page, `database-url` ends in
-`/ddra_restored`: stop the service, do the two renames, and set it back to `/ddra`.
+Stop if one of these fails. `database-url` stays as it is: it ends in `/ddra`, as the compose README sets it up. Drop
+`ddra_old` when the service has run for a day.
+
+- **A rename fails** while something is connected to that database, such as an alert pass. Run the `psql` command again.
+  If only the second rename was missing, the command prints one error (`database "ddra" does not exist`) and still does
+  the second one. Check with `$c exec -T postgres psql -U ddra -l`.
+- **`ddra_restored` already exists**, from a restore that failed: look at `database-url`. If it ends in
+  `/ddra_restored`, that is your live database: see the next paragraph. If not, drop it
+  (`$c exec -T postgres dropdb -U ddra ddra_restored`) and start again at `createdb`.
+- **`ddra_old` already exists**, from an earlier restore: neither rename is done then. Drop it if you no longer need it,
+  or use another name in the command, such as `ddra_old2`.
+
+**If you restored with an older version of this page**, `database-url` ends in `/ddra_restored`, and the backup job went
+on dumping the old database `ddra`. Every dump made since that restore holds the old data, and so does its off-host
+copy. Do not restore from them. To put it right:
+
+```sh
+$c stop ddra-remote
+$c exec -T postgres psql -U ddra -d postgres \
+  -c 'ALTER DATABASE ddra RENAME TO ddra_old' -c 'ALTER DATABASE ddra_restored RENAME TO ddra'
+sudo -e /etc/ddra/credentials/database-url     # the database name at the end: ddra
+$c up -d --wait --force-recreate ddra-remote
+$c run --rm --no-deps backup                   # at once: the only dump of the live data since that restore
+$c run --rm --no-deps backup-copy              # if you use off-host copies
+```
+
+The restore with the renames, and this repair, have not been run on a host. The dump, the restore and the renames were
+tried in one Postgres 19 container on a Mac, 22 December 2026.
 
 A dump moves to another Postgres major with the `pg_restore` of the target's version: a newer `pg_restore` reads
 an older dump, not the other way. The Mac setup in [OPERATIONS.md](OPERATIONS.md) uses Homebrew's
