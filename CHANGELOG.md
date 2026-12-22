@@ -10,6 +10,14 @@ source.
 
 ## [Unreleased]
 
+### Changed
+
+- CI runs the test suite in four parallel shards instead of one job; lint, types and the checks of the committed
+  results have a job of their own. No test was dropped: `scripts/ci_shards.py` fails CI when the shards together do
+  not run each collected test once, and `scripts/ci_skips.py` fails it when a test is skipped for a reason CI does
+  not expect. The required check is still named `check`; it passes only when every job it needs succeeded. A new push
+  to a pull request cancels that pull request's older run; runs on main are never cancelled.
+
 ## [0.4.0] - 2026-12-22
 
 Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`;

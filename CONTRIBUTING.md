@@ -35,6 +35,11 @@ CI runs these, the Docker and Postgres tests, and checks that the generated proo
 A PR that adds a migration, changes the workflow version or changes a setting operators must act on also needs a
 note in `docs/UPGRADING.md` ([docs/RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 
+In `.github/workflows/ci.yml` the test suite runs in four parallel shards (the `tests` job), and lint, types and the
+checks of the committed results run in the `static` job. The required check `check` passes only when all of them
+succeeded. A new folder under `tests/` must be added to one shard's `paths`; until then CI fails. To see it locally:
+`uv run python -m scripts.ci_shards`. A test skipped for a reason not listed in `scripts/ci_skips.py` also fails CI.
+
 ## How changes are written
 
 - Small files, one concern per module.
