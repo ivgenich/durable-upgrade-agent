@@ -21,7 +21,8 @@ source.
   a real host. No change to the service (#91).
 - `extra_update_bots`, per repo in the operator's settings file: update bots taken besides Dependabot and Renovate
   (idea 6). Entries must end in `[bot]`; a bad entry, or the service's own App, stops the start. Nothing changes
-  without it. A bot taken off the list gets no new run, and its waiting proposals can no longer be approved
+  without it. A bot taken off the list gets no new run, and its waiting proposals can no longer be approved;
+  the author is checked again right before the push
   ([SETTINGS.md](docs/SETTINGS.md#update-bots)). Tested against Postgres and a fake GitHub; no real PR by a listed bot
   has been run yet.
 - `ddra-admin doctor` names the open PRs by other bots that the service ignores because of their author.

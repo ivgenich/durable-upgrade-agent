@@ -368,7 +368,8 @@ This section grows as v0.5.0 is built.
   Nothing to set: without it the service takes Dependabot and Renovate, as before. No new environment variable, no
   migration, and the workflow version stays `ddra-11`.
 - **Going back to v0.4.0:** remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
-  keys it does not know, so it would not start.
+  keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
+  that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.
 
 ## Rolling back
 

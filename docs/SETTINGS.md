@@ -174,6 +174,7 @@ landed is still reconciled, for up to 24 hours, then the run ends `publish_unkno
 
 One gap: the read is a recorded step. If the service stops between that read and the push, the run replays the
 recorded "approved" on restart and pushes. A `/ddra reject` posted while it was down is not seen for that push.
+The same holds for a bot, an approver or a repo taken off the list in that restart.
 The pushed bytes and head are still the approved ones ([THREAT_MODEL.md](THREAT_MODEL.md), T17).
 
 ## Update bots
@@ -203,10 +204,14 @@ such an entry could not start a loop; it would only be a mistake.
 **Taking a bot off the list** (edit the file, restart) works like taking a repo off:
 
 - no new run starts for its PRs from any path; a successor refused this way is settled for good;
-- a proposal that waits can no longer be approved, and an approval already given no longer counts at the check right
-  before the push. `/ddra reject` still counts;
-- in webhook mode a push to the PR, or its closing, still wakes the run in progress, so it can end. In poll mode the
-  run sees it on its own timer, up to 15 minutes later.
+- a run already repairing carries on. It can spend up to its per-run cap and post a proposal that nobody can approve;
+  `/ddra reject` or closing the PR ends it;
+- a proposal that waits can no longer be approved, and an approval already given no longer counts: the PR's author is
+  checked again right before the push, and the run ends `NEEDS_HUMAN not_a_bump_pr`. One gap: a service stopped
+  between that check and the push replays the check it recorded ([Approvers](#approvers), "One gap").
+  With the off-by-default auto rule on, retries of an unclear push do not check the author again;
+- in webhook mode a push to the PR, or its closing, still wakes the run in progress, so it can end. In poll mode a
+  closing wakes it at the next poll; a push is seen on the run's own timer, up to 15 minutes later.
 
 Two differences. A run that has not started yet is not parked: when its turn comes it loads the PR and ends
 `NEEDS_HUMAN not_a_bump_pr`, with no download and no model call. And after our commit is pushed, a review of it still

@@ -153,7 +153,7 @@ its CI says. So does a PR by another bot the operator lists for the repo ([SETTI
 Moved here from the README on 2026-12-16; the README now shows a short diagram.
 
 ```
-webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
+webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by an update bot)
   -> PREFLIGHT   checkout base + head; npm, yarn v1 or Python pip/uv (from the lockfile or requirements files;
                  anything else -> NEEDS_HUMAN); bumps read from the lockfiles; registry only, integrity or
                  hashes; npm: no install scripts; Python: no new sdist builds; test command and its config
