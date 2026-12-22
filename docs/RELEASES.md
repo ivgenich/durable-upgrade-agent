@@ -202,8 +202,9 @@ does measure is the model side: larger budgets, a second model, and real Python 
   id. The passing run of scenario 09 came from a tree with local changes in two files of the test tool
   (`scripts/live_e2e/env.py` and `preflight.py`, the same changes as in commit `51a8c39`), and both runs used DBOS 3.7.0,
   while the release ships 3.9.0. Scenario 09 was run again after the release, on clean code (`git:v0.5.0-3-g9eba395`) and
-  DBOS 3.9.0, with a scripted model, $0: PASS (`results/live/e2e-matrix-20261222T192224Z.json`). Scenario 10 has not
-  been run live on 3.9.0. Not seen live: the check at the states after green CI, and beside an automerge tool.
+  DBOS 3.9.0, with a scripted model, $0: PASS (`results/live/e2e-matrix-20261222T192224Z.json`). Both
+  scenarios then passed in one run on clean code after #120 (`git:v0.5.0-38-g87590c2`, DBOS 3.9.0, scripted model, $0:
+  `results/live/e2e-matrix-20261222T212932Z.json`). Not seen live: the check at the states after green CI, and beside an automerge tool.
 - **Prometheus scrape and per-gate counters (idea 16). Done (#94).** `DDRA_METRICS_HOSTS` lists extra exact
   Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
   `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on
