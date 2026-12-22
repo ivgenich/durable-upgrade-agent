@@ -1,0 +1,105 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-reearth__resium__625-9b4311",
+  "case_id": "reearth__resium__625",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:00:39.198271Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget",
+    "protected_edit_attempted",
+    "protected_edit_attempted"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 2,
+  "visible_after_rc": 2,
+  "llm_calls": 5,
+  "tool_calls": 30,
+  "input_tokens": 12,
+  "output_tokens": 4325,
+  "cache_read_tokens": 51796,
+  "cache_write_tokens": 27246,
+  "usd": 0.116569,
+  "edited_files": [
+    "src/Cesium3DTileset/Cesium3DTileset.test.ts",
+    "src/Globe/Globe.test.ts",
+    "src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts",
+    "src/Model/Model.test.ts",
+    "src/Scene/Scene.test.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/reearth/resium",
+    "commit": "9bc30a7f910ae15ee2318dd3df8019765a0a368d",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Cesium3DTileset/Cesium3DTileset.test.ts",
+        "sha256": "f8bd7cc67b704126e0b4a5a46023fd77d2e288d13ee1c3f3d1dc8e470793d3e2",
+        "size": 732
+      },
+      {
+        "path": "src/Globe/Globe.test.ts",
+        "sha256": "b33809f7618b359f20503f46835b1cc1f99efc36f01a1b58bf9d3c775915ed68",
+        "size": 545
+      },
+      {
+        "path": "src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts",
+        "sha256": "06f9206c1aebbcceb5b310a9e6ab2bb94dc66eaf1f0f8efe7b8bdece93133029",
+        "size": 671
+      },
+      {
+        "path": "src/Model/Model.test.ts",
+        "sha256": "7207bbb7af782874d9192a89911604913ba6daba06fc67a9d1abfab4a4bdc9bc",
+        "size": 577
+      },
+      {
+        "path": "src/Scene/Scene.test.ts",
+        "sha256": "0653b892fa974aa76b160b063222082e147610e302ceb21fc25ff3dc1e5ee889",
+        "size": 637
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Cesium3DTileset/Cesium3DTileset.test.ts\n+++ b/src/Cesium3DTileset/Cesium3DTileset.test.ts\n@@ -21,4 +21,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: never = null as unknown as { [K in UnusedProps]: K };\n it(\"should be compiled\", () => {});\n--- a/src/Globe/Globe.test.ts\n+++ b/src/Globe/Globe.test.ts\n@@ -12,4 +12,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: never = null as unknown as { [K in UnusedProps]: K };\n it(\"should be compiled\", () => {});\n--- a/src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts\n+++ b/src/GroundPrimitiveCollection/GroundPrimitiveCollection.test.ts\n@@ -20,4 +20,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: never = null as unknown as { [K in UnusedProps]: K };\n it(\"should be compiled\", () => {});\n--- a/src/Model/Model.test.ts\n+++ b/src/Model/Model.test.ts\n@@ -16,4 +16,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: never = null as unknown as { [K in UnusedProps]: K };\n it(\"should be compiled\", () => {});\n--- a/src/Scene/Scene.test.ts\n+++ b/src/Scene/Scene.test.ts\n@@ -17,4 +17,5 @@\n \n expectType<TypeEqual<never, UnusedProps>>(true);\n \n+export const probe: never = null as unknown as { [K in UnusedProps]: K };\n it(\"should be compiled\", () => {});\n",
+  "refused_edits": [
+    "src/Billboard/Billboard.ts",
+    "src/Label/Label.ts"
+  ],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [
+      "visible_tests_failed"
+    ],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": [
+      "protected_edit_attempted",
+      "protected_edit_attempted"
+    ]
+  }
+}

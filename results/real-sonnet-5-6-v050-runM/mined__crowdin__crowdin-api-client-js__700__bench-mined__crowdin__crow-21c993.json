@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__crowdin__crow-21c993",
+  "case_id": "mined__crowdin__crowdin-api-client-js__700",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:14:31.522221Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 8,
+  "input_tokens": 10,
+  "output_tokens": 2608,
+  "cache_read_tokens": 53337,
+  "cache_write_tokens": 28483,
+  "usd": 0.102641,
+  "edited_files": [
+    "src/core/internal/axios/axiosProvider.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/crowdin/crowdin-api-client-js",
+    "commit": "9a651886c82c1bb7eeeae939be928b65588c1824",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/core/internal/axios/axiosProvider.ts",
+        "sha256": "ddfb2707e749f995577d524f76de0c6d745369f20376ad66f9f746a65300e4ec",
+        "size": 1668
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/core/internal/axios/axiosProvider.ts\n+++ b/src/core/internal/axios/axiosProvider.ts\n@@ -1,4 +1,5 @@\n import axios, { AxiosInstance } from 'axios';\n+import type { HttpClient } from '../..';\n \n /**\n  * @internal\n@@ -8,7 +9,9 @@\n     private static readonly CROWDIN_API_REQUESTS_INTERVAL_MS = 10;\n \n     private pendingRequests = 0;\n-    axios: AxiosInstance = axios.create({});\n+    // The response interceptor below resolves with `response.data`, so requests yield the payload\n+    // rather than an AxiosResponse. Axios types cannot infer this, so it is declared here.\n+    axios = axios.create({}) as AxiosInstance & HttpClient;\n \n     constructor() {\n         this.configureRequest();\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

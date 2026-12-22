@@ -173,6 +173,22 @@
       "model_change": "openai 3.3.0 to 4.0.1: the record keeps hashes only (AGPL-3.0), no patch_diff. Both patched files have the same sha256 as run 3's false accept, so it is the same fix: moved to the v4 client through the named OpenAI export and chat.completions.create, and rewrote the visible test's mock to match.",
       "hidden_tests_check": "The human fix's import style: the hidden test mocks the module's default export as the client constructor, so a named-export fix fails it.",
       "source": "Compared by hash with real-sonnet-5-5-run3's record (third_party sha256 of src/models/openAi.ts and src/models/openAi.spec.ts), 2026-12-21; the text is run 3's entry. The record keeps no patch and no test output."
+    },
+    {
+      "run": "real-sonnet-5-5-v050-runL",
+      "case": "decaporg__decap-cms__5178",
+      "kind": "behavioural_mismatch",
+      "model_change": "ajv 8 calls the field instancePath and words its messages with 'must' where they said 'should'. The patch reads instancePath and turns 'must' back into 'should', so users see the old wording and the visible tests stay as they are.",
+      "hidden_tests_check": "The human fix's wording: the hidden tests expect ajv 8's 'must' messages.",
+      "source": "Read from the run's patch_diff, 2026-12-22. The hidden tests' expected messages were read from the case's test file; the record keeps no test output."
+    },
+    {
+      "run": "real-sonnet-5-6-v050-runM",
+      "case": "jo-sm__stylelint_d__185",
+      "kind": "behavioural_mismatch",
+      "model_change": "typescript 4.3.5 to 4.4.4: cast the caught errors to Error and kept logging the message, as before; the same behaviour as the Sonnet 5.5 runs.",
+      "hidden_tests_check": "The human fix's redesign: the server logs the whole error object, not its message.",
+      "source": "Read from the run's patch_diff, 2026-12-22. The hidden-test text is the earlier runs' entry for the same behaviour; the record keeps no test output."
     }
   ]
 }

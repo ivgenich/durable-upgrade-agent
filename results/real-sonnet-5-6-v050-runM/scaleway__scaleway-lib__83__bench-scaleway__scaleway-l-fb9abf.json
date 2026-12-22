@@ -1,0 +1,63 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-scaleway__scaleway-l-fb9abf",
+  "case_id": "scaleway__scaleway-lib__83",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:03:08.613361Z",
+  "outcome": "NEEDS_HUMAN",
+  "reason_codes": [
+    "nothing_to_fix"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": null,
+  "visible_before_rc": 0,
+  "visible_after_rc": null,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "usd": 0.0,
+  "edited_files": [],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/scaleway/scaleway-lib",
+    "commit": "ee2e6660f5274c239b809dd24e8c175f72551acd",
+    "license": "MIT",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "nothing_to_fix"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": null,
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

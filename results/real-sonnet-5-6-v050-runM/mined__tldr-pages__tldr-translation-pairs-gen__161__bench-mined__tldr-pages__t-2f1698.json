@@ -1,0 +1,71 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__tldr-pages__t-2f1698",
+  "case_id": "mined__tldr-pages__tldr-translation-pairs-gen__161",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:27:11.261551Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 3,
+  "tool_calls": 9,
+  "input_tokens": 8,
+  "output_tokens": 1622,
+  "cache_read_tokens": 14321,
+  "cache_write_tokens": 35891,
+  "usd": 0.107396,
+  "edited_files": [
+    "src/lib/lib.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/tldr-pages/tldr-translation-pairs-gen",
+    "commit": "7288b371dbeffe162bfbac7d655244102efcfa14",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/lib/lib.ts",
+        "sha256": "ff9c0796ad24de884dc582b30283a8ae367838626a14dacc0d16806fd84aadd0",
+        "size": 8911
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/lib/lib.ts\n+++ b/src/lib/lib.ts\n@@ -68,7 +68,8 @@\n  */\n export function parseTldrPage(source: string): TldrPage {\n   const lexer = new Lexer();\n-  const markdownTokens = lexer.lex(source);\n+  // Blank lines are emitted as `space` tokens; drop them so positions only depend on content.\n+  const markdownTokens = lexer.lex(source).filter((token) => token.type !== 'space');\n \n   if (markdownTokens[0].type !== 'heading' || markdownTokens[1].type !== 'blockquote') {\n     throw new Error('Malformed tldr page provided.');\n@@ -108,12 +109,7 @@\n   let index = 2;\n \n   while (index < markdownTokens.length) {\n-    if (markdownTokens[index].type === 'space') {\n-      index++;\n-      continue;\n-    }\n-\n-    if (markdownTokens[index].type !== 'list' || markdownTokens[index + 2].type !== 'paragraph') {\n+    if (markdownTokens[index].type !== 'list' || markdownTokens[index + 1]?.type !== 'paragraph') {\n       throw new Error(`Malformed tldr page.\\n\\n${source}`);\n     }\n \n@@ -121,11 +117,11 @@\n \n     const example: Example = {\n       description: description.substring(0, description.length - 1),\n-      command: (markdownTokens[index + 2] as any).tokens[0].text\n+      command: (markdownTokens[index + 1] as any).tokens[0].text\n     }\n \n     examples.push(example);\n-    index += 4;\n+    index += 2;\n   }\n \n   return new TldrPage(name, description, examples, moreInfo);\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

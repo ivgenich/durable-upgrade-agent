@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__mcollina__bor-4e1146",
+  "case_id": "mined__mcollina__borp__55",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:22:59.043397Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 7,
+  "tool_calls": 14,
+  "input_tokens": 16,
+  "output_tokens": 2429,
+  "cache_read_tokens": 86699,
+  "cache_write_tokens": 25850,
+  "usd": 0.097617,
+  "edited_files": [
+    "lib/run.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/mcollina/borp",
+    "commit": "6aff79bf0d22001955a51210ebaa576c3e7695d8",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "lib/run.js",
+        "sha256": "1653401877a7477190f913f5c230ff44aaf00b9dadc5cf0458857a04f304cfc8",
+        "size": 6337
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/lib/run.js\n+++ b/lib/run.js\n@@ -147,6 +147,13 @@\n     }\n     let start = Date.now()\n     tscChild = execa('node', [tscPath, ...typescriptCliArgs], { cwd })\n+    // execa rejects when the subprocess is killed, which is how watch mode stops tsc.\n+    // Any other failure is propagated to the caller if the first compilation is still pending.\n+    tscChild.catch((error) => {\n+      if (!error.isTerminated) {\n+        p.reject(error)\n+      }\n+    })\n     tscChild.stdout.setEncoding('utf8')\n     tscChild.stdout.on('data', async (data) => {\n       if (data.includes('File change detected')) {\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

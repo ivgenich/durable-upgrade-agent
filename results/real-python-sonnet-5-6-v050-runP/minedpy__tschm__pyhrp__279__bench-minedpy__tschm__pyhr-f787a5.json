@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-minedpy__tschm__pyhr-f787a5",
+  "case_id": "minedpy__tschm__pyhrp__279",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T14:42:20.886731Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 8,
+  "input_tokens": 10,
+  "output_tokens": 1051,
+  "cache_read_tokens": 21325,
+  "cache_write_tokens": 11660,
+  "usd": 0.041812,
+  "edited_files": [
+    "src/pyhrp/hrp.py"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/tschm/pyhrp",
+    "commit": "552cfa969abbe33b8b02302c1579f0e75c6e1dd1",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/pyhrp/hrp.py",
+        "sha256": "da48855e7a09c265bef7f288046e2f127b999ecac1faae8a4fe0d9b43f41a47c",
+        "size": 4701
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/pyhrp/hrp.py\n+++ b/src/pyhrp/hrp.py\n@@ -133,7 +133,8 @@\n             if node.left is not None:\n                 get_linkage(node.left)\n                 get_linkage(node.right)\n-                links.append([node.left.value, node.right.value, float(node.size), node.size])\n+                # column 3 is the merge height, column 4 the number of original observations (leaves)\n+                links.append([node.left.value, node.right.value, float(node.size), len(node.leaves)])\n \n         get_linkage(root)\n         links = np.array(links)\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": [],
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": null,
+    "protected_edit_attempt": []
+  }
+}
