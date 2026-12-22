@@ -60,7 +60,8 @@ itself when it loses its instance lock, and `restart: unless-stopped` starts it 
 Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image.yml)), starting with v0.4.0. It is
 built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
 version (`0.4.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
-`main` (the check runs in the workflow file at the tagged commit; the signature does not prove it).
+`main`, the tag is the version in `pyproject.toml`, the release notes are finished and CI passed on that commit (these
+checks run in the workflow file at the tagged commit; the signature does not prove them).
 
 CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,
 and it is recorded in Sigstore's public Rekor log. No key is kept anywhere. The image index also holds a BuildKit
@@ -85,7 +86,8 @@ in place of `--certificate-identity`. To read the provenance:
 `docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}'`.
 
 Then set `DDRA_IMAGE=ghcr.io/ivgenich/durable-upgrade-agent@sha256:...` (the digest you checked) in
-`/etc/ddra/compose.env`, in place of `ddra:local`. Building the image yourself, as above, still works.
+`/etc/ddra/compose.env`, in place of `ddra:local`. Building the image yourself, as above, still works. To move
+a running stack to a new image, and back: [UPGRADING.md](../../docs/UPGRADING.md#with-the-published-image-compose).
 
 ## Files
 

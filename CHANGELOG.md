@@ -66,9 +66,18 @@ source.
 - `ddra-bench write-rule` counts, at $0, which files the npm write rule refuses on the 30 real cases, with the chain of
   files that leads from the runner config to each. It refuses part of the human fix on 5 cases. No rule changed; the
   options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks).
+- CI builds the service image on every pull request and on main and starts it (`image-smoke`, `scripts/image_smoke.sh`):
+  the image's version, every migration on an empty Postgres, then the service live with a read-only root and no
+  capabilities. amd64 only; no GitHub or model call. The required check `check` needs it.
+- Upgrade and rollback steps for compose with the published image
+  ([UPGRADING.md](docs/UPGRADING.md#with-the-published-image-compose)). Not run on a host yet.
 
 ### Changed
 
+- A `v*` tag builds no image unless it is the version in `pyproject.toml`, its release notes exist and are no draft, and
+  `check` succeeded on the tagged commit (`scripts/release_preflight.py`). The GitHub release now comes after the
+  signed image, not before it ([RELEASES.md](docs/RELEASES.md#release-checklist)). Not run on a real tag yet.
+- "Rolling back" in UPGRADING.md is now for any release. The steps from v0.3.0 to v0.2.0 have their own section.
 - Python projects find their own name and version through `importlib.metadata` during the tests. The service still
   never installs the project; it writes a folder with only those two values after the install, from
   `pyproject.toml`, and runs no build or repository code for it. A dynamic version shows as `0.0.0+ddra.unknown`. No entry

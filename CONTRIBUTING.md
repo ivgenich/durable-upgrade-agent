@@ -40,6 +40,9 @@ checks of the committed results run in the `static` job. The required check `che
 succeeded. A new folder under `tests/` must be added to one shard's `paths`; until then CI fails. To see it locally:
 `uv run python -m scripts.ci_shards`. A test skipped for a reason not listed in `scripts/ci_skips.py` also fails CI.
 
+The `image-smoke` job, also behind `check`, builds the service image and starts it (`scripts/image_smoke.sh`). To run it
+yourself: [docs/RELEASES.md](docs/RELEASES.md#the-image-in-ci).
+
 `tests/upgrade` upgrades a database that the last release makes with its own code. It needs the release tags
 (`git fetch --tags`, no shallow clone) and fails without them. It installs that release in a temporary folder with
 `uv sync --locked`.
