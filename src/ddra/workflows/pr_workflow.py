@@ -469,10 +469,13 @@ def _publish_blocker(repo: str, number: int) -> tuple[State, str] | None:
     as CI is green, with no human review of the PR: we hand over instead of pushing (and do not switch it off for
     the maintainer, which would need a write and override their choice). A PR with merge conflicts gets no CI from
     GitHub, so a push would only end as no_ci: we hand over before pushing. Still unknown after MERGEABLE_READS
-    reads, we push as before: the CI wait reads it again before it would end no_ci."""
+    reads, we push as before: the CI wait reads it again before it would end no_ci. A PR whose bot was taken off the
+    operator's list gets no push, on the `auto` route too, where no approval is read."""
     current = _mergeable_known(lambda: durable_retry.github(lambda: s.pr_head_step(repo, number)))
     if current["state"] != "open":
         return State.CANCELLED, "pr_closed"
+    if not current.get("author_ok", True):  # no key: recorded before the check existed, replayed as it was
+        return State.NEEDS_HUMAN, "not_a_bump_pr"
     if current.get("auto_merge"):
         return State.NEEDS_HUMAN, "auto_merge_enabled"
     if current.get("conflict"):  # GitHub would run no CI on our commit: the conflict is a human's to resolve

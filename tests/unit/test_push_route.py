@@ -2,16 +2,19 @@
 a proposal and waits for approval, with the notice and the audit's `policy_route`. A run that recorded `auto` before
 this change still replays it. Steps stubbed except the policy step (no DBOS, Docker, GitHub or database)."""
 
+import inspect
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from ddra.agent.mock_provider import MockProvider
+from ddra.core.repo_settings import RepoEntry, RepoPolicy
 from ddra.pricing import load_prices
 from ddra.verification import outcomes
+from ddra.workflows import github_steps, push_route, run_steps, runtime
 from ddra.workflows import pr_steps as s
-from ddra.workflows import push_route, run_steps, runtime
 from tests.unit.test_handover_wiring import PRE, _run
 from tests.unit.test_handover_wiring import calls as calls  # the stubbed run (fixture)
 
@@ -283,3 +286,24 @@ def test_npm_with_a_coverage_wrapper_says_so(monkeypatch: pytest.MonkeyPatch, au
 @pytest.mark.parametrize("policy", ["AUTO", "approve-first", "", "auto ", "anything"])
 def test_an_unexpected_policy_value_takes_the_approval_route(policy: str) -> None:
     assert push_route.decide(policy, outcomes.CHECKED) == push_route.APPROVE_FIRST
+
+
+@pytest.mark.parametrize(("extra", "pushed"), [(["acme-updates[bot]"], True), (None, False)])
+def test_auto_does_not_push_for_a_bot_taken_off_the_list(
+    monkeypatch: pytest.MonkeyPatch, auto: list[tuple[Any, ...]], tmp_path: Path, extra: list[str] | None, pushed: bool
+) -> None:
+    """No approval is read on the `auto` route, so the PR read right before the push checks the author. The real
+    pr_head_step, with the settings as they are now."""
+    bot = {"login": "acme-updates[bot]", "type": "Bot"}
+    pull = {"user": bot, "head": {"sha": "h1"}, "state": "open", "mergeable": True}
+    github: Any = lambda _repo: SimpleNamespace(get=lambda _path: pull)  # noqa: E731
+    policy = RepoPolicy(repos={"acme/app": RepoEntry(extra_update_bots=extra)}, names=("acme/app",))
+    runtime.configure(
+        runtime.Runtime(MockProvider([]), load_prices(), "unused", github=github, work_dir=tmp_path, repo_policy=policy)
+    )
+    monkeypatch.setattr(s, "pr_head_step", inspect.unwrap(github_steps.pr_head_step))
+    monkeypatch.setattr(s, "preflight_step", lambda *a: PYTEST)
+    monkeypatch.setattr(s, "verify_check_step", _pytest_check)
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: "auto")
+    assert _run()["reason"] == ("publish_unknown" if pushed else "not_a_bump_pr")
+    assert bool([c for c in auto if c[0] == "publish"]) is pushed

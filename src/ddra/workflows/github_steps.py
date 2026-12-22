@@ -16,6 +16,7 @@ from ddra.github import observe
 from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest
 from ddra.github.errors import RateLimitedError, RequestRejectedError
+from ddra.github.event_router import author_refusal
 from ddra.github.retry import TRANSIENT, transient_retry
 from ddra.publish.publisher import PublishResult, publish
 from ddra.storage import runs
@@ -178,7 +179,10 @@ def _comment_time(gh: GitHubClient, repo: str, comment_id: int) -> datetime | No
 @traced
 @transient_retry
 def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
-    pull = runtime.current().github(repo).get(f"/repos/{repo}/pulls/{pr}")
+    """The PR as GitHub shows it now. `author_ok`: its author is an update bot of this repo (event_router's rule). An
+    output recorded before v0.5.0 has no such key: the reader takes it as True, so its replay is unchanged."""
+    rt = runtime.current()
+    pull = rt.github(repo).get(f"/repos/{repo}/pulls/{pr}")
     auto_merge = pull.get("auto_merge") is not None  # GitHub auto-merge armed on the PR (REST: null when off)
     # GitHub runs no pull_request CI on a PR with merge conflicts. `mergeable` is null while GitHub still computes
     # it (lazily, after the head or base moved): then `conflict` is None, unknown, and the caller reads again.
@@ -192,4 +196,5 @@ def pr_head_step(repo: str, pr: int) -> dict[str, Any]:
         "merged": bool(pull.get("merged")),
         "auto_merge": auto_merge,
         "conflict": conflict,
+        "author_ok": author_refusal(pull, rt.update_bots_for(repo)) is None,
     }
