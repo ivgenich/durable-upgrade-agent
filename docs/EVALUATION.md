@@ -355,6 +355,95 @@ Results:
 Check: `uv run ddra-bench score results/real-sonnet-5-5-v030-runC --check results/real-sonnet-5-5-v030-runC.expected.json`
 (same for `runA`, `runB` and `real-reference-v030`), then `uv run ddra-bench site --check-readme README.md`.
 
+### What the npm write rule blocks
+
+The agent may not write a file by its name, type or folder (`src/ddra/core/path_policy.py`), nor a file that a
+test-runner config on the base branch reaches (`src/ddra/ecosystems/npm/config_refs.py`). This count, at $0, asks what
+that costs on the 30 real cases. The count uses today's search, which protects more files than v0.4.0 did
+([THREAT_MODEL.md](THREAT_MODEL.md), "Config files"). Source:
+[write-rule.json](../results/write-rule/write-rule.json) (`ddra-bench write-rule`).
+
+The rule refuses part of the human fix on 5 of 30 cases. Every refusal comes from the config search, none from a
+file's name or type:
+
+| Case | Fix files refused | Code files the configs block | Refused writes, runs A / B / C |
+|---|---|---|---|
+| `bbc__simorgh__9275` | 1 of 1 | 167 of 1205 | none / none / none |
+| `matrix-org__matrix-js-sdk__4052` | 2 of 2 | 198 of 381 | `src/oidc/validate.ts` / `src/oidc/validate.ts` / `src/oidc/validate.ts` |
+| `promptfoo__promptfoo__8808` | 1 of 1 | 664 of 2468 | none / none / none |
+| `reearth__resium__609` | 11 of 14 | 152 of 268 | none / none / none |
+| `reearth__resium__625` | 7 of 7 | 152 of 268 | not run / not run / `src/Globe/Globe.ts` |
+
+- The clean rerun shows 3 of these. The other 2, promptfoo 8808 and simorgh 9275, are silent breaks: the visible tests
+  pass on the bump, the service does not start, and the refusal never shows.
+- The wider search blocks 76 more code files than v0.4.0 did: 61 on promptfoo 8808, 13 on matrix-js-sdk 4052, 1 on
+  simorgh 9275 and 1 on podium 11 (the setup file of a package). No other case changed, and no other file of a human fix
+  is refused.
+- The configs also block 52 of 547 code files on decap-cms 5178 and 1 of 223 on podium 11, but no file of their fixes.
+  On the other 23 cases they block no code file the path rule would allow.
+- One hidden test file is refused too, for its type: `testfiles/valid.yaml` on v8r 22. The agent never sees it.
+
+Can these 5 be repaired under the rule?
+
+- **matrix-js-sdk 4052, promptfoo 8808, simorgh 9275: not by editing the code under test.** The rule refuses every
+  source file of the fix, and every repo file the hidden tests reach by relative imports, except one test helper on
+  4052. On 4052 the model passed the gates and the hidden tests in runs 2 to 4, by writing `src/oidc/validate.ts`. In
+  runs A to C that write was refused, and no run passed.
+- **resium 625: not found.** The rule refuses all 7 files. The check is a type check, and it names errors in refused
+  files (`src/Billboard/Billboard.ts`, `src/Label/Label.ts`).
+- **resium 609: not with the allowed part of the human fix.** With only its 3 allowed files the type check still fails,
+  with errors in 8 refused files
+  ([allowed-part-checks.json](../results/write-rule/allowed-part-checks.json), run once by hand).
+
+This does not prove that no other patch could pass. The model cannot add a file: `edit_file` only changes a file that
+is there. A refused write is counted once per file and run: the records keep the paths, not how often the model tried.
+
+Why the configs reach so far:
+
+- **resium 609 and 625:** `vite.config.ts` names `src/index.ts` as the entry of the library build. Nothing in the
+  config runs it for a test, but the search reads every string, and `src/index.ts` exports the whole library.
+- **promptfoo 8808:** the setup file imports a test helper, `test/util/utils.ts`. That helper names `src/types/index.ts`
+  only in an `import type`, which loads nothing when it runs. Further on, a `"."` in `filePath.split('.')` is read as
+  the folder's index file.
+- **matrix-js-sdk 4052:** the setup file loads `src/http-api/utils.ts`, and its imports lead to most of the library.
+  Whether each of those imports is only for types was not checked.
+- **simorgh 9275:** the config imports `dirAlias.js`, whose list of folder aliases for eslint names `./src/app/pages`.
+  The search reads that as a module.
+
+The options, for the owner to decide. The counts are the same fixes under a changed search (`what_if` in the file).
+Today the configs block 1386 code files over all cases. The counts are in-sample: these cases suggested the options.
+
+| Option | Cases with a refused fix file | Code files blocked |
+|---|---|---|
+| 1. Keep the rule | 5 | 1386 |
+| 2. Do not read a lone `"."` or `".."` as a file, unless it is imported | 4 (frees promptfoo 8808) | 762 |
+| 3. Do not follow `import type` and `export type` | 5 | 1363 |
+| 4. Do not read the key `entry` in a config | 3 (frees resium 609 and 625) | 1082 |
+| 5. Options 2, 3 and 4 together | 2 (matrix-js-sdk 4052, simorgh 9275) | 435 |
+| 6. Follow only two steps from the config | 0 | 200 |
+| 7. Follow only imports, no other strings | 1 (simorgh 9275) | 238 |
+| 8. Allow the write, and warn the approver | not counted | not counted |
+
+1. **Keep the rule.** No new risk. On these repos the service cannot make the repair a person made, and the run ends
+   `NEEDS_HUMAN` or on its budget after the model calls are paid.
+2. **A lone dot.** Low risk: an imported `"."` is still followed. A setup file that builds a path from `"."` and loads
+   it in some other way would be missed.
+3. **Type imports.** On its own it frees no case now: on promptfoo 8808 the config of a package reaches the same file
+   through a lone dot. Low risk: such an import is removed before the code runs. The search reads text and does not
+   parse, so an odd statement could be taken for a type import and its file missed.
+4. **The key `entry`.** Medium risk: a tool or plugin may run the file its `entry` names while the tests start. The
+   agent could then write a file that runs before the tests, and the search would not say so.
+5. **2, 3 and 4 together.** The risks add up. Two cases stay blocked.
+6. **Two steps.** High risk: a helper three steps from a setup file runs before every test, and the agent could write
+   it. It could change what tests see that never import the changed file. The runtime guard and the approver are then
+   the only checks.
+7. **Imports only.** Values of a config, and of a base config it imports, still count. Highest risk of the search
+   changes. On matrix-js-sdk 4052 the setup file loads its helper with
+   `jest.requireActual("...")`, which this option does not see, so a file that does run at setup would be open.
+8. **Warn instead of refuse.** The write goes through and the proposal names the file and the config that reaches it.
+   The tests that judge the patch then run with setup code the agent may have changed, so the decision rests on the
+   approver. Under `auto` it would have to stay a block.
+
 ## The hold-out cases
 
 `benchmarks/holdout/manifest.json` (`--suite holdout`): mined cases kept out of all gate tuning. They were mined
@@ -1174,6 +1263,7 @@ from `compose.yaml` (`docker compose up -d`).
 | Python real screening | `uv run ddra-bench cases validate --suite real/python` | The DepBench dataset, GitHub; Docker and PyPI for an in-scope task |
 | Python mining | `uv run ddra-bench cases mine --ecosystem python --round 1 --max-requests 2000` | GitHub (read-only, a `gh` login) |
 | Ablation | `uv run ddra-bench ablate --check results/ablation/ablation-v1.json` (Mode R); `uv run ddra-bench ablate --mode current` (Mode C); `uv run ddra-bench ablate --mode today --check results/ablation/today-gates.json` (today's gates on runs 2 to 4 and the human fixes) | Nothing for Mode R; the real cases built locally for Mode C and today |
+| What the npm write rule blocks | `uv run ddra-bench write-rule --check results/write-rule/write-rule.json` | The 30 real cases built locally (git and the DepBench dataset; no model, no Docker) |
 | Spike records | `uv run ddra-bench score results/runs --check results/expected-scores.json` | Nothing |
 | Kill matrix, once | `DDRA_TEST_DATABASE_URL=$DB uv run pytest tests/faults -q` | Postgres, Docker |
 | Kill matrix, 5x | `DDRA_TEST_DATABASE_URL=$DB DDRA_KILL_REPEATS=5 uv run pytest tests/faults -q` | Postgres, Docker |

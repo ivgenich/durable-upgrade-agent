@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -86,3 +87,20 @@ def test_more_nested_manifests_than_the_cap_fail_closed(tmp_path: Path) -> None:
             (root / "aaa" / f"{i:03}").mkdir(parents=True)
             (root / "aaa" / f"{i:03}" / "package.json").write_bytes(pkg())
     assert [f.code for f in check_workspaces(base, head)] == [Reason.WORKSPACE_SCAN_INCOMPLETE]
+
+
+@pytest.mark.parametrize("depth", [900, 3_000, 20_000, 200_000])
+@pytest.mark.parametrize("both", [True, False])
+def test_a_package_json_nested_too_deep_is_a_finding_not_a_crash(depth: int, both: bool) -> None:
+    """In a thread with a small stack, as the service's workers have: how deep Python reads depends on it."""
+    deep = b'{"scripts": ' + b"[" * depth + b"%d" + b"]" * depth + b"}"
+    found: list[list[Reason]] = []
+    before = threading.stack_size(256 * 1024)
+    try:
+        worker = threading.Thread(target=lambda: found.append(codes(deep % 1, deep % 2 if both else None)))
+        worker.start()
+    finally:
+        threading.stack_size(before)
+    worker.join()
+    assert found
+    assert found[0]

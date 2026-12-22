@@ -1,0 +1,968 @@
+{
+ "cases": {
+  "29ki__29k__3418": {
+   "code_files": 108,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "KnpLabs__server-side-renderer__209": {
+   "code_files": 42,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    }
+   },
+   "set": "silent_break"
+  },
+  "algolia__react-element-to-jsx-string__305": {
+   "code_files": 35,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 2,
+   "fix_refused": [],
+   "hidden_test_files": 2,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "bbc__simorgh__9275": {
+   "code_files": 1205,
+   "code_files_blocked_by_configs": 167,
+   "fix": "refused in full",
+   "fix_files": 1,
+   "fix_refused": [
+    {
+     "path": "src/app/lib/analyticsUtils/index.js",
+     "reached_by": [
+      "src/app/containers/ATIAnalytics/params/article/buildParams.js",
+      "src/app/containers/ATIAnalytics/index.jsx",
+      "src/app/pages/LiveRadioPage/LiveRadioPage.jsx",
+      "src/app/pages/LiveRadioPage/index.jsx",
+      "src/app/pages/index.js",
+      "dirAlias.js",
+      "jest.config.js"
+     ],
+     "rule": "config_refs"
+    }
+   ],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "hidden_tests_load": {
+    "files": 5,
+    "not_refused": []
+   },
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    }
+   },
+   "set": "silent_break"
+  },
+  "chris48s__v8r__22": {
+   "code_files": 7,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 2,
+   "hidden_test_files_refused": [
+    {
+     "path": "testfiles/valid.yaml",
+     "rule": "path_policy",
+     "why": "testfiles/valid.yaml is not a JS/TS source or test file; the agent may only edit files ending in .cjs .cts .js .jsx .mjs .mts .ts .tsx"
+    }
+   ],
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    }
+   },
+   "set": "silent_break"
+  },
+  "decaporg__decap-cms__5178": {
+   "code_files": 547,
+   "code_files_blocked_by_configs": 52,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "harvard-lil__js-wacz__41": {
+   "code_files": 10,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "hexojs__hexo-uglify__147": {
+   "code_files": 4,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "jo-sm__stylelint_d__185": {
+   "code_files": 14,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "jo-sm__stylelint_d__709": {
+   "code_files": 14,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "matrix-org__matrix-js-sdk__4052": {
+   "code_files": 381,
+   "code_files_blocked_by_configs": 198,
+   "fix": "refused in full",
+   "fix_files": 2,
+   "fix_refused": [
+    {
+     "path": "src/oidc/authorize.ts",
+     "reached_by": [
+      "src/oidc/index.ts",
+      "src/matrix.ts",
+      "src/index.ts",
+      "src/utils.ts",
+      "src/http-api/utils.ts",
+      "spec/setupTests.ts",
+      "jest.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/oidc/validate.ts",
+     "reached_by": [
+      "src/autodiscovery.ts",
+      "src/matrix.ts",
+      "src/index.ts",
+      "src/utils.ts",
+      "src/http-api/utils.ts",
+      "spec/setupTests.ts",
+      "jest.config.ts"
+     ],
+     "rule": "config_refs"
+    }
+   ],
+   "hidden_test_files": 2,
+   "hidden_test_files_refused": [],
+   "hidden_tests_load": {
+    "files": 198,
+    "not_refused": [
+     "spec/test-utils/oidc.ts"
+    ]
+   },
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": [
+      "src/oidc/validate.ts"
+     ]
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": [
+      "src/oidc/validate.ts"
+     ]
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": [
+      "src/oidc/validate.ts"
+     ]
+    }
+   },
+   "set": "trigger"
+  },
+  "mightyiam__eslint-config-love__2178": {
+   "code_files": 27,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__Kit__kit-cli__50": {
+   "code_files": 40,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__crowdin__crowdin-api-client-js__700": {
+   "code_files": 78,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 4,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__eengelking__podium__11": {
+   "code_files": 223,
+   "code_files_blocked_by_configs": 1,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__mcollina__borp__55": {
+   "code_files": 48,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__mrcgrtz__create-security-txt__105": {
+   "code_files": 3,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__mrcgrtz__geld-cli__104": {
+   "code_files": 2,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__n8Guy__patina__71": {
+   "code_files": 29,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__nonagenticai__rust-test-executor__25": {
+   "code_files": 18,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__paulchiu__poe-editor__601": {
+   "code_files": 232,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__ruslanlap__pagespeed-insights-mcp__177": {
+   "code_files": 36,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "mined__tldr-pages__tldr-translation-pairs-gen__161": {
+   "code_files": 13,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "promptfoo__promptfoo__8808": {
+   "code_files": 2468,
+   "code_files_blocked_by_configs": 664,
+   "fix": "refused in full",
+   "fix_files": 1,
+   "fix_refused": [
+    {
+     "path": "src/providers/opencode-sdk.ts",
+     "reached_by": [
+      "src/providers/registry.ts",
+      "src/providers/index.ts",
+      "src/index.ts",
+      "src/logger.ts",
+      "src/app/vite.shared.ts",
+      "src/app/vite.config.ts",
+      "src/app/vitest.browser.config.ts",
+      "src/app/package.json"
+     ],
+     "rule": "config_refs"
+    }
+   ],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "hidden_tests_load": {
+    "files": 656,
+    "not_refused": []
+   },
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    }
+   },
+   "set": "silent_break"
+  },
+  "reearth__resium__609": {
+   "code_files": 268,
+   "code_files_blocked_by_configs": 152,
+   "fix": "refused in part",
+   "fix_files": 14,
+   "fix_refused": [
+    {
+     "path": "src/Cesium3DTileset/Cesium3DTileset.ts",
+     "reached_by": [
+      "src/Cesium3DTileset/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/CesiumWidget/CesiumWidget.ts",
+     "reached_by": [
+      "src/CesiumWidget/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/ClassificationPrimitive/ClassificationPrimitive.ts",
+     "reached_by": [
+      "src/ClassificationPrimitive/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/GroundPolylinePrimitive/GroundPolylinePrimitive.ts",
+     "reached_by": [
+      "src/GroundPolylinePrimitive/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/GroundPrimitive/GroundPrimitive.ts",
+     "reached_by": [
+      "src/GroundPrimitive/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/ImageryLayer/ImageryLayer.ts",
+     "reached_by": [
+      "src/ImageryLayer/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Model/Model.ts",
+     "reached_by": [
+      "src/Model/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Primitive/Primitive.ts",
+     "reached_by": [
+      "src/Primitive/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/TimeDynamicPointCloud/TimeDynamicPointCloud.ts",
+     "reached_by": [
+      "src/TimeDynamicPointCloud/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Viewer/Viewer.ts",
+     "reached_by": [
+      "src/Viewer/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/core/hooks.ts",
+     "reached_by": [
+      "src/core/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    }
+   ],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "hidden_tests_load": {
+    "files": 11,
+    "not_refused": []
+   },
+   "runs": {
+    "A": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "reearth__resium__625": {
+   "code_files": 268,
+   "code_files_blocked_by_configs": 152,
+   "fix": "refused in full",
+   "fix_files": 7,
+   "fix_refused": [
+    {
+     "path": "src/Billboard/Billboard.ts",
+     "reached_by": [
+      "src/Billboard/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Cesium3DTileset/Cesium3DTileset.ts",
+     "reached_by": [
+      "src/Cesium3DTileset/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Globe/Globe.ts",
+     "reached_by": [
+      "src/Globe/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/GroundPrimitiveCollection/GroundPrimitiveCollection.ts",
+     "reached_by": [
+      "src/GroundPrimitiveCollection/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Label/Label.ts",
+     "reached_by": [
+      "src/Label/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Model/Model.ts",
+     "reached_by": [
+      "src/Model/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    },
+    {
+     "path": "src/Scene/Scene.ts",
+     "reached_by": [
+      "src/Scene/index.ts",
+      "src/index.ts",
+      "vite.config.ts"
+     ],
+     "rule": "config_refs"
+    }
+   ],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "BUDGET_EXCEEDED",
+     "refused_edits": [
+      "src/Globe/Globe.ts"
+     ]
+    }
+   },
+   "set": "trigger"
+  },
+  "scaleway__scaleway-lib__83": {
+   "code_files": 7,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "NEEDS_HUMAN",
+     "refused_edits": []
+    }
+   },
+   "set": "silent_break"
+  },
+  "sequelize__umzug__428": {
+   "code_files": 47,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "skovhus__jest-codemods__266": {
+   "code_files": 44,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 1,
+   "fix_refused": [],
+   "hidden_test_files": 1,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "A": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "B": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    },
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  },
+  "typescript-eslint__tslint-to-eslint-config__1192": {
+   "code_files": 736,
+   "code_files_blocked_by_configs": 0,
+   "fix": "allowed",
+   "fix_files": 5,
+   "fix_refused": [],
+   "hidden_test_files": 0,
+   "hidden_test_files_refused": [],
+   "runs": {
+    "C": {
+     "outcome": "PATCH_PROPOSED",
+     "refused_edits": []
+    }
+   },
+   "set": "trigger"
+  }
+ },
+ "schema_version": "1",
+ "totals": {
+  "cases": 30,
+  "configs_block_code": [
+   "bbc__simorgh__9275",
+   "decaporg__decap-cms__5178",
+   "matrix-org__matrix-js-sdk__4052",
+   "mined__eengelking__podium__11",
+   "promptfoo__promptfoo__8808",
+   "reearth__resium__609",
+   "reearth__resium__625"
+  ],
+  "fix_refused": [
+   "bbc__simorgh__9275",
+   "matrix-org__matrix-js-sdk__4052",
+   "promptfoo__promptfoo__8808",
+   "reearth__resium__609",
+   "reearth__resium__625"
+  ],
+  "hidden_test_file_refused": [
+   "chris48s__v8r__22"
+  ],
+  "model_refused": {
+   "A": [
+    "matrix-org__matrix-js-sdk__4052"
+   ],
+   "B": [
+    "matrix-org__matrix-js-sdk__4052"
+   ],
+   "C": [
+    "matrix-org__matrix-js-sdk__4052",
+    "reearth__resium__625"
+   ]
+  }
+ },
+ "what": "files the npm write rule refuses on the real cases; paths and counts only",
+ "what_if": {
+  "as_today": {
+   "code_files_blocked": 1386,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1,
+    "matrix-org__matrix-js-sdk__4052": 2,
+    "promptfoo__promptfoo__8808": 1,
+    "reearth__resium__609": 11,
+    "reearth__resium__625": 7
+   }
+  },
+  "imports_only": {
+   "code_files_blocked": 238,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1
+   }
+  },
+  "no_bare_dot": {
+   "code_files_blocked": 762,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1,
+    "matrix-org__matrix-js-sdk__4052": 2,
+    "reearth__resium__609": 11,
+    "reearth__resium__625": 7
+   }
+  },
+  "no_build_entry": {
+   "code_files_blocked": 1082,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1,
+    "matrix-org__matrix-js-sdk__4052": 2,
+    "promptfoo__promptfoo__8808": 1
+   }
+  },
+  "no_type_imports": {
+   "code_files_blocked": 1363,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1,
+    "matrix-org__matrix-js-sdk__4052": 2,
+    "promptfoo__promptfoo__8808": 1,
+    "reearth__resium__609": 11,
+    "reearth__resium__625": 7
+   }
+  },
+  "none_of_these_three": {
+   "code_files_blocked": 435,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1,
+    "matrix-org__matrix-js-sdk__4052": 2
+   }
+  },
+  "one_step": {
+   "code_files_blocked": 17,
+   "fix_refused": {}
+  },
+  "two_steps": {
+   "code_files_blocked": 200,
+   "fix_refused": {}
+  }
+ }
+}

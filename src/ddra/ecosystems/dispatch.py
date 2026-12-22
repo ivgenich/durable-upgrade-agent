@@ -12,7 +12,8 @@ and head + patch (the agent may not write any file it reads).
 
 import os
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -100,12 +101,14 @@ def npm_runner(read: Reader) -> test_runner.Runner | None:
     return None if data is None else test_runner.detect(data)
 
 
-def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: Reader) -> Callable[[str], str | None]:
+def write_refusal_for(
+    found: py_layout.Layout | py_layout.Refusal | None, read: Reader, files: Collection[str]
+) -> Callable[[str], str | None]:
     """The write allowlist of a tree: the ecosystem's, plus the config file and the test command's own files
     when .github/ddra.toml decided the layout (the agent must not change what "the tests" are)."""
     base = write_refusal(ecosystem_of(found))
     if found is None:  # npm: the files the base runner configs point at (ecosystems/npm/config_refs)
-        return _npm_refusal(base, config_refs.scan(read))
+        return _NpmRefusal(base, config_refs.scan(read, files))
     if not (isinstance(found, py_layout.Layout) and found.configured):
         return base
     data = read(repo_config.CONFIG_PATH)
@@ -122,18 +125,39 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     return refusal
 
 
-def _npm_refusal(base: Callable[[str], str | None], found: config_refs.Protection) -> Callable[[str], str | None]:
-    def refusal(rel: str) -> str | None:
-        if rel in found.paths:
-            return f"{rel} is protected: a test-runner config on the base branch runs it at config or test time"
-        if not found.complete and config_refs.is_code(rel):
-            return (
-                f"{rel} is protected: the test-runner configs on the base branch name more files than ddra follows, "
-                "so no JS or TS file may change"
-            )
-        return base(rel)
+# config_refs.Protection.stopped -> what the agent reads, and the person the run is handed to (handover_steps)
+_STOPPED = {
+    "files": "name more files than ddra follows",
+    "bytes": "load more text than ddra reads",
+    "lookups": "name more paths and folders than ddra looks up",
+    "size": "load a file over 1 MB, which ddra does not read",
+    "depth": "nest deeper than ddra reads",
+}
 
-    return refusal
+
+@dataclass(frozen=True, slots=True)
+class _NpmRefusal:
+    """The npm write allowlist: called with a path, it says why the path may not change."""
+
+    base: Callable[[str], str | None]
+    found: config_refs.Protection
+
+    @property
+    def stopped(self) -> str | None:
+        limit = self.found.stopped
+        return None if limit is None else f"the test-runner configs on the base branch {_STOPPED[limit]}"
+
+    def __call__(self, rel: str) -> str | None:
+        if rel in self.found.paths:
+            return f"{rel} is protected: a test-runner config on the base branch runs it at config or test time"
+        if self.stopped is not None and config_refs.is_code(rel):
+            return f"{rel} is protected: {self.stopped}, so no JS or TS file may change"
+        return self.base(rel)
+
+
+def all_code_refused(refusal: Callable[[str], str | None]) -> str | None:
+    """Why this write allowlist refuses every JS and TS file, or None when it does not (config_refs stopped early)."""
+    return refusal.stopped if isinstance(refusal, _NpmRefusal) else None
 
 
 def write_refusal(ecosystem: str) -> Callable[[str], str | None]:
