@@ -34,6 +34,7 @@ jobs:
         with:
           version: latest-known
           python-version: "3.14"
+          enable-cache: false  # this job installs nothing: it would save an empty cache under the other jobs' key
 
       - name: Upgrade notes
         env:
@@ -124,8 +125,8 @@ jobs:
   # run only in the shards their `if` names. A name that is no shard never matches, with no error: if you rename a
   # shard or move tests/unit/npm or tests/sandbox, change those steps too (tests/unit/test_ci_shards.py checks it).
   # `--ignore` instead of a list of files: a new test file lands in a shard by itself.
-  # Before these 9 shards there were 5: the whole run took 7m15 to 11m15 over 20 runs, median 8m34. Expected now: about
-  # 5.5 to 6 min. That is an estimate, not measured yet; each shard's log ends with its 25 slowest tests.
+  # Before these 9 shards there were 5: the whole run took 7m15 to 11m15 over 20 runs, median 8m34. With 9 it took 5m47
+  # and 5m07 in the PR runs of #101 and #102. Each shard's log ends with its 25 slowest tests.
   # `upgrade` took 3m16 to 4m13 over 19 runs, median 3m52. It upgrades a database the last release made with its own
   # code (tests/upgrade), so its checkout needs the release tags and the history; without them it fails.
   tests:
