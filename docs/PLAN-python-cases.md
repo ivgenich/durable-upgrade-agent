@@ -83,7 +83,10 @@ All on 22 December 2026. No screen was changed.
 - **How the files are read.** Asked for inside the search, the PR's file list made GitHub answer 502. It is now read in
   a second query, for PRs that passed screen 1. 14 requests were spent on the earlier form; its results were
   deleted and those PRs were screened again.
-- **x86_64 (after 23 picks validated on an arm64 Mac, 0 valid).** 6 picks failed at the install only. For at least 4 of
-  them the package that failed has a Linux wheel for x86_64 and none for arm64. Those 6 are validated again on an
-  emulated x86_64 build of the same Python image, because CI runners and most servers are x86_64. Both results are
-  reported.
+- **x86_64 (after 23 picks were validated on an arm64 Mac, 0 valid).** 7 picks had failed at the install. Some of
+  the packages that failed have a Linux wheel for x86_64 and none for arm64. So picks that fail at the install are
+  validated again on an emulated x86_64 build of the same Python image, because GitHub's standard Linux runners are
+  x86_64. This was decided after seeing that nothing was valid on arm64, and written down while the x86_64 run was
+  going, before any of its results was read.
+- **Where it stopped.** At the request limit, inside round 2: Renovate PRs merged before October 2023 were not searched,
+  and the October 2023 windows may be incomplete. 31 picks reached the sandbox, so the cap of 40 was not met.

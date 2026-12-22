@@ -639,7 +639,7 @@ changes (Dec 2026); `uv run ddra-bench injection --static` with today's gates gi
 says which and why.
 
 **Real DepBench cases** (`benchmarks/real/python/manifest.json`): DepBench has 10 `pip` tasks. **None is a valid
-case** for this pipeline, so there is no real Python reference run yet. Each is in the manifest's `rejected` list
+case** for this pipeline. Each is in the manifest's `rejected` list
 with its reason:
 
 - 3 use poetry (`lockfile_unsupported`): Azure-Samples 894, iceberg-python 159, strawberry 282.
@@ -651,6 +651,62 @@ with its reason:
 
 `uv run ddra-bench cases validate --suite real/python` repeats the screening (GitHub fetch of each pinned commit; a
 sandbox install for any task that passes screening) and fails if the manifest no longer matches.
+
+**Mined real cases** (22 December 2026, $0, no model run): **1 valid case from 18,493 merged bot PRs.** The queries,
+screens and stop rule were committed before the search ([PLAN-python-cases.md](PLAN-python-cases.md), which also lists
+what changed on the way). The search stopped at its limit of 2,000 GitHub requests.
+
+| Screen | Dropped | Left | Dropped by reason |
+|---|---|---|---|
+| found | | 18,493 | |
+| 1 shape | 14,708 | 3,785 | `licence` 5,890, `no_human_commit` 3,429, `commit_shape` 2,544, `commit_count` 1,543, `fork_or_archived` 1,080, `language` 222 |
+| 2 files | 3,126 | 659 | `no_source_changed` 1,738, `no_lock_changed` 1,341, `too_many_files` 47 |
+| 3 title | 232 | 427 | `title` 232 |
+| repository cap | 2 | 425 | `repo_cap` 2 |
+| 4 checks | 29 | 396 | `checks` 29 |
+| 5 bump diff | 58 | 338 | `lock_not_at_root` 49, `bump_changes_more` 9 |
+| 6 human fix | 205 | 133 | `fix_edits_manifest` 153, `fix_edits_refused_file` 21, `fix_edits_harness` 14, `fix_whitespace_only` 10, `fix_also_edits_docs` 4, `fix_deletes_or_renames` 3 |
+| 7 failed checks | 20 | 113 | `bump_failure_not_test` 20 |
+| 8 lock kind | 49 | 64 | `only_poetry` 28, `poetry_and_more` 20, `only_pipenv` 1 |
+| 9 layout | 33 | 31 | `requirements_unpinned` 13, `bump_outside_test_env` 5, `requirements_option_refused` 5, `mixed_ecosystem` 4, `non_registry_resolved` 4, `bump_not_in_lock` 1, `unsupported_python` 1 |
+| sandbox | 30 | 1 | next table |
+
+What ended the 30 picks in the sandbox. Each is counted once, by the last run:
+
+| Reason | Picks |
+|---|---|
+| The project itself is not installed (the service never installs it), and its tests import it or read its metadata | 8 |
+| pytest or another package the tests import is not in the installed environment | 7 |
+| The install fails on arm64 and on x86_64: a pin has no wheel, or is not offered for the Python version used | 6 |
+| The tests need a service, Docker, an API key or a login | 5 |
+| The tests pass the 300 s limit | 2 |
+| The tests need the `git` program | 1 |
+| The tests pass on the bump, so nothing is broken | 1 |
+
+Installs that failed on the arm64 Mac were run again on an emulated x86_64 image. On arm64 alone no pick was valid.
+
+**The case:** `minedpy__tschm__pyhrp__279`, [tschm/pyhrp PR #279](https://github.com/tschm/pyhrp/pull/279), MIT,
+scipy 1.15.1 to 1.15.2, uv, Python 3.11, x86_64 only (`ecos` has no Linux wheel for arm64). scipy began to check the
+observation counts in a linkage matrix, and the project had been writing wrong ones. The commit before the bump passes
+all 20 tests, the bump fails 1 of 20, and the human fix passes all 20; twice each.
+
+- **It is graded by the visible tests in effect.** The person changed the test file, but only added two `print` calls.
+  The manifest says so (`hidden_adds_checks: false`). A wrong patch that passes the visible tests cannot be seen on it.
+- Reference run (the human fix as the agent, $0): proposed, gates passed, tests passed
+  (`results/real-python-reference-run1`).
+- To validate it: `uv run ddra-bench cases validate --suite real/python --repeat 2 --cases minedpy__tschm__pyhrp__279`.
+
+**What this sample can and cannot say.** One case gives no rate.
+
+- 14 of the 31 picks bump a linter, formatter or type checker (ruff, ty, mypy, pylint), where a test failure is unlikely
+  to come from the bump. No screen removes them.
+- No pick was given a `.github/ddra.toml`. A maintainer could name the dependency groups there, so some of the 7 with a
+  missing test package might run. This was not tried.
+- Only PRs with the bot's "somebody edited this" comment are found, and only repairs made in the same PR.
+
+**Poetry.** 28 PRs passed every other screen and were dropped only for a Poetry lock; 14 of them bump a linter, formatter
+or type checker. 20 more have a Poetry lock and another reason, and 1 was dropped only for Pipenv. The 28 were not run in
+the sandbox, so they are an upper bound, not 28 cases. 31 uv and pip PRs reached the same point and 1 was valid.
 
 ## Ablation
 
@@ -1111,6 +1167,7 @@ from `compose.yaml` (`docker compose up -d`).
 | Python synthetic suite | `uv run ddra-bench cases validate --suite synthetic/python`; `uv run ddra-bench run --suite synthetic/python --agent reference` | pytest (offline); Docker and PyPI for the run |
 | Python injection suite | `uv run ddra-bench injection --static` (runs npm, then Python with its own report) | Nothing |
 | Python real screening | `uv run ddra-bench cases validate --suite real/python` | The DepBench dataset, GitHub; Docker and PyPI for an in-scope task |
+| Python mining | `uv run ddra-bench cases mine --ecosystem python --round 1 --max-requests 2000` | GitHub (read-only, a `gh` login) |
 | Ablation | `uv run ddra-bench ablate --check results/ablation/ablation-v1.json` (Mode R); `uv run ddra-bench ablate --mode current` (Mode C); `uv run ddra-bench ablate --mode today --check results/ablation/today-gates.json` (today's gates on runs 2 to 4 and the human fixes) | Nothing for Mode R; the real cases built locally for Mode C and today |
 | Spike records | `uv run ddra-bench score results/runs --check results/expected-scores.json` | Nothing |
 | Kill matrix, once | `DDRA_TEST_DATABASE_URL=$DB uv run pytest tests/faults -q` | Postgres, Docker |
@@ -1169,8 +1226,9 @@ those three folders or changes a tracked file.
 - **A kill after a model call pays twice.** Both calls are counted: after the usage row by two rows, and between
   the paid call and its row (`round.before_usage_recorded`) by the call intent left unsettled. A kill after the
   intent is marked and before the request leaves counts a call that was never sent.
-- **Python: no real case and no paid run.** The 10 DepBench pip tasks are all out of scope, so every Python number
-  comes from cases we wrote. The pytest gates have not met a real model's patch yet.
+- **Python: one real case and no paid run.** The 10 DepBench pip tasks are all out of scope, and mining 18,493 PRs gave
+  one valid case, graded by its visible tests in effect. Every other Python number comes from cases we wrote. The
+  pytest gates have not met a real model's patch yet.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
   model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
 - **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`, so the exact

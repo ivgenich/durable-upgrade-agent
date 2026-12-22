@@ -426,11 +426,14 @@ security.
   stop 4 of 25 human fixes, in-sample ([EVALUATION.md](EVALUATION.md#proof-full-generated)).
 
 **Idea 12. Real Python cases and a paid run (weeks).**
-- Problem: there is no real Python case: all 10 DepBench pip tasks are out of scope, so the pytest gates have not
+- Problem: there was no real Python case: all 10 DepBench pip tasks are out of scope, so the pytest gates have not
   met a real model's patch ([EVALUATION.md](EVALUATION.md#python-projects-uv-pip)).
 - Correction to the review: Poetry support would not by itself add 3 cases. 3 of the 10 are refused for a poetry
   lockfile (`lockfile_unsupported`); support would take them to the next screens (pins, hidden tests, install),
   which they may still fail. Check that at $0 before building a third installer ([DECISIONS.md](DECISIONS.md)).
+- Status: 1 real case passes `ddra-bench cases validate` (tschm/pyhrp 279), out of 18,493 PRs read. Its hidden tests add
+  no check to the visible ones. 28 PRs were dropped only for a Poetry lock, not run in the sandbox. More picks were lost
+  because the project is not installed (8) or a test package is missing (7) than to any other cause. The paid run is open.
 - Done when: at least one real Python case passes `ddra-bench cases validate`, then a paid run on it.
 - Measure: per-case results with hidden tests; no rate from so few cases.
 - Failed: no case survives the screens; then this is reported and Poetry is not built.

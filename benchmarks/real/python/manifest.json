@@ -7,7 +7,7 @@
     "revision": "3eef955c222baa310ef039153755ec9d7cdb03f3",
     "citation": "Luo et al., 'Update from Hell: Can Coding Agents Survive Hidden Breakage in Dependency Upgrades?', arXiv:2608.30300, 2026",
     "licence_note": "Helper code MIT; task content keeps each upstream repository's licence (not relicensed). Per-task licences: DepBench analysis/task_repository_metadata.csv; see docs/DEPBENCH.md",
-    "mined": ""
+    "mined": "GitHub pull requests; the queries and screens are in docs/PLAN-python-cases.md"
   },
   "cases": [],
   "mined": [

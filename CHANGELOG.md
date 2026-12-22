@@ -33,6 +33,12 @@ source.
 - The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
   measurement, with its limits beside it. The headline stays 8 of 25 (#93).
+- The benchmark's one real Python case, tschm/pyhrp 279 (`real/python`), and the miner that found it
+  (`ddra-bench cases mine --ecosystem python`). The search was written down before it ran
+  ([PLAN-python-cases.md](docs/PLAN-python-cases.md)): 18,493 merged bot PRs, 31 run in the sandbox, 1 valid. Its hidden
+  tests add no check to the visible ones. The human fix passes at $0; no model has been run on it. 28 PRs were
+  dropped only for a Poetry lock. `cases validate --platform linux/amd64` runs mined cases on an emulated image. No
+  change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip)).
 
 ### Changed
 
