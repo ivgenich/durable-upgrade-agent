@@ -35,6 +35,8 @@ def targets(run: DueRun, web: str, *, proposal: int | None, listed: bool) -> lis
     now = view.of_state(run.state, run.reason, pr_url, link)
     if not listed and run.state not in TERMINAL:
         now = view.unlisted(pr_url)  # nobody can approve there any more: do not hold the PR for the approval wait
+    # GitHub shows the newest check of a name: one made now for an ended run would hide the newer run's.
+    create = listed and not (run.state in TERMINAL and run.newer_run)
     if run.our_commit is None:
-        return [Target(run.initial_head, now, listed)]
-    return [Target(run.initial_head, view.moved(pr_url), False), Target(run.our_commit, now, listed)]
+        return [Target(run.initial_head, now, create)]
+    return [Target(run.initial_head, view.moved(pr_url), False), Target(run.our_commit, now, create)]

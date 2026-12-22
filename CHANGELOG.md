@@ -16,8 +16,9 @@ source.
   `DDRA_STATUS_CHECK=true` turns it on, and the App then needs the permission `checks: write`
   (`ddra-setup-app --status-check`, or by hand). The check is open while the run goes on and `neutral` at every
   ending; it is never green and approves nothing. Without the permission the runs go on, with one warning in the log
-  and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). Our own App's checks are left
-  out of the CI reading, and their webhooks wake no run. No migration; still workflow version `ddra-11`. Tested against
+  and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). The check is left out
+  of the CI reading by App id and name, and its webhooks wake no run. Not for a repo without CI where automerge runs: a
+  `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Tested against
   Postgres and a fake GitHub; no real App has written one yet.
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
   that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or

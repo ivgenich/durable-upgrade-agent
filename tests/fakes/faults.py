@@ -9,6 +9,7 @@ from fnmatch import fnmatchcase
 class FaultKind(StrEnum):
     DROP_RESPONSE_AFTER_APPLY = "drop_response_after_apply"  # write happens, client sees a transport error
     FAIL_BEFORE_APPLY = "fail_before_apply"  # 5xx, nothing written
+    QUIET_RATE_LIMIT = "quiet_rate_limit"  # secondary limit: a 403 with no rate-limit header, only the message
     RATE_LIMIT = "rate_limit"  # secondary limit: 403/429 with Retry-After, nothing written
     PRIMARY_RATE_LIMIT = "primary_rate_limit"  # hourly quota used up: 403/429, x-ratelimit-remaining 0, no Retry-After
 

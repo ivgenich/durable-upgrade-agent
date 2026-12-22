@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 FIRST_DELAY_S = 30.0
 MAX_DELAY_S = 900.0
-MAX_REFUSALS = 5  # definite refusals (404, 422, ...) of one write, then it is left
+MAX_REFUSALS = 5  # definite refusals (404, 422, ...) of one write, then it is left; also failed proposal lookups
 
 
 @dataclass

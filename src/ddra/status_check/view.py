@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from ddra.approval.next_steps import NEXT_STEP
 from ddra.core.states import TERMINAL, State
 
-NAME = "ddra repair run"
 CONCLUSION = "neutral"  # the only conclusion ddra writes
 
 NOT_A_VERDICT = (
@@ -82,7 +81,7 @@ def of_state(state: State, reason: str | None, pr_url: str, proposal_url: str | 
     if proposal_url is not None:
         lines.append(f"[Open the proposal comment]({proposal_url})")
     elif ended:
-        lines.append("This check has no proposal to link to.")
+        lines.append("No proposal comment is linked here.")
     lines.append(NOT_A_VERDICT)
     title = REASON_TITLES.get(reason or "", TITLES[state]) if ended else TITLES[state]
     status = "completed" if ended else "queued" if state is State.RECEIVED else "in_progress"

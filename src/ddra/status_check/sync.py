@@ -26,9 +26,11 @@ def write(
 
 
 def give_up(conn: Conn, run: DueRun, target: Target, *, proposal: int | None, last: bool) -> None:
-    """GitHub refused this write several times: leave it until the check should say something else."""
-    before = run.written.get(target.sha)
-    _record(conn, run, target, before.check_id if before else None, proposal=proposal, last=last, refused=True)
+    """GitHub refused this write several times: leave it until the check should say something else.
+
+    The check's id is forgotten: the check may be deleted or belong to an App used before. The next write then looks
+    for the check on GitHub, and makes one if there is none."""
+    _record(conn, run, target, None, proposal=proposal, last=last, refused=True)
 
 
 def _record(

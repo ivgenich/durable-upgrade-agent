@@ -1,7 +1,7 @@
 """The GitHub calls of the status check: list ours on a commit, create one, update one.
 
 https://docs.github.com/rest/checks/runs. Creating and updating need the App permission `checks: write`; listing
-needs `checks: read`. A check is recognised by our App's id and by `external_id`, which is the run id.
+needs `checks: read`. A check is recognised by our App's id, its name and `external_id`, which is the run id.
 """
 
 import re
@@ -11,8 +11,8 @@ from typing import Any
 from ddra.github.client import GitHubClient
 from ddra.github.errors import RequestRejectedError, UnclearResponseError
 from ddra.github.observe import list_all
-from ddra.github.own_checks import is_own
-from ddra.status_check.view import CONCLUSION, NAME, View
+from ddra.github.own_checks import NAME, is_own
+from ddra.status_check.view import CONCLUSION, View
 
 _STATUS = re.compile(r": HTTP (\d{3})\b")
 _NO_PERMISSION = "not accessible by integration"  # GitHub's words for an App permission that is missing
@@ -38,6 +38,12 @@ def lacks_permission(exc: RequestRejectedError) -> bool:
 def bad_credentials(exc: RequestRejectedError) -> bool:
     """A 401: the App's key or token, not this check. It says nothing about the write, so it is never a refusal."""
     return _http_status(exc) == "401"
+
+
+def secondary_rate_limit(exc: RequestRejectedError) -> bool:
+    """A 403 that says "rate limit" in its text only. GitHub documents that a secondary limit may come with neither
+    `retry-after` nor `x-ratelimit-remaining: 0`; the client then sees a plain 403."""
+    return _http_status(exc) == "403" and "rate limit" in str(exc).lower()
 
 
 def content(view: View) -> tuple[object, ...]:

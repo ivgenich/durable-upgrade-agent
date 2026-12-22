@@ -52,6 +52,7 @@ def test_the_service_runtime_uses_the_configured_key_and_policy(tmp_path: Path, 
     assert keys == [KEY]
     assert rt.push_policy == "auto"
     assert rt.bot_login == "ddra-app[bot]"
+    assert rt.app_id == 1  # without it our own status check is read as CI
 
 
 def test_the_live_runtime_uses_the_configured_key_and_policy(tmp_path: Path, keys: list[str | None]) -> None:
@@ -59,6 +60,7 @@ def test_the_live_runtime_uses_the_configured_key_and_policy(tmp_path: Path, key
     assert keys == [KEY]
     assert rt.push_policy == "auto"
     assert rt.bot_login == "ddra-app[bot]"
+    assert rt.app_id == 1
     assert rt.wait_poll_s == 5.0
     default = run_pr.live_runtime(_settings(tmp_path), model="m", database_url="d", poll_s=5.0)
     assert default.push_policy == "approve_first"

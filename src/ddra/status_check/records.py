@@ -37,6 +37,7 @@ class DueRun:
     state: State
     reason: str | None
     our_commit: str | None  # the commit this run pushed, once the ledger has it CONFIRMED
+    newer_run: bool = False  # the run ended, and the PR has had another one since
     written: dict[str, Written] = field(default_factory=dict)  # by commit
 
     @property
@@ -49,7 +50,9 @@ _DUE = """
 SELECT r.run_id, r.repo, r.pr_number, r.initial_head_sha, r.state, r.reason_code,
        (SELECT l.result_sha FROM action_ledger l
          WHERE l.run_id = r.run_id AND l.kind = 'COMMIT' AND l.status = 'CONFIRMED' AND l.result_sha IS NOT NULL
-         ORDER BY l.created_at DESC LIMIT 1)
+         ORDER BY l.created_at DESC LIMIT 1),
+       r.terminal AND EXISTS (SELECT 1 FROM repair_runs n
+                               WHERE n.repo = r.repo AND n.pr_number = r.pr_number AND n.created_at > r.created_at)
   FROM repair_runs r
  WHERE NOT r.terminal
     OR (r.updated_at > now() - make_interval(secs => %(open)s)
@@ -73,9 +76,10 @@ def due(conn: Conn) -> list[DueRun]:
             state=State(str(state)),
             reason=None if reason is None else str(reason),
             our_commit=None if ours is None else str(ours),
+            newer_run=bool(newer),
             written=written.get(str(run_id), {}),
         )
-        for run_id, repo, number, head, state, reason, ours in rows
+        for run_id, repo, number, head, state, reason, ours, newer in rows
     ]
 
 

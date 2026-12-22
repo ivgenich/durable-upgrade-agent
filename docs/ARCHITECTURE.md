@@ -542,18 +542,24 @@ nobody can approve there.
 
 **After a crash.** The check's `external_id` is the run id. What was written is an audit event (`status_check`) of
 the run, made after GitHub answered. A crash before the write leaves a difference the next pass sees. A crash between the
-write and the event leaves a check the next pass finds by App id and `external_id`, and takes over. A pass holds a
-Postgres advisory lock, so two processes do not both make one.
+write and the event leaves a check the next pass finds by App id, name and `external_id`, and takes over. A pass holds
+a Postgres advisory lock, so two processes do not both make one. After 5 refusals the check's id is forgotten, so a
+check that was deleted, or made by an App used before, is replaced at the next state.
 
 **It is not CI.** GitHub lists our check with the CI checks. An open one would keep the CI wait from ending, and a
-finished one would turn "no checks" (`no_ci`) into "all green". So `ci_status` leaves out the checks of our App's id,
-and the router ignores `check_run` and `check_suite` deliveries about them. The name is not used, because another App
-could take it. Shadow and mining read failed conclusions only, and ours never has one.
+finished one would turn "no checks" (`no_ci`) into "all green". So `ci_status` leaves out a check run that has our App's
+id and the exact name `ddra repair run` (`src/ddra/github/own_checks.py`). Both are needed: an App may be shared with a
+tool that posts CI, and another App may use the same name. The router ignores `check_run` deliveries by the same rule. A
+check suite has no name, so `check_suite` deliveries are ignored by App id alone. With a shared App, a run hears of that
+App's CI from its `check_run` deliveries or its own poll (every 15 minutes in `ddra-serve`). Shadow and mining read
+failed conclusions only, and ours never has one.
 
-**Limits on calls.** A state change is one write, or a list and a write on a new commit and at the end. At most 10 runs
-are written per pass. A failed write is tried again after 30 seconds, then twice as long each time, up to 15 minutes. A
-rate limit pauses the account for the time GitHub gives, and a missing permission for an hour. Three unclear answers in a row
-end the pass.
+**Limits on calls.** A state change is one write, or a list and a write on a new commit and at the end. At most 3 runs
+are tried per pass, because GitHub's limits on writes are shared with the repairs' own. A failed write is tried again
+after 30 seconds, then twice as long each time, up to 15 minutes. A rate limit pauses the account for the time GitHub
+gives, or for 60 seconds when it gives none, and a missing permission for an hour. An ended run that never had a check
+gets none when its PR has a newer run: it would hide the newer run's check. GitHub itself sets a check to `stale` when
+it has been open for more than 14 days.
 
 **What it says.** Fixed text, reason codes the service knows, and the proposal link. An unknown reason is left out.
 

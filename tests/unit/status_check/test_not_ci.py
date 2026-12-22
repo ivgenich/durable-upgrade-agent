@@ -1,4 +1,4 @@
-"""Our own check never counts as CI: told by the App's id, in every reader of check runs."""
+"""Our own check never counts as CI: told by the App's id and its name, in every reader of check runs."""
 
 from typing import Any
 
@@ -9,6 +9,7 @@ from ddra.core.states import State
 from ddra.github.client import GitHubClient
 from ddra.github.event_router import route
 from ddra.github.observe import ci_status
+from ddra.github.own_checks import NAME
 from ddra.shadow import failed_tests, filters
 from ddra.status_check import api, view
 from ddra.workflows import github_steps, runtime
@@ -61,8 +62,19 @@ def test_our_check_that_github_marked_stale_is_not_a_failure(fake: FakeGitHub) -
 
 
 def test_another_app_with_our_checks_name_is_ci(fake: FakeGitHub) -> None:
-    fake.add_check_run(_sha(fake), view.NAME, conclusion="failure")
+    fake.add_check_run(_sha(fake), NAME, conclusion="failure")
     assert _state(fake) == "failure"
+
+
+def test_another_check_of_our_app_is_ci(fake: FakeGitHub) -> None:
+    """The App may be shared with a tool that posts CI: its red check must not be left out."""
+    _ours(fake, State.AWAITING_CI)
+    fake.add_check_run(_sha(fake), "lint")
+    fake.add_check_run(_sha(fake), "unit tests", conclusion="failure").app_id = OWN_APP
+    assert ci_status(GitHubClient(fake.client()), REPO, _sha(fake), OWN_APP) == {
+        "state": "failure",
+        "failing": ["unit tests"],
+    }
 
 
 def test_the_workflows_ci_step_passes_the_app_id(fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -78,14 +90,18 @@ def test_the_workflows_ci_step_passes_the_app_id(fake: FakeGitHub, monkeypatch: 
     assert github_steps.ci_step.__wrapped__(REPO, _sha(fake))["state"] == "none"  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("event", ["check_run", "check_suite"])
 @pytest.mark.parametrize("action", ["created", "completed", "requested", "rerequested", "requested_action"])
-def test_webhooks_about_our_check_wake_nothing(event: str, action: str) -> None:
-    def payload(app: int) -> dict[str, Any]:
-        return {"action": action, event: {"app": {"id": app}}, "repository": {"full_name": REPO}}
+def test_webhooks_about_our_check_wake_nothing(action: str) -> None:
+    def routed(event: str, app: int, **body: Any) -> str:
+        payload = {"action": action, event: {"app": {"id": app}} | body, "repository": {"full_name": REPO}}
+        return route(event, payload, own_app=OWN_APP).action
 
-    assert route(event, payload(OWN_APP), own_app=OWN_APP).action == "ignore"
-    assert route(event, payload(CI_APP), own_app=OWN_APP).action == "wake_run"
+    suite = {"check_suite": {"app": {"id": OWN_APP}}}  # GitHub puts the suite in every check_run payload
+    assert routed("check_run", OWN_APP, name=NAME, **suite) == "ignore"
+    assert routed("check_run", OWN_APP, name="unit tests", **suite) == "wake_run"
+    assert routed("check_run", CI_APP, name=NAME) == "wake_run"
+    assert routed("check_suite", OWN_APP) == "ignore"  # a suite has no name
+    assert routed("check_suite", CI_APP) == "wake_run"
 
 
 @pytest.mark.parametrize("state", list(State))
@@ -111,5 +127,6 @@ def test_shadow_and_mining_answers_do_not_change_with_our_check(fake: FakeGitHub
 def test_the_live_scripts_leave_our_check_out(fake: FakeGitHub) -> None:
     _ours(fake, State.AWAITING_CI)
     fake.add_check_run(_sha(fake), "test")
+    fake.add_check_run(_sha(fake), "shared").app_id = OWN_APP
     found = check_conclusions(GitHubClient(fake.client()), REPO, _sha(fake), OWN_APP)
-    assert [c["name"] for c in found] == ["test"]
+    assert [c["name"] for c in found] == ["test", "shared"]

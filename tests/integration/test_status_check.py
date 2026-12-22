@@ -8,13 +8,15 @@ import pytest
 
 from ddra.core.states import State
 from ddra.github.client import GitHubClient
+from ddra.github.own_checks import NAME
 from ddra.status_check import records, sync, view
 from ddra.status_check.backoff import Backoff
-from ddra.status_check.reconciler import LOCK, MAX_RUNS_PER_PASS, MAX_UNCLEAR, Reconciler
+from ddra.status_check.reconciler import BUSY_PASSES, LOCK, MAX_RUNS_PER_PASS, Reconciler
 from ddra.storage import runs
 from ddra.storage.db import Conn, connect
 from tests.fakes import FakeGitHub
 from tests.fakes.ci_state import OWN_APP, CheckRun
+from tests.fakes.faults import FaultKind, FaultRule
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
@@ -229,13 +231,14 @@ def test_github_down_stops_the_pass_early_and_backs_off(world: World, caplog: py
     world.fake.faults.fail_before_apply("rest.*", status=503, times=None)
     r = world.reconciler()
     r.run_once()
-    assert world.requests() == MAX_UNCLEAR
+    assert world.requests() == MAX_RUNS_PER_PASS
     r.run_once()
     r.run_once()
     assert world.requests() == 6  # each run once; none again before its delay
     assert len(caplog.messages) == 1
     world.fake.faults.clear()
     world.now += 31
+    r.run_once()
     r.run_once()
     assert len([w for w in world.fake.journal.writes if w.kind == "check_create"]) == 6
 
@@ -294,7 +297,7 @@ def test_a_double_check_is_closed_with_the_run(world: World) -> None:
     r.run_once()
     (one,) = world.checks(run.initial_head_sha)
     world.fake.repo().check_runs[run.initial_head_sha].append(
-        CheckRun(10_001, view.NAME, "in_progress", None, OWN_APP, one.external_id)
+        CheckRun(10_001, NAME, "in_progress", None, OWN_APP, one.external_id)
     )
     world.move(run, State.CANCELLED, reason="pr_closed")
     r.run_once()
@@ -355,6 +358,160 @@ def test_a_broken_proposal_lookup_still_shows_the_state(world: World) -> None:
     r.proposal_id = broken
     r.run_once()
     assert world.shown(run.initial_head_sha)[2] == view.TITLES[State.AWAITING_APPROVAL]
+
+
+def test_an_ended_run_waits_for_its_link_when_the_lookup_fails(world: World) -> None:
+    run = world.run()
+    world.move(run, *TO_APPROVAL)
+    world.move(run, State.NEEDS_HUMAN, reason="rejected_by_human")
+    world.proposals[run.run_id] = 11
+    r = world.reconciler()
+    works = r.proposal_id
+
+    def broken(_run_id: str) -> int | None:
+        raise RuntimeError("the database is away")
+
+    r.proposal_id = broken
+    r.run_once()
+    r.run_once()
+    assert world.requests() == 0
+    r.proposal_id = works
+    world.now += 31
+    r.run_once()
+    (check,) = world.checks(run.initial_head_sha)
+    assert (check.status, check.details_url) == ("completed", f"{WEB}/{REPO}/pull/7#issuecomment-11")
+
+
+def test_a_lookup_that_never_works_does_not_leave_the_check_open(world: World) -> None:
+    run = world.run()
+    r = world.reconciler()
+    r.run_once()
+    world.move(run, State.CANCELLED, reason="pr_closed")
+
+    def broken(_run_id: str) -> int | None:
+        raise RuntimeError("a record that cannot be read")
+
+    r.proposal_id = broken
+    for _ in range(40):
+        r.run_once()
+        world.now += 60
+    assert world.shown(run.initial_head_sha)[:2] == ("completed", "neutral")
+
+
+def test_a_deleted_check_is_made_again_at_a_later_state(world: World) -> None:
+    """Deleted, or made by an App used before: the update answers 404."""
+    run = world.run()
+    r = world.reconciler()
+    r.run_once()
+    world.fake.repo().check_runs[run.initial_head_sha].clear()
+    world.move(run, State.PREFLIGHT)
+    for _ in range(40):
+        r.run_once()
+        world.now += 60
+    assert len(world.fake.journal.requests_to("rest.update_check_run")) == 5
+    world.move(run, State.REPAIRING)
+    r.run_once()
+    assert world.shown(run.initial_head_sha) == ("in_progress", None, view.TITLES[State.REPAIRING])
+
+
+def test_another_runs_check_on_the_same_commit_is_not_taken(world: World) -> None:
+    old = world.run()
+    r = world.reconciler()
+    r.run_once()
+    world.move(old, State.CANCELLED, reason="pr_closed")
+    new = runs.create(world.conn, repo=REPO, pr_number=7, head_sha=old.initial_head_sha, base_sha="base")
+    world.conn.commit()
+    assert new is not None
+    world.fake.faults.fail_before_apply("rest.list_check_runs", status=503)  # the old run's: its check stays open
+    r.run_once()
+    assert len(world.checks(old.initial_head_sha)) == 2
+    world.now += 31
+    r.run_once()
+    found = {c.external_id: c.status for c in world.checks(old.initial_head_sha)}
+    assert found == {old.run_id: "completed", new.run_id: "queued"}
+
+
+def test_an_ended_run_gets_no_check_when_the_pr_has_a_newer_run(world: World) -> None:
+    """Made now, it would be the newest check of the name and hide the newer run's."""
+    old = world.run()
+    world.move(old, State.CANCELLED, reason="pr_closed")
+    new = runs.create(world.conn, repo=REPO, pr_number=7, head_sha=old.initial_head_sha, base_sha="base")
+    world.conn.commit()
+    assert new is not None
+    r = world.reconciler()
+    for _ in range(3):
+        r.run_once()
+    assert [c.external_id for c in world.checks(old.initial_head_sha)] == [new.run_id]
+
+
+def test_an_ended_run_is_done_only_after_its_last_commits_check(world: World) -> None:
+    run = world.run()
+    r = world.reconciler()
+    r.run_once()
+    world.move(run, *TO_APPROVAL, State.PUBLISHING)
+    ours = world.push(run)
+    world.move(run, State.NEEDS_HUMAN, reason="ci_failed")
+    world.fake.faults.fail_before_apply("rest.create_check_run", status=503)
+    r.run_once()
+    assert world.shown(run.initial_head_sha)[0] == "completed"  # the old head's, written before the failure
+    assert world.checks(ours) == []
+    world.now += 31
+    r.run_once()
+    assert world.shown(ours)[0] == "completed"
+
+
+@pytest.mark.parametrize("status", ["INTENT", "UNKNOWN", "REJECTED"])
+def test_a_commit_the_ledger_has_not_confirmed_gets_no_check(world: World, status: str) -> None:
+    run = world.run()
+    world.move(run, *TO_APPROVAL, State.PUBLISHING)
+    sha = world.push(run)
+    world.conn.execute("UPDATE action_ledger SET status = %s", (status,))
+    world.conn.commit()
+    world.reconciler().run_once()
+    assert world.checks(sha) == []
+    assert world.shown(run.initial_head_sha)[2] == view.TITLES[State.PUBLISHING]
+
+
+def test_a_wrong_app_key_is_never_given_up(world: World) -> None:
+    run = world.run()
+    world.fake.faults.fail_before_apply("rest.*", status=401, times=None)
+    r = world.reconciler()
+    for _ in range(40):
+        r.run_once()
+        world.now += 900
+    assert world.requests() == 40
+    world.fake.faults.clear()  # the key was put right; the state did not change meanwhile
+    r.run_once()
+    assert len(world.checks(run.initial_head_sha)) == 1
+
+
+def test_a_rate_limit_without_headers_is_a_pause_not_a_refusal(world: World) -> None:
+    run = world.run()
+    world.fake.faults.add(FaultRule(FaultKind.QUIET_RATE_LIMIT, "rest.create_check_run", times=8))
+    r = world.reconciler()
+    r.run_once()
+    before = world.requests()
+    world.now += 59
+    r.run_once()
+    assert world.requests() == before
+    for _ in range(8):
+        world.now += 60
+        r.run_once()
+    assert len(world.checks(run.initial_head_sha)) == 1
+
+
+def test_a_lock_that_stays_busy_is_said_once(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    world.run()
+    r = world.reconciler()
+    with connect(db_url(world.conn)) as other:
+        other.execute("SELECT pg_advisory_lock(hashtext(%s))", (LOCK,))
+        for _ in range(BUSY_PASSES - 1):
+            r.run_once()
+        assert caplog.messages == []
+        for _ in range(BUSY_PASSES):
+            r.run_once()
+        assert len([m for m in caplog.messages if LOCK in m]) == 1
+    assert r.run_once() == 1
 
 
 def test_a_bug_in_the_write_stays_out_of_the_run(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

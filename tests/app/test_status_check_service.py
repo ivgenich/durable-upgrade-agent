@@ -14,6 +14,7 @@ from ddra.app import status_check_loop
 from ddra.app.main import create_app
 from ddra.core.config import Settings
 from ddra.github.client import GitHubClient
+from ddra.github.own_checks import NAME
 from ddra.storage import inbox, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import StubEngine
@@ -83,12 +84,14 @@ def test_on_writes_the_runs_check(conn: Conn, fake: FakeGitHub) -> None:
     assert check.status == "queued"
 
 
-@pytest.mark.parametrize(("app_id", "wakes"), [(OWN_APP, 0), (CI_APP, 1)])
+@pytest.mark.parametrize(
+    ("app_id", "name", "wakes"), [(OWN_APP, NAME, 0), (OWN_APP, "unit tests", 1), (CI_APP, NAME, 1)]
+)
 def test_the_webhook_of_our_own_check_wakes_and_starts_nothing(
-    conn: Conn, fake: FakeGitHub, app_id: int, wakes: int
+    conn: Conn, fake: FakeGitHub, app_id: int, name: str, wakes: int
 ) -> None:
     head = fake.repo(REPO).pulls[7].head_sha
-    check = {"id": 5, "head_sha": head, "app": {"id": app_id}, "pull_requests": [{"number": 7}]}
+    check = {"id": 5, "name": name, "head_sha": head, "app": {"id": app_id}, "pull_requests": [{"number": 7}]}
     payload = {"action": "rerequested", "check_run": check, "repository": {"full_name": REPO}}
     engine = StubEngine()
     app = _app(conn, fake, engine)
