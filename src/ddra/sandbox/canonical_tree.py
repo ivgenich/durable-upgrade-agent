@@ -8,8 +8,10 @@ so nothing a container does can change it. Agent edits are kept apart from the b
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from ddra.core import path_policy
@@ -18,7 +20,11 @@ from ddra.ecosystems import dispatch
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
 MAX_EDIT_BYTES = 1_000_000
+MAX_REFUSALS = 16  # write allowlists kept, oldest dropped (at most a few thousand paths each, no file content)
 DEPS_TEXT_SUFFIXES = frozenset({".py", ".pyi", ".md", ".rst", ".txt"})
+
+_refusals: dict[str, Callable[[str], str | None]] = {}  # a digest of a tree's base files -> its write allowlist
+_refusals_lock = threading.Lock()  # the runs of one process use the cache from several threads
 
 
 def sha256(data: bytes) -> str:
@@ -72,7 +78,26 @@ class CanonicalTree:
         self.ecosystem = dispatch.ecosystem_of(found)
         self.test_cmd = dispatch.test_cmd(self.ecosystem, found)  # the repo's own command from .github/ddra.toml
         self.npm_runner = dispatch.npm_runner(read) if self.ecosystem == "npm" else None  # from the base files
-        self.write_refusal = dispatch.write_refusal_for(found, read)
+
+    @cached_property
+    def write_refusal(self) -> Callable[[str], str | None]:
+        """Why a path may not be written, or None. Worked out from the base files on the earliest write, and kept for
+        other trees with the same files: a run builds the same tree in several steps, and the search can take
+        seconds. It depends on nothing else, so a replayed step gets the same answer."""
+        digest = hashlib.sha256()
+        for path, file in sorted(self._base.items()):
+            name = path.encode("utf-8", "surrogatepass")  # a file name need not be valid UTF-8
+            digest.update(b"%d:%b%b" % (len(name), name, file.sha256.encode()))
+        key = digest.hexdigest()
+        with _refusals_lock:
+            known = _refusals.get(key)
+        if known is None:  # searched outside the lock: another tree need not wait for it
+            known = dispatch.write_refusal_for(self.layout, self._base_bytes, self._base.keys())
+            with _refusals_lock:
+                while len(_refusals) >= MAX_REFUSALS:
+                    del _refusals[next(iter(_refusals))]
+                _refusals[key] = known
+        return known
 
     def _base_bytes(self, rel: str) -> bytes | None:
         found = self._base.get(rel)
@@ -156,8 +181,17 @@ class CanonicalTree:
             raise FileNotFoundError(rel)
         return ReadResult(rel, data, sha256(data))
 
+    def edit(self, path: str, content: bytes, *, before_sha256: str) -> str:
+        """write() for the model's edit_file: only a file the base tree has. A new file could stand in for a protected
+        one (`setup.js` next to `setup.ts`), and the write allowlist knows only the files of the base tree."""
+        rel = path_policy.normalize(path)
+        if self.write_refusal(rel) is None and rel not in self._base:
+            raise PolicyError(f"{rel} is not in the repository; the agent may not create files")
+        return self.write(rel, content, before_sha256=before_sha256)
+
     def write(self, path: str, content: bytes, *, before_sha256: str | None) -> str:
-        """Apply an agent edit. `before_sha256` is the hash the agent read (None for a new file)."""
+        """Apply a finished patch, or edit() for the agent. `before_sha256` is the hash that was read (None for a new
+        file: a human fix or a scripted patch may add one)."""
         rel = path_policy.normalize(path)
         if (why := self.write_refusal(rel)) is not None:
             raise PolicyError(why)

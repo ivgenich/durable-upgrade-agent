@@ -1000,10 +1000,11 @@ names. `outcome` says what the finding did:
   the per-test check, and the test runs themselves (`still_failing`, `check_timed_out`, `base_already_red`,
   `nothing_to_fix`, `no_patch`).
 - `warned`: the code was shown to the approver as a warning above the patch hash.
-- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`).
+- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`,
+  `patch_edits_test_helper`).
 
 The codes are fixed lists in `src/ddra/app/gate_codes.py`. A code that is in none of them counts as `other`, so the
-metric always has the same 82 series and never shows text from a repository or a model. All series are there from the
+metric always has the same 83 series and never shows text from a repository or a model. All series are there from the
 start, at 0. `increase()` sees a code's initial hit only if a scrape read that 0 before it.
 
 What it does not count: a gate finding on a patch whose own tests failed (the run ended for `still_failing`), a
@@ -1156,7 +1157,8 @@ to an older `~/.config/ddra/app.json` when no `DDRA_GITHUB_APP_ID` is set.
 writer approves, and, when the run ends, an outcome section added on top of the same comment (end state, reason
 code, our commit; approvals no longer read), with the proposal kept below it. A run that ends `NEEDS_HUMAN` (or `FAILED` from a bug) after checkout but
 before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
-folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
+folded under "not pushed", with no approve line. If the agent could change no JS or TS file because the search of the
+test configs reached a limit ([THREAT_MODEL.md](THREAT_MODEL.md), "Config files"), a note in it names the limit. Endings before checkout and outages post nothing; their reason
 code is in `repair_runs` and the run's audit events. A run checks again when it loads the PR that the PR is not
 from a fork and was opened by an update bot (Dependabot, Renovate or one listed for the repo,
 [SETTINGS.md](SETTINGS.md#update-bots)); if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`

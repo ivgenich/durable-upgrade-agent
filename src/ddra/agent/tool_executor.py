@@ -60,7 +60,7 @@ def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
     count = text.count(old)
     if count != 1:
         raise PolicyError(f"old_string must occur exactly once in {current.path}; found {count}")
-    tree.write(current.path, text.replace(old, new, 1).encode(), before_sha256=current.sha256)
+    tree.edit(current.path, text.replace(old, new, 1).encode(), before_sha256=current.sha256)
     return f"edited {current.path}"
 
 

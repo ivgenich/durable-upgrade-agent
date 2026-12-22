@@ -28,9 +28,10 @@ Two more routes, both under approve_first only (npm-outcomes-design.md, sections
   head + patch. The npm check is evidence only, so this warns and never blocks; it still counts as a finding for
   the rule above.
 
-Two notes are shown and are never findings, so they block under no policy: a declaration that names an unknown test
-(`declared_test_unknown`), and a patch that edits only files that look like tests
-(`patch_edits_only_tests`, security/tests_only.py).
+Three notes are shown and are never findings, so they block under no policy: a declaration that names an unknown test
+(`declared_test_unknown`), a patch that edits only files that look like tests (`patch_edits_only_tests`,
+security/tests_only.py), and a patch that edits a helper in a test folder (`patch_edits_test_helper`,
+security/helper_edits.py).
 """
 
 from collections.abc import Sequence
@@ -43,7 +44,8 @@ from ddra.verification.outcomes import CHECKED
 
 WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
 TESTS_ONLY = "patch_edits_only_tests"  # security/tests_only.py makes it (security may import this package)
-NOTES = frozenset({DECLARED_UNKNOWN, TESTS_ONLY})  # shown to the approver, never a finding
+TEST_HELPER = "patch_edits_test_helper"  # security/helper_edits.py makes it
+NOTES = frozenset({DECLARED_UNKNOWN, TESTS_ONLY, TEST_HELPER})  # shown to the approver, never a finding
 WARN_WHEN_OUTCOMES_CLEAN = frozenset({"test_skip_added", "test_file_deleted", "process_exit_added"})
 
 
