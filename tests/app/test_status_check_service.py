@@ -94,7 +94,7 @@ def test_the_webhook_of_our_own_check_wakes_and_starts_nothing(
     check = {"id": 5, "name": name, "head_sha": head, "app": {"id": app_id}, "pull_requests": [{"number": 7}]}
     payload = {"action": "rerequested", "check_run": check, "repository": {"full_name": REPO}}
     engine = StubEngine()
-    app = _app(conn, fake, engine)
+    app = _app(conn, fake, engine, status_check=True)
     with _served(app):
         started = list(engine.started)  # the start-up resume pass starts the seeded run
         inbox.store(conn, delivery_id="d1", event="check_run", payload=json.loads(json.dumps(payload)))
@@ -102,3 +102,26 @@ def test_the_webhook_of_our_own_check_wakes_and_starts_nothing(
         app.state.drainer.run_once()
         assert len(engine.woken) == wakes
         assert engine.started == started
+
+
+@pytest.mark.parametrize(("status_check", "wakes"), [(False, 1), (True, 0)])
+def test_a_suite_of_our_app_is_ignored_only_while_the_setting_is_on(
+    conn: Conn, fake: FakeGitHub, status_check: bool, wakes: int
+) -> None:
+    """A shared App may run CI too: with the setting off, its suites wake a run as any other App's do."""
+    head = fake.repo(REPO).pulls[7].head_sha
+    suite = {
+        "id": 5,
+        "head_sha": head,
+        "conclusion": "failure",
+        "app": {"id": OWN_APP},
+        "pull_requests": [{"number": 7}],
+    }
+    payload = {"action": "completed", "check_suite": suite, "repository": {"full_name": REPO}}
+    engine = StubEngine()
+    app = _app(conn, fake, engine, status_check=status_check)
+    with _served(app):
+        inbox.store(conn, delivery_id="d1", event="check_suite", payload=payload)
+        conn.commit()
+        app.state.drainer.run_once()
+        assert len(engine.woken) == wakes

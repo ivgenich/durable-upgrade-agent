@@ -121,7 +121,7 @@ def create_app(
         allowed=policy.allows,
         bots_for=policy.update_bots,
         max_active=cfg.active_runs_limit,
-        own_app=cfg.github_app_id,
+        own_app=cfg.github_app_id if cfg.status_check else None,
     )
     log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
     poller = None

@@ -398,6 +398,22 @@ def test_a_lookup_that_never_works_does_not_leave_the_check_open(world: World) -
     assert world.shown(run.initial_head_sha)[:2] == ("completed", "neutral")
 
 
+def test_a_failed_lookup_and_a_refused_write_still_come_to_an_end(world: World) -> None:
+    run = world.run()
+    world.move(run, State.CANCELLED, reason="pr_closed")
+    del world.fake.repo().commits[run.initial_head_sha]  # POST answers 422
+    r = world.reconciler()
+
+    def broken(_run_id: str) -> int | None:
+        raise RuntimeError("a record that cannot be read")
+
+    r.proposal_id = broken
+    for _ in range(100):
+        r.run_once()
+        world.now += 60
+    assert len(world.fake.journal.requests_to("rest.create_check_run")) == 5
+
+
 def test_a_deleted_check_is_made_again_at_a_later_state(world: World) -> None:
     """Deleted, or made by an App used before: the update answers 404."""
     run = world.run()

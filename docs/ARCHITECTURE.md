@@ -550,9 +550,10 @@ check that was deleted, or made by an App used before, is replaced at the next s
 finished one would turn "no checks" (`no_ci`) into "all green". So `ci_status` leaves out a check run that has our App's
 id and the exact name `ddra repair run` (`src/ddra/github/own_checks.py`). Both are needed: an App may be shared with a
 tool that posts CI, and another App may use the same name. The router ignores `check_run` deliveries by the same rule. A
-check suite has no name, so `check_suite` deliveries are ignored by App id alone. With a shared App, a run hears of that
-App's CI from its `check_run` deliveries or its own poll (every 15 minutes in `ddra-serve`). Shadow and mining read
-failed conclusions only, and ours never has one.
+check suite has no name, so `check_suite` deliveries are ignored by App id alone while the setting is on. With a shared App, a run hears of that
+App's CI from its `check_run` deliveries or its own poll (every 15 minutes in `ddra-serve`); in poll mode, which reads
+suites only, its own poll is all that is left. Shadow and mining count `failure`, `timed_out` and similar conclusions,
+never `neutral` or `stale`.
 
 **Limits on calls.** A state change is one write, or a list and a write on a new commit and at the end. At most 3 runs
 are tried per pass, because GitHub's limits on writes are shared with the repairs' own. A failed write is tried again

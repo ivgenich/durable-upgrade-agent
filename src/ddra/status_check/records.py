@@ -52,7 +52,8 @@ SELECT r.run_id, r.repo, r.pr_number, r.initial_head_sha, r.state, r.reason_code
          WHERE l.run_id = r.run_id AND l.kind = 'COMMIT' AND l.status = 'CONFIRMED' AND l.result_sha IS NOT NULL
          ORDER BY l.created_at DESC LIMIT 1),
        r.terminal AND EXISTS (SELECT 1 FROM repair_runs n
-                               WHERE n.repo = r.repo AND n.pr_number = r.pr_number AND n.created_at > r.created_at)
+                               WHERE lower(n.repo) = lower(r.repo) AND n.pr_number = r.pr_number
+                                 AND n.created_at > r.created_at)
   FROM repair_runs r
  WHERE NOT r.terminal
     OR (r.updated_at > now() - make_interval(secs => %(open)s)

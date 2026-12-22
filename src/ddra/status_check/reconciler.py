@@ -45,6 +45,7 @@ class Reconciler:
     stopping: threading.Event = field(default_factory=threading.Event)
     _no_permission: set[str] = field(default_factory=set)  # repo owners it was said for, until a write works there
     _trouble: bool = False  # trouble was said, until a write works
+    _no_link: set[str] = field(default_factory=set)  # ended runs whose proposal lookup was given up
     _busy: int = 0  # passes in a row that found the lock taken
 
     def run_once(self) -> int:
@@ -58,6 +59,7 @@ class Reconciler:
             self._busy = 0  # the lock goes with this connection
             due = records.due(conn)
             self.backoff.keep_only({r.run_id for r in due})
+            self._no_link &= {r.run_id for r in due}
             return self._pass(conn, due)
 
     def _pass(self, conn: Conn, due: list[DueRun]) -> int:
@@ -68,11 +70,12 @@ class Reconciler:
             if not self.backoff.ready(run.run_id, run.repo):
                 continue
             try:
-                proposal = self._proposal(run)
+                proposal = None if run.run_id in self._no_link else self._proposal(run)
             except Exception as exc:  # an ended run is written once: wait for its link, but not with the check open
                 self._say_trouble(run, exc)
                 if not self.backoff.failed(run.run_id, refused=True):
                     continue
+                self._no_link.add(run.run_id)  # a refused write after this must not start the lookups again
                 proposal = None  # it failed MAX_REFUSALS times: close the check without the link
             wanted = targets(run, self.web, proposal=proposal, listed=self.allowed(run.repo))
             if not (stale := sync.stale(run, wanted)):
