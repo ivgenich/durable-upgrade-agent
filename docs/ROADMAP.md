@@ -60,7 +60,7 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
   two `audit_events` indexes (#81); a renamed repo no longer stops the poller, and a faster stuck-run check (#82);
   the README rows from clean reruns at tag v0.3.0 (#83, #85); `CITATION.cff`, the `upgrade-notes` CI job and the
   false-accept annotations (#84); fixes from the pre-release review (#86). Still `ddra-11`.
-- Left for v0.4.0: the signed image on GHCR (idea 5), in a separate PR, built only from the tag.
+- The signed image on GHCR (idea 5): workflow merged (#87); the v0.4.0 tag builds the image.
 - Not shown live yet: the upgrade from v0.3.0 on a real host, a case-only repo rename on GitHub, an App-token
   request on a renamed repo, and the Linux and compose forms of `runs retry`.
 
@@ -258,8 +258,8 @@ here; the file is named next to it.
 
 Which release takes which ([RELEASES.md](RELEASES.md)):
 - Done in v0.3.0: ideas 2 and 3 (#73), and the `ddra-live` part of idea 14 (#72).
-- v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5 is in
-  progress in a separate PR. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
+- v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5's workflow
+  is merged (#87) and the tag builds the image. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
   (migration `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
 - v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.

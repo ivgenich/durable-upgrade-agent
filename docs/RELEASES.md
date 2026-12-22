@@ -75,8 +75,8 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Every item below is merged except the signed image, which is in progress in a separate PR and is built only from
-the tag, and the upgrade test of idea 17, which stays open. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7
+Every item below is merged except the upgrade test of idea 17, which stays open. The signed image is built only
+from the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7
 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
 Two goals. A reader can trust that the headline numbers came from code in git. A newcomer can install a signed

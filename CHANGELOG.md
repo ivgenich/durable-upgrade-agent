@@ -10,7 +10,7 @@ source.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-21
+## [0.4.0] - 2026-12-22
 
 Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`;
 stop the service before it runs. It refuses, and changes nothing, if a pull request already has two active runs
