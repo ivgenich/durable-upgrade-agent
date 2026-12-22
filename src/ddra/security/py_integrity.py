@@ -134,7 +134,10 @@ def _check_py(path: str, old_bytes: bytes, new_bytes: bytes, modules: set[str]) 
             findings.append(Finding(rule.code, path, f"{before} -> {after}: {rule.why}"))
     if is_test:
         findings.extend(_assertions(path, old_code, new_code))
-        findings.extend(expected_values.findings(path, old_bytes, new_bytes))
+        try:
+            findings.extend(expected_values.findings(path, old_bytes, new_bytes))
+        except RecursionError:  # fail closed, like py_ast.facts: no answer here would switch the check off
+            findings.append(Finding(Reason.PYTHON_UNREADABLE, path, "an assertion is nested too deeply to read"))
         stubs_before, stubs_after = _stubs(old_raw, modules), _stubs(new_raw, modules)
         if stubs_after > stubs_before:
             detail = f"{stubs_before} -> {stubs_after}: a monkeypatch or mock.patch of the project's own code"

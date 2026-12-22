@@ -3,8 +3,10 @@
 Part of expected_values.py. The assertion still checks the same thing against the same value, so the old literal is
 not lost. Without this, a new test added in the same patch looks like the rewritten assertion.
 
-Only a plain name counts, bound on one line of the same file, and every line that binds the name must give it the old
-value. An imported constant, one written over several lines, or a member (`WANT.text`) is not followed.
+Only a plain name counts, and only simple one-line bindings are read, from the raw text of the same file; each of those
+must give it the old value. An imported constant, one written over several lines, or a member (`WANT.text`) is not
+followed, so such a correct edit can still be flagged. A parameter, a destructured or multi-line binding, `+=`, or a
+look-alike line in a comment or string is not told apart, so a patch can use one to hide a rewritten assertion.
 """
 
 import re
@@ -31,7 +33,7 @@ class Constants:
         self._values: dict[str, str | None] = {}
 
     def _value(self, name: str) -> str | None:
-        """The literal every binding of `name` gives it, spelled as the reader spells an expected side."""
+        """The literal every one-line binding of `name` gives it, spelled as the reader spells an expected side."""
         if self._bound is None:
             self._bound = {}
             for m in _JS_BINDING.finditer(self._source):

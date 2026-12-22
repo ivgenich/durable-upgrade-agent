@@ -236,8 +236,9 @@ ones. Examples that pass every gate today:
   that keeps its expected value, a rewritten assertion next to an added one that still expects the old value, a
   rewritten assertion whose old value was computed, an expected value held in a variable (`const want = ...`), a
   rewritten assertion whose new expected side is not a plain literal (`String('x')`, `'x' as any`) or whose form the
-  reader does not know (`toBeTruthy()`, `assert(a === b)`, `?.toBe`, `['toBe']`, an alias of `expect`), a helper that
-  wraps the assertion, and snapshot files (which the agent's write policy refuses). Under `approve_first` a miss means
+  reader does not know (`toBeTruthy()`, `assert(a === b)`, `?.toBe`, `['toBe']`, an alias of `expect`), a rewritten
+  assertion next to one that expects a constant which only looks like the old value (shadowed, or bound in a comment),
+  a helper that wraps the assertion, and snapshot files (which the agent's write policy refuses). Under `approve_first` a miss means
   no warning at all.
 - The expected-value check is switched off for a whole file by a regex with a quote. Its lexer
   (`src/ddra/security/expected_js.py`) does not know regex literals, so a regex that holds one quote character, or

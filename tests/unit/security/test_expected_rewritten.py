@@ -125,6 +125,9 @@ def test_a_computed_base_value_is_not_compared() -> None:
         b"expect(f().trimEnd())?.toBe('ab')",
         b"expect(f().trimEnd())['toBe']('ab')",
         b"check(f().trimEnd()).toBe('ab')",
+        b"const { WANT } = { WANT: f() }\n  { let WANT\n  WANT = 'a b'\n  }\n  expect(f()).toBe(WANT)\n"
+        b"  expect(f().trimEnd()).toBe('ab')",
+        b"/*\n  WANT = 'a b'\n  */ const [WANT] = [f()]\n  expect(f()).toBe(WANT)\n  expect(f().trimEnd()).toBe('ab')",
     ],
     ids=[
         "same_expected",
@@ -137,6 +140,8 @@ def test_a_computed_base_value_is_not_compared() -> None:
         "optional_chain",
         "bracket",
         "expect_alias",
+        "shadowed_constant",
+        "constant_in_a_comment",
     ],
 )
 def test_known_misses(new: bytes) -> None:

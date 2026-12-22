@@ -1003,8 +1003,8 @@ removed next to a new one. Correct edits that it flags, each pinned in
   (`WANT.text`), when the patch also adds a test to the file: the finding then names the new test's line.
 
 An expected value moved to a constant on one line of the same file is not flagged
-(`src/ddra/security/expected_constants.py`). That was added after the table was first measured; the table is the same
-with it.
+(`src/ddra/security/expected_constants.py`). That was added after the table was measured; the table is the same with
+it.
 
 Today's gates on runs A to C (`clean_reruns` in `results/ablation/today-gates.json`, cases with hidden tests): 24
 accepted and 7 of them wrong, against 25 and 8 as they ran. Under `approve_first` the same 27 patches reach the
@@ -1031,6 +1031,8 @@ hide a change. It catches a wrapped actual side, a looser or negated matcher, `a
 - a rewritten assertion whose old expected value was computed, not a literal;
 - an expected value held in a variable (`const want = ...`);
 - a rewritten assertion whose new expected side is not a plain literal (`String('x')`, `'x' as any`);
+- a rewritten assertion next to one that expects a constant which only looks like the old value (shadowed, or bound in
+  a comment);
 - a rewritten assertion in a form the reader does not know: `toBeTruthy()`, `assert(a === b)`, `expect(a)?.toBe(...)`,
   `expect(a)['toBe'](...)`, or an alias of `expect`;
 - a helper that wraps the assertion;
