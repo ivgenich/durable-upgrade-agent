@@ -265,6 +265,31 @@ switch" check). Every pass ends with a GET to it; a failed ping makes the pass e
 for you. When an alert could not be sent, the pass skips the ping, so the dead-man check fires while the channel
 is broken.
 
+## Prometheus
+
+Optional, and no part of this stack: a Prometheus server you run yourself can read `/metrics` over the compose
+network. Add the name it uses to `ddra.env`, then recreate the service (`$c up -d --wait`):
+
+```sh
+# exact names only, no wildcards; opens /metrics and nothing else
+DDRA_METRICS_HOSTS=ddra
+```
+
+`ddra` is the service's alias on the project's network, `ddra_default`, whichever profile runs. Join your Prometheus
+container to it (`docker network connect ddra_default <your Prometheus container>`) and add the target:
+
+```yaml
+scrape_configs:
+  - job_name: ddra
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["ddra:8000"]
+```
+
+A container on that network can also reach Postgres (with its password) and the service's port, so join only one you
+trust. The metrics are listed in [OPERATIONS.md](../../docs/OPERATIONS.md#get-metrics); without the setting the
+scrape gets 403.
+
 ## What was tested
 
 On a Mac (Docker Desktop 29.9.3), 17 December 2026, with stand-in App values (a generated key, a fake API key),
@@ -293,6 +318,12 @@ sandbox host
 ([ec2-two-host-2026-12-20.json](../../results/live/ec2-two-host-2026-12-20.json)): healthy; a repo settings file mounted from the host loaded; one real repair from proposal to push; the
 `backup` job and the restore above, with the run going on from the restored database; `alert-remote` sent the
 certificate-expiry alert (10-day certificates) and, from the alert timer, "/healthz did not answer".
+
+On a Mac, 22 December 2026, the scrape above with Prometheus 3.17.0: three containers on a Docker network of their own
+(Postgres, the service's web app with a stub workflow engine, Prometheus), not this compose file. With
+`DDRA_METRICS_HOSTS=ddra` the target `ddra:8000` was up and a seeded blocked run showed in
+`ddra_gate_findings_total`; a second, unlisted name of the same container got 403, and so did `ddra` without the
+setting.
 
 Not tested: webhook mode behind Caddy (a smee relay was used), the backup and prune timers on a real host (the
 backup job ran by hand), `--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy

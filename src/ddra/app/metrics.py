@@ -1,9 +1,10 @@
 """/metrics content: the 24-hour report's numbers (mac/report.py gather), a few inbox and run reads, and the
 process's own state.
 
-Labels: only `state`, a run state from core/states.py (13 fixed values). No repository, PR or run id labels: they
-grow with use (high cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond
-counts, ages and money totals.
+Labels: `state`, a run state from core/states.py (13 fixed values), and on ddra_gate_findings_total `code` and
+`outcome` from the fixed lists in app/gate_codes.py. No repository, PR or run id labels: they grow with use (high
+cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond counts, ages and money
+totals.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
 The counters count runs from the database since this process took its instance lock (by the database's clock,
@@ -11,8 +12,12 @@ before any start-up work); runs started by `ddra-live` on the same database coun
 paid usage only: the daily cap also counts the worst case of calls in flight (storage/spend.py).
 """
 
+import logging
 import time
 from collections.abc import Callable
+from datetime import datetime
+
+import psycopg
 
 from ddra.app.metrics_text import Metric, by_label, counter, gauge
 from ddra.app.ops_state import OpsState
@@ -21,6 +26,8 @@ from ddra.mac import report
 from ddra.sandbox import check_limits
 from ddra.storage import ops_reads
 from ddra.storage.db import Conn
+
+log = logging.getLogger(__name__)
 
 ACTIVE_STATES = [s.value for s in State if s not in TERMINAL]
 END_STATES = sorted(s.value for s in TERMINAL)
@@ -86,9 +93,25 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
                 "Runs that reached an end state since this process took its instance lock.",
                 ended,
             ),
+            *_gate_findings(conn, state, since),
         ]
     conn.commit()
     return out
+
+
+def _gate_findings(conn: Conn, state: OpsState, since: datetime) -> list[Metric]:
+    """The gate counts, left out when their read fails and the connection still works (a statement timeout, say). The
+    database answered every other read, so its numbers and ddra_database_up stay. Absent, not the old counts: those
+    would read as "nothing happened". The next refresh covers the same time. A lost connection is the caller's."""
+    try:
+        with conn.transaction():  # a savepoint: the failed read does not spoil the rest of the refresh
+            state.gate_counts.update(conn, since)
+    except psycopg.Error as exc:
+        if conn.closed:
+            raise
+        log.warning("gate findings left out of /metrics: %s", type(exc).__name__)
+        return []
+    return [state.gate_counts.metric()]
 
 
 def from_process(state: OpsState, *, now: Callable[[], float] = time.monotonic) -> list[Metric]:

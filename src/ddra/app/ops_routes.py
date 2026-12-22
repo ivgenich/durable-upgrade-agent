@@ -5,17 +5,19 @@ only check names with short fixed reasons, counts, ages and money totals. Each a
 refreshed by one caller at a time (app/single_flight.py); the reads run under a statement timeout. So callers in a
 tight loop hold at most one worker thread and one connection per endpoint, and cannot starve webhook intake, which
 uses the same thread pool. A Host header other than 127.0.0.1, localhost or [::1] (any port) gets 403: a web page
-that rebinds its own name to 127.0.0.1 cannot read them.
+that rebinds its own name to 127.0.0.1 cannot read them. /metrics also takes the exact names in DDRA_METRICS_HOSTS
+(app/host_check.py).
 """
 
 from typing import Annotated
 
 import psycopg
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from ddra.app import health, health_probe, metrics
+from ddra.app.host_check import LOCAL_HOSTS, local_host_only, require
 from ddra.app.metrics_text import CONTENT_TYPE, gauge, render
 from ddra.app.ops_state import OpsState
 from ddra.app.single_flight import SingleFlight
@@ -25,7 +27,6 @@ from ddra.storage.db import connect
 METRICS_TTL_S = 5.0
 HEALTH_TTL_S = 1.0
 CONNECT_TIMEOUT_S = 5
-LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 router = APIRouter()
 
@@ -65,12 +66,9 @@ def get_ops() -> Ops:
     raise NotImplementedError  # replaced by the app factory
 
 
-def local_host_only(host: Annotated[str | None, Header()] = None) -> None:
-    """Refuse a Host header that is not this machine's loopback name (DNS rebinding from a browser page)."""
-    name = (host or "").strip().lower()
-    name = name[: name.find("]") + 1] if name.startswith("[") else name.rsplit(":", 1)[0]  # drop the port
-    if name not in LOCAL_HOSTS:
-        raise HTTPException(403, "local requests only")
+def metrics_host_only(request: Request, ops: Annotated[Ops, Depends(get_ops)]) -> None:
+    """A loopback name, or one the operator listed for a scraper. For /metrics alone: no other route uses it."""
+    require(request, LOCAL_HOSTS | ops.state.metrics_hosts)
 
 
 BUSY = {"status": "busy", "failing": [], "checks": {}}
@@ -86,7 +84,7 @@ async def healthz(ops: Annotated[Ops, Depends(get_ops)]) -> JSONResponse:
     return JSONResponse(body, status_code=200 if ok else 503, headers=NO_STORE)
 
 
-@router.get("/metrics", dependencies=[Depends(local_host_only)])
+@router.get("/metrics", dependencies=[Depends(metrics_host_only)])
 async def metrics_endpoint(ops: Annotated[Ops, Depends(get_ops)]) -> Response:
     text = await run_in_threadpool(ops.metrics_cache.get)
     if text is None:  # no fresh answer: the initial read, or a slow one, is still running

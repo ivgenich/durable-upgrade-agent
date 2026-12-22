@@ -171,10 +171,11 @@ cover.
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
 - **A GitHub Check (idea 15).** Show the run's state as a check on the PR, next to the proposal comment.
-- **Prometheus scrape and per-gate counters (idea 16).** `/metrics` exists, but the service refuses by Host
-  header, not by source address (`local_host_only` in `src/ddra/app/ops_routes.py`), so a scrape that sends the
-  service's own name gets 403. Add an operator setting for extra exact Host names (never wildcards, which would
-  undo the guard against DNS rebinding), and a counter for each gate and finding.
+- **Prometheus scrape and per-gate counters (idea 16). Built, not released.** `DDRA_METRICS_HOSTS` lists extra exact
+  Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
+  `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on
+  ([OPERATIONS.md](OPERATIONS.md#gate-findings)). Shown with a real Prometheus server and a stub workflow engine; not
+  shown on a deployed service or with the compose file itself.
 - **An upgrade test from the last release (idea 17). Built.** CI upgrades a database that the last release made with
   its own code, and v0.3.0 to v0.4.0 with the refusal of `0004_repo_case`
   ([The upgrade test in CI](#the-upgrade-test-in-ci)). No upgrade has been run on a real host yet.

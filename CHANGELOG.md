@@ -33,9 +33,18 @@ source.
 - The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
   measurement, with its limits beside it. The headline stays 8 of 25 (#93).
+- `DDRA_METRICS_HOSTS`: exact Host names that may read `/metrics` besides the loopback names, for a Prometheus server
+  in another container or on another host (idea 16). No wildcards; a bad entry stops the start. `/healthz` stays on the
+  loopback names. Blank by default: nothing changes
+  ([OPERATIONS.md](docs/OPERATIONS.md#scrape-metrics-from-another-host-or-container)) (#94).
+- `ddra_gate_findings_total{code,outcome}` in `/metrics`: the runs each gate finding stopped (`blocked`) or was shown
+  on (`warned`, `note`). A fixed set of labels, with an unknown code as `other`. No migration; still workflow version
+  `ddra-11` (#94).
 
 ### Changed
 
+- `/healthz` and `/metrics` refuse a request with two Host headers, or a malformed one such as `[::1]x`. Before, only
+  the leading Host was read, and the text after `]` was dropped (#94).
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.
   GitHub sends the type with every PR, and Dependabot and Renovate have it.
 - A successor run is no longer made for a PR the service would refuse (its author or a fork); before, such a run was

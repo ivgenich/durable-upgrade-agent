@@ -19,15 +19,16 @@ from ddra.app.main import create_app
 from ddra.app.ops_state import OpsState
 from ddra.app.single_flight import SingleFlight
 from ddra.core.config import Settings
+from ddra.core.states import State
 from ddra.offhost import status as offhost_status
-from ddra.storage import inbox, runs
+from ddra.storage import gate_events, inbox, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
 from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
-SAMPLE = re.compile(r'[a-z0-9_]+(\{state="[A-Z_]+"\})? -?[0-9.e+]+')
+SAMPLE = re.compile(r'[a-z0-9_]+(\{(state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+")\})? -?[0-9.e+]+')
 
 
 @dataclass
@@ -139,6 +140,7 @@ def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, co
         "ddra_spend_usd_24h 0",
         "ddra_daily_cap_usd 5",
         "ddra_repo_settings_self_owned 0",
+        'ddra_gate_findings_total{code="protected_path",outcome="blocked"} 0',
         "ddra_heartbeat_age_seconds ",
         "ddra_last_delivery_age_seconds ",
         "ddra_drain_pass_age_seconds ",
@@ -158,11 +160,24 @@ def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, co
     fixed = "\n".join(line.split(" ", 1)[0] if not line.startswith("#") else line for line in text.splitlines())
     if i.password and i.password not in fixed:
         secrets.append(i.password)
-    for line in text.splitlines():  # every sample: a fixed name, at most a run-state label, a number
+    for line in text.splitlines():  # every sample: a fixed name, at most a run-state or finding-code label, a number
         assert line.startswith("#") or SAMPLE.fullmatch(line), line
     for leaked in secrets:
         assert leaked not in text, leaked
         assert leaked not in health_text, leaked
+
+
+def test_a_run_the_gates_stopped_shows_in_the_metrics(served: Served, conn: Conn) -> None:
+    run = runs.create(conn, repo="acme/widget", pr_number=7, head_sha="a" * 40, base_sha="b" * 40)
+    assert run is not None
+    runs.transition(conn, run.run_id, State.PREFLIGHT)
+    found = ["install_script", "missing_integrity"]
+    runs.transition(conn, run.run_id, State.NEEDS_HUMAN, reason=found[0], data={"findings": found})
+    conn.commit()
+    text = served.client.get("/metrics").text
+    assert "# TYPE ddra_gate_findings_total counter\n" in text
+    for code in found:
+        assert f'ddra_gate_findings_total{{code="{code}",outcome="blocked"}} 1\n' in text
 
 
 def test_neither_endpoint_needs_the_webhook_secret(served: Served) -> None:
@@ -222,6 +237,40 @@ def test_a_slow_metrics_read_is_cut_by_the_statement_timeout(served: Served, mon
     r = served.client.get("/metrics")
     assert time.monotonic() - t0 < 10.0
     assert "ddra_database_up 0" in r.text
+
+
+def _blocked(conn: Conn) -> None:
+    run = runs.create(conn, repo="acme/widget", pr_number=7, head_sha="a" * 40, base_sha="b" * 40)
+    assert run is not None
+    runs.transition(conn, run.run_id, State.PREFLIGHT)
+    runs.transition(conn, run.run_id, State.NEEDS_HUMAN, reason="install_script", data={"findings": ["install_script"]})
+    conn.commit()
+
+
+def test_a_gate_count_read_that_times_out_leaves_out_only_its_metric(
+    served: Served, conn: Conn, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    _blocked(conn)
+    with monkeypatch.context() as m:
+        m.setattr(health_probe, "STATEMENT_TIMEOUT_MS", 500)
+        m.setattr(gate_events, "between", lambda c, *_args: c.execute("SELECT pg_sleep(30)").fetchall())
+        text = served.client.get("/metrics").text
+    assert "ddra_gate_findings_total" not in text
+    assert "gate findings left out of /metrics: QueryCanceled" in caplog.text
+    assert "ddra_runs_ended_total 1\n" in text
+    assert "ddra_database_up 1\n" in text
+    text = served.client.get("/metrics").text  # the next refresh covers what the failed one did not read
+    assert 'ddra_gate_findings_total{code="install_script",outcome="blocked"} 1\n' in text
+
+
+def test_a_connection_lost_in_the_gate_count_read_is_a_database_down(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    lost = "SELECT pg_terminate_backend(pg_backend_pid())"
+    monkeypatch.setattr(gate_events, "between", lambda c, *_args: c.execute(lost).fetchall())
+    assert "ddra_database_up 0\n" in served.client.get("/metrics").text
 
 
 def test_metrics_while_the_only_refresh_is_running_is_503_not_a_wait(
