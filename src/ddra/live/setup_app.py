@@ -9,6 +9,9 @@ never printed. Then install the App on that one repository only.
 With `--webhook-url` (or DDRA_WEBHOOK_URL) the App gets its webhook and the events the service routes. Without
 one, the App has no webhook: enough for ddra-live, which polls.
 
+With `--status-check` the App also gets `checks: write`, and DDRA_STATUS_CHECK=true goes into ddra.env: ddra-serve then
+shows each run's state as a check on its PR. Without the flag the App asks for `checks: read` as before.
+
 The local server answers only requests whose Host header is exactly 127.0.0.1:<port>, so a web page that rebinds
 its own DNS name to 127.0.0.1 cannot drive it. An existing app.pem is never overwritten: the check runs before the
 browser opens, and if one appears meanwhile the new key stays in app.pem.new and its path is printed.
@@ -43,19 +46,23 @@ PERMISSIONS = {
     "metadata": "read",
     "actions": "read",
 }
+# Only with --status-check (DDRA_STATUS_CHECK): what it lets a stolen token do is in docs/THREAT_MODEL.md.
+STATUS_CHECK = {"checks": "write"}
 
 
 # What github/event_router.py routes. Each needs only a permission above (checks, issues, pull_requests, actions).
 EVENTS = ["check_run", "check_suite", "issue_comment", "pull_request", "pull_request_review", "workflow_run"]
 
 
-def manifest(repo: str, port: int, suffix: str, webhook_url: str | None = None) -> dict[str, object]:
+def manifest(
+    repo: str, port: int, suffix: str, webhook_url: str | None = None, *, status_check: bool = False
+) -> dict[str, object]:
     m: dict[str, object] = {
         "name": f"ddra-{repo.split('/')[1]}-{suffix}"[:34],
         "url": f"https://github.com/{repo}",
         "redirect_url": f"http://127.0.0.1:{port}/cb",
         "public": False,
-        "default_permissions": PERMISSIONS,
+        "default_permissions": PERMISSIONS | (STATUS_CHECK if status_check else {}),
     }
     if webhook_url:
         m["hook_attributes"] = {"url": webhook_url, "active": True}
@@ -63,7 +70,7 @@ def manifest(repo: str, port: int, suffix: str, webhook_url: str | None = None) 
     return m
 
 
-def settings_env(app: dict[str, object], key_path: Path) -> str:
+def settings_env(app: dict[str, object], key_path: Path, *, status_check: bool = False) -> str:
     """The ddra.env content for the created App. Holds the webhook secret: written 0600, never printed."""
     lines = [
         f"DDRA_GITHUB_APP_ID={app['id']}",
@@ -72,6 +79,8 @@ def settings_env(app: dict[str, object], key_path: Path) -> str:
     ]
     if app.get("webhook_secret"):
         lines.append(f"DDRA_WEBHOOK_SECRET={app['webhook_secret']}")
+    if status_check:
+        lines.append("DDRA_STATUS_CHECK=true")
     return "# Written by ddra-setup-app. Holds a secret: keep it 0600, never commit it.\n" + "\n".join(lines) + "\n"
 
 
@@ -148,13 +157,18 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("DDRA_WEBHOOK_URL"),
         help="public URL of ddra-serve's POST /webhooks/github (default: DDRA_WEBHOOK_URL; none: no webhook)",
     )
+    p.add_argument(
+        "--status-check",
+        action="store_true",
+        help="also ask for checks: write and turn on DDRA_STATUS_CHECK: the run's state as a check on its PR",
+    )
     args = p.parse_args(argv)
     secure_dir(CONFIG_DIR)
     if (CONFIG_DIR / "app.pem").exists():
         sys.exit(f"{CONFIG_DIR / 'app.pem'} already exists; move it away first")
 
     state = secrets.token_hex(8)
-    m = manifest(args.repo, args.port, secrets.token_hex(3), args.webhook_url)
+    m = manifest(args.repo, args.port, secrets.token_hex(3), args.webhook_url, status_check=args.status_check)
     _Handler.state = state
     _Handler.host = f"127.0.0.1:{args.port}"
     _Handler.page = (
@@ -177,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     pem, installed = save_key(CONFIG_DIR, app["pem"])
     info = {k: app[k] for k in ("id", "slug", "html_url")}
     write_private(CONFIG_DIR / "app.json", json.dumps(info, indent=2) + "\n", exclusive=False)
-    write_private(SETUP_ENV_FILE, settings_env(app, pem), exclusive=False)
+    write_private(SETUP_ENV_FILE, settings_env(app, pem, status_check=args.status_check), exclusive=False)
     if installed:
         print(f"Created {app['slug']} (id {app['id']}). Key saved to {pem}.")
     else:

@@ -35,11 +35,14 @@ def test_a_pooler_refusing_options_gets_one_retry_without_them(
 ) -> None:
     refusal = psycopg.OperationalError("connection failed: ERROR:  unsupported startup parameter: options")
     calls = _record(monkeypatch, refusal)
+    monkeypatch.setattr(lock_conn, "_warned", set())
     assert lock_conn.connect_for_lock("postgresql://x", "ddra-serve-lock") == "conn"  # type: ignore[comparison-overlap]
     assert len(calls) == 2
     assert "options" not in calls[1]
     assert calls[1]["keepalives"] == 1  # the client end keeps its keepalives
     assert "server-side keepalives" in caplog.text
+    lock_conn.connect_for_lock("postgresql://x", "ddra-serve-lock")
+    assert len(caplog.messages) == 1  # said once per lock: the status check connects on every pass
 
 
 def test_any_other_connect_error_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:

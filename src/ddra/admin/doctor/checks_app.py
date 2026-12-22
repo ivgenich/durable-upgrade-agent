@@ -3,7 +3,7 @@
 from ddra.admin.doctor.facts import KEY_HINT, Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
 from ddra.github.client import MOVED_MARK
-from ddra.live.setup_app import EVENTS, PERMISSIONS
+from ddra.live.setup_app import EVENTS, PERMISSIONS, STATUS_CHECK
 
 LEVELS = {"read": 1, "write": 2, "admin": 3}
 MOVED_FIX = "check and list the repo under its new name (GitHub shows it at the old URL)"
@@ -56,10 +56,11 @@ def permissions(f: Facts) -> Line:
             "edit the App's permissions (GitHub > Settings > Developer settings > the App), then accept them on"
             " the installation",
         )
+    allowed = PERMISSIONS | (STATUS_CHECK if f.settings.status_check else {})  # `status_check` below asks for it
     extra = [
         f"{name}: {level}"
         for name, level in sorted(have.items())
-        if LEVELS.get(str(level), 0) > LEVELS.get(PERMISSIONS.get(name, ""), 0)
+        if LEVELS.get(str(level), 0) > LEVELS.get(allowed.get(name, ""), 0)
     ]
     if extra:
         return warn(
@@ -68,6 +69,23 @@ def permissions(f: Facts) -> Line:
             "drop them from the App: a stolen token could use them (docs/THREAT_MODEL.md)",
         )
     return ok("permissions", "as the service needs: " + ", ".join(f"{k}: {v}" for k, v in PERMISSIONS.items()))
+
+
+def status_check(f: Facts) -> Line:
+    """The optional check on the PR (DDRA_STATUS_CHECK). A missing permission is a WARN: runs go on without it."""
+    if not f.settings.status_check:
+        return ok("status_check", "off (DDRA_STATUS_CHECK): the run's state is not shown as a check on the PR")
+    if f.installation is None:
+        return warn("status_check", "not checked: no installation", "fix the `installed` line above")
+    has = (f.installation.get("permissions") or {}).get("checks", "none")
+    if has == "write":
+        return ok("status_check", "on, and the installation has checks: write")
+    return warn(
+        "status_check",
+        f"DDRA_STATUS_CHECK is on, but the installation has checks: {has}: runs go on, and no check is shown",
+        "set the App's Checks permission to read and write (GitHub > Settings > Developer settings > the App), then"
+        " accept it on the installation; or set DDRA_STATUS_CHECK=false",
+    )
 
 
 def events(f: Facts) -> Line:

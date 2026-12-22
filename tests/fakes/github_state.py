@@ -120,6 +120,7 @@ class GitHubState:
 
     def __init__(self) -> None:
         self.repos: dict[str, Repo] = {}
+        self.checks_permission = "write"  # the installation's Checks permission: "read" refuses every check write
         self._counter = 0
         self._skipped = 0.0  # seconds added by advance(): time that passed with nobody acting (a service outage)
         # Per instance: two test processes (pytest -n, or two checkouts testing at once) never share an oid, so the

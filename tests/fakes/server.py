@@ -86,6 +86,8 @@ class FakeGitHub(ActorsMixin):
                 "x-ratelimit-reset": str(int(time.time()) + rule.retry_after),
             }
             return json_response(rule.status, {"message": SECONDARY_LIMIT}, headers)
+        if rule.kind == FaultKind.QUIET_RATE_LIMIT:
+            return error(403, SECONDARY_LIMIT)
         if rule.kind == FaultKind.PRIMARY_RATE_LIMIT:
             headers = {
                 "x-ratelimit-limit": "5000",
