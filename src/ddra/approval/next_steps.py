@@ -30,6 +30,10 @@ NEXT_STEP: dict[str, str] = {
     "approval_withdrawn": f"The approval no longer counted just before the push: {_NEW_RUN}, then approve again.",
     "rejected_by_human": f"A maintainer rejected the patch: fix the PR by hand, or {_NEW_RUN}.",
     "proposal_missing": "The proposal comment was deleted or changed: reopen the PR to get a new run.",
+    "too_many_comments": (
+        "The PR has 5,000 comments or more, which is more than ddra reads, so it cannot tell whether an approval "
+        "still stands: fix the PR by hand."
+    ),
     "pr_closed": "The PR was closed: reopen it to get a new run.",
     "pr_not_open": "The PR was not open: reopen it to get a new run.",
     "pr_closed_during_repair": "The PR was closed or merged while ddra worked on it: nothing was proposed or pushed.",
@@ -66,6 +70,22 @@ NEXT_STEP: dict[str, str] = {
     "docker_unavailable": (
         "Docker stayed unavailable, or had no free network for the install, for about half an hour: once Docker "
         "runs and has room for networks, reopen the PR to get a new run."
+    ),
+    # a repo or a setup ddra cannot work with (workflows/error_reasons.py)
+    "checkout_refused": (
+        "ddra could not unpack the repo: it is too large, has too many files, or has paths that differ only in "
+        "case: fix the PR by hand."
+    ),
+    "github_refused": (
+        "GitHub refused a request from ddra: check that the App is still installed on this repo with its "
+        "permissions, then reopen the PR to get a new run."
+    ),
+    "repo_moved": (
+        "The repo was renamed or transferred: put its new name in ddra's settings, then reopen the PR to get a new run."
+    ),
+    "sandbox_failed": (
+        "Docker could not run ddra's sandbox (for example, an image could not be pulled): check the service's log, "
+        "then reopen the PR to get a new run."
     ),
     "internal_error_after_push": (
         "ddra hit an error after its commit was pushed: review that commit on the PR, then merge or revert it."

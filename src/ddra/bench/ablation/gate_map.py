@@ -99,6 +99,11 @@ NOT_IN_BENCHMARK = frozenset(
         Reason.REPO_CONFIG_INVALID,
         Reason.REPO_CONFIG_CHANGED,
         Reason.BUMP_OUTSIDE_TEST_ENV,
+        # endings of a service run, from no gate (workflows/error_reasons.py)
+        Reason.CHECKOUT_REFUSED,
+        Reason.GITHUB_REFUSED,
+        Reason.REPO_MOVED,
+        Reason.SANDBOX_FAILED,
     }
 )
 

@@ -111,6 +111,33 @@ def test_stale_because_the_head_moved_is_superseded(steps: list[tuple[Any, ...]]
     assert ("successor", "o/r", 1, "run") in steps
 
 
+@pytest.mark.parametrize(
+    ("detail", "ending"),
+    [
+        ("PR is closed: its branch was deleted", ("CANCELLED", "pr_closed")),
+        ("PR author is not an update bot of this repo", ("NEEDS_HUMAN", "not_a_bump_pr")),
+        ("too many comments: at least 5000", ("NEEDS_HUMAN", "too_many_comments")),
+    ],
+)
+def test_each_stale_reason_has_its_ending(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[Any, ...]], detail: str, ending: tuple[str, str]
+) -> None:
+    monkeypatch.setattr(s, "successor_step", lambda *a: pytest.fail("not superseded"))
+    result = wf._stale("run", "o/r", 1, detail)
+    assert (result["state"], result["reason"]) == ending
+
+
+@pytest.mark.parametrize("recheck", [None, lambda: {"kind": "approved", "by": "mona", "reason": ""}])
+def test_a_stale_answer_to_a_retried_push_ends_the_retries(monkeypatch: pytest.MonkeyPatch, recheck: Any) -> None:
+    """publish_step read the PR before the write and found it closed: under a recorded `auto` (no recheck) too."""
+    stale = {"status": "STALE", "sha": None, "reason": "PR is closed"}
+    answers: list[dict[str, Any]] = [{"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}, stale]
+    monkeypatch.setattr(s, "publish_step", lambda *a: answers.pop(0))
+    monkeypatch.setattr(s, "now_step", lambda: 0.0)
+    monkeypatch.setattr(DBOS, "sleep", lambda _s: None)
+    assert wf._publish("run", "o/r", "b", PRE, {}, "Fix", recheck) == stale
+
+
 def test_unknown_publish_sleeps_and_reconciles_until_certain(monkeypatch: pytest.MonkeyPatch) -> None:
     outcomes = [{"status": "UNKNOWN", "reason": "timeout"}] * 3 + [{"status": "CONFIRMED", "sha": OURS}]
     slept: list[float] = []
