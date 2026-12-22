@@ -57,6 +57,11 @@ def test_a_bad_setting_is_one_line(
         (f"postgresql://u:{SECRET}@/x?host=/nowhere", "socket"),
         (f"postgresql://u:{SECRET}@no-such-host.invalid/x", "cannot be resolved"),
         (f"postgresql://u:{SECRET}@127.0.0.1:1/x", ""),
+        (f"postgresql://u:{SECRET}@[::1/x", "not valid"),
+        (f"postgresql://u:{SECRET}@[]/x", "not valid"),
+        (f"postgresql://u:{SECRET}@[::1]x/x", "not valid"),
+        (f"postgresql://u:{SECRET}@127.0.0.1/x?sslmode", "not valid"),
+        (f"postgresql://u:{SECRET}@127.0.0.1:1/x?sslmode={SECRET}", "not valid"),
     ],
 )
 def test_a_database_url_that_does_not_work_names_the_setting(

@@ -137,6 +137,31 @@ def test_a_wake_that_fails_stops_nothing_and_is_tried_again(conn: Conn) -> None:
     assert _row(conn, "d-ci")[1] is True
 
 
+@pytest.mark.parametrize("ended", [True, False])
+def test_a_retried_wake_never_starts_a_run(conn: Conn, ended: bool) -> None:
+    """The person rejected the proposal between the failed wake and its retry: the `reopened` delivery must not buy a
+    second run for the same head."""
+    run = runs.create(conn, repo="o/r", pr_number=3, head_sha="h1", base_sha="b")
+    assert run is not None
+    conn.commit()
+    payload = _pr("reopened", head="h1")
+    payload["pull_request"]["updated_at"] = "2099-01-01T00:00:00Z"  # newer than the run, as reopen_guard asks
+    inbox.store(conn, delivery_id="d-re", event="pull_request", payload=payload)
+
+    def broken(_run_id: str) -> None:
+        raise RuntimeError("DBOS cannot send")
+
+    started: list[str] = []
+    assert [d.action for d in drain(conn, started.append, broken)] == [inbox_processor.WAKE_FAILED]
+    if ended:
+        conn.execute("UPDATE repair_runs SET state = 'NEEDS_HUMAN', terminal = true WHERE run_id = %s", (run.run_id,))
+        conn.commit()
+    _expire_leases(conn)
+    woken: list[str] = []
+    assert [d.action for d in drain(conn, started.append, woken.append)] == ["ignore" if ended else "wake_run"]
+    assert (started, woken) == ([], [] if ended else [run.run_id])
+
+
 def test_a_wake_that_never_works_ends_as_a_dead_delivery(conn: Conn) -> None:
     def wake(_run_id: str) -> None:
         raise RuntimeError("DBOS cannot send")

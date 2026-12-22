@@ -138,7 +138,14 @@ def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
 
 
 def _route(
-    conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None, bots_for: BotsFor, own_app: int | None
+    conn: Conn,
+    event: str,
+    payload: dict[str, Any],
+    allowed: RepoGate | None,
+    bots_for: BotsFor,
+    own_app: int | None,
+    *,
+    wake_only: bool = False,
 ) -> tuple[str, list[str]]:
     head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
     ours = bool(head) and own_commits.is_our_commit(conn, str(head))
@@ -148,6 +155,10 @@ def _route(
     if decision.wake_active and decision.pr_number is not None:
         # Refused, so no new run; a run the PR already has reads the new state and ends, as for an unlisted repo.
         active = _active_runs(conn, decision.repo, decision.pr_number)
+        return ("wake_run", active) if active else ("ignore", [])
+    if decision.action == "start_run" and wake_only:
+        # The run it was to wake may have ended since, for example on a person's reject. That starts no new one.
+        active = _active_runs(conn, decision.repo, decision.pr_number) if decision.pr_number is not None else []
         return ("wake_run", active) if active else ("ignore", [])
     if decision.action == "start_run" and allowed is not None and not allowed(decision.repo):
         log.info("not starting a run for %s#%s: the repo is not on the allowlist", decision.repo, decision.pr_number)
@@ -164,8 +175,8 @@ def _route(
 
 
 def _deliver_again(conn: Conn, delivery_id: str) -> None:
-    """Put a delivery whose wake failed back, with a fresh lease: it is routed again after lease_s, as a late copy would
-    be, until its attempts are used up."""
+    """Put a delivery whose wake failed back, with a fresh lease: it is handled again after lease_s, until its attempts
+    are used up. It keeps its run_id, which marks it: it already did its other work, so from now on it only wakes."""
     with conn.transaction():
         conn.execute(
             "UPDATE webhook_inbox SET processed_at = NULL, claimed_at = now(), last_error = 'wake failed'"
@@ -194,7 +205,8 @@ def process_one(
         return None
     with conn.transaction():
         row = conn.execute(
-            "SELECT event, payload FROM webhook_inbox WHERE delivery_id = %s AND processed_at IS NULL FOR UPDATE",
+            "SELECT event, payload, run_id IS NOT NULL FROM webhook_inbox"
+            " WHERE delivery_id = %s AND processed_at IS NULL FOR UPDATE",
             (delivery_id,),
         ).fetchone()
         if row is None:
@@ -203,7 +215,7 @@ def process_one(
         payload: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(str(row[1]))
         try:
             with conn.transaction():  # a savepoint: a failure undoes only this delivery's work
-                action, run_ids = _route(conn, event, payload, allowed, bots_for, own_app)
+                action, run_ids = _route(conn, event, payload, allowed, bots_for, own_app, wake_only=bool(row[2]))
                 conn.execute(
                     "UPDATE webhook_inbox SET processed_at = now(), claimed_at = NULL, run_id = %s"
                     " WHERE delivery_id = %s",

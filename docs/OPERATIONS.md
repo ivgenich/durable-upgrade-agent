@@ -114,8 +114,8 @@ stops at once and is replayed after the restart. 5 hard exits within 30 minutes 
 `uv run ddra-mac install`; the log says "had to exit 5 times within 30 min".
 
 A start that fails for something you can fix (a bad or missing setting, a wrong database password, another instance
-running) is logged as one line that names the setting. The value is not shown. The exit code is 1 when the settings are
-refused and 3 when the start-up fails after that. A traceback means a bug or something this list does not know.
+running) is logged as one line that names the setting. Its value is not shown, except a `DDRA_REPOS` entry that is not
+owner/name. The exit code is 1 when the settings are refused and 3 when the start-up fails after that. A traceback means a bug or something this list does not know.
 `ddra-serve --version` prints the version; every other command has the flag too.
 
 ## Catch-up after sleep

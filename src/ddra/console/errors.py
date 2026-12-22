@@ -6,8 +6,10 @@ the path, the status and GitHub's message.
 """
 
 import sys
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 import psycopg
 from jwt.exceptions import InvalidKeyError
@@ -78,7 +80,16 @@ def _database(exc: psycopg.Error) -> str | None:
     if exc.sqlstate is not None and exc.sqlstate[:2] not in ("28", "3D"):
         return None  # a statement failed: not a matter of the URL
     text = str(exc).lower()
-    return next((said for phrase, said in REFUSED.items() if phrase in text), None)
+    known = next((said for phrase, said in REFUSED.items() if phrase in text), None)
+    # Some of these texts hold the whole URL, password included, so an unknown one must not be left to a traceback.
+    return known or (f"{URL} cannot be used: a part of it is not valid" if _while_connecting(exc) else None)
+
+
+def _while_connecting(exc: psycopg.Error) -> bool:
+    """Raised inside psycopg's own connect: about the URL or the server, never about a statement of ours."""
+    frames = traceback.walk_tb(exc.__traceback__)
+    package = Path(psycopg.__file__).parent
+    return any(f.f_code.co_name == "connect" and package in Path(f.f_code.co_filename).parents for f, _ in frames)
 
 
 def _github(exc: GitHubError) -> str:

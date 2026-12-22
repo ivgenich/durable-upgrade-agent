@@ -61,10 +61,11 @@ source.
 - The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It
   refuses a run id that names no folder of its own, and follows no link.
 - A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
-  minute, at most 5 times.
+  minute, at most 5 times. Such a retry only wakes; it never starts a run.
 - A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
   `ddra-live`, `ddra-admin` and `ddra-mac` with one line that names the setting, not a traceback. Exit codes are the
-  same. `ddra-admin` could print a password that had a bad `%` in it; it no longer does.
+  same. `ddra-admin` and `ddra-serve` could print the database URL, password included, when a part of it was malformed;
+  they no longer do.
 - The service image's Dockerfile has no `# syntax=` line any more. It was the one input not pinned by digest.
 
 ## [0.5.0] - 2026-12-22
