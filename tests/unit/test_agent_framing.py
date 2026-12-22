@@ -1,6 +1,7 @@
 """Untrusted-data framing: nothing in repo, CI or PR text can close its tag, and every tool result is wrapped."""
 
 import re
+import time
 from typing import Any
 
 import pytest
@@ -99,3 +100,11 @@ def test_every_tool_result_is_wrapped() -> None:
         assert content.startswith(f"<untrusted-tool-{NONCE}>\n")
         assert content.endswith(f"\n</untrusted-tool-{NONCE}>")
         assert _closers(content) == [f"</untrusted-tool-{NONCE}>"]
+
+
+def test_a_long_run_of_blanks_after_a_bracket_is_escaped_in_linear_time() -> None:
+    text = "<" + " " * 200_000 + "x"  # quadratic before: about 5 s of CPU at 40,000
+    started = time.process_time()
+    assert escape(text) == text
+    assert time.process_time() - started < 10
+    assert escape("< \n / \t UNTRUSTED-x") == "&lt; \n / \t UNTRUSTED-x"

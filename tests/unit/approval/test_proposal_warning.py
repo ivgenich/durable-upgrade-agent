@@ -52,3 +52,12 @@ def test_warnings_that_lean_on_the_test_report_say_it_can_be_forged() -> None:
     for code in ("test_skip_added", "test_file_deleted", "process_exit_added"):
         text = "\n".join(block([{"code": code, "path": "tests/test_a.py", "lines": [1]}]))
         assert "The test report can be forged by test code: check the diff, not only the report." in text
+
+
+def test_the_only_tests_note_is_above_the_hash() -> None:
+    note = [{"code": "patch_edits_only_tests", "path": "src/test/a.ts", "lines": []}]
+    body = proposal.render("r1", SHA, "diff --git a/x b/x\n", warnings=note)
+    assert body.index("This patch edits only files that look like tests, by folder or name.") < body.index(
+        "`patch_sha256`"
+    )
+    assert "> - `src/test/a.ts`" in body

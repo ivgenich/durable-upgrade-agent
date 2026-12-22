@@ -20,6 +20,7 @@ MAX_SAFE = 2**53
 
 def canonical(text: str) -> str:
     out: list[str] = []
+    in_object = [False]  # per open bracket: it is `{`, so a name before `:` is a key and not a ternary's branch
     i, n = 0, len(text)
     while i < n:
         c = text[i]
@@ -33,32 +34,23 @@ def canonical(text: str) -> str:
             i = end + 1
         elif m := _IDENT.match(text, i):
             word = m.group()
-            is_key = m.end() < n and text[m.end()] == ":" and _in_object(out)
+            is_key = m.end() < n and text[m.end()] == ":" and in_object[-1]
             out.append(json.dumps(word) if is_key else word)
             i = m.end()
         elif (m := _RADIX.match(text, i)) or (m := _DECIMAL.match(text, i)):
             out.append(_number(m.group()))
             i = m.end()
-        elif c in "]}" and out and out[-1] == ",":
-            out[-1] = c  # a trailing comma means nothing
-            i += 1
         else:
-            out.append(c)
+            if c in "([{":
+                in_object.append(c == "{")
+            elif c in ")]}" and len(in_object) > 1:
+                in_object.pop()
+            if c in "]}" and out and out[-1] == ",":
+                out[-1] = c  # a trailing comma means nothing
+            else:
+                out.append(c)
             i += 1
     return "".join(out)
-
-
-def _in_object(out: list[str]) -> bool:
-    """The last unclosed bracket written so far is `{` (a key position, not a ternary's `:`)."""
-    depth = 0
-    for tok in reversed(out):
-        if tok in ")]}":
-            depth += 1
-        elif tok in "([{":
-            if depth == 0:
-                return tok == "{"
-            depth -= 1
-    return False
 
 
 def _string_end(text: str, start: int) -> int | None:

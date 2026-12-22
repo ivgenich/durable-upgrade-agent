@@ -19,9 +19,15 @@ FORGEABLE = " The test report can be forged by test code: check the diff, not on
 
 HEADLINES = {
     "expected_value_changed": (
-        "**This patch changes what an existing test expects.** The assertion still checks the same thing and now"
-        " expects a different value. A fix should change the code, not the expected result: check that each new"
-        " value is right before you approve. Line numbers are in the patched file."
+        "**This patch changes what an existing test expects.** The assertion checks the same thing, or an old"
+        " expected value is gone and a new or rewritten assertion expects another. A fix should change the code, not"
+        " the expected result: check that each new value is right before you approve. Line numbers are in the patched"
+        " file."
+    ),
+    "patch_edits_only_tests": (
+        "**This patch edits only files that look like tests, by folder or name.** If none of them is shipped code, the"
+        " code runs as it did before the patch. That can be right when only the tests used the old behaviour. Check"
+        " that the tests did not become weaker, and that the code needs no fix, before you approve."
     ),
     "untouched_importer": (
         "**Files that use the bumped package were left as they are.** The patch changed other files that use it."

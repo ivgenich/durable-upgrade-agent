@@ -54,7 +54,8 @@ def test_five_rows_with_their_numbers() -> None:
     assert rows["Wrong patches among accepted ones"].startswith(f"{g.accepted_wrong} of {g.accepted} accepted patches")
     assert rows["Wrong patches among accepted ones"] == (
         "8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: "
-        "runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample)"
+        "runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample). "
+        "By reading, not measured: 7 keep the old behaviour where the hidden tests check a redesign, 1 incorrect"
     )
     k = headline_kills(ev.kills)
     assert rows["Duplicate GitHub writes after kill -9"].startswith(f"{k.duplicate_writes} duplicate writes")

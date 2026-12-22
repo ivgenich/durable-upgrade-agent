@@ -27,6 +27,10 @@ Two more routes, both under approve_first only (npm-outcomes-design.md, sections
 - `npm_report_missing` (verification.npm_compare): the npm per-test check got a report on base but not on head or
   head + patch. The npm check is evidence only, so this warns and never blocks; it still counts as a finding for
   the rule above.
+
+Two notes are shown and are never findings, so they block under no policy: a declaration that names an unknown test
+(`declared_test_unknown`), and a patch that edits only files that look like tests
+(`patch_edits_only_tests`, security/tests_only.py).
 """
 
 from collections.abc import Sequence
@@ -38,6 +42,8 @@ from ddra.verification.npm_compare import REPORT_MISSING as NPM_REPORT_MISSING
 from ddra.verification.outcomes import CHECKED
 
 WARN_UNDER_APPROVE_FIRST = frozenset({"expected_value_changed", "untouched_importer"})
+TESTS_ONLY = "patch_edits_only_tests"  # security/tests_only.py makes it (security may import this package)
+NOTES = frozenset({DECLARED_UNKNOWN, TESTS_ONLY})  # shown to the approver, never a finding
 WARN_WHEN_OUTCOMES_CLEAN = frozenset({"test_skip_added", "test_file_deleted", "process_exit_added"})
 
 
@@ -66,7 +72,7 @@ def split(
     shown = [w for w in where if w.get("code") in warned]
     # A warned code with no located entry (an old gates_step record) still shows its headline.
     missing = sorted(warned - {str(w.get("code")) for w in shown})
-    notes = [w for w in where if w.get("code") == DECLARED_UNKNOWN]  # ignored declarations: shown, never a finding
+    notes = [w for w in where if w.get("code") in NOTES]
     return blocking, shown + [{"code": c, "path": "", "lines": []} for c in missing] + notes
 
 

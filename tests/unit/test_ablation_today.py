@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from ddra.bench.ablation import today
+from ddra.bench.ablation import today, today_clean
 from ddra.bench.ablation.items import case_kinds
 from ddra.bench.real.manifest import load_manifest
+from ddra.bench.site import clean
+from ddra.bench.site.evidence import collect
 from tests.helpers import needs_real_cases
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,6 +43,38 @@ def test_committed_file_says_in_sample_and_keeps_run_time_numbers() -> None:
     gained = sum(1 for c in m["changed"] if c["today"] and not c["at_run_time"])
     lost = sum(1 for c in m["changed"] if c["at_run_time"] and not c["today"])
     assert then["accepted"] + gained - lost == now["accepted"]
+
+
+def test_the_clean_reruns_are_rechecked_and_the_headline_does_not_move() -> None:
+    """The wider expected_value_changed rule stops run C's algolia 305 patch and nothing else. The headline stays the
+    gates as they ran: 8 of 25."""
+    c = COMMITTED["clean_reruns"]
+    assert today_clean.RUNS == clean.MODEL_RUNS
+    assert c["in_sample"] == today_clean.IN_SAMPLE
+    assert c["records"] == 64
+    assert c["at_run_time"] == {"accepted": 25, "accepted_wrong": 8, "correct_rejected": 2}
+    assert c["today"] == {"accepted": 24, "accepted_wrong": 7, "correct_rejected": 2}
+    assert c["today_approve_first"] == {"accepted": 27, "accepted_wrong": 10, "correct_rejected": 2}
+    assert [(x["dataset"], x["case_id"], x["label"], x["warned_under_approve_first"]) for x in c["changed"]] == [
+        (
+            "real-sonnet-5-5-v030-runC",
+            "algolia__react-element-to-jsx-string__305",
+            "incorrect",
+            ["expected_value_changed"],
+        )
+    ]
+    g = collect(REPO).clean.model.graded.graded
+    assert (g.accepted_wrong, g.accepted) == (8, 25)
+
+
+def test_the_only_tests_note_is_listed_and_never_blocks() -> None:
+    """The note is true of wrong patches (algolia 305) and of a correct one (eslint-config-love 2178)."""
+    rows = COMMITTED["model_patches"]["edit_only_tests"] + COMMITTED["clean_reruns"]["edit_only_tests"]
+    seen = {(r["case_id"], r["label"]) for r in rows}
+    assert ("algolia__react-element-to-jsx-string__305", "incorrect") in seen
+    love = [r for r in rows if r["case_id"] == "mightyiam__eslint-config-love__2178"]
+    assert love
+    assert all(r["label"] == "correct" and r["accepted_today"] for r in love)
 
 
 def test_human_fix_numbers_match_the_input_and_the_manifest() -> None:

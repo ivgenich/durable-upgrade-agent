@@ -6,6 +6,7 @@
 import re
 from pathlib import Path
 
+from ddra.bench.site import wrong_kinds
 from ddra.bench.site.evidence import Evidence
 from ddra.bench.site.headline import EVALUATION, headline_rows
 from ddra.bench.site.proof import SITE_URL, hand_entered, proof_items
@@ -36,6 +37,8 @@ def short_block(ev: Evidence) -> str:
     for row in headline_rows(ev):
         sources = ", ".join(f"[{label}]({href})" for label, href in row.sources)
         lines.append(f"| {_cell(row.what)} | {_cell(row.result)} | {_cell(row.caveat)} | {sources} |")
+    if split := wrong_kinds.text(ev):
+        lines += ["", f"**The wrong patches by kind (a reading of the cases, not a second measurement).** {split}"]
     return "\n".join([*lines, END])
 
 

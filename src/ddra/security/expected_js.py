@@ -146,7 +146,9 @@ class _Code:
         return i + 1
 
 
-_JS_CONSTANTS = re.compile(r"\b(?:true|false|null|undefined|NaN|Infinity)\b|[\w$]+(?=:)|(['\"`])\1")
+# An object key (tried before the constants, only from the start of a name and with no backtracking, so a long run of
+# digits or letters is read once), a constant, or an emptied string.
+_JS_CONSTANTS = re.compile(r"(?<![\w$])[\w$]++(?=:)|\b(?:true|false|null|undefined|NaN|Infinity)\b|(['\"`])\1")
 
 
 def _literal(code: str) -> bool:
@@ -269,7 +271,7 @@ ROW = "\x1f"  # separates a table (the test it feeds) from a row's input cells i
 
 def _tables(c: _Code, found: list[Entry]) -> bool:
     for m in re.finditer(
-        r"(?<![\w$.])(?:it|test|describe)\s*(?:\.\s*(?:only|skip|concurrent))?\s*\.\s*each\s*\(", c.code
+        r"(?<![\w$.])(?:it|test|describe)\s*+(?:\.\s*+(?:only|skip|concurrent))?\s*+\.\s*+each\s*+\(", c.code
     ):
         open_at = m.end() - 1
         end = c.close.get(open_at)

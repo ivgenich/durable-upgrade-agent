@@ -27,7 +27,7 @@ Rules:
 
 # `<` followed (after optional whitespace and `/`) by "untrusted", in any case. Only the `<` is replaced, and the
 # replacement holds no `<`, so a single pass cannot leave a new tag behind (`</untrus</untrusted-x>ted-x>`).
-_TAG_OPEN = re.compile(r"<(?=\s*/?\s*untrusted)", re.IGNORECASE)
+_TAG_OPEN = re.compile(r"<(?=\s*+/?+\s*+untrusted)", re.IGNORECASE)
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 
 

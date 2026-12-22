@@ -139,6 +139,24 @@ build and find out quickly what is wrong with their setup.
 The README claims a person catches what the gates miss. This release measures that, and widens what the cases
 cover.
 
+- **What the wrong patches are, and the gate one of them passed. Built, not released.** Three parts. The
+  `expected_value_changed` gate also reports an assertion whose tested side and literal expected value both changed
+  (run C's algolia 305). The proposal says when a patch edits only files that look like tests; that note never
+  blocks. The README shows the 8 wrong patches of the headline by kind, as a reading of the cases and not a second
+  measurement ([EVALUATION.md](EVALUATION.md#the-wider-expected-value-rule)). The headline stays 8 of 25. The gate change is
+  in-sample: only new cases can show whether it helps.
+- **Read npm runner configs in linear time.** The search for quoted paths (`_STRING` in
+  `src/ddra/ecosystems/npm/config_refs.py`) is quadratic on some inputs: 28 s of CPU at 80 KB, and a file may have
+  1 MB. It needs an odd file already in the repository, since PRs from forks and other authors are refused.
+- **A pre-registered rerun of the 6 budget-stopped cases with the production cap. Paid: needs the owner's OK.** In
+  runs A to C the agent stopped on its budget on 6 cases: decap-cms 5178, resium 609, resium 625, crowdin 700,
+  rust-test-executor 25 and tldr 161. Service runs have a cap of $2 (`budget_usd_per_run`). Write the predictions
+  before the run. No gain is promised: decap-cms 5178 also carries `expected_value_changed`, so finishing it does not
+  make it accepted when every finding blocks.
+- **Count which files the npm write rule blocks on the real cases, before any change to it.** In runs A to C the rule
+  stopped the model on matrix-js-sdk 4052 (every run) and resium 625 (run C). It also refused the human fix of both,
+  and of resium 609. On resium 609 the model stopped on its budget, so whether the rule would stop it there is not
+  known. Count at $0, then decide.
 - **A blind test of the human approver (idea 7).** Show approvers a mix of right and wrong patches, graded by
   hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
   Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records

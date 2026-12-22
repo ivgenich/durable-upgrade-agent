@@ -12,7 +12,7 @@ from dbos import DBOS
 
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.security import gates
+from ddra.security import gates, tests_only
 from ddra.security.gates import Manifests
 from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
@@ -108,8 +108,9 @@ def gates_step(
     id, the patch (hashes and sizes only) and the findings are kept as the run's evidence.
 
     Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file, or that can
-    be a warning (verification.warnings), as (code, path, lines), for the proposal warning. Whether a finding
-    blocks is the workflow's call."""
+    be a warning (verification.warnings), as (code, path, lines), for the proposal warning, plus the note that the
+    patch edits only files that look like tests (security.tests_only). Whether a finding blocks is the workflow's
+    call."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project
@@ -120,10 +121,11 @@ def gates_step(
         head_pkg=read_or_empty(Path(head_dir) / "package.json"),
         lock=lock,
     )
+    base_tree = {p: read_or_empty(Path(head_dir) / p) for p in patch}
     # An edit the model tried on a protected path is direct evidence it followed text it should not have.
     found = gates.evaluate(
         repo_dir=Path(head_dir),
-        base_tree={p: read_or_empty(Path(head_dir) / p) for p in patch},
+        base_tree=base_tree,
         patch=patch,
         bumps=bump_list,
         refused_edits=refused_edits or [],
@@ -131,11 +133,12 @@ def gates_step(
         site_packages=Path(head_dir).parent / "deps" / "site-packages",  # the round's install (Python only)
     )
     findings = [str(f.code) for f in found]
-    where = [
+    where: list[dict[str, Any]] = [
         {"code": str(f.code), "path": f.path, "lines": list(f.lines)}
         for f in found
         if f.lines or str(f.code) in WARN_UNDER_APPROVE_FIRST | WARN_WHEN_OUTCOMES_CLEAN
     ]
+    where += tests_only.places(base_tree, patch)  # a note for the approver, not in `findings`: it never blocks
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}

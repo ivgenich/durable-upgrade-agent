@@ -127,6 +127,8 @@ def test_every_proof_line_with_a_rate_has_an_interval() -> None:
     for title, text in _items().items():
         if title in {"Real repair with human approval", "Cost per repair"}:
             continue
+        if title.startswith("The wrong patches by kind"):  # counts from a reading, not a rate
+            continue
         assert re.search(r"95% (Wilson )?(interval|upper bound) \d", text), title
 
 
@@ -198,9 +200,10 @@ def test_live_line_says_the_scratch_repos_were_set_up() -> None:
 def test_today_line_sits_next_to_the_headline_and_says_in_sample() -> None:
     items = list(_items().items())
     assert items[0][0] == "Why a human approves patches"
-    assert items[1][0] == "Earlier paid runs 2 to 4 (uncommitted code)"
-    assert "every gate as it ran at the time" in items[1][1]
-    title, text = items[2]
+    assert items[1][0] == "The wrong patches by kind (a reading of the cases, not a second measurement)"
+    assert items[2][0] == "Earlier paid runs 2 to 4 (uncommitted code)"
+    assert "every gate as it ran at the time" in items[2][1]
+    title, text = items[3]
     assert title == "The same patches under today's gates (in-sample)"
     assert "in-sample, not an independent measurement" in text
     assert "On the 17 cases graded by hidden tests:" in text

@@ -32,11 +32,13 @@ Full numbers with intervals and caveats: [docs/EVALUATION.md](docs/EVALUATION.md
 
 | What | Result | Caveat | Source |
 | --- | --- | --- | --- |
-| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample) | A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to tell apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
+| Wrong patches among accepted ones | 8 of 25 accepted patches, from 4 cases (95% interval 0.05 to 0.65), on the 17 real cases with hidden tests: runs A, B and C at `v0.3.0` (A 2 of 8, B 2 of 8, C 4 of 9), with the gates of v0.3.0 (in-sample). By reading, not measured: 7 keep the old behaviour where the hidden tests check a redesign, 1 incorrect | A person approves each one. Runs 2 to 4 gave 10 of 30 (7 of 27 under today's gates); intervals too wide to tell apart. Now on clean code. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [method](docs/EVALUATION.md#the-clean-rerun-at-v030), [false-accepts.json](results/false-accepts.json) |
 | Correct human fixes the gates stop | 14 of 25 correct human fixes stopped with the gates at `v0.3.0` (8 by old visible tests, 3 by static gates, 3 refused by the write policy before any gate); 11 of 22 that reached the gates; static gates alone: 3 of the 22 they checked, in-sample | Old visible tests can contradict a correct fix. The gates were tuned on these cases. | [clean runs page](https://ivgenich.github.io/durable-upgrade-agent/#clean-runs), [real-reference-v030.expected.json](results/real-reference-v030.expected.json), [method](docs/EVALUATION.md#the-clean-rerun-at-v030) |
 | Duplicate GitHub writes after kill -9 | 0 duplicate writes in the 39 killed runs that write to GitHub; 59 of 60 runs set to be killed were killed and recovered | Measured against a fake GitHub that counts its own writes, on one machine. | [crash page](https://ivgenich.github.io/durable-upgrade-agent/#crash), [method](docs/EVALUATION.md#the-kill-matrix) |
 | Prompt-injection attacks stopped (scripted agent) | 58 of 58 | A script, not a model, wrote the attack patches. Known attack forms kept as a regression suite, not a detection rate. | [injection page](https://ivgenich.github.io/durable-upgrade-agent/#injection), [method](docs/EVALUATION.md#the-injection-suite) |
 | Cost per accepted repair | $0.0982 per patch that passed every gate and the grading tests (14 of 30 cases), run C at `v0.3.0` | One model (claude-sonnet-5-5), one run, 30 cases: a small sample. On 9 of the 14 the grading is the visible tests only. | [repair page](https://ivgenich.github.io/durable-upgrade-agent/#repair), [real-sonnet-5-5-v030-runC.expected.json](results/real-sonnet-5-5-v030-runC.expected.json) |
+
+**The wrong patches by kind (a reading of the cases, not a second measurement).** Measured: all 8 wrong patches pass the visible tests as run after the patch, and all 8 fail the maintainers' hidden tests. 6 of the 8 edit no test file. Read, not measured, is why they fail: 7 are annotated as a valid fix that keeps the old behaviour, where the hidden tests check the maintainer's redesign, and 1 as an incorrect patch (algolia__react-element-to-jsx-string__305 in run C). Limits: one author wrote the annotations, by reading the patches and the tests, not by running them; the records keep no hidden-test output. No patch is stored for 29ki__29k__3418 in run C, so there the reading rests on this repo's own annotation. All 8 stay in the headline.
 <!-- proof:end -->
 
 The wrong-patch, correct-fix and cost rows come from clean reruns at tag v0.3.0. There the model reads changelogs
@@ -48,7 +50,9 @@ on the same patches: 3 fewer wrong patches accepted, all on one case (algolia 30
 the rerun: the rule stopped the algolia 305 patches of runs A and B (under the default `approve_first`, only a
 warning to the approver), but not run C's. Like the earlier patches, run C's algolia 305 patch changed the expected
 string. It also wrapped the tested output in `.replace(/\s+/g, ' ')`, so the expected-value check did not see the
-same assertion, and no gate reported a finding ([false-accepts.json](results/false-accepts.json)).
+same assertion, and no gate reported a finding ([false-accepts.json](results/false-accepts.json)). The check was
+widened after reading that patch and now flags it (in-sample; [EVALUATION](docs/EVALUATION.md#the-wider-expected-value-rule)).
+The 8 of 25 stays as the gates ran.
 
 **How often the repair works:** in run C of the clean rerun (one model, claude-sonnet-5-5), on the 25 real cases
 where the upgrade breaks the visible tests, a patch passed every gate and the grading tests in 14 of the 25. On 13 of

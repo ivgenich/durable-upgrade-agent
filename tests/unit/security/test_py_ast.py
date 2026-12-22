@@ -253,6 +253,15 @@ def test_an_unreadable_patched_file_goes_to_a_human(tmp_path: Path, text: str) -
     assert Reason.PYTHON_UNREADABLE in run(tmp_path, {"src/users/repo.py": text})
 
 
+@pytest.mark.parametrize("deep", ["a" + ".b" * 1_200, "a" + ".b" * 10_000, "a" + " + 1" * 1_200])
+@pytest.mark.parametrize("side", ["base", "patch"])
+def test_a_deep_assertion_goes_to_a_human(deep: str, side: str) -> None:
+    plain, nested = b"def test_a():\n    assert f() == 1\n", f"def test_a():\n    assert f() == {deep}\n".encode()
+    old, new = (nested, plain) if side == "base" else (plain, nested)
+    found = py_integrity._check_py("tests/test_a.py", old, new, set())
+    assert Reason.PYTHON_UNREADABLE in {f.code for f in found}
+
+
 @pytest.mark.parametrize("links", [3_000, 100_000])
 def test_a_very_long_attribute_chain_fails_closed(links: int) -> None:
     """3,000 links parse but overflow the resolver's recursion; 100,000 overflow the parser. Both fail closed."""
