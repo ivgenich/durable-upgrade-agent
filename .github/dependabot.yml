@@ -9,6 +9,8 @@
 # sandbox/docker_runner.py HELPER_IMAGE, sandbox/egress_proxy.py PROXY_IMAGE and the same in
 # deploy/remote-sandbox/audit-containers.sh), the test engine in scripts/remote_sandbox/test_engine.sh, and gVisor
 # on the hosts (apt).
+# Postgres in the workflows (ci.yml, nightly-kill-matrix.yml) is by hand too, in the Dependabot PR that changes it in a
+# compose file: all digests must be equal (tests/unit/test_image_pins.py, CONTRIBUTING.md).
 # No npm entry: every package.json here is a test or benchmark fixture kept at old versions on purpose, and there
 # is none at the root, so an npm entry for "/" would find nothing. Version updates never touch the fixtures. Security
 # update PRs for them (PR #32 was one) come from the repository's Dependabot security updates setting, not from this

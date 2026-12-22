@@ -16,7 +16,7 @@ A, B = "tests/unit/test_a.py::test_a", "tests/app/test_b.py::test_b[x y]"
 
 def test_the_shards_come_from_the_workflow_and_are_what_it_runs() -> None:
     found = ci_shards.shards(WORKFLOW)
-    assert "tests/unit" in found["unit-app"]
+    assert found["unit"] == ["tests/unit", "--ignore=tests/unit/npm"]
 
 
 def test_nothing_in_the_workflow_can_drop_a_test_unseen() -> None:
@@ -30,6 +30,44 @@ def test_nothing_in_the_workflow_can_drop_a_test_unseen() -> None:
     assert "\n        run: uv run python -m scripts.ci_shards\n" in WORKFLOW
     assert "PYTEST_ADDOPTS" not in WORKFLOW
     assert "continue-on-error" not in WORKFLOW
+
+
+def _shards_of_steps(workflow: str) -> dict[str, set[str]]:
+    """Each named step of the `tests` job and the shards it runs in, from its `if:`; without one, every shard."""
+    job = re.split(r"\n  [\w-]+:\n", workflow[workflow.index("\n  tests:\n") + len("\n  tests:\n") :])[0]
+    found = {}
+    for step in job[job.index("\n    steps:\n") :].split("\n      - ")[1:]:
+        name = re.match(r"name: (.*)", step)
+        condition = re.search(r"^        if: (.*)$", step, re.MULTILINE)
+        if name is None:
+            continue
+        if condition is None:
+            found[name[1]] = set(ci_shards.shards(workflow))
+            continue
+        parts = [re.fullmatch(r"matrix\.shard == '([^']+)'", part) for part in condition[1].split(" || ")]
+        assert all(parts), f"{name[1]}: this test cannot read `if: {condition[1]}`"
+        found[name[1]] = {part[1] for part in parts if part}
+    return found
+
+
+def test_every_shard_named_in_a_condition_exists() -> None:
+    """GitHub reports no error for `matrix.shard == 'x'` without a shard x: the step never runs again."""
+    named = re.findall(r"matrix\.shard *[!=]= *'([^']*)'", WORKFLOW)
+    assert named
+    assert set(named) - set(ci_shards.shards(WORKFLOW)) == set()
+
+
+def test_each_special_step_runs_in_the_shards_that_need_it() -> None:
+    shards, runs = ci_shards.shards(WORKFLOW), _shards_of_steps(WORKFLOW)
+    npm = {name for name, paths in shards.items() if {"tests/unit", "tests/unit/npm"} & set(paths)}
+    npm -= {name for name, paths in shards.items() if "--ignore=tests/unit/npm" in paths}
+    sandbox = {name for name, paths in shards.items() if any(p.startswith("tests/sandbox") for p in paths)}
+    assert npm
+    assert runs["npm reporter cache"] & set(shards) >= npm
+    assert sandbox
+    assert runs["Sandbox images"] & set(shards) >= sandbox
+    # Without this step the parity tests skip in every shard, and scripts/ci_skips.py accepts that.
+    assert runs["LangGraph parity"] & set(shards)
 
 
 def test_the_upgrade_shard_gets_the_release_tags() -> None:

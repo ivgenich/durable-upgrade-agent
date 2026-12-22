@@ -19,6 +19,15 @@ def test_code_images_are_pinned_by_digest(image: str) -> None:
     assert PINNED.fullmatch(image), image
 
 
+POSTGRES_FILES = [
+    "compose.yaml",
+    "deploy/compose/compose.yaml",
+    "deploy/linux/postgres/compose.yaml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/nightly-kill-matrix.yml",
+]
+
+
 @pytest.mark.parametrize(
     "path", ["compose.yaml", ".github/workflows/ci.yml", ".github/workflows/nightly-kill-matrix.yml"]
 )
@@ -26,6 +35,20 @@ def test_postgres_images_are_pinned_by_digest(path: str) -> None:
     images = re.findall(r"^\s*image:\s*(\S+)\s*$", (ROOT / path).read_text(), re.MULTILINE)
     assert images
     assert all(PINNED.fullmatch(i) for i in images), images
+
+
+def test_every_postgres_image_has_the_same_digest() -> None:
+    """Some files use Docker Hub's name and some Google's mirror, so only the digests can be compared. Dependabot does
+    not change them all in one PR: edit the others by hand (CONTRIBUTING.md)."""
+    files = [ROOT / "compose.yaml", *(ROOT / "deploy").rglob("*.y*ml"), *(ROOT / ".github/workflows").glob("*.y*ml")]
+    found = {
+        f.relative_to(ROOT).as_posix(): re.findall(r"^\s*image:\s*\S*\bpostgres[:@](\S+)", f.read_text(), re.MULTILINE)
+        for f in files
+    }
+    found = {path: images for path, images in found.items() if images}
+    assert set(found) >= set(POSTGRES_FILES)
+    digests = {path: {image.rpartition("sha256:")[2] for image in images} for path, images in found.items()}
+    assert len(set().union(*digests.values())) == 1, digests
 
 
 def test_the_runtime_default_image_is_the_pinned_one() -> None:
