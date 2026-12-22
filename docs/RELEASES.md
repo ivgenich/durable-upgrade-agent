@@ -145,6 +145,9 @@ cover.
   blocks. The README shows the 8 wrong patches of the headline by kind, as a reading of the cases and not a second
   measurement ([EVALUATION.md](EVALUATION.md#the-wider-expected-value-rule)). The headline stays 8 of 25. The gate change is
   in-sample: only new cases can show whether it helps.
+- **Read npm runner configs in linear time.** The search for quoted paths (`_STRING` in
+  `src/ddra/ecosystems/npm/config_refs.py`) is quadratic on some inputs: 28 s of CPU at 80 KB, and a file may have
+  1 MB. It needs an odd file already in the repository, since PRs from forks and other authors are refused.
 - **A pre-registered rerun of the 6 budget-stopped cases with the production cap. Paid: needs the owner's OK.** In
   runs A to C the agent stopped on its budget on 6 cases: decap-cms 5178, resium 609, resium 625, crowdin 700,
   rust-test-executor 25 and tldr 161. Service runs have a cap of $2 (`budget_usd_per_run`). Write the predictions

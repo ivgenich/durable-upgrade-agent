@@ -48,8 +48,8 @@ source.
   both changed, in npm and Python tests. It also flags some correct edits, such as one assertion split in two.
   Before, a patch could hide a changed expected value by also changing the tested side: run C's accepted algolia 305
   patch did (`docs/EVALUATION.md`, "The wider expected-value rule"). Under the default `approve_first` it stays a
-  warning above the patch hash. The headline figure, 8 of 25, is the gates as
-  they ran at v0.3.0 and does not change. Still workflow version `ddra-11`.
+  warning above the patch hash. The headline figure, 8 of 25, is the gates as they ran at v0.3.0 and does not
+  change. Still workflow version `ddra-11`.
 
 ### Fixed
 
