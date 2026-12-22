@@ -950,7 +950,7 @@ curl -s http://127.0.0.1:8000/metrics
 
 `drain_loop` and `poll_loop` show that the loop is alive, not that its passes work: a pass that failed (GitHub or
 the database down for that pass) still counts as a pass, and its error is in the log. `database` covers the
-database. On the Mac, with `sandbox_runtime` off, nothing here checks that Docker runs: the service starts Docker
+database, and `github_contact_age_s` covers GitHub ([below](#contact-with-github)). On the Mac, with `sandbox_runtime` off, nothing here checks that Docker runs: the service starts Docker
 when a run needs it.
 
 The limits are design choices, not measured pass times: a drain pass that also runs the reaper touches every active
@@ -963,6 +963,23 @@ folder (`DDRA_BACKUP_DIR`, else the Mac layout's): `"ok, last good copy 5 h ago"
 Anything but ok is also listed in `warnings`, and so is a failed attempt after the last good copy, before the copy
 is 36 hours old. It never makes `/healthz` fail: a stale copy does not stop the service, and the alert jobs send
 their own alert for it. A broken record cannot break `/healthz` or `/metrics` either.
+
+#### Contact with GitHub
+
+`github_contact_age_s` in the body, and `ddra_github_last_contact_age_seconds` in `/metrics`, is the time since GitHub
+last did what the service asked with an installation token, or since the start if it never did. A 2xx or a 304 counts.
+An error does not, and neither do the App's own requests for a token. The field is not there when no repo is listed.
+
+An idle service in webhook mode may not call GitHub for hours. So after 15 minutes without contact the service reads one
+listed repo (`GET /repos/OWNER/NAME`), and again every minute until that works, with the next repo of the list each
+time. After a rate limit it waits as long as GitHub says. A busy service, or one in poll mode, makes no such request.
+The log says when it starts to fail and when GitHub answers again.
+
+`/healthz` stays 200 while GitHub is out of reach or refuses the App: a restart does not help, and a supervisor that
+restarts on 503 would only stop the runs in flight. `ddra-alert` (Linux and compose) sends an alert when the age is over
+`DDRA_ALERT_GITHUB_H` hours (default 2, at least 1.5, since a rate limit can hold the service back for an hour). The
+Mac's alert agent does not read `/healthz` and has no such alert. If the only listed repo was renamed or deleted, the
+alert comes too.
 
 ### GET /metrics
 
@@ -991,6 +1008,9 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_install_slots` | gauge | `DDRA_MAX_CONCURRENT_INSTALLS` |
 | `ddra_database_up` | gauge | 1 if this refresh read the database, 0 if not (the process's own metrics are still served) |
 | `ddra_build_info{version}` | gauge | always 1; `version` is the installed version, as `ddra-serve --version` prints it |
+| `ddra_github_errors_total{kind}` | counter | failed requests to GitHub since the process started, by kind (below) |
+| `ddra_model_errors_total{kind}` | counter | failed model calls since the process started, by kind; each retry that fails counts |
+| `ddra_github_last_contact_age_seconds` | gauge | seconds since the last [contact with GitHub](#contact-with-github) (absent with no repo listed) |
 | `process_start_time_seconds` | gauge | when the process started, Unix time |
 | `ddra_backup_offhost_configured` | gauge | 1 when the last backup ran with an off-host copy configured, or the record is unreadable |
 | `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
@@ -1000,9 +1020,13 @@ The counters start at the moment the lock was taken, by the database's clock, be
 runs the start-up itself creates count too.
 
 The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
-findings, from fixed lists too, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
+findings, from fixed lists too, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
+
+`kind` is one of `auth` (a 401, or a 403 that is no rate limit), `rate_limit`, `server` (a 5xx), `network` (no answer
+or a timeout) and `other`. For GitHub `other` includes answers that are part of normal work, such as a 404 for a branch
+that is gone, so alert on `auth`, `server` and `network`, not on the sum.
 
 #### Gate findings
 

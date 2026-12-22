@@ -277,7 +277,7 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 ## Alerts
 
 `ddra-alert.timer` runs `ddra-alert check` every 5 minutes (`src/ddra/alert/`). It sends the Mac alert agent's
-alerts and one more:
+alerts and some more:
 
 - a stuck run (not finished, no step for 2 hours);
 - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
@@ -289,6 +289,10 @@ alerts and one more:
   10 seconds to connect, 10 seconds to wait for a lock, 25 seconds per query and 30 seconds in all;
 - `/healthz` not answering 200 (`DDRA_HEALTHZ_URL`, default `http://127.0.0.1:8000/healthz`). The alert names the
   failing checks, for example `failing: drain_loop`. A `DDRA_HEALTHZ_URL` that is not a URL is this alert too;
+- no contact with GitHub for over 2 hours (`DDRA_ALERT_GITHUB_H` in `ddra.env`, at least 1.5): GitHub or the network is
+  down, the App's key was revoked, or the App was suspended or uninstalled. `/healthz` stays 200, because a restart does
+  not help. An idle service asks GitHub itself, so a quiet day is no alert
+  ([OPERATIONS.md](OPERATIONS.md#contact-with-github));
 - no backup dump newer than 30 hours in the backups folder (`DDRA_BACKUP_DIR`, set by the unit). Change the
   limit with `DDRA_BACKUP_MAX_AGE_H` in `ddra.env`. A value that is not a positive number of hours (`30h`) is not
   used: the pass prints a warning and keeps the default;

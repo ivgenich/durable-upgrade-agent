@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from ddra.github import call_record
 from ddra.github.errors import (
     MovedError,
     RateLimitedError,
@@ -63,6 +64,8 @@ def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = 
     the list or object asked for. The client does not follow it (a write sent on to a new address is not what was
     approved, and a read under the old name would mix two names in the run ids)."""
     wait = rate_limit_wait(resp)
+    if resp.status_code >= 300:
+        call_record.refused(resp, body, rate_limit=wait is not None)
     if wait is not None:
         raise RateLimitedError(wait)
     if 300 <= resp.status_code < 400:
@@ -87,12 +90,16 @@ class GitHubClient:
         try:
             resp = self.http.request(method, f"{self.api_url}{path}", **kwargs)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
+            call_record.no_answer()
             raise UnclearResponseError(f"{method} {path}: {type(exc).__name__}") from exc
         _raise_for_status(method, path, resp, resp.text)
         try:
-            return resp.json()
+            answer = resp.json()
         except ValueError as exc:  # a 2xx that is not JSON (a proxy's HTML error page): we cannot tell what happened
+            call_record.unreadable()
             raise UnclearResponseError(f"{method} {path}: HTTP {resp.status_code} answer is not JSON") from exc
+        call_record.answered(path)
+        return answer
 
     def get_with_headers(self, path: str, headers: dict[str, str]) -> Any:
         return self._send("GET", path, headers=headers)
@@ -122,8 +129,10 @@ class GitHubClient:
                     buf += chunk
                     if len(buf) > max_bytes:
                         raise ResponseTooLargeError(f"GET {path}: over {max_bytes} bytes")
+                call_record.answered(path)
                 return bytes(buf)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
+            call_record.no_answer()
             raise UnclearResponseError(f"GET {path}: {type(exc).__name__}") from exc
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -132,5 +141,6 @@ class GitHubClient:
         if not isinstance(result, dict):
             raise UnclearResponseError("POST /graphql: the answer is not a JSON object")
         if _graphql_rate_limited(result):
+            call_record.rate_limited()
             raise RateLimitedError(DEFAULT_RATE_LIMIT_WAIT_S)
         return result

@@ -21,6 +21,7 @@ from ddra.app.host_check import LOCAL_HOSTS, local_host_only, require
 from ddra.app.metrics_text import CONTENT_TYPE, gauge, render
 from ddra.app.ops_state import OpsState
 from ddra.app.single_flight import SingleFlight
+from ddra.core.outside_calls import AGE_FIELD
 from ddra.offhost import status as offhost_status
 from ddra.storage.db import connect
 
@@ -45,6 +46,8 @@ class Ops:
         body = health.body(found)
         if self.state.backup_dir is not None:  # information only: never makes /healthz fail
             body |= offhost_status.safe_health_fields(self.state.backup_dir, self.state.offhost_max_age_h)
+        if (age := self.state.github_contact_age_s()) is not None:  # too: a restart does not bring GitHub back
+            body[AGE_FIELD] = round(age)
         return health.healthy(found), body
 
     def _metrics_text(self) -> str:

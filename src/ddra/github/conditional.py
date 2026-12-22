@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from ddra.github import call_record
 from ddra.github.client import GitHubClient, _raise_for_status
 from ddra.github.errors import UnclearResponseError
 
@@ -65,12 +66,15 @@ class ConditionalCache:
         try:
             resp = gh.http.request("GET", url, params=params or None, headers=headers)  # None keeps a next link's query
         except (httpx.TimeoutException, httpx.TransportError) as exc:
+            call_record.no_answer()
             raise UnclearResponseError(f"GET {path}: {type(exc).__name__}") from exc
         if resp.status_code == 304 and cached is not None:
             self.not_modified += 1
+            call_record.answered(path)
             return cached[1], cached[2]
         _raise_for_status("GET", path, resp, resp.text)
         body = resp.json()
+        call_record.answered(path)
         following = next_link(resp.headers.get("link"))
         if etag := resp.headers.get("etag"):
             self._entries[key] = (etag, body, following)

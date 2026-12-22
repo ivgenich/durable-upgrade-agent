@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     # The alert jobs send an alert when the oldest run waiting for a place under that limit has waited this long:
     # the service is not starting runs, or the limit is too low for the load (mac/alerts.py).
     alert_waiting_h: float = Field(default=6.0, gt=0)
+    # ddra-alert sends an alert when the service had no contact with GitHub for this long (alert/github_contact.py). The
+    # least is 1.5 h: the service asks after 15 minutes without contact, and a rate limit can hold it back for an hour.
+    alert_github_h: float = Field(default=2.0, ge=1.5)
 
     # --- Running on one Mac (docs/OPERATIONS.md) ---
     # webhook: GitHub posts to /webhooks/github (the hosted case). poll: the service lists the allowed repos itself

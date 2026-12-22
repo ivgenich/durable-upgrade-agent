@@ -26,6 +26,7 @@ from ddra.app import instance_lock, ops_routes, sandbox_start, status_check_loop
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
+from ddra.app.github_probe import GitHubProbe
 from ddra.app.heartbeat import Heartbeat
 from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
@@ -144,6 +145,7 @@ def create_app(
     checks = None
     if cfg.status_check:
         checks = status_check_loop.StatusCheckLoop(status_check_loop.build(cfg, poll_clients(cfg), policy.allows))
+    probe = GitHubProbe(policy.names, lambda: poll_clients(cfg)) if policy.names else None
     beats = Heartbeat(cfg.database_url, version=APPLICATION_VERSION, ingest=cfg.ingest)
     ops = OpsState(
         cfg.database_url,
@@ -158,6 +160,7 @@ def create_app(
         backup_dir=offhost_status.backup_dir_from(os.environ),
         offhost_max_age_h=cfg.backup_copy_max_age_h,
         metrics_hosts=cfg.metrics_host_names,
+        watches_github=probe is not None,
     )
 
     @asynccontextmanager
@@ -195,9 +198,13 @@ def create_app(
                 poller.start()
             if checks is not None:
                 checks.start()
+            if probe is not None:
+                probe.start()
             yield
         finally:
             await beats.stop()
+            if probe is not None:
+                await probe.stop()
             if checks is not None:
                 await checks.stop()
             if poller is not None:

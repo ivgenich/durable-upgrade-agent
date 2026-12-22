@@ -1,10 +1,10 @@
 """/metrics content: the 24-hour report's numbers (mac/report.py gather), a few inbox and run reads, and the
 process's own state.
 
-Labels: `state`, a run state from core/states.py (13 fixed values), and on ddra_gate_findings_total `code` and
-`outcome` from the fixed lists in app/gate_codes.py. No repository, PR or run id labels: they grow with use (high
-cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond counts, ages and money
-totals.
+Labels: `state`, a run state from core/states.py (13 fixed values); on ddra_gate_findings_total `code` and `outcome`
+from the fixed lists in app/gate_codes.py; `kind` from core/outside_calls.py; and the installed `version`. No
+repository, PR or run id labels: they grow with use (high cardinality), and the endpoint is served to anyone on
+localhost, so it carries nothing beyond counts, ages, money totals and the version.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
 The counters count runs from the database since this process took its instance lock (by the database's clock,
@@ -22,6 +22,7 @@ import psycopg
 from ddra.app.metrics_text import Metric, Sample, by_label, counter, gauge
 from ddra.app.ops_state import OpsState
 from ddra.core import version
+from ddra.core.outside_calls import GITHUB, MODEL
 from ddra.core.states import TERMINAL, State
 from ddra.mac import report
 from ddra.sandbox import check_limits
@@ -123,6 +124,25 @@ def from_process(state: OpsState, *, now: Callable[[], float] = time.monotonic) 
             "gauge",
             "Always 1; the label is the installed version.",
             [Sample(1.0, (("version", version.installed()),))],
+        ),
+        by_label(
+            "ddra_github_errors_total",
+            "counter",
+            "Failed requests to GitHub since the process started, by kind.",
+            "kind",
+            GITHUB.failures(),
+        ),
+        by_label(
+            "ddra_model_errors_total",
+            "counter",
+            "Failed model calls since the process started, by kind; each retry that fails counts.",
+            "kind",
+            MODEL.failures(),
+        ),
+        gauge(
+            "ddra_github_last_contact_age_seconds",
+            "Seconds since GitHub last did what the service asked, or since the start (absent with no repo listed).",
+            state.github_contact_age_s(),
         ),
         gauge("ddra_drain_pass_age_seconds", "Seconds since the inbox drain loop's last pass.", state.drain_age_s(t)),
         gauge(

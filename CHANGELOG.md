@@ -13,6 +13,10 @@ source.
 ### Added
 
 - `--version` on every command, and `ddra_build_info{version=...}` in `/metrics`.
+- Failed GitHub requests and failed model calls are counted in `/metrics` by kind (`ddra_github_errors_total`,
+  `ddra_model_errors_total`), with the age of the last contact with GitHub (`ddra_github_last_contact_age_seconds`, also
+  in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default 2). An
+  idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200.
 
 ### Fixed
 

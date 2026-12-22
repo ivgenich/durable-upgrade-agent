@@ -20,7 +20,7 @@ from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import call_intents, replay_check, runs, spend
 from ddra.storage.db import Conn
-from ddra.workflows import runtime, turns
+from ddra.workflows import model_errors, runtime, turns
 from ddra.workflows.db_retry import with_db
 from ddra.workflows.durable_retry import ModelUnavailableError
 from ddra.workflows.model_retry import TRANSIENT_MODEL_ERRORS, call_with_retry
@@ -139,6 +139,7 @@ def model_turn_step(
         return {"refused": refused}
     try:
         turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
+        model_errors.note(turn)
     except Exception as exc:
         if _not_billed(exc):  # an error from the API request itself, taken as unpaid (model_retry.py): the intent
             # holds room again for the retry
