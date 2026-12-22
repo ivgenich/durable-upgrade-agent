@@ -75,7 +75,7 @@ Out, 20 Dec 2026. It holds every item below. Notes:
 
 ## v0.4.0: trust the numbers and try it
 
-Every item below is merged except the upgrade test of idea 17, which stays open. The signed image is built only
+Every item below is merged. The upgrade test of idea 17 moved to v0.5.0. The signed image is built only
 from the tag. Notes: [release-notes/v0.4.0.md](release-notes/v0.4.0.md). Ideas 2 and 3 are done in v0.3.0 (#73). Idea 7
 starts its pre-registration and recruiting during v0.4.0; its results come in v0.5.0.
 
@@ -131,8 +131,8 @@ build and find out quickly what is wrong with their setup.
   [UPGRADING.md](UPGRADING.md) (see [Release rules](#release-rules)). v0.3.0 followed this rule by hand. Now the
   `upgrade-notes` CI job fails a PR that adds a migration, changes the workflow version or changes a setting
   operators must act on, unless the lines it adds to UPGRADING.md name each change
-  ([Upgrade notes in CI](#upgrade-notes-in-ci)). Still open from the ROADMAP's idea 17: a CI test that upgrades a
-  database made by the last release.
+  ([Upgrade notes in CI](#upgrade-notes-in-ci)). The other half of the ROADMAP's idea 17, a CI test that upgrades a
+  database made by the last release, came after v0.4.0 (see v0.5.0).
 
 ## v0.5.0: measure the claim
 
@@ -156,6 +156,9 @@ cover.
   header, not by source address (`local_host_only` in `src/ddra/app/ops_routes.py`), so a scrape that sends the
   service's own name gets 403. Add an operator setting for extra exact Host names (never wildcards, which would
   undo the guard against DNS rebinding), and a counter for each gate and finding.
+- **An upgrade test from the last release (idea 17). Built.** CI upgrades a database that the last release made with
+  its own code, and v0.3.0 to v0.4.0 with the refusal of `0004_repo_case`
+  ([The upgrade test in CI](#the-upgrade-test-in-ci)). No upgrade has been run on a real host yet.
 
 ## Later or research
 
@@ -234,7 +237,8 @@ move up to major.
   add, deploy changes, and steps for Mac and Linux.
 - **A changelog entry** in [CHANGELOG.md](../CHANGELOG.md), with the PR number on each line.
 - **Green tests:** CI green on the commit that is tagged, and the e2e tests that release touches run as its PRs
-  say.
+  say. That includes the `upgrade` shard: an upgrade from the last release
+  ([The upgrade test in CI](#the-upgrade-test-in-ci)).
 - **Notes that never claim more than the records.** Each claim cites a PR, a results file or a doc. What was not
   shown live is said. A claim found wrong later is corrected in the next release's notes, as v0.2.0 corrected
   v0.1.0.
@@ -273,6 +277,47 @@ When no operator needs a note (for example, a change to a migration that was nev
 Run it locally: `uv run python -m scripts.upgrade_notes --base origin/main --head HEAD`. The script is part of the
 PR, so a PR can change it; review changes to it like any other.
 
+### The upgrade test in CI
+
+The `upgrade` shard in `.github/workflows/ci.yml` runs `tests/upgrade`. It takes the last release's files from its
+tag, installs them with that release's own `uv.lock`, and lets that code migrate and fill an empty database
+(`tests/upgrade/from_last_release/seed.py`; no SQL dump): one run finished by the release's real workflow, one run
+waiting for approval, one that has pushed and waits for CI, a run waiting for a place, two ended runs, the ledger,
+usage, audit and evidence rows, deliveries (one failed, one dead), and DBOS's own workflow rows. Then the code of
+the pull request upgrades it. The test checks that:
+
+- `ddra-admin migrate` works, and every row that was there keeps its values;
+- nothing of ddra's tables (a column's type, an index, a constraint) is dropped or redefined, except what
+  `DROPPED` in `tests/upgrade/test_upgrade.py` lists; the layout is the same as in a fresh database; the migration
+  leaves the layout of DBOS's tables alone;
+- when `APPLICATION_VERSION` is unchanged, the run waiting for approval goes on and pushes once, and the run waiting
+  for CI goes on and pushes nothing more. When it changed, both end with one notice each: `workflow_version_retired`
+  for the one that had not pushed, `internal_error_after_push` for the one that had. The second case also runs with
+  a made-up version;
+- the last release refuses the upgraded database if a migration was added, and its own backup, restored, works with
+  it again.
+
+The same steps run for v0.3.0 to v0.4.0, both from their tags, plus the refusal of `0004_repo_case` on two active
+runs of one pull request and the retry after one has ended. v0.3.0 never changes, so its scripts in
+`tests/upgrade/from_v0_3_0/` are frozen; only `from_last_release/` follows the releases.
+
+The last release is the highest `vX.Y.Z` tag that HEAD descends from, a tag on HEAD itself left out. So on the
+release pull request it is the release before. Missing tags or a shallow clone fail the test; they never skip it.
+
+When it fails:
+
+- a migration that removes or rewrites data on purpose: say so in UPGRADING.md, and change the test to expect it;
+- a migration that drops or redefines a column, an index or a constraint on purpose: list it in `DROPPED`;
+- right after a release, a table the release added has no rows, or a function that `from_last_release/seed.py` or
+  `backup.py` calls has changed: update that folder in the next pull request (step 7 of the checklist below).
+
+What it does not show: an upgrade on a real host, the steps in UPGRADING.md, `launchd`, `systemd` or compose, new
+settings, a run stopped at any other point (during the repair, or waiting for the review), DBOS's own migration when
+its version changes, a large or old database, real GitHub, the real sandbox, or a release tagged on a branch that
+was never merged.
+
+Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDRA_TEST_DATABASE_URL` set.
+
 ### Release checklist
 
 1. Every PR planned for the release is merged or moved to the next one. Update the table at the top of this file.
@@ -287,8 +332,12 @@ PR, so a PR can change it; review changes to it like any other.
    - The release notes in `docs/release-notes/vX.Y.Z.md`, each claim checked against its PR or record. Remove
      the draft HTML comment at the top.
    - ROADMAP.md "In progress".
-3. CI green on that PR, then merge.
+3. CI green on that PR, then merge. The log of its `upgrade` shard ends with the releases it installed: check that
+   the release before this one is named as the last release.
 4. Tag the merge commit: `git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z`.
 5. Check that no draft note is left: `grep -n '<!--' docs/release-notes/vX.Y.Z.md` prints nothing. Then
    publish: `gh release create vX.Y.Z --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
 6. Read the release page once more, and check that its links open.
+7. The next pull request updates the upgrade test, before other work: from the tag on, the last release is the new
+   one. Fill any table it added in `tests/upgrade/from_last_release/seed.py`, follow its changed functions there, and
+   empty the `("last", "tree")` entry of `DROPPED`. Leave `from_v0_3_0/` as it is.
