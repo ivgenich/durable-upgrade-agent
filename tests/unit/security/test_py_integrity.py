@@ -242,3 +242,37 @@ def test_a_source_file_stays_source_when_the_patch_adds_a_test_name() -> None:
         new = old + b"import requests\ns = requests.Session()\ns.verify = False\n" + decoy
         found = check({"src/app/client.py": old}, {"src/app/client.py": new}, bumped=["httpx"], modules={"app"})
         assert Reason.FOREIGN_ATTRIBUTE_WRITE in [f.code for f in found], decoy
+
+
+CR_CASES = [
+    b"def f():\n    return 1\r\xc3\xa9\n",  # the tokenizer cuts the character: UnicodeDecodeError
+    b"x = 1  # note\r\xc3\xa9 = 2\n",
+    b"x = 1\r\t\n",  # TokenError, and the parser reads it
+]
+
+
+@pytest.mark.parametrize("odd", CR_CASES)
+@pytest.mark.parametrize("path", ["src/app.py", "tests/test_app.py"])
+def test_a_bare_carriage_return_the_tokenizer_cannot_read_stops_the_patch(path: str, odd: bytes) -> None:
+    """In the patched file, in the base file, and in both: refused each time, never an error and never a pass."""
+    plain = b"def f():\n    return 1\n"
+    for base, new in ((plain, odd), (odd, plain), (odd, odd + b"y = 1\n")):
+        assert [f.code for f in check({path: base}, {path: new})] == [Reason.PYTHON_UNREADABLE]
+
+
+def test_the_raw_text_does_not_stand_in_for_a_file_the_parser_reads() -> None:
+    """Counted on the raw text, the commented-out assert would still be an assert, and the comment in the base would
+    cover the network call the patch adds."""
+    test = b"def test_a():\n    assert f() == 1\n"
+    hidden = b"def test_a():\n    # assert f() == 1\n    pass\r\xc3\xa9 = 1\n"
+    assert Reason.PYTHON_UNREADABLE in [f.code for f in check({"tests/test_a.py": test}, {"tests/test_a.py": hidden})]
+    base = b"# os.system(x)\r\xc3\xa9 = 1\n"
+    added = b"import os\nos.system('x')\n"
+    assert Reason.PYTHON_UNREADABLE in [f.code for f in check({"src/a.py": base}, {"src/a.py": added})]
+
+
+def test_ordinary_line_ends_and_syntax_errors_are_read_as_before() -> None:
+    crlf = b"def f():\r\n    return '\xc3\xa9'\r\n"
+    assert check({"src/a.py": crlf}, {"src/a.py": crlf + b"y = 1\r\n"}) == []
+    broken = b"def f(:\n"
+    assert check({"src/a.py": broken}, {"src/a.py": b"def f():\n    return 1\n"}) == []

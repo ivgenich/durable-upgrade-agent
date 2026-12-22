@@ -19,7 +19,7 @@ from ddra.core.hidden_chars import is_hidden
 from ddra.ecosystems.python import paths
 from ddra.security import expected_values, lookalikes, py_ast
 from ddra.security.py_rules import ASSERTION, EGRESS, RULES, STRONG_ASSERTION, TRIVIAL_ASSERTION
-from ddra.security.py_source import code_only, declares_tests, decode, is_python, is_test_path
+from ddra.security.py_source import UnreadableSourceError, code_only, declares_tests, decode, is_python, is_test_path
 from ddra.security.reasons import Finding, Reason
 
 # monkeypatch.setattr("pkg.mod.fn", ...), monkeypatch.setattr(pkg.mod, "fn", ...), mock.patch("pkg.fn"),
@@ -118,7 +118,10 @@ def _shadowing(path: str, names: set[str], is_dir: Callable[[str], bool]) -> lis
 
 def _check_py(path: str, old_bytes: bytes, new_bytes: bytes, modules: set[str]) -> list[Finding]:
     old_raw, new_raw = decode(old_bytes), decode(new_bytes)
-    old_code, new_code = code_only(old_raw), code_only(new_raw)
+    try:
+        old_code, new_code = code_only(old_raw), code_only(new_raw)
+    except UnreadableSourceError as exc:  # in either version: with one side unread, nothing can be compared
+        return [Finding(Reason.PYTHON_UNREADABLE, path, f"the file cannot be compared: {exc}")]
     # From the path and the BASE file only: a patch that adds `def test_x` to a source file must not switch it to
     # the looser test-file rules.
     is_test = is_test_path(path) or declares_tests(old_code)
