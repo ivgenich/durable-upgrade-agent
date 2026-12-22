@@ -10,21 +10,44 @@ source.
 
 ## [Unreleased]
 
-Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`.
-See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
+## [0.4.0] - 2026-12-22
+
+Still workflow version `ddra-11`: runs in flight resume after the upgrade. New schema migration `0004_repo_case`;
+stop the service before it runs. It refuses, and changes nothing, if a pull request already has two active runs
+whose repo names differ only by case. One change in behaviour: runs an outage ended `FAILED` no longer count toward
+the limit of 3 runs per head (see Fixed). See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040) before you
+upgrade.
 
 ### Added
 
+- `ddra-admin runs retry` gives the PRs of runs an outage ended a new run (#79, idea 14). It lists `FAILED` runs
+  that ended with `github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable`,
+  `service_unavailable` or `workflow_version_retired` in the last 24 hours (`--since`, `--repo`, `--run`), and with
+  `--yes` makes a new waiting run for each PR's current head. It skips what the service would refuse: a repo not on
+  the list, a closed or merged PR, a PR that is not an update bot's, a head ddra pushed, a PR with a newer run, a
+  head that had 3 runs, and a daily cap with no room for one more model call. It starts no workflow: `ddra-serve`
+  admits the run in its turn, under its own approvers, push policy and caps. A crash loop is retried only with
+  `--include-crashed`, with a warning. Running it twice makes no second run
+  ([RUNBOOK.md](docs/RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)). Its Linux and compose
+  forms have not been run on a host yet.
+- `ddra-admin doctor owner/repo` says why a repo gets no run (#80, idea 13). One line per check, OK, WARN or FAIL,
+  with what to do: the App installed on the repo, its permissions and events, the allowlist, the lockfile kind,
+  the push policy and approvers, per-run limits and daily caps with 24-hour spend, waiting and parked runs, open
+  bump PRs. Exit 0 if the repo would get runs, 1 if not; `--json`. It is read-only: GitHub GETs with a token
+  scoped to the repo, and a read-only database session. A test fails when the service gains a refusal reason with
+  no doctor line ([OPERATIONS.md](docs/OPERATIONS.md#why-does-a-repo-get-no-run)).
 - Migration `0004_repo_case` adds two indexes to `audit_events`: one by run, kind and id, one for events with no
   run. The run's audit reads (the waiting-runs report and alert, the admission pass, the successor reaper, the
   drainer's notice) and `ddra-admin prune`'s count of run-less events no longer scan the whole table. On a test
-  database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms.
-- `CITATION.cff`, so the work can be cited by version (idea 4). It names the release (0.3.0, 20 Dec 2026), the
-  repository and the license, and validates with `uvx cffconvert --validate`. A unit test checks that its version and
-  license match `pyproject.toml`. No DOI: a Zenodo DOI per release is the owner's switch.
-- A CI job, `upgrade-notes`, for pull requests (idea 17). It fails when a PR adds a migration, changes
-  `APPLICATION_VERSION`, or removes, renames, newly requires or changes the default of a setting, and the lines the PR
-  adds to `docs/UPGRADING.md` do not name each change. The label `no-upgrade-note` or a commit line
+  database with 1,000,000 audit rows, the waiting-runs query went from 84 ms to 0.7 ms (#81).
+- `ddra-admin migrate` names the migration when it stops: a migration that refuses its data, or a deadlock with
+  another session, prints one line that says nothing of it was applied, instead of a traceback (#81).
+- `CITATION.cff`, so the work can be cited by version (#84, idea 4). It names the release and its date, the
+  repository and the license, and validates with `uvx cffconvert --validate`. A unit test checks that its version
+  and license match `pyproject.toml`. No DOI: a Zenodo DOI per release is the owner's switch.
+- A CI job, `upgrade-notes`, for pull requests (#84, idea 17). It fails when a PR adds a migration, changes
+  `APPLICATION_VERSION`, or removes, renames, newly requires or changes the default of a setting, and the lines the
+  PR adds to `docs/UPGRADING.md` do not name each change. The label `no-upgrade-note` or a commit line
   `Upgrade-Note: none (reason)` skips it ([RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 - A workflow, `image.yml`, that runs on `v*` tags only (idea 5). It builds the service image for linux/amd64 and
   linux/arm64, pushes it to `ghcr.io/ivgenich/durable-upgrade-agent` and signs the digest with keyless cosign. The
@@ -34,64 +57,70 @@ See [docs/UPGRADING.md](docs/UPGRADING.md#from-v030-to-v040).
 ### Changed
 
 - The README's rows for wrong patches, correct human fixes stopped and cost per repair now come from clean reruns at
-  tag v0.3.0: every record says `code_version` `git:v0.3.0` (idea 1;
+  tag v0.3.0: every record says `code_version` `git:v0.3.0` (#83, idea 1;
   [EVALUATION.md](docs/EVALUATION.md#the-clean-rerun-at-v030)). New records: the human-fix run on all 30 real cases
   ($0), and three claude-sonnet-5-5 runs (A and B on the 17 cases with hidden tests, C on all 30), $2.5238 in all.
   Wrong among accepted on the 17 cases with hidden tests: 8 of 25 (95% interval 0.05 to 0.65), no different, within
   wide intervals, from the 10 of 30 of runs 2 to 4. Correct human fixes stopped: 14 of 25, 3 of them refused by the
   write policy before any gate. Cost per accepted repair: $0.0982 (run C, 14 of 30 cases). The gates are v0.3.0's,
   tuned on these cases, so the figures are in-sample. The old runs stay committed as history. The results page has a
-  new "Clean reruns at v0.3.0" section.
-- The 8 false accepts of the clean v0.3.0 runs are annotated in `results/false-accepts.json`: stylelint_d 185 and
-  709 in runs A, B and C, and 29ki 3418 and react-element-to-jsx-string 305 in run C. The results page now gives each
-  one's kind instead of "not annotated yet". The 29ki record keeps hashes only; its patched files match run 3's
+  new "Clean reruns at v0.3.0" section. Wording fixes to these rows and EVALUATION.md (#85): the tuned rule stopped
+  the algolia 305 patches of runs A and B only as a warning under `approve_first`, and not run C's.
+- The 8 false accepts of the clean v0.3.0 runs are annotated in `results/false-accepts.json` (#84): stylelint_d 185
+  and 709 in runs A, B and C, and 29ki 3418 and react-element-to-jsx-string 305 in run C. The results page now gives
+  each one's kind instead of "not annotated yet". The 29ki record keeps hashes only; its patched files match run 3's
   false accept, so it takes run 3's entry.
+- CI's "Score committed runs" step also re-scores the four clean v0.3.0 result folders. The site build already
+  checked them.
 
 ### Fixed
 
-- The `upgrade-notes` CI job now fails a PR that edits, deletes or renames a migration file from the last release
-  (the newest `v*` tag). Before, such a change passed with "nothing in this change needs one", and every deployed
-  database would then refuse to start. A note does not make it pass; the label `no-upgrade-note` or an
-  `Upgrade-Note: none (reason)` commit line does.
-- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than a run's first model call
-  reserves. Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said runs
-  were possible, and the service refused the call.
-- `ddra-admin doctor` no longer reports every listed approver as "no such GitHub user" when the App is not
-  installed on the repo. The `approvers` line now says "not checked: no installation", as the permissions line
-  does. A 404 on the way to the user read is now an error, not a missing user.
-- `ddra-admin runs retry` prints a clear line, not a traceback, when the database has a migration this code does
-  not know, a changed migration or a foreign table. It exits 1, as `migrate` and `prune` do.
-- `ddra-admin runs retry` prints each line as it goes. Each new run is committed when it is made, so a database
-  error part-way now still shows the runs already made. The `--include-crashed` warning comes before any run is
-  made.
-- `ddra-admin runs retry` no longer starts a run when the PR's head moved back to a head that already had a run
-  (for example one a person rejected, then the branch was force-pushed back to it). Retrying the failed run's own
-  head still works.
 - Runs an outage ended `FAILED` (`github_unavailable`, `model_unavailable`, `docker_unavailable`,
   `database_unavailable`, `service_unavailable`, `workflow_version_retired`) no longer count toward the limit of 3
-  runs per head. Before, the original run and two outage retries used up the head: `runs retry` and a person's
-  reopen were both refused. Every other ending still counts, a crash loop included. Run ids do not change.
-- Ending a run after an unexpected error now locks the run's row before it reads the state and the action ledger.
-  Before, a publish that moved to `PUBLISHING` and recorded its commit intent at the same moment could still see
-  the run end `FAILED`, which frees the PR for a new run. Now the ending waits and hands over to a person. No
-  workflow step is added or moved.
+  runs per head (#86). Before, the original run and two outage retries used up the head: `runs retry` and a
+  person's reopen were both refused. Every other ending still counts, a crash loop included. Run ids do not change.
+  For operators: a head can now get more than 3 runs when outages end some of them. A `model_unavailable` run may
+  have spent money; the daily caps still bound it.
 - One active run per pull request now holds when the repo's owner changes only the case of its name
-  (`Acme/Widget` to `acme/widget`). Before, a webhook in the new spelling could start a second run while the run
-  under the old spelling was still active, and a head a person had rejected could run again. The one-active-run
-  index and every run lookup by repo now ignore case. Run ids keep the spelling they were made with. The migration
-  stops, and changes nothing, if a pull request already has two active runs that differ only by case.
-- A renamed or transferred repo no longer stops polling for every repo. GitHub answers the old name with 301,
+  (`Acme/Widget` to `acme/widget`) (#81). Before, a webhook in the new spelling could start a second run while the
+  run under the old spelling was still active, and a head a person had rejected could run again. The one-active-run
+  index and every run lookup by repo now ignore case, `runs retry` included. Run ids keep the spelling they were
+  made with. The migration stops, and changes nothing, if a pull request already has two active runs that differ
+  only by case.
+- A renamed or transferred repo no longer stops polling for every repo (#82). GitHub answers the old name with 301,
   and the poller read that answer as the list of open PRs, then failed the whole pass. Now the GitHub client never
   takes a 3xx for an answer and never follows it: the error names the repo and says to update `DDRA_REPOS` or
   repos.toml. The poller skips that repo with a warning each pass and polls the others. Any other error on one repo
   skips only that repo; only a lost database connection fails the pass. `ddra-admin doctor` gives the same fix on
-  its `installed` and `repo_access` lines.
+  its `installed` and `repo_access` lines. Not shown live: an App-token request on a renamed repo.
 - The stuck-run check (`ddra-mac report`, `ddra-mac alert`, `ddra-alert check`) no longer reads all of
-  `dbos.operation_outputs` once per active run. It now finds a run's repair rounds through the child links DBOS
-  records on the run's own steps, and reads every step through DBOS's primary key. It finds the same stuck runs. On
-  a test database with 200,000 runs and 2,000,000 step rows, it went from 1,958 ms to 0.3 ms with 5 active runs,
+  `dbos.operation_outputs` once per active run (#82). It now finds a run's repair rounds through the child links
+  DBOS records on the run's own steps, and reads every step through DBOS's primary key. It finds the same stuck runs.
+  On a test database with 200,000 runs and 2,000,000 step rows, it went from 1,958 ms to 0.3 ms with 5 active runs,
   13,491 ms to 1.4 ms with 20, and 44,626 ms to 4.0 ms with 60. Before, the alert pass's 25 s statement limit could
   report a busy database as a database timeout.
+- Ending a run after an unexpected error now locks the run's row before it reads the state and the action ledger
+  (#86). Before, a publish that moved to `PUBLISHING` and recorded its commit intent at the same moment could still
+  see the run end `FAILED`, which frees the PR for a new run. Now the ending waits and hands over to a person. No
+  workflow step is added or moved.
+- The `upgrade-notes` CI job now fails a PR that edits, deletes or renames a migration file from the last release
+  (the newest `v*` tag) (#86). Before, such a change passed with "nothing in this change needs one", and every
+  deployed database would then refuse to start. A note does not make it pass; the label `no-upgrade-note` or an
+  `Upgrade-Note: none (reason)` commit line does.
+- `ddra-admin doctor` now fails its `caps` line when a daily cap has less room than one model call reserves
+  (#86). Before, it failed only when a cap was used up to the cent. With a $5 cap and $4.80 spent it said
+  runs were possible, and the service refused the call.
+- `ddra-admin doctor` no longer reports every listed approver as "no such GitHub user" when the App is not
+  installed on the repo (#86). The `approvers` line now says "not checked: no installation", as the permissions
+  line does. A 404 on the way to the user read is now an error, not a missing user.
+- `ddra-admin runs retry` prints a clear line, not a traceback, when the database has a migration this code does
+  not know, a changed migration or a foreign table (#86). It exits 1, as `migrate` and `prune` do.
+- `ddra-admin runs retry` prints each line as it goes (#86). Each new run is committed when it is made, so a
+  database error part-way now still shows the runs already made. The `--include-crashed` warning comes before any
+  run is made.
+- `ddra-admin runs retry` no longer starts a run when the PR's head moved back to a head that already had a run
+  (for example one a person rejected, then the branch was force-pushed back to it) (#86). Retrying the failed run's
+  own head still works.
 
 ## [0.3.0] - 2026-12-20
 
@@ -351,7 +380,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ivgenich/durable-upgrade-agent/releases/tag/v0.1.0
