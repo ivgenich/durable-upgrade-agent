@@ -1228,7 +1228,8 @@ fixed next step for its reason, written in code (`src/ddra/approval/next_steps.p
 about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
 in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
 that blames an internal error. An unexpected error ends a
-run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch,
+run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch (or
+`checkout_refused`, `github_refused`, `repo_moved` or `sandbox_failed`, when the repo or the setup caused it),
 `NEEDS_HUMAN` if the ledger shows a commit was pushed or attempted (with the commit sha when known), because
 `FAILED` would free the PR for a second write. A lost database connection inside a step is waited out; after 120 s
 the process exits and the step runs again on restart ([ARCHITECTURE.md](ARCHITECTURE.md), replay rule 7). A failed run's head does not get a second run from a webhook: a
