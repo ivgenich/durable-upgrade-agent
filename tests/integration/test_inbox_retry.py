@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from ddra.github import event_router
-from ddra.storage import inbox, inbox_processor
+from ddra.storage import inbox, inbox_processor, runs
 from ddra.storage.db import Conn
 from ddra.storage.inbox_processor import drain
 from ddra.storage.inbox_sweep import DEAD_AUDIT, sweep
@@ -103,3 +103,52 @@ def test_processed_rows_past_retention_are_deleted(conn: Conn) -> None:
     assert sweep(conn, retention_days=14).deleted == 2
     left = conn.execute("SELECT delivery_id FROM webhook_inbox ORDER BY delivery_id").fetchall()
     assert [r[0] for r in left] == ["d-2", "d-new"]  # recent and unprocessed rows stay
+
+
+def test_a_wake_that_fails_stops_nothing_and_is_tried_again(conn: Conn) -> None:
+    woken: list[str] = []
+    broken = True
+
+    def wake(run_id: str) -> None:
+        if broken and ":3:" in run_id:
+            raise RuntimeError("DBOS cannot send")
+        woken.append(run_id)
+
+    ids = []
+    for n in (3, 4):
+        run = runs.create(conn, repo="o/r", pr_number=n, head_sha=f"h{n}", base_sha="b")
+        assert run is not None
+        ids.append(run.run_id)
+    conn.commit()
+    # A payload with neither PR nor head wakes every run of the repo: the run after the failing one is woken too.
+    inbox.store(conn, delivery_id="d-ci", event="check_suite", payload=_suite())
+    other = _pr("synchronize", head="h4-new")
+    other["pull_request"]["number"] = 4
+    inbox.store(conn, delivery_id="d-next", event="pull_request", payload=other)
+    done = drain(conn, lambda _r: None, wake)
+    assert [(d.delivery_id, d.action) for d in done] == [("d-ci", inbox_processor.WAKE_FAILED), ("d-next", "wake_run")]
+    assert woken == [ids[1], ids[1]]
+    assert _row(conn, "d-ci") == (1, False, False, "wake failed")
+
+    broken = False
+    _expire_leases(conn)
+    assert [d.action for d in drain(conn, lambda _r: None, wake)] == ["wake_run"]
+    assert ids[0] in woken
+    assert _row(conn, "d-ci")[1] is True
+
+
+def test_a_wake_that_never_works_ends_as_a_dead_delivery(conn: Conn) -> None:
+    def wake(_run_id: str) -> None:
+        raise RuntimeError("DBOS cannot send")
+
+    assert runs.create(conn, repo="o/r", pr_number=3, head_sha="h3", base_sha="b") is not None
+    conn.commit()
+    inbox.store(conn, delivery_id="d-ci", event="check_suite", payload=_suite())
+    for _ in range(inbox_processor.MAX_ATTEMPTS + 2):
+        drain(conn, lambda _r: None, wake)
+        _expire_leases(conn)
+    assert sweep(conn).dead == ["d-ci"]
+
+
+def _suite() -> dict[str, Any]:
+    return {"action": "completed", "repository": {"full_name": "o/r"}, "check_suite": {}}

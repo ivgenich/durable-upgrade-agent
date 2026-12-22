@@ -45,6 +45,7 @@ MAX_ATTEMPTS = 5  # then the sweeper (storage/inbox_sweep.py) marks the row dead
 StartRun = Callable[[str], None]  # run_id -> start (or attach to) its workflow
 WakeRun = Callable[[str], None]  # run_id -> send it a wake message
 RepoGate = Callable[[str], bool]  # owner/name -> may a run start for it (the allowlist, core/repo_settings.py)
+WAKE_FAILED = "wake_failed"  # the action of a delivery put back because a wake raised
 NOT_ALLOWED = "ignore_not_allowed"  # the action of a run-starting delivery for a repo not on the allowlist
 
 
@@ -162,6 +163,17 @@ def _route(
     return action, run_ids
 
 
+def _deliver_again(conn: Conn, delivery_id: str) -> None:
+    """Put a delivery whose wake failed back, with a fresh lease: it is routed again after lease_s, as a late copy would
+    be, until its attempts are used up."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE webhook_inbox SET processed_at = NULL, claimed_at = now(), last_error = 'wake failed'"
+            " WHERE delivery_id = %s",
+            (delivery_id,),
+        )
+
+
 def process_one(
     conn: Conn,
     start: StartRun,
@@ -207,12 +219,21 @@ def process_one(
                 (f"{type(exc).__name__}: {exc}"[:500], delivery_id),
             )
             action, run_ids = "failed", []
-    # After commit: starting and waking are idempotent, so a crash here is repaired by the next sweep.
+    # After commit. A crash before a start is repaired by the drainer's resume pass. A crash before a wake is not: the
+    # run then sees the news at its next poll of GitHub. Both are idempotent.
+    failed = False
     for run_id in run_ids:
         if action == "start_run":
             start(run_id)
-        else:
+            continue
+        try:
             wake(run_id)
+        except Exception:  # one wake must not stop the others, or the rest of the pass
+            log.exception("run %s: wake for delivery %s failed", run_id, delivery_id)
+            failed = True
+    if failed:
+        _deliver_again(conn, delivery_id)
+        action = WAKE_FAILED
     return Processed(delivery_id, action, run_ids[0] if run_ids else None)
 
 
