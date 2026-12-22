@@ -1,0 +1,73 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-minedpy__inverse__ce-90e756",
+  "case_id": "minedpy__inverse__cert-host-scraper__334",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T14:45:13.300288Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 2,
+  "visible_after_rc": 0,
+  "llm_calls": 6,
+  "tool_calls": 22,
+  "input_tokens": 14,
+  "output_tokens": 4246,
+  "cache_read_tokens": 123192,
+  "cache_write_tokens": 59619,
+  "usd": 0.203855,
+  "edited_files": [
+    "cert_host_scraper/mcp_server.py",
+    "tests/test_mcp.py"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/inverse/cert-host-scraper",
+    "commit": "a2f8ca43bb58c944898834ee6f644b7664a553d6",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "cert_host_scraper/mcp_server.py",
+        "sha256": "ab7f98b2802e3d8287be7acb4362dc053eb3db681953788445802cfbcf97d2e4",
+        "size": 11552
+      },
+      {
+        "path": "tests/test_mcp.py",
+        "sha256": "3d1f9561dfc9751e0ab88bd8081d34b10c0cdeb68f5b317d1259a724268c1b20",
+        "size": 19170
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": null,
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": [],
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": null,
+    "protected_edit_attempt": []
+  }
+}

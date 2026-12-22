@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__Kit__kit-cli_-6ba01f",
+  "case_id": "mined__Kit__kit-cli__50",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:36:05.273284Z",
+  "outcome": "PATCH_PROPOSED",
+  "reason_codes": [],
+  "gates_passed": true,
+  "hidden_tests_pass": true,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 6,
+  "tool_calls": 12,
+  "input_tokens": 14,
+  "output_tokens": 1800,
+  "cache_read_tokens": 94716,
+  "cache_write_tokens": 30583,
+  "usd": 0.103957,
+  "edited_files": [
+    "src/output.js"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/Kit/kit-cli",
+    "commit": "338c2ae61bf457691de635b28065cb1a480b4fd4",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/output.js",
+        "sha256": "4a0b28c64d8d8e0da867fab5e24368433d83b67d98f7d0b0a4a30eff8e80a804",
+        "size": 5686
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/output.js\n+++ b/src/output.js\n@@ -124,13 +124,13 @@\n  *\n  * `--slim` stays accepted so existing scripts keep working, but it's now a\n  * no-op and hidden from help. `--no-slim` is the way back to full responses.\n- * Order matters: commander takes the default from the `--no-slim` declaration,\n- * so it has to come first.\n+ * The default is set explicitly: commander only implies `true` for a negated\n+ * option that has no positive counterpart.\n  */\n export function addSlimOption(cmd, omitted) {\n   return cmd\n     .option('--no-slim', `include ${omitted} (slower, larger response)`)\n-    .addOption(new Option('--slim', 'omit expensive optional fields (default)').hideHelp());\n+    .addOption(new Option('--slim', 'omit expensive optional fields (default)').default(true).hideHelp());\n }\n \n export function withErrorHandler(fn) {\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

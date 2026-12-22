@@ -1,0 +1,63 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-mined__nonagenticai_-674a38",
+  "case_id": "mined__nonagenticai__rust-test-executor__25",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T15:35:40.911239Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": null,
+  "visible_before_rc": 1,
+  "visible_after_rc": null,
+  "llm_calls": 4,
+  "tool_calls": 14,
+  "input_tokens": 10,
+  "output_tokens": 927,
+  "cache_read_tokens": 37040,
+  "cache_write_tokens": 39386,
+  "usd": 0.111459,
+  "edited_files": [],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/nonagenticai/rust-test-executor",
+    "commit": "55ccd6a721fbce280e707d6cfd3974c13542f176",
+    "license": "Apache-2.0",
+    "files": [],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": null,
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}

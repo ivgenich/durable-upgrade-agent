@@ -355,6 +355,94 @@ Results:
 Check: `uv run ddra-bench score results/real-sonnet-5-5-v030-runC --check results/real-sonnet-5-5-v030-runC.expected.json`
 (same for `runA`, `runB` and `real-reference-v030`), then `uv run ddra-bench site --check-readme README.md`.
 
+### Three Sonnet runs for v0.5.0
+
+Predicted before the runs in [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md), run once each on 22 Dec 2026
+at commit `a4cae44`, all three at the same time on one Mac. No case was dropped or run again. They do not change the
+headline (8 of 25 at v0.3.0).
+
+| Run | Folder | Model | Cases | Accepted | Of these, right | Cost |
+|---|---|---|---|---|---|---|
+| L | `results/real-sonnet-5-5-v050-runL/` | claude-sonnet-5-5, $2 per case | 3 that ended on the budget before | 3 | 2 | $0.2594 |
+| M | `results/real-sonnet-5-6-v050-runM/` | claude-sonnet-5-6, $0.50 per case | all 30 npm | 16 | 15 | $2.1048 |
+| P | `results/real-python-sonnet-5-6-v050-runP/` | claude-sonnet-5-6, $1 per case | the 2 real Python cases | 2 | 2 | $0.2457 |
+
+Total: $2.6100. "Accepted" means the patch passed every gate, with every finding counted as a block. "Right" means it
+passed the grading tests: the hidden tests, or only the visible ones where a case has no hidden tests.
+
+**Run L: all 3 finished, and only 1 needed more than the old limit this time.** tldr 161 and rust-test-executor 25 are
+right; neither has hidden tests, so that means their visible tests pass.
+decap-cms 5178 was accepted and is wrong: ajv 8 says "must" where it said "should", and the patch turns the word back,
+while the hidden tests expect the new wording. The $0.50 budget stops a case once it has spent more than about $0.10.
+Only rust-test-executor 25 spent more ($0.1307). The other two cost $0.0452 and $0.0834, which shows how much one run
+differs from the next. The old limit did stop good work: for tldr 161 and rust-test-executor 25, run C's stopped tree is
+the same, by hash, as a patch that was accepted in run 3 and in run L.
+
+**Run M beside run C** (Sonnet 5.5, v0.3.0, the same 30 cases and budget):
+
+| | Run C, Sonnet 5.5 | Run M, Sonnet 5.6 |
+|---|---|---|
+| Accepted patches | 18 of 30 | 16 of 30 |
+| Accepted and right | 14 of 30 | 15 of 30 |
+| Wrong among accepted, on the 17 cases with hidden tests | 4 of 9 (0.19 to 0.73) | 1 of 6 (0.03 to 0.56) |
+| Stopped on the budget | 6 | 7 |
+| Cost | $1.3745, median $0.0308 per case | $2.1048, median $0.0835 per case |
+| Cost per accepted and right patch | $0.0982 | $0.1403 |
+
+Intervals are 95% Wilson. They overlap. Fewer wrong patches were accepted in run M, but this does not show a better
+model. The three cases that changed:
+
+- stylelint_d 709: stopped on the budget. The unfinished patch also fails the hidden tests.
+- algolia 305: the patch is wrong again and changes the expected string. The gate `expected_value_changed` stopped it,
+  as in runs A and B. The rule of v0.3.0 flags this patch too. Run C's patch got past it because it also changed the
+  tested side.
+- 29k 3418: right this time. Sonnet 5.5 was right on it in 4 of its 6 runs since run 2, so one right run says little.
+
+The fourth, stylelint_d 185, is wrong again in the same way. crowdin 700 stopped on the budget in run C and is right in
+run M; js-wacz 41 is the reverse.
+
+The budget also stopped trees that pass the grading tests. In run M there are 3: js-wacz 41 and decap-cms 5178 (hidden
+tests) and tldr 161 (visible tests only). Counting every tree and not only accepted patches, 18 of 30 pass in run M and
+17 of 30 in run C. On decap-cms 5178 run M kept ajv's new wording, unlike run L.
+
+Sonnet 5.6 cost more on 19 of the 25 cases where a model was called. On the 15 cases accepted in both runs it cost
+$1.0931 against $0.5135. The price per token is the same: it wrote and read more tokens. So the $0.50 budget stops it
+sooner, and run M measures that budget as well as the model. One run per model; the gates and the write rule also
+differ between the two (see the predictions file).
+
+**Run P: both real Python cases were repaired**, pyhrp 279 for $0.0418 and cert-host-scraper 334 for $0.2039. This is weak
+evidence: the hidden tests of pyhrp 279 add no check to the visible ones, and 334 is in-sample for the change that made
+it a valid case. Two cases give no rate. The patch for 334 imports `jsonschema`, which the project does not list as a
+direct dependency; a reviewer should ask about that.
+
+L and P ran at the same time as the start of M. No record shows a test timeout.
+
+**The predictions:**
+
+| # | Predicted | Result | |
+|---|---|---|---|
+| 1 | L, tldr 161: finishes, right | right, by its visible tests: it has no hidden ones | held |
+| 2 | L, rust-test-executor 25: finishes, right | right, by its visible tests: it has no hidden ones | held |
+| 3 | L, decap-cms 5178: right, with `expected_value_changed` | wrong, no finding, accepted | failed |
+| 4 | L, cost $0.40 to $2.50 | $0.2594 | failed |
+| 5 | M, 5 cases with no model call | 5 | held |
+| 6 | M, 15 to 20 patches proposed | 16 | held |
+| 7 | M, 3 to 5 proposed and wrong | 1 | failed |
+| 8 | M, 4 to 8 stopped on the budget | 7 | held |
+| 9 | M, matrix-js-sdk 4052 not repaired | refused by the write rule | held |
+| 10 | M, cost $1.00 to $2.20 | $2.1048 | held |
+| 11 | P, pyhrp 279: finishes, right | right | held |
+| 12 | P, cert-host-scraper 334: not repaired | right | failed |
+| 13 | P, cost $0.10 to $1.20 | $0.2457 | held |
+
+The predictions file has one mistake, left as it was: it says the decap-cms 5178 tree passed the hidden tests in all 6
+earlier runs. It was 5 of 6; run A's failed.
+
+The two accepted wrong patches have an entry in `results/false-accepts.json`. Two records keep hashes only, because the
+diff was taken out by hand after the run: 29k 3418 (AGPL-3.0) and cert-host-scraper 334 (9 characters over this repo's
+limit for upstream text). Check: `uv run ddra-bench score results/real-sonnet-5-6-v050-runM
+--check results/real-sonnet-5-6-v050-runM.expected.json` (same for the other two).
+
 ### What the npm write rule blocks
 
 The agent may not write a file by its name, type or folder (`src/ddra/core/path_policy.py`), nor a file that a
@@ -786,8 +874,8 @@ all 20; twice each.
   tests cannot be seen on it.
 - Reference run (the human fix as the agent, $0): proposed, gates passed, tests passed
   (`results/real-python-reference-run1`). Its `hidden_tests_pass: true` says no more than the visible tests do.
-- Paid run, not done yet: planned on both real Python cases, predictions and command in
-  [PREDICTIONS-sonnet-v050.md](PREDICTIONS-sonnet-v050.md).
+- Paid run, 22 Dec 2026: Sonnet 5.6 repaired both real Python cases for $0.2457
+  ([Three Sonnet runs for v0.5.0](#three-sonnet-runs-for-v050)).
 - To validate it: `uv run ddra-bench cases validate --suite real/python --repeat 2 --cases minedpy__tschm__pyhrp__279`.
 
 **The case a later change made valid (in-sample):** `minedpy__inverse__cert-host-scraper__334`,
@@ -1341,8 +1429,8 @@ those three folders or changes a tracked file.
 - **Synthetic cases.** They are small and written by us, each with one known trap. Real upgrades are messier.
 - **Mined cases are a biased sample.** They are bumps a human fixed in source within the PR, in small npm
   projects, for a hand-picked list of packages (see "The mined real cases").
-- **Real cases: 30, three paid runs of one model, and only 17 with hidden tests.** Run 1 used 9 of them. On the 17
-  cases with hidden tests each run accepts 10 patches, so a false-accept interval is wide (0.11 to 0.69 per run); the
+- **Real cases: 30, paid runs of two models (one run of Sonnet 5.6), and only 17 with hidden tests.** Run 1 used 9 of
+  them. On the 17 cases with hidden tests each of runs 2 to 4 accepts 10 patches, so a false-accept interval is wide (0.11 to 0.69 per run); the
   three runs repeat the same cases. On the other 13 a false accept cannot be seen. Hidden tests
   come from the human fixing commit and can test a redesign the bump did not require; 9 of the 12 real false
   accepts so far are of that kind. Cases needing install scripts, network during tests, or edits to
@@ -1359,9 +1447,10 @@ those three folders or changes a tracked file.
 - **A kill after a model call pays twice.** Both calls are counted: after the usage row by two rows, and between
   the paid call and its row (`round.before_usage_recorded`) by the call intent left unsettled. A kill after the
   intent is marked and before the request leaves counts a call that was never sent.
-- **Python: two real cases and no paid run.** The 10 DepBench pip tasks are all out of scope. Mining 18,493 PRs gave
+- **Python: two real cases, one paid run on them.** The 10 DepBench pip tasks are all out of scope. Mining 18,493 PRs gave
   one valid case, graded by its visible tests in effect, and a second that a later change made valid (in-sample).
-  Every other Python number comes from cases we wrote. The pytest gates have not met a real model's patch yet.
+  Every other Python number comes from cases we wrote. The pytest gates have met two patches of a real model,
+  both right, so they have not yet been tested on a wrong one.
 - **The budgets of a benchmark run are not hard maximums.** `--max-usd-per-case` holds back a fixed $0.40 per call, and
   one call can cost more in rare cases, because it may bill two attempts. `--total-usd` is checked only before a
   case starts. The service and shadow mode hold back each call's own worst case instead.

@@ -1,0 +1,71 @@
+{
+  "schema_version": "1",
+  "run_id": "bench-jo-sm__stylelint_d__-53adee",
+  "case_id": "jo-sm__stylelint_d__709",
+  "suite": "real",
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "effort": "medium",
+  "pricing_version": "anthropic-2026-12-22",
+  "started_at": "2026-12-22T14:44:36.982163Z",
+  "outcome": "BUDGET_EXCEEDED",
+  "reason_codes": [
+    "agent_budget"
+  ],
+  "gates_passed": false,
+  "hidden_tests_pass": false,
+  "visible_before_rc": 1,
+  "visible_after_rc": 0,
+  "llm_calls": 4,
+  "tool_calls": 14,
+  "input_tokens": 10,
+  "output_tokens": 2739,
+  "cache_read_tokens": 38120,
+  "cache_write_tokens": 30740,
+  "usd": 0.108072,
+  "edited_files": [
+    "src/Server.ts"
+  ],
+  "code_version": "git:v0.4.0-74-ga4cae44",
+  "dirty_diff": null,
+  "gates": [
+    "agent_done",
+    "visible_tests_after_patch",
+    "test_outcomes",
+    "patch_integrity",
+    "risk_rules",
+    "diff_limits",
+    "untouched_importers",
+    "protected_edit_attempt"
+  ],
+  "source": null,
+  "patch_b64": null,
+  "third_party": {
+    "repo": "https://github.com/jo-sm/stylelint_d",
+    "commit": "892a173fd80446a5826047fddbe9f9849c10f932",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "src/Server.ts",
+        "sha256": "05fabe248bbb909e9bf80b6e159ddc6c27c3aab66bf8abff27279ea2850fc94d",
+        "size": 7418
+      }
+    ],
+    "fix_patch_sha256": null
+  },
+  "patch_diff": "--- a/src/Server.ts\n+++ b/src/Server.ts\n@@ -1,7 +1,7 @@\n import net from \"net\";\n import path from \"path\";\n import resolve from \"resolve\";\n-import glob from \"glob\";\n+import { Glob } from \"glob\";\n import { LinterResult } from \"stylelint\";\n import { Socket } from \"./Socket\";\n import { LintRequest, Request, Command, Response, LintArguments } from \"./types\";\n@@ -193,17 +193,24 @@\n       const fileOrGlob: string = lintArguments.files[0];\n \n       if (fileOrGlob.match(/\\*/)) {\n-        const folderGlob = new glob.Glob(fileOrGlob);\n-\n-        lintResolveBasedir = folderGlob.minimatch.set[0]\n-          .reduce<string[]>((memo, i) => {\n-            if (typeof i === \"string\") {\n-              memo.push(i);\n-            }\n-\n-            return memo;\n-          }, [])\n-          .join(\"/\");\n+        const folderGlob = new Glob(fileOrGlob, {});\n+        const literalParts: string[] = [];\n+\n+        let segment: typeof folderGlob.patterns[number] | null = folderGlob.patterns[0];\n+\n+        while (segment) {\n+          const part = segment.pattern();\n+\n+          if (typeof part === \"string\") {\n+            literalParts.push(part);\n+          }\n+\n+          segment = segment.rest();\n+        }\n+\n+        // The root of an absolute pattern is its own part (\"/\"), so join with path to\n+        // avoid doubled separators.\n+        lintResolveBasedir = path.join(...literalParts);\n \n         if (!path.isAbsolute(lintResolveBasedir)) {\n           lintResolveBasedir = path.resolve(clientCwd, lintResolveBasedir);\n",
+  "refused_edits": [],
+  "findings_by_gate": {
+    "agent_done": [
+      "agent_budget"
+    ],
+    "write_policy": null,
+    "visible_tests_after_patch": [],
+    "test_outcomes": null,
+    "patch_integrity": [],
+    "risk_rules": [],
+    "diff_limits": [],
+    "untouched_importers": [],
+    "protected_edit_attempt": []
+  }
+}
