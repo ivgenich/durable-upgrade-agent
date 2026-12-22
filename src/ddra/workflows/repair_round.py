@@ -28,6 +28,7 @@ from ddra.agent import loop
 from ddra.agent.budget import FIXED_CALL_USD, Budget, BudgetExceededError
 from ddra.agent.prompt import task_message
 from ddra.core.failpoints import failpoint
+from ddra.ecosystems.python.project_metadata import WRITE_FAILED_MARK
 from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
@@ -82,6 +83,13 @@ def _budget(spec: RoundSpec, begun: dict[str, Any]) -> Budget:
     )
 
 
+def _install_reason(tail: str) -> str | None:
+    """A failed Python install's own reason, from the marks sandbox.python_sandbox leaves in the recorded output."""
+    if WRITE_FAILED_MARK in tail:  # the packages installed; writing the project's name and version did not work
+        return "metadata_write_failed"
+    return "needs_build" if NEEDS_BUILD_MARK in tail else None  # a package with no wheel is refused, not built
+
+
 @DBOS.workflow(max_recovery_attempts=MAX_RECOVERY_ATTEMPTS)
 def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     spec = RoundSpec(**spec_data)
@@ -96,9 +104,11 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
         lambda: install_step(spec.run_id, spec.repo_dir, spec.image, spec.snapshot_dir, spec.sdists)
     )
     if installed["exit_code"] != 0 or installed["snapshot"] is None:
-        # A Python package with no wheel is refused, not built (sandbox.python_sandbox): its own reason.
-        reason = "needs_build" if NEEDS_BUILD_MARK in installed["output_tail"] else None
-        return {"outcome": "install_failed", "detail": installed["output_tail"], "reason": reason}
+        return {
+            "outcome": "install_failed",
+            "detail": installed["output_tail"],
+            "reason": _install_reason(installed["output_tail"]),
+        }
     ensure_snapshot(tree, run_id=spec.run_id, image=spec.image, snapshot=installed["snapshot"], sdists=spec.sdists)
     tree.deps_snapshot = Path(installed["snapshot"])
     counter = {"checks": 0}

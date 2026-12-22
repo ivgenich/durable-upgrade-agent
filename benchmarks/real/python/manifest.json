@@ -49,7 +49,7 @@
       "live_preflight": "",
       "hidden_adds_checks": true,
       "platform": "",
-      "note": "mcp 2 removed the server decorators and the test helper this project used. In-sample: the case failed validation until the service began to write the project's own name and version (0+ddra.unknown here, the version is dynamic), a change made after seeing this failure. The human's test change adds no assertion: it moves tests/test_mcp.py to the new client. The visible copy of that file cannot be imported on mcp 2, so the hidden copy checks what the visible one cannot."
+      "note": "mcp 2 removed the server decorators and the test helper this project used. In-sample: the case failed validation until the service began to write the project's own name and version (0.0.0+ddra.unknown here, the version is dynamic), a change made after seeing this failure. The human's test change adds no assertion: it moves tests/test_mcp.py to the new client. The visible copy of that file cannot be imported on mcp 2, so the hidden copy checks what the visible one cannot."
     }
   ],
   "rejected": [

@@ -156,6 +156,10 @@ NEXT_STEP: dict[str, str] = {
     ),
     "unsupported_python": "The project's requires-python fits none of ddra's Python images: fix the PR by hand.",
     "needs_build": "A package has no wheel and would need building from source: install and test it by hand.",
+    "metadata_write_failed": (
+        "The packages installed, but ddra could not write the project's own name and version for the tests: "
+        "reopen the PR to get a new run, or fix the PR by hand."
+    ),
     "pytest_config_changed": "The PR changes the pytest config or a conftest.py: review that change by hand.",
     "python_config_changed": "The PR changes pip, uv or Python version settings: review that change by hand.",
     "module_stubbed": "The patch replaces a module the tests use with a stub: fix the PR by hand.",

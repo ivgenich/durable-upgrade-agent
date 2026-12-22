@@ -24,9 +24,11 @@ from typing import Any
 from ddra.ecosystems.python import requirements as reqs
 from ddra.ecosystems.python.layout import PYPROJECT, UV_LOCK, Layout
 
-# "0+unknown" is what versioneer reports when it finds no version; the label says who wrote it.
-UNKNOWN_VERSION = "0+ddra.unknown"
+# Three numbers, so code that reads the version as semver or as major.minor.patch can parse it; the label says who
+# wrote it (versioneer reports "0+unknown" when it finds no version).
+UNKNOWN_VERSION = "0.0.0+ddra.unknown"
 INSTALLER = "ddra-metadata-only"
+WRITE_FAILED_MARK = "ddra: metadata_write_failed"  # in an install's output: the packages installed, this write failed
 MAX_PYPROJECT_BYTES = 1_000_000
 MAX_NAME = 100
 MAX_VERSION = 100
@@ -80,17 +82,23 @@ def declared(layout: Layout, read: Callable[[str], bytes | None]) -> Declared | 
 
 # Runs in a container of its own after the install (stdlib and the image's pip, `python3 -I`, no network). argv: the
 # venv; DDRA_METADATA: JSON [name, version]. It never replaces anything: a distribution of that name that is already
-# there wins, and the folder and both files must be new.
+# there wins, and the folder and both files must be new. A package whose metadata cannot be read counts by its folder
+# name alone: it must not fail an install that worked. The site-packages folder is the running interpreter's, because a
+# wheel can add a second lib/python3.x.
 WRITE_SCRIPT = r"""
-import glob, json, os, re, sys
+import json, os, re, sys
 from importlib.metadata import distributions
 from pip._vendor.packaging.version import Version
 name, version = json.loads(os.environ["DDRA_METADATA"])
 version = str(Version(version))
 norm = lambda s: re.sub(r"[-_.]+", "-", s).lower()
-(site,) = glob.glob(sys.argv[1] + "/lib/python3*/site-packages")
+site = "%s/lib/python%d.%d/site-packages" % (sys.argv[1], *sys.version_info[:2])
 taken = {norm(e.rsplit(".", 1)[0].split("-")[0]) for e in os.listdir(site) if e.endswith((".dist-info", ".egg-info"))}
-taken |= {norm(str(d.metadata["Name"])) for d in distributions(path=[site])}
+for d in distributions(path=[site]):
+    try:
+        taken.add(norm(d.metadata.get("Name") or ""))
+    except Exception:
+        pass
 if norm(name) in taken:
     sys.exit(0)
 folder = os.path.join(site, "%s-%s.dist-info" % (norm(name).replace("-", "_"), version))

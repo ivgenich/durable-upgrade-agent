@@ -797,15 +797,20 @@ Python 3.11. The project asks `importlib.metadata` for its own version on import
 that was seen, the service began to write a project's own name and version into the environment
 ([OPERATIONS.md](OPERATIONS.md#python-projects-what-the-tests-see)). This case says nothing about how often that helps.
 
-- Its version is dynamic, so it sees the marker `0+ddra.unknown`. Marking dynamic versions, instead of leaving them out,
+- Its version is dynamic, so it sees the marker `0.0.0+ddra.unknown`. Marking dynamic versions, instead of leaving them out,
   is what makes the case valid.
 - The commit before the bump passes all 78 tests. The bump with the hidden tests fails 3 of 78, and the human fix with
-  them passes all 78; twice each.
+  them passes all 78. The commit before the bump ran twice, the other two three times each.
 - The visible `tests/test_mcp.py` imports a helper that mcp 2 removed, so no fix of the source alone passes the visible
   tests: the agent has to change that file as well. The human's test change adds no assertion; it moves the file to
   the new client.
+- A full success is possible: the human's source fix together with the human's edit of `tests/test_mcp.py` passes every
+  gate and the hidden tests (`PATCH_PROPOSED`, no findings).
+- The hidden tests do not ask for the human's style. The human moved to `MCPServer`; a repair we wrote that keeps the
+  low-level `Server` and passes its handlers to the constructor also passes all 78 (twice in the sandbox), and with
+  the same test edit it is `PATCH_PROPOSED` with no findings too. We tried only these two styles.
 - Reference run ($0, `results/real-python-reference-run2`): hidden tests pass, outcome `NEEDS_HUMAN`
-  (`visible_tests_failed`), for that reason. pyhrp 279 in the same run is as before: proposed, gates passed.
+  (`visible_tests_failed`), because it applies the source fix alone. pyhrp 279 in the same run is as before: proposed, gates passed.
 
 **The 8 picks that failed as "not installed", before and after that change.** 1 of 8 became valid:
 

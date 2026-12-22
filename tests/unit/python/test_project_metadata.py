@@ -11,9 +11,11 @@ import pytest
 from ddra.ecosystems import dispatch
 from ddra.ecosystems.python import project_metadata as meta
 from ddra.ecosystems.python.layout import Layout
+from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox import python_metadata
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.docker_runner import Completed, RunSpec
+from ddra.workflows.repair_round import _install_reason
 
 UV, PIP = Layout("uv", "3.12"), Layout("pip", "3.12", requirement_files=("requirements.txt",))
 BUILD = '[build-system]\nrequires = ["hatchling"]\n'
@@ -31,7 +33,7 @@ def found(pyproject: str, uv_lock: str | None = None, layout: Layout = UV) -> me
 def test_a_static_and_a_dynamic_version() -> None:
     assert found('[project]\nname = "My.App"\nversion = "1.2.3"\n') == meta.Declared("My.App", "1.2.3")
     dynamic = found('[project]\nname = "my_app"\ndynamic = ["version"]\n')
-    assert dynamic == meta.Declared("my_app", "0+ddra.unknown")
+    assert dynamic == meta.Declared("my_app", "0.0.0+ddra.unknown")
 
 
 @pytest.mark.parametrize(
@@ -122,8 +124,12 @@ def test_the_metadata_is_no_part_of_the_layout(tmp_path: Path) -> None:
     assert dispatch.classify_dir(a) == dispatch.classify_dir(b)
 
 
+def _site(venv: Path) -> Path:
+    return venv / "lib" / "python{}.{}".format(*sys.version_info[:2]) / "site-packages"
+
+
 def _run_script(venv: Path, name: str, version: str) -> Path:
-    site = venv / "lib" / "python3.12" / "site-packages"
+    site = _site(venv)
     site.mkdir(parents=True, exist_ok=True)
     env = {"DDRA_METADATA": json.dumps([name, version])}
     code = meta.WRITE_SCRIPT.replace("pip._vendor.packaging", "packaging")
@@ -143,8 +149,36 @@ def test_the_script_writes_a_name_and_a_normal_version_only(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("taken", ["my_app-3.dist-info", "My.App-3-py3.12.egg-info", "odd.dist-info"])
 def test_an_installed_package_of_that_name_is_never_replaced(tmp_path: Path, taken: str) -> None:
-    site = tmp_path / "lib" / "python3.12" / "site-packages"
+    site = _site(tmp_path)
     (site / taken).mkdir(parents=True)
     (site / taken / ("PKG-INFO" if "egg" in taken else "METADATA")).write_text("Name: my-app\nVersion: 3\n")
     _run_script(tmp_path, "my-app", "1")
     assert [p.name for p in site.iterdir()] == [taken]
+
+
+UNREADABLE = {"latin": b"Name: latin\nVersion: 1\nAuthor: Jos\xe9\n", "nameless": b"Version: 1\n", "empty": b""}
+
+
+@pytest.mark.parametrize("name", UNREADABLE)
+def test_a_package_with_unreadable_metadata_does_not_fail_the_install(tmp_path: Path, name: str) -> None:
+    folder = _site(tmp_path) / f"{name}-1.dist-info"
+    folder.mkdir(parents=True)
+    (folder / "METADATA").write_bytes(UNREADABLE[name])
+    site = _run_script(tmp_path, "my-app", "1")
+    assert sorted(p.name for p in site.iterdir()) == sorted([folder.name, "my_app-1.dist-info"])
+    _run_script(tmp_path, name, "2")  # its folder name still counts: nothing is written over it
+    assert len(list(site.iterdir())) == 2
+
+
+def test_a_second_site_packages_folder_is_left_alone(tmp_path: Path) -> None:
+    other = tmp_path / "lib" / "python3.1" / "site-packages"
+    other.mkdir(parents=True)
+    site = _run_script(tmp_path, "my-app", "1")
+    assert [p.name for p in site.iterdir()] == ["my_app-1.dist-info"]
+    assert list(other.iterdir()) == []
+
+
+def test_only_a_failed_write_has_its_own_reason() -> None:
+    assert _install_reason(f"installed\n{meta.WRITE_FAILED_MARK}: x") == "metadata_write_failed"
+    assert _install_reason(f"no wheel\n{NEEDS_BUILD_MARK}: x") == "needs_build"
+    assert _install_reason("no such package") is None

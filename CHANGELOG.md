@@ -68,9 +68,9 @@ source.
 
 - Python projects find their own name and version through `importlib.metadata` during the tests. The service still
   never installs the project; it writes a folder with only those two values after the install, from
-  `pyproject.toml`, and runs no build or repository code for it. A dynamic version shows as `0+ddra.unknown`. No entry
+  `pyproject.toml`, and runs no build or repository code for it. A dynamic version shows as `0.0.0+ddra.unknown`. No entry
   points are written and an installed package of the same name is never replaced. Projects that uv would not install
-  are unchanged. Still workflow version `ddra-11`
+  are unchanged. If only this write fails, the run ends `metadata_write_failed`. Still workflow version `ddra-11`
   ([OPERATIONS.md](docs/OPERATIONS.md#python-projects-what-the-tests-see), [THREAT_MODEL.md](docs/THREAT_MODEL.md) P18).
 - `/healthz` and `/metrics` refuse a request with two Host headers, or a malformed one such as `[::1]x`. Before, only
   the leading Host was read, and the text after `]` was dropped (#94).

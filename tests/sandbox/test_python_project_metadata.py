@@ -1,6 +1,8 @@
 """The project's own name and version in real containers (sandbox.python_metadata): importlib.metadata finds them in
 every check, no repository code ran to write them, and no installed package is replaced. Needs Docker and PyPI."""
 
+import json
+import shlex
 import shutil
 import uuid
 from collections.abc import Iterator
@@ -8,8 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from ddra.sandbox import checks
+from ddra.ecosystems.python import images
+from ddra.ecosystems.python.project_metadata import UNKNOWN_VERSION, WRITE_FAILED_MARK, WRITE_SCRIPT
+from ddra.sandbox import checks, python_images, python_metadata
 from ddra.sandbox.canonical_tree import CanonicalTree
+from ddra.sandbox.docker_runner import RunSpec, resource_name, run
 
 pytestmark = pytest.mark.docker
 
@@ -92,3 +97,46 @@ def test_a_project_named_like_an_installed_package_replaces_nothing(tmp_path: Pa
     assert "got 0.0.1" not in got.output_tail
     assert got.passed, got.output_tail
     assert checks.run_check(tree, run_id=run_id, check_no=2, image="unused", command="python -m pytest -q").passed
+
+
+ODD_VENV = r"""
+set -e
+site=$(python3 -c 'import sys; print("/tmp/v/lib/python%d.%d/site-packages" % sys.version_info[:2])')
+mkdir -p "$site/latin-1.dist-info" "$site/nameless-1.dist-info" /tmp/v/lib/python3.1/site-packages
+printf 'Name: latin\nVersion: 1\nAuthor: Jos\351\n' > "$site/latin-1.dist-info/METADATA"
+printf 'Version: 1\n' > "$site/nameless-1.dist-info/METADATA"
+python3 -I -c @SCRIPT@ /tmp/v
+cat "$site/my_app-0.0.0+ddra.unknown.dist-info/METADATA"
+ls /tmp/v/lib/python3.1/site-packages | wc -l
+"""
+
+
+@pytest.mark.parametrize("minor", images.SUPPORTED)
+def test_the_script_takes_odd_packages_on_every_image(minor: str, run_id: str) -> None:
+    done = run(
+        RunSpec(
+            name=resource_name(run_id, "odd"),
+            image=python_images.ensure(minor),
+            mounts=(),
+            script=ODD_VENV.replace("@SCRIPT@", shlex.quote(WRITE_SCRIPT)),
+            timeout_s=60,
+            network="none",
+            run_id=run_id,
+            env=(("DDRA_METADATA", json.dumps(["my-app", UNKNOWN_VERSION])),),
+            workdir="/tmp",  # noqa: S108
+        )
+    )
+    assert done.exit_code == 0, done.output
+    *metadata, others = done.output.splitlines()
+    assert metadata == ["Metadata-Version: 2.1", "Name: my-app", "Version: 0.0.0+ddra.unknown"]
+    assert others.strip() == "0"
+
+
+def test_a_write_that_times_out_fails_the_install(tmp_path: Path, run_id: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, _ = _uv_repo(tmp_path, editable=True)
+    monkeypatch.setattr(python_metadata, "WRITE_SCRIPT", "import time; time.sleep(60)")
+    monkeypatch.setattr(python_metadata, "TIMEOUT_S", 2)
+    tree = CanonicalTree.from_dir(repo)
+    done = checks.install(tree, run_id=run_id, image="unused", snapshot_dir=tmp_path / "deps", timeout_s=300)
+    assert (done.passed, done.timed_out, tree.deps_snapshot) == (False, True, None)
+    assert WRITE_FAILED_MARK in done.output_tail

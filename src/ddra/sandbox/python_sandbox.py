@@ -29,6 +29,7 @@ from pathlib import Path
 
 from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
+from ddra.ecosystems.python.project_metadata import WRITE_FAILED_MARK
 from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox import check_limits, docker_host, egress_proxy, python_images, python_metadata, volumes
 from ddra.sandbox.canonical_tree import CanonicalTree
@@ -183,7 +184,8 @@ def install(
         wrote = python_metadata.write(tree, layout, image=image, volume=volume, venv=VENV, run_id=run_id,
                                       workdir=INSTALL_WORKDIR)  # fmt: skip
         if wrote is not None and (wrote.exit_code != 0 or wrote.timed_out):
-            note = f"{done.output}\nddra: writing the project's name and version failed: {wrote.output[-800:]}"
+            why = "timed out" if wrote.timed_out else wrote.output[-800:]
+            note = f"{done.output}\n{WRITE_FAILED_MARK}: could not write the project's name and version: {why}"
             done = Completed(wrote.exit_code or 1, note, done.duration_s, wrote.timed_out)
     tail = done.output[-2000:]
     if done.exit_code != 0 and not done.timed_out and _NEEDS_BUILD.search(tail):

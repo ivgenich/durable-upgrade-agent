@@ -1084,8 +1084,12 @@ works. There is nothing to set.
 
 - It is done for a project that uv would install (`editable = "."` in `uv.lock`), or a pip project with a
   `[build-system]` table, whose `[project]` table has a name and a version.
-- A version listed under `dynamic` shows as `0+ddra.unknown`. A test that checks the real number fails on the base
+- A version listed under `dynamic` shows as `0.0.0+ddra.unknown`. A test that checks the real number fails on the base
   branch too, and the run ends `base_already_red`.
+- A project with a dynamic version whose code has a fallback (`except PackageNotFoundError: ...`) now gets the marker
+  instead of its fallback. If its code cannot use the marker as a version, the base branch may fail and the run ends
+  with a person.
+- If the packages install but this write fails, the run ends `NEEDS_HUMAN` (`metadata_write_failed`).
 - Entry points are not added. Console commands and plugins that the project declares are not found.
 - Compiled or generated files (`_version.py`, a Rust or C extension) are not made.
 
