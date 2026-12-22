@@ -85,9 +85,23 @@ source.
 - The reader that finds the files an npm test-runner config names takes linear time. Before, a line of escaped quotes
   with no closing quote took 25.42 s of CPU at 80 KB, 80 KB of blank lines took 6.79 s, and a config with many
   unclosed arrays was slow in the same way; a file may have 1 MB. The new reader takes 0.105 s, 0.188 s and 0.059 s
-  for such files at 1 MB. It finds the same strings, so the files the agent may not write do not change. Checked
+  for such files at 1 MB. It finds the same strings (see Security for the files it did not look for). Checked
   against the old reader on 64,584 different files of the benchmark repos, 2,300,000 random and generated texts and
   every short text of seven chosen characters. v0.4.0 has this fault.
+
+### Security
+
+- The agent could edit some files that run before the tests. In v0.1.0 to v0.4.0 the search for the files an npm test
+  config loads missed a `.js` import of a `.ts` file, a folder with an index file, paths joined from parts or put after
+  `__dirname`, a path after an apostrophe in a comment or after a template with `${...}`, a jest `rootDir` or vitest
+  `root` in another folder, and unquoted YAML values. A changed setup file could make a failing test pass, with no gate
+  finding and an intact runner guard. Only the approver, who reads the diff, could stop it. All of these are protected
+  now, and so is every file a name could mean. On the 30 real cases the configs block 67 more code files, on 3 cases, and
+  no other human fix is refused. What is still not seen is in [THREAT_MODEL.md](docs/THREAT_MODEL.md), "Config files".
+  Still workflow version `ddra-11`: a run in flight that edited such a file ends with a person or `FAILED`, unless its
+  checks are already recorded; then it goes on to approval as before.
+- The canonical tree refuses an edit by the agent to a file that is not in the base tree. The `edit_file` tool already
+  could not create one.
 
 ## [0.4.0] - 2026-12-22
 

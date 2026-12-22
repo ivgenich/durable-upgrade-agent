@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from ddra.ecosystems import dispatch
 from ddra.ecosystems.npm import config_refs
 
@@ -153,16 +155,17 @@ def test_folder_options_in_js_and_yaml_configs_are_not_read() -> None:
         "test/hooks.js": "",
         "test/index.js": "",
     }
-    assert protected(files) == {"test/setup.js", "test/hooks.js"}
+    # `spec: test/` may be a folder with an index file, as a setup file's value may: it is protected too.
+    assert protected(files) == {"test/setup.js", "test/hooks.js", "test/index.js"}
 
 
-def test_an_import_may_name_a_folder_index_a_value_may_not() -> None:
+def test_an_import_or_a_path_value_may_name_a_folder_index() -> None:
     files = {
         "vitest.config.mjs": "import shared from './config';\nexport default { test: { setupFiles: './setup' } };",
         "config/index.mjs": "",
-        "setup/index.js": "",  # a folder named as a setup file: vitest would not load an index here either
+        "setup/index.js": "",  # jest and vitest load it (tests/sandbox/test_config_refs_live.py)
     }
-    assert protected(files) == {"config/index.mjs"}
+    assert protected(files) == {"config/index.mjs", "setup/index.js"}
 
 
 def test_a_quoted_config_path_with_spaces() -> None:
@@ -173,3 +176,81 @@ def test_a_quoted_config_path_with_spaces() -> None:
             "test/setup.js": "",
         }
         assert protected(files) == {"conf/my jest.js", "test/setup.js"}, script
+
+
+JEST = "module.exports = { setupFiles: [%s] };"
+
+
+@pytest.mark.parametrize(
+    ("config", "files"),
+    [
+        (JEST % "'./test/s.js'", {"test/s.ts"}),
+        (JEST % "'./test/s'", {"test/s.js", "test/s.ts", "test/s.tsx"}),
+        (JEST % "'./test/s.js'", {"test/s.js", "test/s.ts"}),
+        (JEST % "'./test/s.mjs'", {"test/s.mts"}),
+        (JEST % "'./test/env'", {"test/env/index.ts"}),
+        (JEST % "'./test/env'", {"test/env.js", "test/env/index.js"}),
+        (JEST % "__dirname + '/test/env.js'", {"test/env.js"}),
+        (JEST % "`${__dirname}/test/env.js`", {"test/env.js"}),
+        (JEST % "path.join(__dirname, 'test', 'env.js')", {"test/env.js"}),
+        (JEST % 'path.resolve(path.dirname(fileURLToPath(import.meta.url)), "test", "env")', {"test/env.ts"}),
+        (JEST % "/* don't */ './test/env.js'", {"test/env.js"}),
+        ("const a = `${b}/c`;\n" + JEST % "'./test/env.js'" + "\nconst d = `x`;", {"test/env.js"}),
+        ("// it's\nmodule.exports = { rootDir: 'app', setupFiles: ['<rootDir>/test/env.js'] };", {"app/test/env.js"}),
+        ("module.exports = { rootDir: path.join(__dirname, 'packages', 'a'), setupFiles: ['<rootDir>/s'] };",
+         {"packages/a/s.ts"}),
+    ],
+)  # fmt: skip
+def test_a_config_reference_missed_up_to_v0_4_0(config: str, files: set[str]) -> None:
+    assert protected({"jest.config.js": config, "src/a.ts": "", **dict.fromkeys(files, "")}) == files
+
+
+@pytest.mark.parametrize(
+    ("setup", "files"),
+    [
+        ("import './h.js';", {"test/h.ts"}),
+        ("import './h.js';", {"test/h.js", "test/h.tsx"}),
+        ("import './h.jsx';", {"test/h.tsx"}),
+        ("import './h';", {"test/h.ts", "test/h/index.ts"}),
+        ("require(__dirname + '/h.js');", {"test/h.js"}),
+        ("require(path.join(__dirname, 'h.js'));", {"test/h.js"}),
+        ("require(path.resolve(__dirname, '..', 'lib', 'h'));", {"lib/h.js"}),
+        ("// don't\nconst a = 1; /* it's */ require('./h');", {"test/h.js"}),
+        ("const a = `${b}`;\nrequire('./h');\nconst c = `d`;", {"test/h.js"}),
+    ],
+)
+def test_a_reference_of_a_setup_file_missed_up_to_v0_4_0(setup: str, files: set[str]) -> None:
+    tree = {"jest.config.js": JEST % "'./test/s.ts'", "test/s.ts": setup, "src/a.ts": "", **dict.fromkeys(files, "")}
+    assert protected(tree) == {"test/s.ts", *files}
+
+
+def test_yaml_scalars_package_root_dir_and_the_root_flag() -> None:
+    named = {"test/hooks.js", "test/a.js", "b.js"}
+    yaml = "require: test/hooks.js\nfile: [./test/a.js, b.js]\n"
+    assert protected({".mocharc.yml": yaml, **dict.fromkeys(named, "")}) == named
+    package = {"jest": {"rootDir": "app", "setupFiles": ["<rootDir>/s.js"]}}
+    assert protected({"package.json": json.dumps(package), "app/s.ts": ""}) == {"app/s.ts"}
+    scripts = {"scripts": {"test": "vitest run --root app"}}
+    config = "export default { test: { setupFiles: ['./s.js'] } };"
+    assert protected({"package.json": json.dumps(scripts), "vitest.config.ts": config, "app/s.js": ""}) == {"app/s.js"}
+
+
+def test_an_import_stays_next_to_its_file_when_it_is_there() -> None:
+    files = {"jest.config.js": JEST % "'./test/s'", "test/s.js": "import './h';", "test/h.js": "", "h.js": ""}
+    assert protected(files) == {"test/s.js", "test/h.js"}
+
+
+def test_a_stray_dot_an_alias_and_a_lone_word_do_not_take_in_the_library() -> None:
+    config = (
+        "const ext = name.split('.');\nexport default {\n"
+        " resolve: { alias: { '@': path.resolve(__dirname, './src'), '~': './src' } },\n"
+        " test: { environment: 'node', name: 'src' } };"
+    )
+    files = {"vitest.config.ts": config, "index.ts": "", "src/index.ts": "", "node/index.ts": ""}
+    assert protected(files) == set()
+
+
+def test_more_roots_than_the_search_tries_fail_closed() -> None:
+    roots = "\n".join(f"rootDir: 'p{i}'," for i in range(config_refs.MAX_ROOTS + 1))
+    found = config_refs.scan(reader({"jest.config.js": roots, "src/a.js": ""}))
+    assert found.complete is False

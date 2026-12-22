@@ -323,10 +323,29 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
    may not change it (`src/ddra/ecosystems/npm/config_refs.py`). A config named on a script's command line
    (`jest --config conf/ci.js`, `vitest -c ...`) is protected and read the same way. The search reads what the
    configs name before what those files import, and stops at 2,000 files; when it stops early, every JS or TS file
-   is refused with a reason the agent sees (fails closed). Options that name
-   folders or patterns (jest `roots`, `modulePaths`, ignore patterns, vitest `include`, `dir`) are not read, and
-   only an import may name a folder's index file, so a folder option does not pull in a whole library. The
-   search was checked on the 55 benchmark repos: the protected files are the same as before. Configs are read as text, not run, so a path built at run time is not seen.
+   is refused with a reason the agent sees (fails closed). Configs are read as text, not run.
+   - **Missed in v0.1.0 to v0.4.0.** The model could edit a setup file that one of these forms names: a `.js` import of
+     a `.ts` file (`import './h.js'` for `h.ts`); the second of two files one name fits; a folder with an index file
+     (`setupFiles: ['./test/env']`); `path.join(__dirname, 'test', 'env.js')` and `__dirname + '/...'`; a path after
+     an apostrophe in a comment or after a template with `${...}`; a jest `rootDir` or vitest `root` in another
+     folder; an unquoted value in a YAML config. In real jest 30.5.2 and vitest 5.1.2 a setup file that replaces `toBe`
+     made `expect(1).toBe(2)` pass. The gates run no check of that file. The per-test report said passed and the guard
+     said intact, so only the approver, who reads the diff, could stop it
+     (`tests/sandbox/test_config_refs_live.py`).
+   - **Seen now.** All of these. Every file a name could mean is protected, not only the nearest one. The runner guard
+     still does not see a replaced matcher: the write rule is the control.
+   - **Still not seen.** A path through an alias (`@/h` through tsconfig `paths`, `moduleNameMapper` or vite `alias`)
+     or a workspace package name; a path built from variables, from a string added to one, or written with escapes;
+     a `rootDir` call split over lines; a symlink to a setup file (its target is not protected); a setup file named
+     only on the command line (`mocha -r x`);
+     a jest `preset` folder; configs of `projects` or workspaces named by a pattern; a config, or a file it loads,
+     over 1 MB. Folder and pattern options (jest `roots`, `modulePaths`, ignore patterns, vitest `include`, `dir`) are
+     not read, and a comment that looks like one of them can hide what follows it. A lone `.` or word, and an alias
+     value, do not name a folder's index file, so they do not pull in a whole library.
+
+   The agent can change only files the base tree has: it has no tool that creates one, so it cannot put a new
+   `setup.js` next to a protected `setup.ts`. On 132 projects in the benchmark and its caches the wider search
+   protects more files in 7 and fewer in none, and none reaches the limit because of it.
 
 ### The Python gates are heuristics too
 

@@ -74,7 +74,7 @@
   },
   "bbc__simorgh__9275": {
    "code_files": 1205,
-   "code_files_blocked_by_configs": 166,
+   "code_files_blocked_by_configs": 167,
    "fix": "refused in full",
    "fix_files": 1,
    "fix_refused": [
@@ -266,7 +266,7 @@
   },
   "matrix-org__matrix-js-sdk__4052": {
    "code_files": 381,
-   "code_files_blocked_by_configs": 185,
+   "code_files_blocked_by_configs": 198,
    "fix": "refused in full",
    "fix_files": 2,
    "fix_refused": [
@@ -300,7 +300,7 @@
    "hidden_test_files": 2,
    "hidden_test_files_refused": [],
    "hidden_tests_load": {
-    "files": 185,
+    "files": 198,
     "not_refused": [
      "spec/test-utils/oidc.ts"
     ]
@@ -529,7 +529,7 @@
   },
   "promptfoo__promptfoo__8808": {
    "code_files": 2468,
-   "code_files_blocked_by_configs": 603,
+   "code_files_blocked_by_configs": 656,
    "fix": "refused in full",
    "fix_files": 1,
    "fix_refused": [
@@ -539,8 +539,8 @@
       "src/providers/registry.ts",
       "src/providers/index.ts",
       "src/index.ts",
-      "src/esm.ts",
-      "src/util/file.ts",
+      "src/logger.ts",
+      "src/util/comparison.ts",
       "src/util/index.ts",
       "src/util/fileExtensions.ts",
       "src/types/index.ts",
@@ -554,7 +554,7 @@
    "hidden_test_files": 1,
    "hidden_test_files_refused": [],
    "hidden_tests_load": {
-    "files": 602,
+    "files": 656,
     "not_refused": []
    },
    "runs": {
@@ -909,7 +909,7 @@
  "what": "files the npm write rule refuses on the real cases; paths and counts only",
  "what_if": {
   "as_today": {
-   "code_files_blocked": 1310,
+   "code_files_blocked": 1377,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -923,7 +923,7 @@
    "fix_refused": {}
   },
   "no_bare_dot": {
-   "code_files_blocked": 730,
+   "code_files_blocked": 744,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -932,7 +932,7 @@
    }
   },
   "no_build_entry": {
-   "code_files_blocked": 1006,
+   "code_files_blocked": 1073,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -940,7 +940,7 @@
    }
   },
   "no_type_imports": {
-   "code_files_blocked": 708,
+   "code_files_blocked": 722,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -949,7 +949,7 @@
    }
   },
   "none_of_these_three": {
-   "code_files_blocked": 403,
+   "code_files_blocked": 417,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2

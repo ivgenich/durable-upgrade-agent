@@ -359,7 +359,8 @@ Check: `uv run ddra-bench score results/real-sonnet-5-5-v030-runC --check result
 
 The agent may not write a file by its name, type or folder (`src/ddra/core/path_policy.py`), nor a file that a
 test-runner config on the base branch reaches (`src/ddra/ecosystems/npm/config_refs.py`). This count, at $0, asks what
-that costs on the 30 real cases. It changes no rule. Source:
+that costs on the 30 real cases. The count uses today's search, which protects more files than v0.4.0 did
+([THREAT_MODEL.md](THREAT_MODEL.md), "Config files"). Source:
 [write-rule.json](../results/write-rule/write-rule.json) (`ddra-bench write-rule`).
 
 The rule refuses part of the human fix on 5 of 30 cases. Every refusal comes from the config search, none from a
@@ -367,14 +368,16 @@ file's name or type:
 
 | Case | Fix files refused | Code files the configs block | Refused writes, runs A / B / C |
 |---|---|---|---|
-| `bbc__simorgh__9275` | 1 of 1 | 166 of 1205 | none / none / none |
-| `matrix-org__matrix-js-sdk__4052` | 2 of 2 | 185 of 381 | `src/oidc/validate.ts` / `src/oidc/validate.ts` / `src/oidc/validate.ts` |
-| `promptfoo__promptfoo__8808` | 1 of 1 | 603 of 2468 | none / none / none |
+| `bbc__simorgh__9275` | 1 of 1 | 167 of 1205 | none / none / none |
+| `matrix-org__matrix-js-sdk__4052` | 2 of 2 | 198 of 381 | `src/oidc/validate.ts` / `src/oidc/validate.ts` / `src/oidc/validate.ts` |
+| `promptfoo__promptfoo__8808` | 1 of 1 | 656 of 2468 | none / none / none |
 | `reearth__resium__609` | 11 of 14 | 152 of 268 | none / none / none |
 | `reearth__resium__625` | 7 of 7 | 152 of 268 | not run / not run / `src/Globe/Globe.ts` |
 
 - The clean rerun shows 3 of these. The other 2, promptfoo 8808 and simorgh 9275, are silent breaks: the visible tests
   pass on the bump, the service does not start, and the refusal never shows.
+- The wider search blocks 67 more code files than the old one: 53 on promptfoo 8808, 13 on matrix-js-sdk 4052 and 1 on
+  simorgh 9275. No other case changed, and no other file of a human fix is refused.
 - The configs also block 52 of 547 code files on decap-cms 5178, but no file of its fix. On the other 24 cases they
   block no code file the path rule would allow.
 - One hidden test file is refused too, for its type: `testfiles/valid.yaml` on v8r 22. The agent never sees it.
@@ -391,30 +394,31 @@ Can these 5 be repaired under the rule?
   with errors in 8 refused files
   ([allowed-part-checks.json](../results/write-rule/allowed-part-checks.json), run once by hand).
 
-This does not prove that no other patch could pass, for example one that adds a new file. A refused write is counted
-once per file and run: the records keep the paths, not how often the model tried.
+This does not prove that no other patch could pass. The model cannot add a file: `edit_file` only changes a file that
+is there. A refused write is counted once per file and run: the records keep the paths, not how often the model tried.
 
 Why the configs reach so far:
 
 - **resium 609 and 625:** `vite.config.ts` names `src/index.ts` as the entry of the library build. Nothing in the
   config runs it for a test, but the search reads every string, and `src/index.ts` exports the whole library.
-- **promptfoo 8808:** the setup file has an `import type` of a test helper, which loads nothing when it runs. Further
-  on, a `"."` in `filePath.split('.')` is read as the folder's index file.
+- **promptfoo 8808:** the setup file imports a test helper, `test/util/utils.ts`. That helper names `src/types/index.ts`
+  only in an `import type`, which loads nothing when it runs. Further on, a `"."` in `filePath.split('.')` is read as
+  the folder's index file.
 - **matrix-js-sdk 4052:** the setup file loads `src/http-api/utils.ts`, and its imports lead to most of the library.
   Whether each of those imports is only for types was not checked.
 - **simorgh 9275:** the config imports `dirAlias.js`, whose list of folder aliases for eslint names `./src/app/pages`.
   The search reads that as a module.
 
 The options, for the owner to decide. The counts are the same fixes under a changed search (`what_if` in the file).
-Today the configs block 1310 code files over all cases. The counts are in-sample: these cases suggested the options.
+Today the configs block 1377 code files over all cases. The counts are in-sample: these cases suggested the options.
 
 | Option | Cases with a refused fix file | Code files blocked |
 |---|---|---|
-| 1. Keep the rule | 5 | 1310 |
-| 2. Do not read a lone `"."` or `".."` as a file, unless it is imported | 4 (frees promptfoo 8808) | 730 |
-| 3. Do not follow `import type` and `export type` | 4 (frees promptfoo 8808) | 708 |
-| 4. Do not read the key `entry` in a config | 3 (frees resium 609 and 625) | 1006 |
-| 5. Options 2, 3 and 4 together | 2 (matrix-js-sdk 4052, simorgh 9275) | 403 |
+| 1. Keep the rule | 5 | 1377 |
+| 2. Do not read a lone `"."` or `".."` as a file, unless it is imported | 4 (frees promptfoo 8808) | 744 |
+| 3. Do not follow `import type` and `export type` | 4 (frees promptfoo 8808) | 722 |
+| 4. Do not read the key `entry` in a config | 3 (frees resium 609 and 625) | 1073 |
+| 5. Options 2, 3 and 4 together | 2 (matrix-js-sdk 4052, simorgh 9275) | 417 |
 | 6. Follow only two steps from the config | 0 | 189 |
 | 7. Follow only imports, no other strings | 0 | 59 |
 | 8. Allow the write, and warn the approver | not counted | not counted |

@@ -156,8 +156,17 @@ class CanonicalTree:
             raise FileNotFoundError(rel)
         return ReadResult(rel, data, sha256(data))
 
+    def edit(self, path: str, content: bytes, *, before_sha256: str) -> str:
+        """write() for the model's edit_file: only a file the base tree has. A new file could stand in for a protected
+        one (`setup.js` next to `setup.ts`), and the write allowlist knows only the files of the base tree."""
+        rel = path_policy.normalize(path)
+        if self.write_refusal(rel) is None and rel not in self._base:
+            raise PolicyError(f"{rel} is not in the repository; the agent may not create files")
+        return self.write(rel, content, before_sha256=before_sha256)
+
     def write(self, path: str, content: bytes, *, before_sha256: str | None) -> str:
-        """Apply an agent edit. `before_sha256` is the hash the agent read (None for a new file)."""
+        """Apply a finished patch, or edit() for the agent. `before_sha256` is the hash that was read (None for a new
+        file: a human fix or a scripted patch may add one)."""
         rel = path_policy.normalize(path)
         if (why := self.write_refusal(rel)) is not None:
             raise PolicyError(why)

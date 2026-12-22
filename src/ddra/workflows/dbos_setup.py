@@ -135,6 +135,12 @@ from ddra.storage.lock_conn import connect_for_lock
 #         the approver that is never in `findings` (security/tests_only.py). A gates_step recorded before has none,
 #         so its replay shows no note; older code that replays a new record ignores the entries. The route is the
 #         same either way.
+#         Later within ddra-11 (no bump): the npm write rule protects more files (ecosystems/npm/config_refs.py). No
+#         step is added or moved. Recorded model turns and test runs replay in the same order. An edit of a file that is
+#         protected now is refused when its turn is replayed, so the round reports a protected edit and the run ends
+#         with a person. A round that finished keeps its patch: a check not yet recorded refuses the file (FAILED
+#         internal_error:PolicyError, nothing pushed); once every check is recorded the run goes on as before, to a
+#         person's approval under approve_first.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ddra.ecosystems.npm import config_refs
+from ddra.ecosystems.npm import config_readings, config_refs
 from ddra.ecosystems.npm.config_strings import OptionDropper, strings
 
 BENCHMARKS = Path(__file__).parents[3] / "benchmarks"
@@ -109,15 +109,23 @@ MB = config_refs.MAX_BYTES
         (drop, "dir:[\n" * (MB // 6)),
         (drop, "dir:`\n" * (MB // 6)),
         (drop, "dir" + " " * MB),
+        (config_readings.segments, "`${" * (MB // 3)),
+        (config_readings.segments, "'\"" * (MB // 2)),
+        (config_readings.joined, "'a', " * (MB // 5)),
+        (config_readings.joined, "(" + " " * MB),
+        (config_readings.joined, "join(x,'a')" * (MB // 11)),
+        (config_readings.joined, '("' * (MB // 2)),
+        (config_readings.without_aliases, "alias:{" * (MB // 7)),
         (config_refs._imports, "from" + " " * MB),
         (config_refs._imports, "require ( \n" * (MB // 11)),
         (config_refs._imports, "from\"x'" * (MB // 7)),
     ],
     ids=["double", "single", "mixed", "blank", "dash", "crlf", "template", "array", "option template", "option blank",
+         "segments template", "segments quotes", "arguments", "argument blank", "path calls", "open calls", "aliases",
          "import blank", "require blank", "import quote"],
 )  # fmt: skip
 def test_a_file_at_the_size_cap_is_read_in_linear_time(read: Callable[[str], object], text: str) -> None:
-    """Under 0.3 s each on a laptop. The limit is generous: a quadratic reader needs far longer than 20 s here."""
+    """Under 1 s each on a laptop. The limit is generous: a quadratic reader needs far longer than 20 s here."""
     start = time.process_time()
     read(text)
     assert time.process_time() - start < 20

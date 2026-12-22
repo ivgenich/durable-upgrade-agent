@@ -4,14 +4,13 @@ rule's own. `reach` can leave some kinds of reference out, to count what a chang
 
 import re
 from collections import deque
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from ddra.ecosystems.npm import config_refs
-from ddra.ecosystems.npm.config_refs import Reader
-from ddra.ecosystems.npm.config_strings import OptionDropper, strings
+from ddra.ecosystems.npm.config_refs import PACKAGE, Reader, Ref
+from ddra.ecosystems.npm.config_strings import OptionDropper
 
-PACKAGE = "package.json"
 SCRIPT_CONFIG = "script_config"  # a config named on a package.json script's command line
 CONFIG_IMPORT = "config_import"
 CONFIG_VALUE = "config_value"
@@ -22,7 +21,7 @@ BARE_DOT = "bare_dot"  # a string "." or ".." that is no import, such as name.sp
 OTHER_STRING = "other_string"  # any other relative string: jest.mock("./x"), a path, a word that looks like one
 
 _TYPE_IMPORT = re.compile(r"""\b(?:import|export)\s+type\s+[^"'`;=]*?\bfrom\s*["']([^"'\n]+)["']""")
-_without_entry = OptionDropper((*config_refs.DIR_OPTIONS, "entry"))
+_drop_entry = OptionDropper(("entry",))
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,17 +33,19 @@ class Edge:
 Graph = Mapping[str, tuple[Edge, ...]]
 
 
-def _edges(read: Reader, source: str, values: Collection[tuple[str, str]], *, index: bool) -> list[Edge]:
-    return [Edge(t, kind) for v, kind in values for t in config_refs._targets(read, source, [v], index=index)]
+def _edges(read: Reader, source: str, refs: Iterable[tuple[Ref, str]], roots: list[str] | None = None) -> list[Edge]:
+    return [Edge(t, kind) for ref, kind in refs for t in config_refs.targets(read, source, [ref], roots)]
 
 
-def _config_edges(read: Reader, name: str, text: str) -> list[Edge]:
-    rest = set(strings(_without_entry(text)))
-    values = strings(config_refs._drop_dir_options(text))
-    return [
-        *_edges(read, name, [(v, CONFIG_IMPORT) for v in config_refs._imports(text)], index=True),
-        *_edges(read, name, [(v, CONFIG_VALUE if v in rest else BUILD_ENTRY) for v in values], index=False),
-    ]
+def _config_edges(read: Reader, name: str, text: str, scripts: list[str]) -> list[Edge]:
+    imports = set(config_refs._imports(text))
+    rest = set(config_refs.config_values(name, _drop_entry(text)))
+
+    def kind(ref: Ref) -> str:
+        return CONFIG_IMPORT if ref.value in imports else CONFIG_VALUE if ref in rest else BUILD_ENTRY
+
+    roots = config_refs.config_roots(name, text, scripts)
+    return _edges(read, name, [(r, kind(r)) for r in config_refs.config_values(name, text)], roots)
 
 
 def _kind(value: str, imports: list[str], type_only: set[str]) -> str:
@@ -57,8 +58,7 @@ def _code_edges(read: Reader, name: str, text: str) -> list[Edge]:
     imports = config_refs._imports(text)
     typed = _TYPE_IMPORT.findall(text)
     type_only = {v for v in typed if typed.count(v) >= imports.count(v)}
-    values = [(v, _kind(v, imports, type_only)) for v in strings(text) if v.startswith(".")]
-    return _edges(read, name, values, index=True)
+    return _edges(read, name, [(r, _kind(r.value, imports, type_only)) for r in config_refs.code_values(text)])
 
 
 def graph(read: Reader) -> Graph:
@@ -66,13 +66,16 @@ def graph(read: Reader) -> Graph:
     out: dict[str, tuple[Edge, ...]] = {}
     package = config_refs._text(read, PACKAGE)
     named: list[str] = []
+    scripts: list[str] = []
     if package is not None:
-        named = config_refs._targets(read, PACKAGE, config_refs._script_configs(package))
-        values = [(v, CONFIG_VALUE) for v in config_refs._package_strings(package)]
-        out[PACKAGE] = (*(Edge(n, SCRIPT_CONFIG) for n in named), *_edges(read, PACKAGE, values, index=False))
+        scripts = config_refs._scripts(package)
+        named = config_refs.script_configs(read, scripts)
+        values, roots = config_refs.package_values(package, scripts)
+        in_package = _edges(read, PACKAGE, [(r, CONFIG_VALUE) for r in values], roots)
+        out[PACKAGE] = (*(Edge(n, SCRIPT_CONFIG) for n in named), *in_package)
     for name in dict.fromkeys((*config_refs.CONFIG_FILES, *named)):
         if (text := config_refs._text(read, name)) is not None:
-            out[name] = tuple(_config_edges(read, name, text))
+            out[name] = tuple(_config_edges(read, name, text, scripts))
     todo = deque(e.target for edges in out.values() for e in edges)
     while todo:
         path = todo.popleft()
