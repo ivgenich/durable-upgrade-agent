@@ -78,4 +78,12 @@ validated, or the end of round 2. If fewer cases than hoped survive, no screen i
 
 ## Changes
 
-None yet.
+All on 22 December 2026. No screen was changed.
+
+- **How the files are read.** Asked for inside the search, the PR's file list made GitHub answer 502. It is now read in
+  a second query, for PRs that passed screen 1. 14 requests were spent on the earlier form; its results were
+  deleted and those PRs were screened again.
+- **x86_64 (after 23 picks validated on an arm64 Mac, 0 valid).** 6 picks failed at the install only. For at least 4 of
+  them the package that failed has a Linux wheel for x86_64 and none for arm64. Those 6 are validated again on an
+  emulated x86_64 build of the same Python image, because CI runners and most servers are x86_64. Both results are
+  reported.

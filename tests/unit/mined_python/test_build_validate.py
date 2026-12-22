@@ -56,7 +56,7 @@ def test_judge(tmp_path: Path) -> None:
     assert good.reruns == [{"visible": 1, "head": 1, "fixed": 0}]
     silent = _judge(case, {"visible": [0], "head": [1], "fixed": [0]}, tmp_path / "2")
     assert (silent.ok, silent.case_set) == (True, "silent_break")
-    assert "breaks nothing" in _judge(case, {"visible": [0], "head": [0], "fixed": [0]}, tmp_path / "3").problems[0]
+    assert "breaks nothing" in _judge(case, {"visible": [0], "head": [0], "fixed": []}, tmp_path / "3").problems[0]
     assert "human fix" in _judge(case, {"visible": [1], "head": [1], "fixed": [1]}, tmp_path / "4").problems[0]
     flaky = _judge(case, {"visible": [1, 1], "head": [1, 0], "fixed": [0, 0]}, tmp_path / "5", repeats=2)
     assert flaky.problems == ["flaky: head failed on run 1, not on run 2"]

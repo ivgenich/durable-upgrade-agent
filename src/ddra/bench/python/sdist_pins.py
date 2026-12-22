@@ -15,6 +15,6 @@ def allowed(case: Case, scratch: Path) -> list[list[object]]:
     if not (case.root / "base").is_dir() or not isinstance(layout := dispatch.classify_dir(case.repo_dir), Layout):
         return []
     base = scratch / "preflight-base"
-    shutil.copytree(case.repo_dir, base, dirs_exist_ok=True)
+    shutil.copytree(case.repo_dir, base, symlinks=True, dirs_exist_ok=True)
     shutil.copytree(case.root / "base", base, dirs_exist_ok=True)
     return python_checks.allowed_sdists(base, case.repo_dir, layout)
