@@ -1,3 +1,5 @@
+import pytest
+
 from ddra.approval.decision import Decision, find_decision
 from ddra.approval.proposal import render
 from tests.unit.approval.conftest import BOT, OLD_SHA, PATCH_SHA, REPO, RUN, World
@@ -29,6 +31,36 @@ def test_short_prefix_does_not_count(world: World) -> None:
     pid = world.propose()
     world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:11]}", user="alice")
     assert decide(world, pid).kind == "pending"
+
+
+@pytest.mark.parametrize("tail", [" but wait", "\nbut wait for the release", " /ddra reject", "."])
+def test_an_approval_with_more_text_after_the_hash_does_not_count(world: World, tail: str) -> None:
+    """The command is the whole comment: a condition written after the hash must not be read as a plain yes."""
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}{tail}", user="mona")
+    decision = decide(world, pid)
+    assert decision.kind == "pending"
+    assert "not a recognised command" in decision.ignored[0]
+
+
+@pytest.mark.parametrize("part", [PATCH_SHA[1:20], PATCH_SHA[20:40], PATCH_SHA[-12:]])
+def test_only_the_start_of_the_hash_names_the_patch(world: World, part: str) -> None:
+    assert not PATCH_SHA.startswith(part)
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {part}", user="mona")
+    decision = decide(world, pid)
+    assert decision.kind == "pending"
+    assert "not current" in decision.ignored[0]
+
+
+def test_a_closed_pr_cannot_be_approved(world: World) -> None:
+    """Same head, valid approval, but the PR is closed: stale, on the wait and on the re-check before the push."""
+    pid = world.propose()
+    world.fake.add_comment(1, f"/ddra approve {PATCH_SHA[:12]}", user="mona")
+    assert decide(world, pid).kind == "approved"
+    world.fake.repo().pulls[1].state = "closed"
+    for decision in (decide(world, pid), _recheck(world, pid)):
+        assert (decision.kind, decision.reason) == ("stale", "PR is closed")
 
 
 def test_approval_before_the_proposal_rejected(world: World) -> None:

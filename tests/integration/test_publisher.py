@@ -377,3 +377,34 @@ def test_reconcile_only_recognises_a_write_that_landed(conn: Conn, fake: FakeGit
     landed = publish(conn, gh, "run-1", req, write=False)
     assert (landed.status, landed.reason) == (Status.CONFIRMED, "reconciled")
     assert _commits(fake) == 1
+
+
+def test_a_refused_branch_stays_refused_when_it_comes_back(conn: Conn, fake: FakeGitHub) -> None:
+    """REJECTED is final: the branch moved, so this run's write was refused. The branch being force-pushed back to
+    the expected head must not bring the write back."""
+    gh, req = _setup(conn, fake)
+    fake.push_external(req.branch, {"x.js": "1\n"}, repo=REPO, author="maintainer", committer="maintainer")
+    refused = publish(conn, gh, "run-1", req)
+    assert (refused.status, refused.reason) == (Status.REJECTED, "branch_moved")
+    fake.repo(REPO).move_branch(req.branch, req.expected_head)
+    again = publish(conn, gh, "run-1", req)
+    assert (again.status, again.reason) == (Status.REJECTED, "already_decided")
+    assert _commits(fake) == 0
+
+
+def test_a_hand_over_stays_a_hand_over_when_the_write_would_work_now(conn: Conn, fake: FakeGitHub) -> None:
+    """NEEDS_HUMAN is final: GitHub refused the write once and a person has the run. A later call must not write."""
+    _, req = _setup(conn, fake)
+    sent = {"n": 0}
+
+    def refuse_once(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql" and sent["n"] == 0:
+            sent["n"] += 1
+            return httpx.Response(200, json={"data": None, "errors": [{"type": "FORBIDDEN", "message": "no"}]})
+        return fake.handle(request)
+
+    gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(refuse_once), base_url=API))
+    assert publish(conn, gh, "run-1", req).reason == "write_refused"
+    again = publish(conn, gh, "run-1", req)
+    assert (again.status, again.reason) == (Status.NEEDS_HUMAN, "already_decided")
+    assert _commits(fake) == 0
