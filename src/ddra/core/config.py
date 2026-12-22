@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     backup_copy_max_age_h: float = Field(default=36.0, gt=0)  # older last good copy: an alert
 
     @property
+    def runs_dir(self) -> Path:
+        """Where ddra-serve keeps its run folders: the workflows make them, the drainer's reaper removes them."""
+        return self.work_dir.expanduser() / "runs"
+
+    @property
     def active_runs_limit(self) -> int:
         """DDRA_MAX_ACTIVE_RUNS, or ACTIVE_RUNS_PER_CHECK per check slot when it is unset."""
         return self.max_active_runs or ACTIVE_RUNS_PER_CHECK * self.max_concurrent_checks

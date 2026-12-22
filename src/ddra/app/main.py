@@ -17,6 +17,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from fastapi import FastAPI
@@ -28,6 +29,7 @@ from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.heartbeat import Heartbeat
 from ddra.app.ops_state import OpsState
 from ddra.app.poller import Clients, Poller
+from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.app.runtime_factory import app_key, build_runtime
 from ddra.core import hard_exit, keychain, repo_settings_file
 from ddra.core.config import Settings, require_service
@@ -117,6 +119,7 @@ def create_app(
         cfg.database_url,
         eng,
         drain_interval_s,
+        cleanup=partial(remove_run_leftovers, root=cfg.runs_dir),
         held=engine_down,
         allowed=policy.allows,
         bots_for=policy.update_bots,
