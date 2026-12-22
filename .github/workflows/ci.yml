@@ -104,6 +104,8 @@ jobs:
   # `tests/unit` or `tests/sandbox` to another shard, move its preparation step (the `if` below) too.
   # Balanced from the log of run 50885084587 (one job, 1225 s of tests), about: unit-app 290 s, e2e 350 s,
   # integration 360 s, sandbox 230 s plus 67 s for the LangGraph parity. Run 50867295380 took 1663 s for its tests.
+  # `upgrade` came later: 156 s on a Mac, not measured here yet. It upgrades a database the last release made with
+  # its own code (tests/upgrade), so its checkout needs the release tags and the history; without them it fails.
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -119,6 +121,8 @@ jobs:
             paths: tests/faults tests/integration
           - shard: sandbox
             paths: tests/sandbox
+          - shard: upgrade
+            paths: tests/upgrade
     services:
       postgres:
         # Docker Hub's official image via Google's mirror (same digest): Docker Hub refused runner pulls on 16 Dec 2026.
@@ -148,6 +152,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # '0' in quotes: a bare 0 is false in an expression, and every shard would get a shallow clone.
+          fetch-depth: ${{ matrix.shard == 'upgrade' && '0' || '1' }}
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

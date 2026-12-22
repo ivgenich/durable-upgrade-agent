@@ -10,9 +10,17 @@ source.
 
 ## [Unreleased]
 
+### Added
+
+- CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
+  that no row, column or index is lost, that a run waiting for approval goes on after the upgrade, or ends with a
+  notice when the workflow version changed, and that the release's own backup, restored, is the way back. It also
+  covers v0.3.0 to v0.4.0, the refusal of `0004_repo_case` included. This is an upgrade in CI with a fake GitHub, a
+  fake sandbox and a scripted model, not on a real host. No change to the service.
+
 ### Changed
 
-- CI runs the test suite in four parallel shards instead of one job; lint, types and the checks of the committed
+- CI runs the test suite in five parallel shards instead of one job; lint, types and the checks of the committed
   results have a job of their own. No test was dropped: `scripts/ci_shards.py` fails CI when the shards together do
   not run each collected test once, and `scripts/ci_skips.py` fails it when a test is skipped for a reason CI does
   not expect. The required check is still named `check`; it passes only when every job it needs succeeded. A new push

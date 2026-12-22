@@ -51,6 +51,7 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 | `ddra-admin doctor owner/repo` (PRs #80, #86, idea 13): read-only, one line per check, each refusal reason mapped to a line | `src/ddra/admin/doctor/`, [OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run) |
 | Migration `0004_repo_case` (PR #81): one active run per PR in any letter case, two `audit_events` indexes; it refuses on a case clash and needs the service stopped | `src/ddra/storage/migrations/0004_repo_case.sql`, `tests/integration/test_migrate_repo_case.py`, [UPGRADING.md](UPGRADING.md#from-v030-to-v040) |
 | A renamed repo is skipped, not the whole poll pass; the stuck-run check reads DBOS's steps by primary key (PR #82) | `src/ddra/github/errors.py` (`MovedError`), `src/ddra/app/poller.py`, `src/ddra/mac/report.py` |
+| The upgrade test from the last release, in CI (idea 17) | `tests/upgrade`, [RELEASES.md](RELEASES.md#the-upgrade-test-in-ci) |
 | `CITATION.cff` (PR #84, idea 4) and the `upgrade-notes` CI job (PRs #84, #86, idea 17) | [CITATION.cff](../CITATION.cff), `scripts/upgrade_notes.py`, [RELEASES.md](RELEASES.md#upgrade-notes-in-ci) |
 
 ## In progress
@@ -261,7 +262,7 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
 - v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5's workflow
   is merged (#87) and the tag builds the image. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
   (migration `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
-- v0.5.0: ideas 7, 8, 12, 6, 15, 16. Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
+- v0.5.0: ideas 7, 8, 12, 6, 15, 16, and the upgrade test of idea 17 (done). Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
   in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
 
@@ -482,23 +483,27 @@ security.
 - Tests: allowed and refused Host names; the counters against recorded runs.
 - Security: the Host check guards against DNS rebinding from a browser; extra names must be exact, never wildcards.
 
-**Idea 17. Upgrade path between releases (days). The CI check for notes is done; the upgrade test is open.**
+**Idea 17. Upgrade path between releases (days). Done in CI; no upgrade has been run on a real host.**
 - Problem: the v0.2.0 notes list no upgrade steps. Since v0.2.0, main added migrations `0002_isolation` and
   `0003_admission`, made an allowlist and `DDRA_BUDGET_USD_PER_DAY` required at start (`src/ddra/core/config.py`,
   `missing_for_service`), and moved to `ddra-11`, which retires runs in flight. v0.3.0 ships
-  [UPGRADING.md](UPGRADING.md), written by hand; nothing checks it yet.
+  [UPGRADING.md](UPGRADING.md), written by hand; nothing checked it then.
 - Done when: each release has upgrade notes ([RELEASES.md](RELEASES.md)) and CI upgrades a database made by the
   last release.
 - Measure: the upgrade test passes from the last tag's schema.
 - Failed: a release needs a step the notes do not list.
-- Tests: the upgrade test today starts from the schema before numbered migrations
-  (`tests/integration/test_migrate_upgrade.py`); add one from the last tag.
+- Tests: `tests/upgrade` starts from the last tag; `tests/integration/test_migrate_upgrade.py` starts from the
+  schema before numbered migrations.
 - Security: the notes say which new settings narrow access, so no one upgrades into an open service.
 - Status: CI now fails a PR that adds a migration, changes `APPLICATION_VERSION` or changes a setting operators must
   act on, unless its added lines in UPGRADING.md name each change (`scripts/upgrade_notes.py`,
   [RELEASES.md](RELEASES.md#upgrade-notes-in-ci)). Run on past history, it passes the PR that added `0004_repo_case`
-  (#81) and v0.2.0 to v0.3.0, and fails v0.1.0 to v0.2.0, which shipped with no upgrade notes. Open: the upgrade
-  test from the last tag's schema.
+  (#81) and v0.2.0 to v0.3.0, and fails v0.1.0 to v0.2.0, which shipped with no upgrade notes.
+- Status of the upgrade test: built (`tests/upgrade`, a CI shard of its own,
+  [RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). The last release's own code makes and fills the database, and
+  this tree's code upgrades it. v0.3.0 to v0.4.0 is covered too, with the refusal of `0004_repo_case`. Not covered:
+  a real host, the steps written in UPGRADING.md, v0.2.0 to v0.3.0 from a v0.2.0 database, and a release's settings
+  changes.
 
 **Idea 18. Monorepos and pnpm, measured before built ($0 to measure).**
 - Problem: pnpm is refused (`src/ddra/security/lockfile_kind.py`), and how often that matters is not known.

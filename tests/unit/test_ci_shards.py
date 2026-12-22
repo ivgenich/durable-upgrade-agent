@@ -32,6 +32,13 @@ def test_nothing_in_the_workflow_can_drop_a_test_unseen() -> None:
     assert "continue-on-error" not in WORKFLOW
 
 
+def test_the_upgrade_shard_gets_the_release_tags() -> None:
+    assert ci_shards.shards(WORKFLOW)["upgrade"] == ["tests/upgrade"]
+    tests_job = WORKFLOW[WORKFLOW.index("\n  tests:\n") : WORKFLOW.index("\n  check:\n")]
+    # The quotes matter: a bare 0 is false in an expression, so the checkout would be shallow and without tags.
+    assert "\n          fetch-depth: ${{ matrix.shard == 'upgrade' && '0' || '1' }}\n" in tests_job
+
+
 def test_a_shard_without_paths_or_named_twice_is_an_error() -> None:
     one = "          - shard: unit\n            paths: tests/unit\n"
     assert ci_shards.shards(one) == {"unit": ["tests/unit"]}

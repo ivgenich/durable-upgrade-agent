@@ -18,7 +18,8 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. Skipping a step
-is not tested. For example, a jump from v0.1.0 straight to v0.3.0 applies three migrations (`0001_baseline` adoption,
+is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies three migrations (`0001_baseline` adoption,
 `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11` at one start.
 
 ## Summary
@@ -282,7 +283,11 @@ the compose stack, not these units ([LINUX.md](LINUX.md)).
   says why a repo gets no run ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
 
 `tests/integration/test_migrate_repo_case.py` applies the migration on a database at `0003` with rows, and checks
-the refusal. This upgrade has not been run on a real host yet.
+the refusal. In CI, `tests/upgrade` takes a database made by v0.3.0's own code through this upgrade with v0.4.0's
+code: every row is kept, a run waiting for approval goes on and pushes once, the refusal changes nothing and the
+retry works after one of the two runs has ended, and a v0.3.0 backup, restored, works with v0.3.0 again. That uses
+a fake GitHub, a fake sandbox and a scripted model. This upgrade has not been run on a real host yet, and CI does
+not run the Mac, Linux or compose steps below.
 
 ### Mac
 
