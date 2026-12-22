@@ -97,6 +97,17 @@ def test_an_outage_failure_gets_a_new_waiting_run_with_audit_on_both(conn: Conn)
     assert rows == [(old, RETRIED_AS, line.new_run), (line.new_run, RETRY_OF, old)]
 
 
+def test_a_listed_bots_pr_is_retried_only_while_the_bot_is_listed(conn: Conn) -> None:
+    _failed(conn, 1)
+    fake = Fake()
+    fake.pulls[1] = _pull(1, "h1", author="acme-updates[bot]")
+    [refused] = _go(conn, fake)
+    assert refused.skip == "author acme-updates[bot] is not an update bot"
+    policy = RepoPolicy(repos={REPO: RepoEntry(extra_update_bots=["acme-updates[bot]"])}, names=(REPO,))
+    [line] = _go(conn, fake, service=_service(fake, policy))
+    assert line.skip is None
+
+
 def test_running_it_twice_makes_one_run(conn: Conn) -> None:
     _failed(conn, 1)
     fake = Fake()

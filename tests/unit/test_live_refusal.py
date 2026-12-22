@@ -6,7 +6,7 @@ import pytest
 
 from ddra.core import keychain
 from ddra.core.config import Settings
-from ddra.core.repo_settings import RepoPolicy
+from ddra.core.repo_settings import RepoEntry, RepoPolicy
 from ddra.core.update_bots import DEFAULT_UPDATE_BOTS
 from ddra.github.event_router import refusal
 from ddra.live import run_pr
@@ -94,6 +94,34 @@ def test_load_pr_step_carries_the_refusal(
     )
     loaded = inspect.unwrap(checkout_steps.load_pr_step)("r1")
     assert loaded["refused"] == code
+
+
+@pytest.mark.parametrize(("extra", "outcome"), [(["acme-updates[bot]"], "took it"), (None, "not an update bot")])
+def test_ddra_live_takes_the_bots_its_settings_list(
+    monkeypatch: pytest.MonkeyPatch, extra: list[str] | None, outcome: str
+) -> None:
+    rt = _Runtime(_pull("acme-updates[bot]"))
+    rt.repo_policy = RepoPolicy(repos={REPO: RepoEntry(extra_update_bots=extra)}, names=(REPO,))
+    monkeypatch.setattr(run_pr, "Settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
+    monkeypatch.setattr(keychain, "apply", lambda s: s)
+    monkeypatch.setattr(run_pr, "live_runtime", lambda *a, **k: rt)
+
+    def reached(*_a: object, **_k: object) -> None:
+        raise SystemExit("took it")
+
+    monkeypatch.setattr(run_pr, "connect", reached)
+    with pytest.raises(SystemExit, match=outcome):
+        run_pr.main([REPO, "7", "--database-url", "postgresql://unused/x"])
+
+
+def test_ddra_live_checks_the_app_it_runs_as_against_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The App comes from an older app.json here, so only live_runtime knows its login."""
+    policy = RepoPolicy(repos={REPO: RepoEntry(extra_update_bots=["old-app[bot]"])}, names=(REPO,))
+    monkeypatch.setattr("ddra.live.repo_gate.load", lambda _s: policy)
+    monkeypatch.setattr(run_pr, "app_from", lambda _s: (None, None, "old-app[bot]"))
+    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    with pytest.raises(SystemExit, match="this service's own App"):
+        run_pr.live_runtime(cfg, model="m", database_url="postgresql://unused", poll_s=1.0)
 
 
 def test_ddra_live_takes_the_run_out_of_the_queue_before_it_starts_it(monkeypatch: pytest.MonkeyPatch) -> None:
