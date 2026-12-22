@@ -28,10 +28,11 @@ source.
 - `ddra-admin doctor` names the open PRs by other bots that the service ignores because of their author (#92).
 - The proposal says when a patch edits only files that look like tests, by folder or name, above the patch hash
   (`patch_edits_only_tests`). It is a note for the approver, not a finding: it blocks under no policy and is in no
-  benchmark count, because a correct patch can do this too (eslint-config-love 2178). Still workflow version `ddra-11`.
+  benchmark count, because a correct patch can do this too (eslint-config-love 2178). Still workflow version `ddra-11`
+  (#93).
 - The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
-  measurement, with its limits beside it. The headline stays 8 of 25.
+  measurement, with its limits beside it. The headline stays 8 of 25 (#93).
 
 ### Changed
 
@@ -49,18 +50,18 @@ source.
   Before, a patch could hide a changed expected value by also changing the tested side: run C's accepted algolia 305
   patch did (`docs/EVALUATION.md`, "The wider expected-value rule"). Under the default `approve_first` it stays a
   warning above the patch hash. The headline figure, 8 of 25, is the gates as they ran at v0.3.0 and does not
-  change. Still workflow version `ddra-11`.
+  change. Still workflow version `ddra-11` (#93).
 
 ### Fixed
 
 - One long value in a test file no longer stalls the `expected_value_changed` gate. A 40 KB number, name or object
   literal in an npm assertion took the gate 15 seconds or more, and twice the size took about four times as long, so a
   hostile or generated test file could hold up every run of the service. The gate now reads such a file in well under a
-  second. v0.4.0 has this fault. What the gate finds does not change.
+  second. v0.4.0 has this fault. What the gate finds does not change (#93).
 - A very deeply nested expression in a Python test ends the run `python_unreadable`, for a person to read, instead of
-  `internal_error:RecursionError`. Nothing was pushed before either.
+  `internal_error:RecursionError`. Nothing was pushed before either (#93).
 - A long run of blanks after a `<` in a tool result no longer slows the escaping of untrusted text (40,000 blanks took
-  about 5 seconds).
+  about 5 seconds) (#93).
 
 ## [0.4.0] - 2026-12-22
 
