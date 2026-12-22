@@ -928,7 +928,7 @@ names. `outcome` says what the finding did:
 
 The codes are fixed lists in `src/ddra/app/gate_codes.py`. A code that is in none of them counts as `other`, so the
 metric always has the same 82 series and never shows text from a repository or a model. All series are there from the
-start, at 0, so `increase()` sees a code's initial hit.
+start, at 0. `increase()` sees a code's initial hit only if a scrape read that 0 before it.
 
 What it does not count: a gate finding on a patch whose own tests failed (the run ended for `still_failing`), a
 warning on a run that another finding stopped (the approver never saw it), and endings that are no gate's, such as a
@@ -938,13 +938,17 @@ It is a counter kept in the process, not a count of stored rows. Each refresh ad
 since the refresh before it. So `ddra-admin prune --export-audit`, which deletes audit rows, never lowers it. It
 starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
 scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
-`/metrics` between the ending and the prune (prune keeps at least 7 days).
+`/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
+recorded around then can be counted twice or missed.
+
+One refresh reads at most one day, so after a long time without a scrape the counts catch up over several scrapes. If
+only this read fails, such as on the 5 s statement timeout, the metric is left out of that answer and a warning is
+logged; the other metrics stay and `ddra_database_up` stays 1.
 
 Cost, measured on a Mac with Postgres 19 in Docker, on a seeded database of 200,000 ended runs over 90 days and
-2,000,000 audit rows: the whole database read for `/metrics` took 49.1 ms (median of 20) with these counts and
-36.8 ms without. The initial read after a start covers the time since the start: 42.0 ms for one day of those runs,
-2472.4 ms for all 90 (medians of 3). Each query has the 5 s statement timeout, so on a database that large, start
-scraping soon after the service starts.
+2,000,000 audit rows: the whole database read for `/metrics` took 46.5 ms (median of 20) with these counts and
+34.3 ms without. With all 90 days still to read, the counts caught up in 91 refreshes, 34.7 ms each (median; the
+slowest 48.2 ms), for this read alone.
 
 #### Scrape /metrics from another host or container
 
@@ -952,8 +956,11 @@ A Prometheus server on the same host can scrape `127.0.0.1:8000` with no setting
 as Host, so any other target, such as `ddra:8000`, gets 403 until that name is listed:
 
 ```sh
-DDRA_METRICS_HOSTS=ddra    # comma list; restart the service after a change
+# comma list; restart the service after a change
+DDRA_METRICS_HOSTS=ddra
 ```
+
+In an env file keep a comment on its own line: systemd takes text after the value as part of it.
 
 - An entry is one exact name or IP address, in any letter case, without a port: any port is accepted. An IPv6 address
   goes in brackets. `ddra` does not cover `ddra.example.com` or `ddra.` (trailing dot).

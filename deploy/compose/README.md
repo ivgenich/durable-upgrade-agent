@@ -271,7 +271,8 @@ Optional, and no part of this stack: a Prometheus server you run yourself can re
 network. Add the name it uses to `ddra.env`, then recreate the service (`$c up -d --wait`):
 
 ```sh
-DDRA_METRICS_HOSTS=ddra    # exact names only, no wildcards; opens /metrics and nothing else
+# exact names only, no wildcards; opens /metrics and nothing else
+DDRA_METRICS_HOSTS=ddra
 ```
 
 `ddra` is the service's alias on the project's network, `ddra_default`, whichever profile runs. Join your Prometheus
