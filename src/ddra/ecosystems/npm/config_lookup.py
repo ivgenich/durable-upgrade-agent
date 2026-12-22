@@ -84,7 +84,7 @@ class Lookup:
         self._bytes += len(data)
         if self._bytes > MAX_TOTAL_BYTES:
             raise Stopped("bytes")
-        return data.decode("utf-8", "replace")
+        return data.decode("utf-8-sig", "replace")  # npm and the runners drop a byte-order mark too
 
     def count(self, tries: int) -> None:
         self._tries += tries

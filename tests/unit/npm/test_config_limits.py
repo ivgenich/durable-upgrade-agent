@@ -143,3 +143,10 @@ def test_only_a_stopped_search_refuses_all_code(monkeypatch: pytest.MonkeyPatch)
     assert dispatch.all_code_refused(dispatch.write_refusal("pip")) is None
     monkeypatch.setattr(config_lookup, "MAX_TOTAL_BYTES", 1)
     assert "more text than ddra reads" in (dispatch.all_code_refused(rule(["package.json"])) or "")
+
+
+@pytest.mark.parametrize("folder", ["", "packages/a/"])
+def test_a_byte_order_mark_does_not_hide_a_package_json(folder: str) -> None:
+    """npm drops the mark and runs the project, so the search must read the file too."""
+    files = {f"{folder}package.json": '\ufeff{"jest": {"setupFiles": ["./s.js"]}}', f"{folder}s.js": ""}
+    assert f"{folder}s.js" in scan(files).paths
