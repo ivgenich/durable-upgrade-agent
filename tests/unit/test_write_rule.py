@@ -35,9 +35,9 @@ def read(path: str) -> bytes | None:
 
 
 def test_the_graph_reaches_what_the_rule_protects_and_says_how() -> None:
-    found = refs.graph(read)
+    found = refs.graph(read, FILES)
     parent = refs.reach(found)
-    assert set(parent) == config_refs.protected(read)
+    assert set(parent) == config_refs.protected(read, FILES)
     assert "src/free.ts" not in parent
     assert refs.chain(parent, "src/lib.ts") == ["src/lib.ts", "src/index.ts", "vite.config.ts"]
     assert refs.chain(parent, "conf/global.js") == ["conf/global.js", "conf/ci.js", "package.json"]
@@ -53,12 +53,12 @@ def test_the_graph_reaches_what_the_rule_protects_and_says_how() -> None:
     ],
 )
 def test_leaving_out_a_kind_of_reference(kind: str, freed: set[str]) -> None:
-    found = refs.graph(read)
+    found = refs.graph(read, FILES)
     assert set(refs.reach(found)) - set(refs.reach(found, {kind})) == freed
 
 
 def test_steps_count_from_the_config() -> None:
-    found = refs.graph(read)
+    found = refs.graph(read, FILES)
     assert set(refs.reach(found, steps=1)) == {
         "conf/ci.js", "conf/global.js", "pkg.js", "plugin.ts", "test/setup.ts", "src/index.ts",
     }  # fmt: skip

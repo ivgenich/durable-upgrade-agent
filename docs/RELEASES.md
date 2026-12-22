@@ -159,8 +159,12 @@ cover.
 - **Count which files the npm write rule blocks on the real cases, before any change to it. Counted; the owner
   decides.** The rule refuses part of the human fix on 5 of 30 cases: matrix-js-sdk 4052, resium 609 and 625, and two
   silent breaks, promptfoo 8808 and simorgh 9275. In runs A to C it refused a write of the model on matrix-js-sdk 4052
-  (every run) and resium 625 (run C). The rule is unchanged. The count, the reasons and eight options with their risk:
+  (every run) and resium 625 (run C). None of the options below is built. The count, the reasons and eight options with their risk:
   [EVALUATION.md](EVALUATION.md#what-the-npm-write-rule-blocks).
+- **Protect more of the files an npm test config loads. Built, not released.** The search missed setup files in
+  ordinary layouts: a package's own config in a monorepo, a shared base config, files named only by a script,
+  `require('..')`, and the forms listed in [THREAT_MODEL.md](THREAT_MODEL.md), "Config files". It is best effort, so the
+  proposal also says when a patch edits a file in a test folder that is not a test.
 - **A blind test of the human approver (idea 7).** Show approvers a mix of right and wrong patches, graded by
   hidden tests, without the grade. Count how many wrong ones they approve and how many right ones they reject.
   Pre-registered and recruited during v0.4.0; results here. Its patches come from idea 1's clean-tag records

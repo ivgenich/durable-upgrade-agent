@@ -12,7 +12,7 @@ and head + patch (the agent may not write any file it reads).
 
 import os
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -100,12 +100,14 @@ def npm_runner(read: Reader) -> test_runner.Runner | None:
     return None if data is None else test_runner.detect(data)
 
 
-def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: Reader) -> Callable[[str], str | None]:
+def write_refusal_for(
+    found: py_layout.Layout | py_layout.Refusal | None, read: Reader, files: Collection[str]
+) -> Callable[[str], str | None]:
     """The write allowlist of a tree: the ecosystem's, plus the config file and the test command's own files
     when .github/ddra.toml decided the layout (the agent must not change what "the tests" are)."""
     base = write_refusal(ecosystem_of(found))
     if found is None:  # npm: the files the base runner configs point at (ecosystems/npm/config_refs)
-        return _npm_refusal(base, config_refs.scan(read))
+        return _npm_refusal(base, config_refs.scan(read, files))
     if not (isinstance(found, py_layout.Layout) and found.configured):
         return base
     data = read(repo_config.CONFIG_PATH)
@@ -122,13 +124,21 @@ def write_refusal_for(found: py_layout.Layout | py_layout.Refusal | None, read: 
     return refusal
 
 
+# config_refs.Protection.stopped -> what the agent and the approver read
+_STOPPED = {
+    "files": "name more files than ddra follows",
+    "bytes": "load more text than ddra reads",
+    "lookups": "name more paths and folders than ddra looks up",
+}
+
+
 def _npm_refusal(base: Callable[[str], str | None], found: config_refs.Protection) -> Callable[[str], str | None]:
     def refusal(rel: str) -> str | None:
         if rel in found.paths:
             return f"{rel} is protected: a test-runner config on the base branch runs it at config or test time"
-        if not found.complete and config_refs.is_code(rel):
+        if found.stopped is not None and config_refs.is_code(rel):
             return (
-                f"{rel} is protected: the test-runner configs on the base branch name more files than ddra follows, "
+                f"{rel} is protected: the test-runner configs on the base branch {_STOPPED[found.stopped]}, "
                 "so no JS or TS file may change"
             )
         return base(rel)

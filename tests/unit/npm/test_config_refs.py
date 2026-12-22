@@ -5,15 +5,15 @@ import json
 import pytest
 
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.npm import config_refs
+from ddra.ecosystems.npm import config_lookup, config_refs
 
 
-def reader(files: dict[str, str]) -> config_refs.Reader:
+def reader(files: dict[str, str]) -> config_lookup.Reader:
     return lambda path: files[path].encode() if path in files else None
 
 
 def protected(files: dict[str, str]) -> set[str]:
-    return set(config_refs.protected(reader(files)))
+    return set(config_refs.protected(reader(files), files))
 
 
 def test_jest_config_setup_files_and_their_imports() -> None:
@@ -79,7 +79,7 @@ def test_outside_paths_and_node_modules_are_ignored() -> None:
 def test_write_refusal_for_an_npm_tree() -> None:
     files = {"package.json": "{}", "jest.config.js": "module.exports = { globalSetup: './setup.js' };",
              "setup.js": "", "src/a.js": ""}  # fmt: skip
-    refusal = dispatch.write_refusal_for(None, reader(files))
+    refusal = dispatch.write_refusal_for(None, reader(files), files)
     assert refusal("setup.js") is not None
     assert "test-runner config" in (refusal("setup.js") or "")
     assert refusal("src/a.js") is None
@@ -107,7 +107,7 @@ def test_direct_references_come_before_the_cap() -> None:
         "test/setup.js": "",
         **chain,
     }
-    found = config_refs.scan(reader(files))
+    found = config_refs.scan(reader(files), files)
     assert "test/setup.js" in found.paths
     assert found.complete is False
 
@@ -116,7 +116,7 @@ def test_a_search_cut_at_the_cap_fails_closed() -> None:
     chain = {f"lib/m{i}.js": f"require('./m{i + 1}');" for i in range(config_refs.MAX_FILES + 5)}
     files = {"package.json": "{}", "jest.config.js": "module.exports = { globalSetup: './lib/m0.js' };", **chain,
              "src/a.js": "", "README.md": ""}  # fmt: skip
-    refusal = dispatch.write_refusal_for(None, reader(files))
+    refusal = dispatch.write_refusal_for(None, reader(files), files)
     assert "more files than ddra follows" in (refusal("src/a.js") or "")
     assert refusal(f"lib/m{config_refs.MAX_FILES + 3}.js") is not None  # the files past the cap too
     assert refusal("README.md") is None or "more files" not in (refusal("README.md") or "")
@@ -125,8 +125,8 @@ def test_a_search_cut_at_the_cap_fails_closed() -> None:
 def test_a_complete_search_leaves_other_code_writable() -> None:
     files = {"package.json": "{}", "jest.config.js": "module.exports = { globalSetup: './setup.js' };",
              "setup.js": "", "src/a.js": ""}  # fmt: skip
-    assert config_refs.scan(reader(files)).complete is True
-    assert dispatch.write_refusal_for(None, reader(files))("src/a.js") is None
+    assert config_refs.scan(reader(files), files).complete is True
+    assert dispatch.write_refusal_for(None, reader(files), files)("src/a.js") is None
 
 
 def test_a_folder_option_does_not_take_in_the_library() -> None:
@@ -135,10 +135,10 @@ def test_a_folder_option_does_not_take_in_the_library() -> None:
     files = {"package.json": json.dumps({"scripts": {"test": "jest"}, "jest": {"roots": ["<rootDir>/src"]}})}
     files["src/index.ts"] = "\n".join(f'export * from "./m{i}";' for i in range(2600))
     files |= {f"src/m{i}.ts": f"export const v{i} = {i};\n" for i in range(2600)}
-    found = config_refs.scan(reader(files))
+    found = config_refs.scan(reader(files), files)
     assert found.complete is True
     assert found.paths == frozenset()
-    assert dispatch.write_refusal_for(None, reader(files))("src/m5.ts") is None
+    assert dispatch.write_refusal_for(None, reader(files), files)("src/m5.ts") is None
 
 
 def test_folder_options_in_js_and_yaml_configs_are_not_read() -> None:
@@ -248,9 +248,3 @@ def test_a_stray_dot_an_alias_and_a_lone_word_do_not_take_in_the_library() -> No
     )
     files = {"vitest.config.ts": config, "index.ts": "", "src/index.ts": "", "node/index.ts": ""}
     assert protected(files) == set()
-
-
-def test_more_roots_than_the_search_tries_fail_closed() -> None:
-    roots = "\n".join(f"rootDir: 'p{i}'," for i in range(config_refs.MAX_ROOTS + 1))
-    found = config_refs.scan(reader({"jest.config.js": roots, "src/a.js": ""}))
-    assert found.complete is False

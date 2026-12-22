@@ -377,7 +377,7 @@
   },
   "mined__eengelking__podium__11": {
    "code_files": 223,
-   "code_files_blocked_by_configs": 0,
+   "code_files_blocked_by_configs": 1,
    "fix": "allowed",
    "fix_files": 1,
    "fix_refused": [],
@@ -529,7 +529,7 @@
   },
   "promptfoo__promptfoo__8808": {
    "code_files": 2468,
-   "code_files_blocked_by_configs": 656,
+   "code_files_blocked_by_configs": 664,
    "fix": "refused in full",
    "fix_files": 1,
    "fix_refused": [
@@ -540,13 +540,10 @@
       "src/providers/index.ts",
       "src/index.ts",
       "src/logger.ts",
-      "src/util/comparison.ts",
-      "src/util/index.ts",
-      "src/util/fileExtensions.ts",
-      "src/types/index.ts",
-      "test/util/utils.ts",
-      "vitest.setup.ts",
-      "vitest.config.ts"
+      "src/app/vite.shared.ts",
+      "src/app/vite.config.ts",
+      "src/app/vitest.browser.config.ts",
+      "src/app/package.json"
      ],
      "rule": "config_refs"
     }
@@ -879,6 +876,7 @@
    "bbc__simorgh__9275",
    "decaporg__decap-cms__5178",
    "matrix-org__matrix-js-sdk__4052",
+   "mined__eengelking__podium__11",
    "promptfoo__promptfoo__8808",
    "reearth__resium__609",
    "reearth__resium__625"
@@ -909,7 +907,7 @@
  "what": "files the npm write rule refuses on the real cases; paths and counts only",
  "what_if": {
   "as_today": {
-   "code_files_blocked": 1377,
+   "code_files_blocked": 1386,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -919,11 +917,13 @@
    }
   },
   "imports_only": {
-   "code_files_blocked": 59,
-   "fix_refused": {}
+   "code_files_blocked": 238,
+   "fix_refused": {
+    "bbc__simorgh__9275": 1
+   }
   },
   "no_bare_dot": {
-   "code_files_blocked": 744,
+   "code_files_blocked": 762,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -932,7 +932,7 @@
    }
   },
   "no_build_entry": {
-   "code_files_blocked": 1073,
+   "code_files_blocked": 1082,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
@@ -940,27 +940,28 @@
    }
   },
   "no_type_imports": {
-   "code_files_blocked": 722,
+   "code_files_blocked": 1363,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2,
+    "promptfoo__promptfoo__8808": 1,
     "reearth__resium__609": 11,
     "reearth__resium__625": 7
    }
   },
   "none_of_these_three": {
-   "code_files_blocked": 417,
+   "code_files_blocked": 435,
    "fix_refused": {
     "bbc__simorgh__9275": 1,
     "matrix-org__matrix-js-sdk__4052": 2
    }
   },
   "one_step": {
-   "code_files_blocked": 12,
+   "code_files_blocked": 17,
    "fix_refused": {}
   },
   "two_steps": {
-   "code_files_blocked": 189,
+   "code_files_blocked": 200,
    "fix_refused": {}
   }
  }

@@ -21,6 +21,7 @@ from ddra.bench.write_rule import refs
 from ddra.core import path_policy
 from ddra.core.paths import work_dir
 from ddra.ecosystems.npm import config_refs
+from ddra.ecosystems.npm.config_lookup import Reader
 from ddra.sandbox.canonical_tree import CanonicalTree
 
 DEFAULT = Path("results/write-rule/write-rule.json")
@@ -53,20 +54,19 @@ def _refused(paths: Iterable[str], tree: CanonicalTree, parent: Mapping[str, str
     return out
 
 
-def _test_loads(case: RealCase, read: config_refs.Reader) -> set[str]:
+def _test_loads(case: RealCase, read: Reader) -> set[str]:
     """The repo files the hidden tests reach through relative imports (not through aliases or packages)."""
     seen: set[str] = set()
     todo: list[str] = []
     for test in case.hidden_files:
         text = (case.root / "hidden" / test).read_text(encoding="utf-8", errors="replace")
         if config_refs.is_code(test):
-            todo += [e.target for e in refs._code_edges(read, test, text)]
+            todo += refs.code_targets(read, test, text)
     while todo:
         path = todo.pop()
-        text_or_none = config_refs._text(read, path) if path not in seen and config_refs.is_code(path) else None
+        if path not in seen and config_refs.is_code(path):
+            todo += refs.code_targets(read, path, (read(path) or b"").decode("utf-8", "replace"))
         seen.add(path)
-        if text_or_none is not None:
-            todo += [e.target for e in refs._code_edges(read, path, text_or_none)]
     return seen
 
 
@@ -74,7 +74,7 @@ def case_part(case: RealCase) -> tuple[dict[str, object], dict[str, tuple[int, i
     """The case's row, and per what-if rule (refused source files of the fix, code files the configs block)."""
     tree = CanonicalTree.from_dir(case.repo_dir)
     read: Callable[[str], bytes | None] = tree._base_bytes
-    found = refs.graph(read)
+    found = refs.graph(read, tree.list_files())
     parent = refs.reach(found)
     code = [p for p in tree.list_files() if path_policy.write_refusal(p) is None]
     fix = _refused(case.reference, tree, parent)

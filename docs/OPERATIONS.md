@@ -998,10 +998,11 @@ names. `outcome` says what the finding did:
   the per-test check, and the test runs themselves (`still_failing`, `check_timed_out`, `base_already_red`,
   `nothing_to_fix`, `no_patch`).
 - `warned`: the code was shown to the approver as a warning above the patch hash.
-- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`).
+- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`,
+  `patch_edits_test_helper`).
 
 The codes are fixed lists in `src/ddra/app/gate_codes.py`. A code that is in none of them counts as `other`, so the
-metric always has the same 82 series and never shows text from a repository or a model. All series are there from the
+metric always has the same 83 series and never shows text from a repository or a model. All series are there from the
 start, at 0. `increase()` sees a code's initial hit only if a scrape read that 0 before it.
 
 What it does not count: a gate finding on a patch whose own tests failed (the run ended for `still_failing`), a
