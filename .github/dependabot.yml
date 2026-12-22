@@ -15,20 +15,32 @@
 # is none at the root, so an npm entry for "/" would find nothing. Version updates never touch the fixtures. Security
 # update PRs for them (PR #32 was one) come from the repository's Dependabot security updates setting, not from this
 # file, and this file cannot stop them: close them, or turn that setting off.
+# Grouped, one PR per ecosystem and week: each PR starts 13 CI jobs, and GitHub Free runs 20 at once. DBOS stays
+# alone: it holds the runs' state, so its update needs its own reading (docs/UPGRADING.md).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+        exclude-patterns: ["dbos"]
   - package-ecosystem: docker
     directory: /deploy/image
     schedule:
       interval: weekly
+    groups:
+      image:
+        patterns: ["*"]
     ignore:
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -36,6 +48,9 @@ updates:
     directories: ["/", "/deploy/compose", "/deploy/linux/postgres"]
     schedule:
       interval: weekly
+    groups:
+      compose:
+        patterns: ["*"]
     ignore:
       - dependency-name: "*postgres"
         update-types: ["version-update:semver-major"]
