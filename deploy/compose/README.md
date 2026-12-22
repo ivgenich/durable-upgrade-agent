@@ -61,7 +61,7 @@ Each `v*` tag builds this image in CI ([image.yml](../../.github/workflows/image
 built for linux/amd64 and linux/arm64 and pushed to `ghcr.io/ivgenich/durable-upgrade-agent`, tagged with the
 version (`0.5.0`) and `sha-<short commit>`. There is no `latest` tag. CI builds a tag only if its commit is on
 `main`. From v0.5.0 on it also asks that the tag is the version in `pyproject.toml`, that the release
-notes are finished, and that the commit is a merge commit of `main` on which CI passed. These checks run in the workflow
+notes are finished, and that the commit is one of `main` itself, not the head of a pull request, on which CI passed. These checks run in the workflow
 file at the tagged commit; the signature does not prove them.
 
 CI signs the image digest with cosign, keyless: the signature is tied to the workflow file and the tag that ran it,

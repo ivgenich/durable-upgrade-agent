@@ -135,7 +135,8 @@ build and find out quickly what is wrong with their setup.
 
 ## v0.5.0: measure the claim
 
-Out, 22 Dec 2026. It holds every item below. Notes: [release-notes/v0.5.0.md](release-notes/v0.5.0.md).
+Out, 22 Dec 2026. It holds every item below. What is still open is said in each item.
+Notes: [release-notes/v0.5.0.md](release-notes/v0.5.0.md).
 
 The README claims a person catches what the gates miss. This release was planned to measure that. It does not: the blind
 test needs developers to take part, none are recruited yet, and it moved to [Later](#later-or-research). What the release

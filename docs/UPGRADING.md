@@ -401,6 +401,17 @@ upgrade has not been run on a real host; what was tried is under DBOS below.
     already changed.
 - **A newer build of Postgres 19** in the compose files. The major version is the same, so the data stays. The database
   container is made again at the next `up`.
+- **Stricter or new behaviour**, with nothing to set:
+  - `/healthz` and `/metrics` answer 403 to a request with two Host headers or a malformed one. Check a proxy or a probe
+    of your own.
+  - A PR's author must have GitHub's user type `Bot`, not only the right login. Dependabot and Renovate have it.
+  - `expected_value_changed` reports more, and flags some correct edits. Under the default `approve_first` it is a warning.
+  - When the search for npm setup files reaches a limit, such as a config or `package.json` over 1 MB, every edit to a JS
+    or TS file is refused.
+  - A Python run can end with the new reason `metadata_write_failed`.
+- **Going back to v0.4.0, if you turned on `DDRA_STATUS_CHECK`:** let the open runs end before you go back. v0.4.0 reads a
+  check that v0.5.0 left open as CI and waits for it. Turning the setting off does not close it. This comes from reading
+  the code; that way back was not run.
 - **Going back to v0.4.0:** DBOS needs no restore: v0.4.0 works on the changed tables. Take the backup before the upgrade
   anyway. Remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
   keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
@@ -414,7 +425,7 @@ upgrade has not been run on a real host; what was tried is under DBOS below.
 4. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`. DBOS changes its tables now.
 5. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat. From here on `ddra-admin prune` works again.
 
-If Postgres runs from this repository's `compose.yaml`, `docker compose up -d` makes its container again with the newer
+If Postgres runs from this repository's `compose.yaml`, `docker compose up -d --wait` makes its container again with the newer
 build. Do it between steps 3 and 4.
 
 ### Linux (systemd)
@@ -428,14 +439,15 @@ build. Do it between steps 3 and 4.
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
    ```
 
-   With the local Postgres container of `deploy/linux/postgres/`, make it again with the newer build now, as in
-   [LINUX.md](LINUX.md). The data stays in its volume.
+   With the local Postgres container of `deploy/linux/postgres/`, make it again with the newer build now:
+   `sudo docker compose -f /opt/ddra/deploy/linux/postgres/compose.yaml up -d --wait`. The data stays in its volume.
 4. Start: `sudo systemctl start ddra-serve`. DBOS changes its tables now, so the user in the service's database URL must
    own them.
-5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error. Then
-   start the prune timer again: `sudo systemctl start ddra-prune.timer`.
+5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error. If
+   you stopped the prune timer, start it again: `sudo systemctl start ddra-prune.timer`.
 
-**Compose:** [With the published image](#with-the-published-image-compose).
+**Compose:** [With the published image](#with-the-published-image-compose). If you use the prune timer, stop it before
+step 3 there (`sudo systemctl stop ddra-compose-prune.timer`) and start it again after the last step.
 
 ## With the published image (compose)
 
