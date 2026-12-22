@@ -11,6 +11,7 @@ from ddra.bench.real.mined import record
 from ddra.bench.real.mined.gh import Gh
 from ddra.bench.real.mined.mine import mine
 from ddra.bench.real.mined.queries import MERGED_SINCE, PACKAGES
+from ddra.core.paths import work_dir
 
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
@@ -30,9 +31,28 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         help="YYYY-MM-DD (on or after) or YYYY-MM-DD..YYYY-MM-DD: only PRs merged (commits authored) then",
     )
     p.add_argument("--offline", action="store_true", help="use only cached GitHub responses")
+    p.add_argument("--ecosystem", default="npm", choices=["npm", "python"], help="python: docs/PLAN-python-cases.md")
+    p.add_argument("--round", type=int, default=1, choices=[1, 2], help="python: which merge period of the plan")
+    p.add_argument("--max-requests", type=int, default=2000, help="python: GitHub requests over all runs together")
+
+
+def _python(args: argparse.Namespace) -> int:
+    from ddra.bench.real.mined.python import funnel
+    from ddra.bench.real.mined.python import mine as python_mine
+    from ddra.bench.real.mined.python.budget import BudgetGh
+
+    root = work_dir("mined-python")
+    out: Path = args.out or root / "candidates.jsonl"
+    gh = BudgetGh(root / "http", root / "requests.log", args.max_requests, offline=args.offline)
+    why = python_mine.mine(gh, out, root / "trees", round_no=args.round)
+    print(f"stopped: {why}; {gh.used} GitHub requests in all; -> {out}")
+    print(funnel.table(record.load(out)))
+    return 0
 
 
 def main(args: argparse.Namespace) -> int:
+    if args.ecosystem == "python":
+        return _python(args)
     out: Path = args.out or record.default_path()
     gh = Gh(offline=args.offline)
     stats = mine(gh, out, packages=tuple(args.packages or PACKAGES), max_pages=args.max_pages,

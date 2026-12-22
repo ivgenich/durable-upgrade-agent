@@ -19,7 +19,7 @@ class Candidate(BaseModel):
     status: Literal["picked", "skipped"]
     reason: str  # why it was skipped, or what made it a pick
     reason_code: str = ""  # set by the yield screens (yield_screens.py) only; "" for every other reason
-    stage: Literal["search", "repo"]  # the screen that decided
+    stage: Literal["search", "repo", "tree"]  # the screen that decided (tree: on the fetched commits, Python only)
     repo: str
     pr: int
     url: str = ""
@@ -34,13 +34,14 @@ class Candidate(BaseModel):
     package: str = ""
     old_version: str = ""
     new_version: str = ""
-    lockfile: Literal["npm", "yarn", ""] = ""
+    lockfile: Literal["npm", "yarn", "uv", "pip", "poetry", "pipenv", "pdm", ""] = ""
     project_dir: str = ""
     node: str = ""  # how the node major was chosen
     image: str = ""
     test_script: str = ""
     fix_source: list[str] = []
     fix_tests: list[str] = []
+    label: str = ""  # Python: a preflight finding that would end a live run (missing_integrity)
 
     @property
     def task_id(self) -> str:

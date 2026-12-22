@@ -31,7 +31,7 @@ def _synthetic(
 VALIDATORS: dict[str, Callable[[Path, list[str] | None, argparse.Namespace], int]] = {
     "synthetic": _synthetic,
     "synthetic/python": lambda suite_dir, ids, a: _synthetic(suite_dir, ids, a, python_cases.validate),
-    "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest),
+    "real/python": lambda suite_dir, ids, a: python_real.main(suite_dir, ids, write=a.write_manifest, repeats=a.repeat),
     "real": lambda suite_dir, ids, a: validate_cli.main(
         suite_dir, ids, stop_after=a.stop_after, maxsockets=a.npm_maxsockets, repeats=a.repeat
     ),

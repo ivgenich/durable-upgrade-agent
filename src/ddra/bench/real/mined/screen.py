@@ -67,7 +67,7 @@ def anchor(pr: PullRequest) -> Anchor | str:
     return Anchor(next(p for p in head.parents if p != branch_side), head, fixes[-1])
 
 
-def first_pass(pr: PullRequest, *, checks: bool = True) -> str:
+def first_pass(pr: PullRequest, *, checks: bool = True, languages: frozenset[str] = LANGUAGES) -> str:
     """Why `pr` is skipped on its search data ("" if it is not). checks=False stops before the check-state rules."""
     if pr.author not in PR_BOTS:
         return f"author {pr.author!r} is not a dependency bot"
@@ -77,15 +77,18 @@ def first_pass(pr: PullRequest, *, checks: bool = True) -> str:
         return f"licence {pr.license or 'none'} not allowed"
     if pr.is_fork or pr.is_archived:
         return "fork or archived repository"
-    if pr.language not in LANGUAGES:
+    if pr.language not in languages:
         return f"primary language {pr.language or 'none'}"
     if not 2 <= pr.total_commits <= MAX_COMMITS or len(pr.commits) != pr.total_commits:
         return f"{pr.total_commits} commits"
     found = anchor(pr)
     if isinstance(found, str):
         return found
-    if not checks:
-        return ""
+    return checks_problem(found) if checks else ""
+
+
+def checks_problem(found: Anchor) -> str:
+    """The check-state rules alone: the bump failed and the final commit passed, as far as GitHub recorded it."""
     if found.bump.checks not in FAILED and found.bump.checks != "":
         return f"bump commit checks {found.bump.checks}, not failed"
     if found.fix.checks not in ("SUCCESS", ""):

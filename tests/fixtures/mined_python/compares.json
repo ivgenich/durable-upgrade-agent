@@ -1,0 +1,77 @@
+{
+ "example/uv": {
+  "bump": {
+   "files": [
+    {
+     "filename": "pyproject.toml",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    },
+    {
+     "filename": "uv.lock",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  },
+  "fix": {
+   "files": [
+    {
+     "filename": "src/app.py",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    },
+    {
+     "filename": "tests/test_app.py",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  }
+ },
+ "example/poetry": {
+  "bump": {
+   "files": [
+    {
+     "filename": "poetry.lock",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  },
+  "fix": {
+   "files": [
+    {
+     "filename": "app.py",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  }
+ },
+ "example/docs": {
+  "bump": {
+   "files": [
+    {
+     "filename": "uv.lock",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  },
+  "fix": {
+   "files": [
+    {
+     "filename": "src/app.py",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    },
+    {
+     "filename": "CHANGELOG.md",
+     "status": "modified",
+     "patch": "@@ -1 +1 @@\n-old\n+new"
+    }
+   ]
+  }
+ }
+}

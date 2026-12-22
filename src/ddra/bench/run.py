@@ -18,17 +18,16 @@ from ddra.bench.ablation import gate_map
 from ddra.bench.agents import AgentReport
 from ddra.bench.cases import Case
 from ddra.bench.provenance import code_version, dirty_diff
+from ddra.bench.python import sdist_pins
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.grading import graded_tree
 from ddra.bench.records import Outcome, RunRecord
 from ddra.core.images import TEST_CMD
 from ddra.ecosystems import dispatch
-from ddra.ecosystems.python.layout import Layout
 from ddra.sandbox import check_limits, checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.security import gates as security_gates
-from ddra.security import python_checks
 from ddra.security.risk_rules import Bump
 from ddra.verification import npm_compare, outcomes
 
@@ -59,17 +58,6 @@ def _with_hidden(case: Case, tree: CanonicalTree, scratch: Path) -> CanonicalTre
     graded = graded_tree(case, tree.patch().files, scratch)
     graded.deps_snapshot = tree.deps_snapshot
     return graded
-
-
-def _allowed_sdists(case: Case, scratch: Path) -> list[list[object]]:
-    """A case with a `base/` folder (the files the bump changed, as they were before it) gets the service's own
-    preflight answer for which sdists may be built: base = repo/ with base/ laid over it."""
-    if not (case.root / "base").is_dir() or not isinstance(layout := dispatch.classify_dir(case.repo_dir), Layout):
-        return []
-    base = scratch / "preflight-base"
-    shutil.copytree(case.repo_dir, base, dirs_exist_ok=True)
-    shutil.copytree(case.root / "base", base, dirs_exist_ok=True)
-    return python_checks.allowed_sdists(base, case.repo_dir, layout)
 
 
 def _patch_fields(case: Case, provider: str, base: dict[str, bytes], patch: dict[str, bytes]) -> dict[str, Any]:
@@ -118,7 +106,7 @@ def run_case(
         )
 
     try:
-        builds = _allowed_sdists(case, work / run_id)
+        builds = sdist_pins.allowed(case, work / run_id)
         installed = checks.install_run(tree, run_id=run_id, image=image, snapshot_dir=work / run_id, sdists=builds)
         if not installed.passed:
             raise InstallFailedError(

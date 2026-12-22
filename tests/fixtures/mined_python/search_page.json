@@ -1,0 +1,519 @@
+{
+ "data": {
+  "rateLimit": {
+   "cost": 1,
+   "remaining": 4999,
+   "resetAt": "2025-03-02T01:00:00Z"
+  },
+  "search": {
+   "issueCount": 8,
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   },
+   "nodes": [
+    {
+     "number": 1,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/uv/pull/1",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/uv",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 2,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/gpl/pull/2",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/gpl",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "GPL-3.0"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 3,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/poetry/pull/3",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/poetry",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 4,
+     "title": "Bump left-pad from 1.0 to 2.0 in /web",
+     "url": "https://github.com/example/npm-side/pull/4",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/npm-side",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 5,
+     "title": "Bump the dev group with 3 updates",
+     "url": "https://github.com/example/group/pull/5",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/group",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 6,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/bot-only/pull/6",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/bot-only",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 1,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 7,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/docs/pull/7",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/docs",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 8,
+     "title": "Bump lib from 1.0 to 2.0",
+     "url": "https://github.com/example/green/pull/8",
+     "mergedAt": "2025-03-02T00:00:00Z",
+     "baseRefName": "main",
+     "author": {
+      "login": "dependabot"
+     },
+     "repository": {
+      "nameWithOwner": "example/green",
+      "isFork": false,
+      "isArchived": false,
+      "stargazerCount": 12,
+      "licenseInfo": {
+       "spdxId": "MIT"
+      },
+      "primaryLanguage": {
+       "name": "Python"
+      }
+     },
+     "commits": {
+      "totalCount": 2,
+      "nodes": [
+       {
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "0000000000000000000000000000000000000000"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "dependabot[bot]"
+          },
+          "name": "dependabot[bot]"
+         }
+        }
+       },
+       {
+        "commit": {
+         "oid": "ffffffffffffffffffffffffffffffffffffffff",
+         "committedDate": "2025-03-01T00:00:00Z",
+         "parents": {
+          "nodes": [
+           {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          ]
+         },
+         "author": {
+          "user": {
+           "login": "alice"
+          },
+          "name": "alice"
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

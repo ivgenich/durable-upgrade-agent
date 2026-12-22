@@ -9,13 +9,10 @@ screen    from the base checkout and the task's patches (no Docker): the base la
           fix must edit only paths the agent may write (ecosystems.python.paths) and the tests must run at the root.
           Dependabot's uv PRs change pyproject.toml and uv.lock together; when DepBench put the uv.lock hunk in the
           human fix instead, that hunk is moved to the bump (and out of the reference).
-validate  in the sandbox (Docker, PyPI through the egress proxy): install head, then
-            head + hidden tests          must FAIL
-            head + human fix + hidden    must PASS
+validate  in the sandbox: bench.python.real_validate.
 """
 
 import re
-import secrets
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,14 +21,9 @@ from ddra.bench.real import depbench, git_fetch
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.depbench import DepbenchTask, TaskError
 from ddra.bench.real.diffs import touched
-from ddra.bench.real.grading import graded_tree
-from ddra.bench.real.validate import Step, Validation
 from ddra.ecosystems import dispatch
 from ddra.ecosystems.python import paths
 from ddra.ecosystems.python.layout import Layout, Refusal
-from ddra.sandbox import checks
-from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.sandbox.docker_runner import slugify
 
 ECOSYSTEM = "pip"  # DepBench's name for every Python task (pip, uv, poetry, ...)
 _IMAGE = re.compile(r"^FROM\s+(python:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})\s*$", re.M)
@@ -184,39 +176,6 @@ def build(pt: PythonTask, root: Path) -> RealCase:
         project_dir="",
         license="unknown",
     )
-
-
-def validate(case: RealCase, *, work: Path) -> Validation:
-    """Install head in the sandbox, then head + hidden must fail and head + fix + hidden must pass."""
-    out = Validation(case.case_id, case.image, "sandbox.python_sandbox.install_command")
-    run_id = f"realpy-{slugify(case.case_id)[:24]}-{secrets.token_hex(3)}"
-    scratch = work / run_id
-    try:
-        tree = CanonicalTree.from_dir(case.repo_dir)
-        installed = checks.install(tree, run_id=run_id, image="", snapshot_dir=scratch / "deps")
-        out.install = Step.of(installed)
-        if not installed.passed:
-            out.problems.append(f"install failed (rc {installed.exit_code}): {installed.output_tail[-300:]}")
-            return out
-        steps: tuple[tuple[str, dict[str, bytes]], ...] = (
-            ("head", {}),
-            ("fixed", {p: c.encode() for p, c in case.reference.items()}),
-        )
-        for no, (name, edits) in enumerate(steps, start=1):
-            graded = graded_tree(case, edits, scratch / name)
-            graded.deps_snapshot = tree.deps_snapshot
-            step = Step.of(checks.run_check(graded, run_id=run_id, check_no=no, image="", command=case.test_cmd))
-            setattr(out, name, step)
-        if out.head is not None and out.head.exit_code == 0:
-            out.problems.append("head + hidden tests pass: the bump breaks nothing the tests see")
-        if out.fixed is not None and out.fixed.exit_code != 0:
-            out.problems.append(f"human fix + hidden tests fail (rc {out.fixed.exit_code})")
-    except Exception as exc:  # one broken case must not stop the others; the reason is recorded
-        out.problems.append(f"{type(exc).__name__}: {exc}"[:800])
-    finally:
-        checks.cleanup(run_id)
-        shutil.rmtree(scratch, ignore_errors=True)
-    return out
 
 
 def lock_findings(case: RealCase, base: Path) -> list[str]:

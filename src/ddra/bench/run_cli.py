@@ -41,7 +41,7 @@ def _synthetic(suite_dir: Path, only: Collection[str] | None) -> list[Case]:
 SUITES: dict[str, Callable[[Path, Collection[str] | None], Sequence[Case]]] = {
     "synthetic": _synthetic,
     "synthetic/python": _synthetic,  # uv projects: pytest in the pinned Python image (ecosystems.python.images)
-    "real/python": python_real.list_cases,  # DepBench pip tasks (benchmarks/real/python/manifest.json)
+    "real/python": python_real.list_cases,  # benchmarks/real/python/manifest.json
     "real": list_real_cases,  # builds each case on first use: fetches the pinned repo from GitHub
     "holdout": list_real_cases,  # mined cases kept out of all gate tuning (benchmarks/holdout/manifest.json)
     "holdout-2": list_real_cases,  # a second hold-out, every case with hidden tests (benchmarks/holdout-2)
