@@ -9,7 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 FETCH_TIMEOUT_S = 1200
 GIT_TIMEOUT_S = 300
@@ -86,6 +86,16 @@ def reset(dest: Path, sha: str) -> None:
     """Check out `sha` and drop every other change and untracked file."""
     git("checkout", "-q", "-f", "--detach", sha, cwd=dest)
     git("clean", "-q", "-ffdx", cwd=dest)
+
+
+def is_regular(root: Path, rel: str) -> bool:
+    """`rel` is a regular file under `root` with no symlink on the way: a repository's link may name a host file."""
+    path = root
+    for part in PurePosixPath(rel).parts:
+        path = path / part
+        if part == ".." or path.is_symlink():
+            return False
+    return path.is_file()
 
 
 def apply(dest: Path, patch: Path) -> None:

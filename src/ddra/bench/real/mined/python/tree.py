@@ -51,10 +51,12 @@ def judge(c: Candidate, base: Path, head: Path) -> Candidate:
                     old_version=named[0].from_version, new_version=named[0].to_version)  # fmt: skip
 
 
-def _toml(path: Path) -> dict[str, Any]:
+def _toml(root: Path, name: str) -> dict[str, Any]:
+    """The file as a table, {} if it is absent, unreadable or a symlink (a link may name a file of this host)."""
+    data = dispatch.dir_reader(root)(name)
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return tomllib.loads(data.decode("utf-8")) if data else {}
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
         return {}
 
 
@@ -76,9 +78,9 @@ def judge_unsupported(c: Candidate, head: Path) -> Candidate:
     if not isinstance(layout, Refusal) or layout.code != Reason.LOCKFILE_UNSUPPORTED:
         why = f"{layout.code}: {layout.detail}" if isinstance(layout, Refusal) else "no project at the root"
         return _decided(c, f"{c.lockfile}_and_more", why)
-    if isinstance(python := choose_python(_python_spec(_toml(head / "pyproject.toml"))), Refusal):
+    if isinstance(python := choose_python(_python_spec(_toml(head, "pyproject.toml"))), Refusal):
         return _decided(c, f"{c.lockfile}_and_more", python.detail)
-    packages = _toml(head / f"{c.lockfile}.lock").get("package") or []
+    packages = _toml(head, f"{c.lockfile}.lock").get("package") or []
     if sources := [p.get("name") for p in packages if isinstance(p, dict) and p.get("source")]:
         return _decided(c, f"{c.lockfile}_and_more", f"packages not from PyPI: {sources[:3]}")
     return _decided(c, f"only_{c.lockfile}", f"{c.lockfile} lock; every other screen passed")

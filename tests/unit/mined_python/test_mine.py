@@ -158,3 +158,18 @@ def test_poetry_alone_or_poetry_and_more(tmp_path: Path) -> None:
     pyproject.write_text("")
     (tmp_path / "poetry.lock").write_text('[[package]]\nname = "x"\n[package.source]\ntype = "git"\n')
     assert "not from PyPI" in tree.judge_unsupported(c, tmp_path).reason
+
+
+def test_a_linked_manifest_or_lock_is_not_read(tmp_path: Path) -> None:
+    """A repository's symlink may name a file of this host: its text must not reach the stored reason."""
+    c = record.Candidate(key="o/r#1", status="skipped", reason="", stage="repo", repo="o/r", pr=1, lockfile="poetry")
+    host, repo = tmp_path / "host.toml", tmp_path / "repo"
+    repo.mkdir()
+    host.write_text('[project]\nrequires-python = "==3.8.secret"\n[[package]]\nname = "secret"\nsource = "x"\n')
+    (repo / "poetry.lock").write_text("")
+    (repo / "pyproject.toml").symlink_to(host)
+    assert "secret" not in tree.judge_unsupported(c, repo).reason
+    (repo / "pyproject.toml").unlink()
+    (repo / "poetry.lock").unlink()
+    (repo / "poetry.lock").symlink_to(host)
+    assert "secret" not in tree.judge_unsupported(c, repo).reason

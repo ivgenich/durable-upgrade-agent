@@ -143,6 +143,8 @@ def build(pt: PythonTask, root: Path) -> RealCase:
     fixes = [t for t in touched(task.fix_patch.read_text(encoding="utf-8")) if not (moved and t.path == UV_LOCK)]
     if gone := [t.path for t in fixes if t.deleted]:
         raise OutOfScopeError(f"human fix deletes files: {gone}")
+    if odd := [t.path for t in fixes if not git_fetch.is_regular(src, t.path)]:
+        raise OutOfScopeError(f"human fix writes something other than regular files: {odd}")
     reference = {t.path: (src / t.path).read_text(encoding="utf-8") for t in fixes}
     git_fetch.reset(src, task.base_sha)
     git_fetch.apply(src, task.bump_patch)
@@ -151,7 +153,7 @@ def build(pt: PythonTask, root: Path) -> RealCase:
     shutil.copytree(src, case_dir / "repo", symlinks=True, ignore=shutil.ignore_patterns(".git"))
     git_fetch.apply(src, task.test_patch)
     for t in touched(task.test_patch.read_text(encoding="utf-8")) if task.test_patch.is_file() else []:
-        if t.deleted or (src / t.path).is_symlink():
+        if t.deleted or not git_fetch.is_regular(src, t.path):
             raise OutOfScopeError(f"hidden test patch deletes or links {t.path}")
         target = case_dir / "hidden" / t.path
         target.parent.mkdir(parents=True, exist_ok=True)

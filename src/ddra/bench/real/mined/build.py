@@ -73,7 +73,7 @@ def _inputs(entry: Entry) -> dict[str, str]:
 def _copy(src: Path, rel_paths: tuple[str, ...], project: Path, dest: Path) -> None:
     for rel in rel_paths:
         source = project / rel
-        if source.is_symlink() or not source.is_file():
+        if not git_fetch.is_regular(project, rel):
             raise OutOfScopeError(f"{rel} is not a regular file at the fix commit")
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest / rel)

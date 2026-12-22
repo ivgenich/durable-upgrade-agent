@@ -690,10 +690,13 @@ scipy 1.15.1 to 1.15.2, uv, Python 3.11, x86_64 only (`ecos` has no Linux wheel 
 observation counts in a linkage matrix, and the project had been writing wrong ones. The commit before the bump passes
 all 20 tests, the bump fails 1 of 20, and the human fix passes all 20; twice each.
 
-- **It is graded by the visible tests in effect.** The person changed the test file, but only added two `print` calls.
+- **It is graded by the visible tests in effect.** The person changed the test file, but only added two `print` calls and swapped a comment.
   The manifest says so (`hidden_adds_checks: false`). A wrong patch that passes the visible tests cannot be seen on it.
 - Reference run (the human fix as the agent, $0): proposed, gates passed, tests passed
-  (`results/real-python-reference-run1`).
+  (`results/real-python-reference-run1`). Its `hidden_tests_pass: true` says no more than the visible tests do.
+- Paid run, not done: `uv run ddra-bench run --suite real/python --cases minedpy__tschm__pyhrp__279 --agent
+  claude-sonnet-5-5 --max-usd-per-case 1 --total-usd 1`. That is a budget of $1, which could be passed in rare cases (see
+  "Limits").
 - To validate it: `uv run ddra-bench cases validate --suite real/python --repeat 2 --cases minedpy__tschm__pyhrp__279`.
 
 **What this sample can and cannot say.** One case gives no rate.
@@ -701,7 +704,9 @@ all 20 tests, the bump fails 1 of 20, and the human fix passes all 20; twice eac
 - 14 of the 31 picks bump a linter, formatter or type checker (ruff, ty, mypy, pylint), where a test failure is unlikely
   to come from the bump. No screen removes them.
 - No pick was given a `.github/ddra.toml`. A maintainer could name the dependency groups there, so some of the 7 with a
-  missing test package might run. This was not tried.
+  missing test package might run. An independent check then retried 11 picks with a
+  `ddra.toml`, a stand-in for the project's own metadata, or both. No setting rescued any of the 7. The stand-in
+  metadata made inverse/cert-host-scraper 334 valid; the service writes no such metadata, so it is not counted here.
 - Only PRs with the bot's "somebody edited this" comment are found, and only repairs made in the same PR.
 
 **Poetry.** 28 PRs passed every other screen and were dropped only for a Poetry lock; 14 of them bump a linter, formatter
@@ -1229,6 +1234,9 @@ those three folders or changes a tracked file.
 - **Python: one real case and no paid run.** The 10 DepBench pip tasks are all out of scope, and mining 18,493 PRs gave
   one valid case, graded by its visible tests in effect. Every other Python number comes from cases we wrote. The
   pytest gates have not met a real model's patch yet.
+- **The budgets of a benchmark run are not hard maximums.** `--max-usd-per-case` holds back a fixed $0.40 per call, and
+  one call can cost more in rare cases, because it may bill two attempts. `--total-usd` is checked only before a
+  case starts. The service and shadow mode hold back each call's own worst case instead.
 - **Training-data leakage is not measured.** The real cases are public pull requests whose human fix predates the
   model, so the model may have seen them in training, which would push the repair rate up and false accepts down.
 - **Some results came from a tree with uncommitted changes.** Their `code_version` ends in `-dirty`, so the exact

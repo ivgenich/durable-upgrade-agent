@@ -32,7 +32,7 @@ def _bump_files(entry: MinedEntry, src: Path) -> tuple[str, ...]:
 def _reference(src: Path, paths: tuple[str, ...]) -> dict[str, str]:
     out = {}
     for rel in paths:
-        if (src / rel).is_symlink():
+        if not git_fetch.is_regular(src, rel):
             raise OutOfScopeError(f"{rel} is not a regular file at the fix commit")
         try:
             out[rel] = (src / rel).read_text(encoding="utf-8")

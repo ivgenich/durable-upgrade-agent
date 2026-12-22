@@ -1,6 +1,8 @@
 """`ddra-bench run`: run a suite with an agent and write one run record per case.
 
-Paid runs need --agent claude-* and an explicit --total-usd cap; a case starts only if its own cap still fits.
+Paid runs need --agent claude-* and an explicit --total-usd budget; a case starts only if its own budget still fits.
+Neither budget is a hard maximum: each call reserves a fixed $0.40 (agent.budget.FIXED_CALL_USD), and one call can cost
+more in rare cases, because it may bill two attempts.
 They also refuse uncommitted code unless --allow-dirty is given (bench.provenance.require_clean).
 Records go to a fresh folder under the work dir unless --out says otherwise: never into results/runs, whose
 committed records CI re-scores.
@@ -64,8 +66,8 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     p.add_argument("--cases", nargs="*", help="only these case ids")
     p.add_argument("--out", type=Path, help="record folder (default: .cache/bench-runs/<timestamp>, see DDRA_WORK_DIR)")
     p.add_argument("--benchmarks", type=Path, default=Path("benchmarks"), help="folder holding one folder per suite")
-    p.add_argument("--max-usd-per-case", type=float, default=1.0)
-    p.add_argument("--total-usd", type=float, default=0.0, help="required (> 0) for a paid agent")
+    p.add_argument("--max-usd-per-case", type=float, default=1.0, help="a budget: rarely, one call can pass it")
+    p.add_argument("--total-usd", type=float, default=0.0, help="a budget, required (> 0) for a paid agent")
     p.add_argument(
         "--loop", default="native", choices=["native", "langgraph"], help="langgraph needs: uv sync --group langgraph"
     )

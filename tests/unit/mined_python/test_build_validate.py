@@ -1,11 +1,15 @@
 """Building and judging a mined Python case, offline: a local git repository, and scripted check results."""
 
+import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from ddra.bench import run_cli
 from ddra.bench.python import mined_cli, mined_entry, real_validate, sdist_pins
 from ddra.bench.python.mined_entry import MinedEntry
+from ddra.bench.real import git_fetch
 from ddra.bench.real.build import OutOfScopeError
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.mined.python.build import build
@@ -13,6 +17,7 @@ from ddra.bench.real.validate import Step, Validation
 from ddra.sandbox import python_images
 from ddra.sandbox.canonical_tree import CanonicalTree
 from tests.unit.mined_python.repos import lock, make_repo
+from tests.unit.test_mined_build import commit, git
 
 
 def entry_in(root: Path, **kwargs: dict[str, str] | dict[str, str | None]) -> MinedEntry:
@@ -105,3 +110,63 @@ def test_the_suite_dispatch_sends_mined_ids_to_the_mined_validator(
     assert python_images._platform.get() == ""
     with pytest.raises(SystemExit, match="neither in the manifest nor a pick"):
         mined_cli.main([entry], ["minedpy__x__y__1"])
+
+
+def test_the_preflight_copy_keeps_links(tmp_path: Path) -> None:
+    """unblob's tests hold dangling links; and a link to a host file must not be copied as that file's content."""
+    case = build(entry_in(tmp_path), tmp_path)
+    (tmp_path / "host.txt").write_text("host\n")
+    (case.repo_dir / "dangling").symlink_to("nowhere")
+    (case.repo_dir / "outside").symlink_to(tmp_path / "host.txt")
+    assert sdist_pins.allowed(case, tmp_path / "scratch") == []
+    copied = tmp_path / "scratch" / "preflight-base"
+    assert (copied / "dangling").is_symlink()
+    assert (copied / "outside").is_symlink()
+
+
+def test_a_fix_that_writes_a_link_is_refused(tmp_path: Path) -> None:
+    entry = entry_in(tmp_path)
+    src = tmp_path / entry.task_id / "src"
+    (tmp_path / "host.py").write_text("host = 1\n")
+    for rel in ("src/more.py", "tests/more_test.py"):
+        git(src, "checkout", "-q", "-f", "--detach", entry.fix_sha)
+        (src / rel).symlink_to(tmp_path / "host.py")
+        linked = commit(src, {}, "link")
+        with pytest.raises(OutOfScopeError, match="not a regular file"):
+            build(entry.model_copy(update={"fix_sha": linked}), tmp_path)
+
+
+def test_a_path_through_a_link_is_not_regular(tmp_path: Path) -> None:
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host" / "a.py").write_text("x = 1\n")
+    root = tmp_path / "repo"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "a.py").write_text("x = 1\n")
+    (root / "linked").symlink_to(tmp_path / "host")
+    assert git_fetch.is_regular(root, "pkg/a.py")
+    assert not git_fetch.is_regular(root, "linked/a.py")
+    assert not git_fetch.is_regular(root, "../host/a.py")
+    assert not git_fetch.is_regular(root, "pkg")
+
+
+def test_a_run_uses_the_platform_of_each_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = build(entry_in(tmp_path), tmp_path)
+    cases = [replace(case, platform="linux/amd64"), case]
+    seen: list[str] = []
+
+    class RecordedError(Exception):
+        pass
+
+    def run_case(*_: object, **__: object) -> None:
+        seen.append(python_images._platform.get())
+        raise RecordedError
+
+    monkeypatch.setattr(run_cli, "run_case", run_case)
+    for one in cases:
+        monkeypatch.setitem(run_cli.SUITES, "real/python", lambda *_, one=one: [one])
+        args = ["run", "--suite", "real/python", "--out", str(tmp_path / "out")]
+        parser = argparse.ArgumentParser()
+        run_cli.add_parser(parser.add_subparsers())
+        with pytest.raises(RecordedError):
+            run_cli.main(parser.parse_args(args))
+    assert seen == ["linux/amd64", ""]
