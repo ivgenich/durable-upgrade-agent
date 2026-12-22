@@ -24,15 +24,15 @@ source.
   without it. A bot taken off the list gets no new run, and its waiting proposals can no longer be approved;
   the author is checked again right before the push
   ([SETTINGS.md](docs/SETTINGS.md#update-bots)). Tested against Postgres and a fake GitHub; no real PR by a listed bot
-  has been run yet.
-- `ddra-admin doctor` names the open PRs by other bots that the service ignores because of their author.
+  has been run yet (#92).
+- `ddra-admin doctor` names the open PRs by other bots that the service ignores because of their author (#92).
 
 ### Changed
 
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.
   GitHub sends the type with every PR, and Dependabot and Renovate have it.
 - A successor run is no longer made for a PR the service would refuse (its author or a fork); before, such a run was
-  made and ended `NEEDS_HUMAN` when it loaded the PR.
+  made and ended `NEEDS_HUMAN` when it loaded the PR (#92).
 - CI runs the test suite in five parallel shards instead of one job; lint, types and the checks of the committed
   results have a job of their own. No test was dropped: `scripts/ci_shards.py` fails CI when the shards together do
   not run each collected test once, and `scripts/ci_skips.py` fails it when a test is skipped for a reason CI does
