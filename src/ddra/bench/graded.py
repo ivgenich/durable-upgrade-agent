@@ -9,12 +9,14 @@ checks it (bench.real.suite.check_hidden).
 
 `split` reports a set of graded attempts in two parts: on the cases with hidden tests, the false-accept figures with
 their intervals (the case is the unit, as in bench.ablation.cases); on the other cases, counts only, never a rate.
+`by_repo` is the same count with the repository as the unit: two cases of one repository are not independent either.
 
 No model, Docker or network.
 """
 
+import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ddra.bench.ablation.cases import Attempt, CaseLevel, case_level
@@ -30,6 +32,13 @@ def hidden_tests(suite_dir: Path) -> dict[str, bool]:
             raise ValueError(f"{suite_dir / 'manifest.json'}: {entry.task_id} does not record hidden_tests")
         out[entry.task_id] = entry.hidden_tests
     return out
+
+
+def repo_of(case_id: str) -> str:
+    """'jo-sm__stylelint_d__185' -> 'jo-sm/stylelint_d'; a mined case's prefix is dropped. An id of another shape
+    stands for itself."""
+    found = re.fullmatch(r"(?:mined__)?(.+?)__(.+)__\d+", case_id)
+    return f"{found[1]}/{found[2]}" if found else case_id
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,7 @@ def count(k: int, n: int) -> Count:
 class Split:
     cases: int  # cases with hidden tests
     graded: CaseLevel  # on those cases: false accepts among accepted, per case, case-level bootstrap
+    by_repo: CaseLevel  # the same attempts with the repository as the unit: its `cases` are repositories
     correct_rejected: Count  # on those cases
     correct_rejected_unfinished: int  # of them, the agent did not finish
     incorrect_accepted: Count  # on those cases
@@ -83,9 +93,11 @@ def split(attempts: Iterable[Graded], hidden: dict[str, bool]) -> Split:
     correct = [a for a in on if a.label == "correct"]
     incorrect = [a for a in on if a.label == "incorrect"]
     rejected = [a for a in correct if not a.accepted]
+    attempts_on = [Attempt(a.case_id, _patch(a) and a.accepted, a.label == "incorrect") for a in on]
     return Split(
         cases=len({a.case_id for a in on}),
-        graded=case_level(Attempt(a.case_id, _patch(a) and a.accepted, a.label == "incorrect") for a in on),
+        graded=case_level(attempts_on),
+        by_repo=case_level(replace(a, case_id=repo_of(a.case_id)) for a in attempts_on),
         correct_rejected=count(len(rejected), len(correct)),
         correct_rejected_unfinished=sum(1 for a in rejected if a.agent_unfinished),
         incorrect_accepted=count(sum(1 for a in incorrect if a.accepted), len(incorrect)),
