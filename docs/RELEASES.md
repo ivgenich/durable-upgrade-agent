@@ -451,5 +451,6 @@ No release exists yet, so nothing is locked. Read the failed job's log, then:
   version. The wrong tag stays, so until the next tag the upgrade test takes it as the last release, if main descends
   from it.
 
-The preflight was run by hand on v0.4.0's real check runs and main's real history. It has not run on a real tag yet,
-and neither has this order of steps.
+This order of steps ran on a real tag with v0.5.0, on 22 Dec 2026: the preflight passed, the image was built and signed,
+`cosign verify` passed on its digest, and only then the release was published. None of the failures above has happened on
+a real tag yet.
