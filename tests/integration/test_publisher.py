@@ -5,7 +5,7 @@ import pytest
 
 from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest, create_commit
-from ddra.github.errors import RateLimitedError
+from ddra.github.errors import RateLimitedError, RequestRejectedError
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.publish.publisher import MAX_ATTEMPTS, publish
@@ -376,4 +376,119 @@ def test_reconcile_only_recognises_a_write_that_landed(conn: Conn, fake: FakeGit
     assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
     landed = publish(conn, gh, "run-1", req, write=False)
     assert (landed.status, landed.reason) == (Status.CONFIRMED, "reconciled")
+    assert _commits(fake) == 1
+
+
+def test_a_refused_branch_stays_refused_when_it_comes_back(conn: Conn, fake: FakeGitHub) -> None:
+    """REJECTED is final: the branch moved, so this run's write was refused. The branch being force-pushed back to
+    the expected head must not bring the write back."""
+    gh, req = _setup(conn, fake)
+    fake.push_external(req.branch, {"x.js": "1\n"}, repo=REPO, author="maintainer", committer="maintainer")
+    refused = publish(conn, gh, "run-1", req)
+    assert (refused.status, refused.reason) == (Status.REJECTED, "branch_moved")
+    fake.repo(REPO).move_branch(req.branch, req.expected_head)
+    again = publish(conn, gh, "run-1", req)
+    assert (again.status, again.reason) == (Status.REJECTED, "already_decided")
+    assert _commits(fake) == 0
+
+
+def test_a_hand_over_stays_a_hand_over_when_the_write_would_work_now(conn: Conn, fake: FakeGitHub) -> None:
+    """NEEDS_HUMAN is final: GitHub refused the write once and a person has the run. A later call must not write."""
+    _, req = _setup(conn, fake)
+    sent = {"n": 0}
+
+    def refuse_once(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql" and sent["n"] == 0:
+            sent["n"] += 1
+            return httpx.Response(200, json={"data": None, "errors": [{"type": "FORBIDDEN", "message": "no"}]})
+        return fake.handle(request)
+
+    gh = GitHubClient(httpx.Client(transport=httpx.MockTransport(refuse_once), base_url=API))
+    assert publish(conn, gh, "run-1", req).reason == "write_refused"
+    again = publish(conn, gh, "run-1", req)
+    assert (again.status, again.reason) == (Status.NEEDS_HUMAN, "already_decided")
+    assert _commits(fake) == 0
+
+
+def test_a_branch_deleted_before_the_write_gets_no_write(conn: Conn, fake: FakeGitHub) -> None:
+    gh, req = _setup(conn, fake)
+    fake.delete_branch(req.branch)
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason, result.stopped) == (Status.UNKNOWN, "branch_gone", True)
+    assert _commits(fake) == 0
+
+
+@pytest.mark.parametrize("on_top", [0, 1])
+def test_a_commit_that_landed_before_its_branch_was_deleted_is_confirmed(
+    conn: Conn, fake: FakeGitHub, on_top: int
+) -> None:
+    """The write's answer was lost, then the branch was deleted. The activity log names our commit, and it is read."""
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    [ours] = fake.journal.writes_of("commit", req.op_key)
+    for _ in range(on_top):
+        fake.push_external(req.branch, {"x.js": "1\n"}, repo=REPO, author="maintainer", committer="maintainer")
+    fake.delete_branch(req.branch)
+    result = publish(conn, gh, "run-1", req, write=False)
+    assert (result.status, result.sha, result.stopped) == (Status.CONFIRMED, ours.oid, False)
+    assert _commits(fake) == 1
+
+
+def test_a_landed_commit_is_found_when_the_log_does_not_show_the_deletion_yet(conn: Conn, fake: FakeGitHub) -> None:
+    """Our commit is then only the `after` of our own push. Missing it would end the run as if nothing was pushed."""
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    [ours] = fake.journal.writes_of("commit", req.op_key)
+    fake.delete_branch(req.branch)
+    assert fake.repo(REPO).activity.pop()["activity_type"] == "branch_deletion"
+    assert [e["after"] for e in fake.repo(REPO).activity][-1] == ours.oid
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.sha) == (Status.CONFIRMED, ours.oid)
+    assert _commits(fake) == 1
+
+
+def test_a_write_that_never_landed_on_a_deleted_branch_stops(conn: Conn, fake: FakeGitHub) -> None:
+    gh, req = _setup(conn, fake)
+    fake.faults.fail_before_apply("graphql.*", status=502)
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    fake.delete_branch(req.branch)
+    result = publish(conn, gh, "run-1", req)
+    assert (result.reason, result.stopped) == ("branch_gone", True)
+    assert _commits(fake) == 0
+
+
+def test_a_deleted_branch_with_an_unreadable_log_goes_to_a_person(conn: Conn, fake: FakeGitHub) -> None:
+    """A commit of ours may have landed unseen: not STALE, which would say the PR was only closed."""
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    fake.delete_branch(req.branch)
+    fake.faults.fail_before_apply("rest.list_activity", status=404)
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.reason) == (Status.NEEDS_HUMAN, "reconcile_unavailable")
+
+
+@pytest.mark.parametrize(("route", "status"), [("rest.get_repo", 404), ("rest.get_ref", 403)])
+def test_a_repo_we_cannot_read_is_not_a_deleted_branch(conn: Conn, fake: FakeGitHub, route: str, status: int) -> None:
+    """The App uninstalled answers 404 for the branch too: that says nothing about the branch."""
+    gh, req = _setup(conn, fake)
+    fake.delete_branch(req.branch)
+    fake.faults.fail_before_apply(route, status=status, times=None)
+    with pytest.raises(RequestRejectedError):
+        publish(conn, gh, "run-1", req)
+
+
+def test_may_write_is_asked_after_the_reconcile_and_stops_only_the_write(conn: Conn, fake: FakeGitHub) -> None:
+    gh, req = _setup(conn, fake)
+    stopped = publish(conn, gh, "run-1", req, may_write=lambda: "PR is closed")
+    assert (stopped.status, stopped.reason, stopped.stopped) == (Status.UNKNOWN, "PR is closed", True)
+    entry = ledger.get(conn, req.op_key)
+    assert entry is not None
+    assert entry.attempts == 0
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req, may_write=lambda: None).status is Status.UNKNOWN
+    landed = publish(conn, gh, "run-1", req, may_write=lambda: "PR is closed")
+    assert landed.status is Status.CONFIRMED  # our commit is there: found before the question
     assert _commits(fake) == 1

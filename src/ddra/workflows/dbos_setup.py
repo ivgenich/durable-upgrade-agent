@@ -148,6 +148,12 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): `where` may also hold `patch_edits_test_helper` entries
 #         (security/helper_edits.py), a note of the same shape, handled like `patch_edits_only_tests` above.
 #         The hand-over step reads the npm search's limit from the checkout itself, so no recorded output changes.
+#         Later within ddra-11 (no bump): publish_step reads the PR before each write, inside the step, and has one
+#         more answer, STALE (the PR closed, its branch deleted, or its bot off the list). pr_workflow already ended
+#         on a STALE of its own, so no step is added or moved. A publish_step recorded before never holds it, and one
+#         recorded as an error replays that error. decision_step has one more `stale` reason (too many comments),
+#         with its ending in _stale; older code that replays it ends the run SUPERSEDED, with no push. Some errors
+#         end a run with a reason of their own (workflows/error_reasons.py), through the steps internal_error takes.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

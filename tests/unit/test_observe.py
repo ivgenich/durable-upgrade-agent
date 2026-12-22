@@ -1,7 +1,8 @@
 import pytest
 
+from ddra.github import observe
 from ddra.github.client import GitHubClient
-from ddra.github.observe import ci_status, review_state, workflow_risk
+from ddra.github.observe import ListCutError, ci_status, list_all, review_state, workflow_risk
 from tests.fakes import FakeGitHub
 
 REPO = "acme/widget"
@@ -126,3 +127,19 @@ def test_with_an_unreadable_since_or_review_date_nothing_counts(fake: FakeGitHub
     assert review_state(gh, REPO, 1, head, since="not a time") == "none"
     review.submitted_at = ""
     assert review_state(gh, REPO, 1, head, since="2000-01-01T00:00:00Z") == "none"
+
+
+def test_a_list_past_the_page_limit_raises_only_for_a_caller_that_asks(
+    fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(observe, "MAX_PAGES", 2)
+    monkeypatch.setattr(observe, "PER_PAGE", 3)
+    gh, path = GitHubClient(fake.client()), f"/repos/{REPO}/issues/1/comments"
+    for i in range(5):
+        fake.add_comment(1, f"c{i}", user="mona")
+    assert len(list(list_all(gh, path, cut=True))) == 5  # the last page is not full: this is all of it
+    for i in range(3):
+        fake.add_comment(1, f"d{i}", user="mona")
+    assert len(list(list_all(gh, path))) == 6  # as before: the list just ends
+    with pytest.raises(ListCutError):
+        list(list_all(gh, path, cut=True))

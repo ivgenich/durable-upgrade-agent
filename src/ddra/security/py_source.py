@@ -3,7 +3,12 @@
 `code_only` uses the standard library's tokenizer (linear, never runs the code): every string becomes `"s"` (kept on
 its lines, so line structure survives) and every comment disappears, so a rule on code cannot be fooled by text in a
 string or comment, and an assert or skip hidden in a comment does not count. Source the tokenizer refuses (a syntax
-error) falls back to the raw text, which can only add findings.
+error) falls back to the raw text; the parser refuses such a file too, and py_integrity then stops on it.
+
+Not with a bare carriage return (one with no line feed after it): the parser takes it as a line end, the tokenizer may
+fail on it, so a file the tokenizer refuses can still run. The raw text would then decide: an assert moved into a
+comment would still be counted, and a name already in a comment would cover the same name added to the code. So
+`code_only` raises there, and the caller stops the patch.
 """
 
 import io
@@ -37,6 +42,10 @@ def decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+class UnreadableSourceError(ValueError):
+    """The tokenizer failed on source the parser may accept: no text rule can be trusted on it."""
+
+
 def code_only(src: str) -> str:
     """`src` with comments removed and every string literal replaced by `"s"` (its newlines kept)."""
     out: list[str] = []
@@ -56,7 +65,10 @@ def code_only(src: str) -> str:
                 text = tok.string
             out.append(text)
             last = tok.end
-    except tokenize.TokenError, SyntaxError, IndentationError:
+    except (tokenize.TokenError, SyntaxError, UnicodeDecodeError) as exc:  # IndentationError is a SyntaxError
+        # UnicodeDecodeError: the tokenizer cuts a non-ASCII character that follows a bare carriage return.
+        if isinstance(exc, UnicodeDecodeError) or "\r" in src.replace("\r\n", ""):
+            raise UnreadableSourceError("a bare carriage return stops the tokenizer") from exc
         return src
     return "".join(out)
 

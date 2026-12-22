@@ -1,5 +1,6 @@
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -98,3 +99,34 @@ def test_list_files_and_long_results_say_when_they_are_cut() -> None:
     assert _list(tree, "src")[0].endswith("(3 more files not listed; list a subdirectory)")
     res = execute("read_file", {"path": "big.js"}, tree, lambda: CheckResult(0, "", 0, False))
     assert res.content.endswith("(result cut: 10000 more characters not shown)")
+
+
+@pytest.mark.parametrize("name", ["src/a\\b.js", "src/tab\t.js", "src/zero\u200bwidth.js", "node_modules2/../x.js"])
+def test_a_file_with_a_refused_name_does_not_end_the_search(name: str) -> None:
+    """One such file in the repo used to fail every search with PolicyError."""
+    tree = _tree({name: b"needle\n", "src/ok.js": b"needle\n"})
+    content, is_error = _search(tree, "needle")
+    assert not is_error
+    assert content.splitlines() == ["src/ok.js:1: needle", "(1 files not searched: their paths cannot be read)"]
+    content, is_error = _search(tree, "nowhere")
+    assert not is_error
+    assert content.startswith("no matches\n(1 files")
+
+
+def test_a_repo_folder_named_like_the_dependency_folder_does_not_end_the_search(tmp_path: Path) -> None:
+    tree = _tree({"Node_Modules/x.js": b"needle\n", "src/ok.js": b"needle\n"})
+    tree.deps_snapshot = tmp_path  # installed: a read there misses the repo's own file
+    content, is_error = _search(tree, "needle")
+    assert not is_error
+    assert content.startswith("src/ok.js:1: needle")
+
+
+def test_a_repo_path_that_is_something_else_among_the_installed_files_is_skipped(tmp_path: Path) -> None:
+    """A file there where the repo has a folder, and a folder there where the repo has a file."""
+    (tmp_path / "six.js").write_text("installed\n")
+    (tmp_path / "pkg").mkdir()
+    tree = _tree({"node_modules/six.js/x.js": b"needle\n", "node_modules/pkg": b"needle\n", "src/ok.js": b"needle\n"})
+    tree.deps_snapshot = tmp_path
+    content, is_error = _search(tree, "needle")
+    assert not is_error
+    assert content.splitlines() == ["src/ok.js:1: needle", "(2 files not searched: their paths cannot be read)"]

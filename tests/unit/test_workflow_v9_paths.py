@@ -182,6 +182,35 @@ def test_a_standing_approval_goes_on_to_the_push(
     assert ("publish",) in approved
 
 
+def test_a_retried_push_reads_the_approval_again_and_the_last_command_wins(
+    monkeypatch: pytest.MonkeyPatch, approved: list[tuple[Any, ...]]
+) -> None:
+    """The wiring in pr_run: after an unclear write the approval is read again, with `last_wins`, before any other
+    write. A reject posted meanwhile stops the push."""
+    asked: list[tuple[Any, ...]] = []
+    answers = [
+        {"kind": "approved", "by": "mona", "reason": ""},
+        {"kind": "rejected", "by": "mona", "reason": "comment 9"},
+    ]
+
+    def decision(*a: Any) -> dict[str, Any]:
+        asked.append(a)
+        return answers[len(asked) - 1]
+
+    def unclear(*_a: Any) -> dict[str, Any]:
+        approved.append(("publish",))
+        return {"status": "UNKNOWN", "sha": None, "reason": "write_unclear"}
+
+    monkeypatch.setattr(s, "decision_step", decision)
+    monkeypatch.setattr(s, "publish_step", unclear)
+    # The cap is reached on the next clock read, so a run that never reads the approval again still ends.
+    monkeypatch.setattr(s, "now_step", iter([0.0, wf.PUBLISH_UNKNOWN_DEADLINE_S]).__next__)
+    result = _run()
+    assert (result["state"], result["reason"]) == ("NEEDS_HUMAN", "approval_withdrawn_during_publish")
+    assert asked == [("acme/app", 3, 41, "f" * 64, "h1", True, wf.APPROVAL_DEADLINE_S)] * 2  # last_wins both times
+    assert approved.count(("publish",)) == 1
+
+
 def test_an_untouched_importer_is_a_warning_under_approve_first(
     monkeypatch: pytest.MonkeyPatch, proposed: list[tuple[Any, ...]]
 ) -> None:

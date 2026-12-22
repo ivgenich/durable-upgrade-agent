@@ -104,7 +104,10 @@ def configured(conn: Conn, fake: FakeGitHub, tmp_path: Path, monkeypatch: pytest
 
 
 def _step(fake: FakeGitHub) -> dict[str, object]:
-    req = _req(fake)
+    return _step_for(_req(fake))
+
+
+def _step_for(req: CommitRequest) -> dict[str, object]:
     patch = {"src/a.js": "MQo="}
     result: dict[str, object] = github_steps.publish_step.__wrapped__(  # type: ignore[attr-defined]
         "run-1", REPO, req.branch, req.expected_head, patch, "Fix"
@@ -128,3 +131,45 @@ def test_publish_step_reports_unknown_when_the_database_is_down(
 
     monkeypatch.setattr(github_steps, "connect", down)
     assert _step(fake)["status"] == "UNKNOWN"
+
+
+def test_a_deleted_branch_is_a_closed_pr_not_an_error(fake: FakeGitHub, configured: None) -> None:
+    req = _req(fake)
+    fake.delete_branch(req.branch)
+    done = _step_for(req)
+    assert done == {"status": "STALE", "sha": None, "reason": "PR is closed: its branch was deleted"}
+
+
+def test_a_deleted_branch_our_commit_reached_is_confirmed(fake: FakeGitHub, configured: None) -> None:
+    req = _req(fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert _step_for(req)["status"] == "UNKNOWN"
+    fake.delete_branch(req.branch)
+    done = _step_for(req)
+    assert (done["status"], done["sha"]) == ("CONFIRMED", fake.journal.writes_of("commit", OP)[0].oid)
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"state": "closed"}, "PR is closed"),
+        ({"author": "mallory"}, "PR author is not an update bot of this repo"),
+    ],
+)
+def test_the_pr_is_read_again_before_a_retried_write(
+    fake: FakeGitHub, configured: None, change: dict[str, str], reason: str
+) -> None:
+    """Under a recorded `auto` nothing else reads the PR between the retries: the step does, before each write."""
+    fake.faults.fail_before_apply("graphql.*", status=502)
+    assert _step(fake)["status"] == "UNKNOWN"
+    for name, value in change.items():
+        setattr(fake.repo(REPO).pulls[1], name, value)
+    assert _step(fake) == {"status": "STALE", "sha": None, "reason": reason}
+    assert fake.journal.writes_of("commit", OP) == []
+
+
+def test_a_pr_that_cannot_be_read_is_not_written_to(fake: FakeGitHub, configured: None) -> None:
+    fake.faults.fail_before_apply("rest.get_pull", status=502)
+    assert _step(fake)["status"] == "UNKNOWN"
+    assert fake.journal.writes_of("commit", OP) == []
+    assert _step(fake)["status"] == "CONFIRMED"

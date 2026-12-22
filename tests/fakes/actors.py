@@ -25,6 +25,15 @@ class ActorsMixin:
         c = next(c for c in self.repo(repo).comments[number] if c.id == comment_id)
         c.body, c.updated_at = body, self.state.now()
 
+    def delete_branch(self, branch: str, *, repo: str = "acme/widget") -> None:
+        """Someone deletes the branch: GitHub logs a branch_deletion and closes the open PRs from it."""
+        r = self.repo(repo)
+        event = {"id": len(r.activity) + 1, "ref": f"refs/heads/{branch}", "before": r.branches.pop(branch)}
+        r.activity.append({**event, "after": "0" * 40, "activity_type": "branch_deletion"})
+        for pr in r.pulls.values():
+            if pr.head_ref == branch:
+                pr.state = "closed"
+
     def set_role(self, user: str, role: str, *, repo: str = "acme/widget") -> None:
         """role_name: admin | maintain | write | triage | read | none."""
         if role not in ROLE_TO_PERMISSION:

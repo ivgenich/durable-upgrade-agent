@@ -74,6 +74,11 @@ class Reason(StrEnum):
     REPO_CONFIG_INVALID = "repo_config_invalid"  # .github/ddra.toml on the base branch cannot be used
     REPO_CONFIG_CHANGED = "repo_config_changed"  # the PR changes ddra.toml, the test script or a file it names
     BUMP_OUTSIDE_TEST_ENV = "bump_outside_test_env"  # a requirements/constraints file the tests do not install
+    # Not a gate: a step stopped on the repo or the operator's setup (workflows/error_reasons.py), not on a bug.
+    CHECKOUT_REFUSED = "checkout_refused"  # too large, too many files, or paths that differ only in case
+    GITHUB_REFUSED = "github_refused"  # a 4xx: the App was uninstalled, or lost a permission
+    REPO_MOVED = "repo_moved"  # renamed or transferred: GitHub redirects the old name, which is never followed
+    SANDBOX_FAILED = "sandbox_failed"  # Docker is up but could not run the container (an image it cannot pull)
 
 
 @dataclass(frozen=True)

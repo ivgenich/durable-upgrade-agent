@@ -15,6 +15,9 @@ With `deadline_s`, an approval counts only if GitHub dated it at or before the p
 `deadline_s` (both timestamps from GitHub's clock). An approval posted while the service was down, after the
 deadline, is ignored, so the wait ends as a timeout instead of pushing on restart. A late reject still counts.
 
+A PR with more comments than are read (observe.MAX_PAGES pages) has no decision at all: the newest ones are missing,
+and one of them may be a reject.
+
 An approval comment edited or hidden after it was posted never counts: any writer can edit another user's comment,
 and GitHub's REST API does not say who did. An edited reject still counts: it only stops a push.
 """
@@ -28,7 +31,7 @@ from ddra.approval import shapes
 from ddra.approval.proposal import HASH_PREFIX_MIN
 from ddra.github.client import GitHubClient
 from ddra.github.event_router import author_refusal
-from ddra.github.observe import list_all
+from ddra.github.observe import ListCutError, list_all
 from ddra.github.permissions import WRITE_ROLES, can_write
 
 __all__ = ["WRITE_ROLES", "Decision", "can_write", "find_decision"]
@@ -40,6 +43,8 @@ _REJECT_RE = re.compile(r"/ddra reject(?:\s.*)?", re.DOTALL)
 STALE_HEAD_MOVED = "PR head moved to "
 STALE_NOT_OPEN = "PR is "
 STALE_PROPOSAL = "proposal comment missing"
+STALE_AUTHOR = "PR author "  # workflows/push_check.py, right before a write
+STALE_COMMENTS = "too many comments"
 
 
 @dataclass(frozen=True)
@@ -119,7 +124,11 @@ def find_decision(
     if bots is not None and author_refusal(pull, bots) is not None:
         approvers, unlisted = frozenset(), "the PR's author is not an update bot of this repo"
     path = f"/repos/{repo}/issues/{pr}/comments"
-    comments = sorted(shapes.comments(list(list_all(gh, path)), path), key=_order)
+    try:
+        listed = list(list_all(gh, path, cut=True))
+    except ListCutError as exc:  # GitHub lists the oldest in front: a reject past the cut would go unseen
+        return Decision("stale", reason=f"{STALE_COMMENTS}: {exc}")
+    comments = sorted(shapes.comments(listed, path), key=_order)
     proposal = next((c for c in comments if int(c["id"]) == proposal_comment_id), None)
     first_line = str((proposal or {}).get("body", "")).split("\n", 1)[0]
     names_patch = first_line.startswith("<!-- ddra:proposal ") and f" sha={patch_sha256} " in first_line
