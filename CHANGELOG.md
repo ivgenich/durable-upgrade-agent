@@ -33,6 +33,10 @@ source.
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
   measurement, with its limits beside it. The headline stays 8 of 25.
 
+- The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
+  valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
+  measurement, with its limits beside it. The headline stays 8 of 25.
+
 ### Changed
 
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.

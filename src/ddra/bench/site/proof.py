@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ddra.bench.ablation import gate_map
 from ddra.bench.ablation.datasets import GROUPS
 from ddra.bench.graded import Count, Split
+from ddra.bench.site import wrong_kinds
 from ddra.bench.site.clean import from_ref, ref, uncommitted
 from ddra.bench.site.evidence import HUMAN_FIXES, MODEL_GROUP, Evidence, cost_run, headline_kills
 from ddra.bench.site.injection import MODELS, PYTHON, RECORDS
@@ -544,8 +545,16 @@ def _clean_human(ev: Evidence) -> ProofItem:
     )
 
 
+def _split(ev: Evidence) -> list[ProofItem]:
+    """The headline's wrong patches by kind, next to it: a reading of the cases (wrong_kinds.py)."""
+    text = wrong_kinds.text(ev)
+    title = "The wrong patches by kind (a reading of the cases, not a second measurement)"
+    return [ProofItem(title, text, [(_name(ANNOTATIONS), ANNOTATIONS)], "clean-runs")] if text else []
+
+
 def proof_items(ev: Evidence) -> list[ProofItem]:
-    items = [_clean_headline(ev), _headline(ev), _today(ev), _clean_human(ev), _human_fixes(ev), _injection(ev)]
+    earlier = [_headline(ev), _today(ev), _clean_human(ev), _human_fixes(ev), _injection(ev)]
+    items = [_clean_headline(ev), *_split(ev), *earlier]
     crash = _crash(ev)
     if crash is not None:
         items.append(crash)

@@ -2,9 +2,11 @@
 
 from dataclasses import dataclass
 
+from ddra.bench.site import wrong_kinds
 from ddra.bench.site.clean import label, ref, uncommitted
 from ddra.bench.site.evidence import Evidence, headline_kills
 from ddra.bench.site.proof import SITE_URL, accepted_cost, interval, intervals_overlap, per_run, usd
+from ddra.bench.site.repair import ANNOTATIONS
 
 EVALUATION = "docs/EVALUATION.md"
 CLEAN_ANCHOR = "the-clean-rerun-at-v030"  # GitHub's id for "## The clean rerun at v0.3.0"
@@ -36,9 +38,13 @@ def _wrong_among_accepted(ev: Evidence) -> Row:
         "Wrong patches among accepted ones",
         f"{g.accepted_wrong} of {g.accepted} accepted patches, from {g.cases_wrong_any} cases (95% interval "
         f"{interval(*g.ratio_interval)}), on the {m.graded.cases} real cases with hidden tests: runs {names} at "
-        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)",
+        f"{_at(m.versions)} ({per_run(ev)}), with the gates of {ref(m.versions)} (in-sample)" + wrong_kinds.short(ev),
         "A person approves each one." + _versus(ev) + _uncommitted(m.versions),
-        [("clean runs page", f"{SITE_URL}#clean-runs"), ("method", f"{EVALUATION}#{CLEAN_ANCHOR}")],
+        [
+            ("clean runs page", f"{SITE_URL}#clean-runs"),
+            ("method", f"{EVALUATION}#{CLEAN_ANCHOR}"),
+            (ANNOTATIONS.rsplit("/", 1)[-1], ANNOTATIONS),
+        ],
     )
 
 

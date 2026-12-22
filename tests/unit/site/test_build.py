@@ -52,6 +52,7 @@ def test_every_proof_line_has_a_number_and_an_evidence_file() -> None:
     items = proof_items(collect(REPO))
     assert [i.title for i in items] == [
         "Why a human approves patches",
+        "The wrong patches by kind (a reading of the cases, not a second measurement)",
         "Earlier paid runs 2 to 4 (uncommitted code)",
         "The same patches under today's gates (in-sample)",
         "Correct patches the gates stop",
