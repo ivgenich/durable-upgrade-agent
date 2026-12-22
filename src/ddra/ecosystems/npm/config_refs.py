@@ -25,6 +25,8 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from ddra.ecosystems.npm.config_strings import OptionDropper, strings
+
 Reader = Callable[[str], bytes | None]
 
 _RUNNER_CONFIGS = ("jest.config", "vitest.config", "vite.config", "vitest.workspace", "vitest.projects")
@@ -45,19 +47,12 @@ DIR_OPTIONS = ("roots", "rootDir", "testPathIgnorePatterns", "moduleDirectories"
                "cacheDirectory", "dir", "root", "include", "exclude", "ignore", "watchExclude", "outputFile",
                "reportsDirectory")  # fmt: skip
 MAX_BYTES = 1_000_000
-_STRING = re.compile(
-    r"""(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`([^`$\\]*)`|^\s*-\s*([^\s#'"][^\s#]*))""", re.M
-)
 _GLOB = set("*?{}[]!")
 # A config path on a script's command line: `--config x`, `--config=x`, `-c x`, `-c=x` (mocha's `-c` takes no value:
 # the next word is then only a file that looks like a reference, which costs the agent a write, never a check).
 _CONFIG_FLAG = re.compile(r"""(?:^|[\s;&|(])(?:--config|-c)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"';&|()]+))""")
 _IMPORT = re.compile(r"""(?:\brequire\s*\(|\bimport\s*\(|\bfrom|\bimport)\s*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`$\n]+)`)""")
-# `key: value` for a DIR_OPTIONS key in a JS/TS/JSON/YAML config: an array, one string, or a YAML block list.
-_DIR_OPTION = re.compile(
-    r"""["']?\b(?:""" + "|".join(DIR_OPTIONS) + r""")\b["']?\s*:\s*"""
-    r"""(?:\[[^\]]*\]|"[^"\n]*"|'[^'\n]*'|`[^`]*`|(?:\n[ \t]*-[^\n]*)+|[^\n,}]*)"""
-)
+_drop_dir_options = OptionDropper(DIR_OPTIONS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +79,7 @@ def scan(read: Reader) -> Protection:
         text = _text(read, name)
         if text is not None:
             todo.extend(_targets(read, name, _imports(text), index=True))
-            todo.extend(_targets(read, name, _strings(_DIR_OPTION.sub(" ", text))))
+            todo.extend(_targets(read, name, strings(_drop_dir_options(text))))
     if package is not None:
         todo.extend(_targets(read, "package.json", _package_strings(package)))
     while todo:
@@ -96,7 +91,7 @@ def scan(read: Reader) -> Protection:
         found.add(path)
         text = _text(read, path)
         if text is not None and _is_code(path):
-            todo.extend(_targets(read, path, [s for s in _strings(text) if s.startswith(".")], index=True))
+            todo.extend(_targets(read, path, [s for s in strings(text) if s.startswith(".")], index=True))
     return Protection(frozenset(found), complete=True)
 
 
@@ -114,11 +109,6 @@ def _text(read: Reader, path: str) -> str | None:
 
 def _is_code(path: str) -> bool:
     return path.endswith(tuple(s for s in SUFFIXES if s and s != ".json"))
-
-
-def _strings(text: str) -> list[str]:
-    """Every quoted string (and YAML list item) in a config or source file."""
-    return [next(g for g in m.groups() if g is not None) for m in _STRING.finditer(text)]
 
 
 def _imports(text: str) -> list[str]:
@@ -167,11 +157,11 @@ def _walk(value: object) -> Iterable[str]:
             yield from _walk(item)
 
 
-def _targets(read: Reader, source: str, strings: Iterable[str], *, index: bool = False) -> list[str]:
-    """The base files `strings` name from `source`; a folder's index file only when `index` (an import)."""
+def _targets(read: Reader, source: str, values: Iterable[str], *, index: bool = False) -> list[str]:
+    """The base files `values` name from `source`; a folder's index file only when `index` (an import)."""
     here = posixpath.dirname(source)
     out = []
-    for raw in strings:
+    for raw in values:
         value = raw.replace("<rootDir>/", "").strip()
         if not value or len(value) > 300 or _GLOB & set(value) or value.startswith(("/", "node:")) or "://" in value:
             continue

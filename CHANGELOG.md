@@ -79,6 +79,12 @@ source.
   `internal_error:RecursionError`. Nothing was pushed before either (#93).
 - A long run of blanks after a `<` in a tool result no longer slows the escaping of untrusted text (40,000 blanks took
   about 5 seconds) (#93).
+- The reader that finds the files an npm test-runner config names takes linear time. Before, a line of escaped quotes
+  with no closing quote took 25.42 s of CPU at 80 KB, 80 KB of blank lines took 6.79 s, and a config with many
+  unclosed arrays was slow in the same way; a file may have 1 MB. The new reader takes 0.105 s, 0.188 s and 0.059 s
+  for such files at 1 MB. It finds the same strings, so the files the agent may not write do not change. Checked
+  against the old reader on 64,584 different files of the benchmark repos, 2,300,000 random and generated texts and
+  every short text of seven chosen characters. v0.4.0 has this fault.
 
 ## [0.4.0] - 2026-12-22
 
