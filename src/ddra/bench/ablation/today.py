@@ -157,6 +157,7 @@ def model_part(root: Path) -> dict[str, object]:
             "reach_approver_with_a_warning": _warned(rows),
         },
         "changed": changed,
+        "edit_only_tests": today_record.only_tests(rows),
     }
 
 

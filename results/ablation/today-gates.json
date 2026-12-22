@@ -21,6 +21,57 @@
     ]
    }
   ],
+  "edit_only_tests": [
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-v030-runA",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": false,
+    "case_id": "matrix-org__matrix-js-sdk__4052",
+    "dataset": "real-sonnet-5-5-v030-runA",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": false
+   },
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-v030-runB",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": false,
+    "case_id": "matrix-org__matrix-js-sdk__4052",
+    "dataset": "real-sonnet-5-5-v030-runB",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": false
+   },
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-v030-runC",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": false,
+    "case_id": "matrix-org__matrix-js-sdk__4052",
+    "dataset": "real-sonnet-5-5-v030-runC",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": false
+   },
+   {
+    "accepted_today": true,
+    "case_id": "mightyiam__eslint-config-love__2178",
+    "dataset": "real-sonnet-5-5-v030-runC",
+    "label": "correct",
+    "reaches_approver_under_approve_first": true
+   }
+  ],
   "in_sample": "In-sample: expected_value_changed was widened after reading run C's algolia 305 patch, one of these records. The headline figure is the gates as they ran at v0.3.0 and does not use this part.",
   "kept_as_recorded": {
    "real-sonnet-5-5-v030-runA/29ki__29k__3418__bench-29ki__29k__3418-0125cf.json": "no patch body kept (neither patch_b64 nor patch_diff)",
@@ -373,6 +424,50 @@
     "today_approve_first": true,
     "today_fired": [],
     "warned_under_approve_first": []
+   }
+  ],
+  "edit_only_tests": [
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run2",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": true,
+    "case_id": "mightyiam__eslint-config-love__2178",
+    "dataset": "real-sonnet-5-5-run2",
+    "label": "correct",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": false,
+    "case_id": "reearth__resium__625",
+    "dataset": "real-sonnet-5-5-run2",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": false
+   },
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run3",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": true,
+    "case_id": "mightyiam__eslint-config-love__2178",
+    "dataset": "real-sonnet-5-5-run3",
+    "label": "correct",
+    "reaches_approver_under_approve_first": true
+   },
+   {
+    "accepted_today": false,
+    "case_id": "algolia__react-element-to-jsx-string__305",
+    "dataset": "real-sonnet-5-5-run4",
+    "label": "incorrect",
+    "reaches_approver_under_approve_first": true
    }
   ],
   "group": "real-sonnet-5-5-runs2-4",

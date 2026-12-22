@@ -14,7 +14,7 @@ from ddra.bench.ablation.configs import BY_ID, C0
 from ddra.bench.ablation.datasets import Dataset
 from ddra.bench.ablation.items import Item, case_kinds
 from ddra.bench.ablation.regrade import accepted, fired_gates
-from ddra.bench.ablation.today_record import Regraded, regrade
+from ddra.bench.ablation.today_record import Regraded, only_tests, regrade
 from ddra.bench.graded import hidden_tests
 
 RUNS = ("real-sonnet-5-5-v030-runA", "real-sonnet-5-5-v030-runB", "real-sonnet-5-5-v030-runC")
@@ -55,6 +55,7 @@ def part(root: Path, regraded: list[Regraded]) -> dict[str, object]:
         "at_run_time": side(lambda r: r.recorded),
         "today": side(lambda r: r.today),
         "today_approve_first": side(lambda r: r.approve_first),
+        "edit_only_tests": only_tests(regraded),
         "changed": [
             {
                 "dataset": r.today.dataset,

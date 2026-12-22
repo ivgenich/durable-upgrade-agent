@@ -202,3 +202,13 @@ def test_a_scan_that_could_not_run_still_blocks(
     found = {"findings": ["importer_scan_incomplete"], "where": []}
     monkeypatch.setattr(s, "gates_step", lambda *a: found)
     assert _run()["reason"] == "importer_scan_incomplete"
+
+
+def test_a_patch_that_edits_only_tests_is_proposed_with_a_note(
+    monkeypatch: pytest.MonkeyPatch, proposed: list[tuple[Any, ...]]
+) -> None:
+    where = [{"code": "patch_edits_only_tests", "path": "src/test/a.ts", "lines": []}]
+    monkeypatch.setattr(s, "gates_step", lambda *a: {"findings": [], "where": where})
+    assert _run()["reason"] == "approval_timeout"  # proposed, not stopped
+    [post] = [c for c in proposed if c[0] == "proposal"]
+    assert post[-1] == where

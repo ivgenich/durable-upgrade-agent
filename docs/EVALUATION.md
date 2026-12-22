@@ -988,6 +988,14 @@ accepted and 7 of them wrong, against 25 and 8 as they ran. Under `approve_first
 approver, 10 of them wrong, and now 3 of the 10 with this warning instead of 2. For runs 2 to 4 and the human fixes no
 figure moved.
 
+#### The "edits only tests" note
+
+A patch whose changed files are all test files (by path) gets a note in the proposal. It is never a finding and is in
+no count above. On the stored patches (`edit_only_tests` in `today-gates.json`), among those that reach the approver
+under `approve_first`: in runs 2 to 4 it is on 3 wrong patches (algolia 305) and 2 correct ones (eslint-config-love
+2178), and in runs A to C on 3 wrong (algolia 305) and 1 correct (eslint-config-love 2178). That is why it only
+warns. In-sample, like the rule above.
+
 **What `expected_value_changed` misses.** Each assertion is keyed on what it checks, with trivial wrappers removed,
 and the old and new assertions are paired per site, so an old value still asserted elsewhere in the file does not
 hide a change. It catches a wrapped actual side, a looser or negated matcher, `assert.strictEqual` to

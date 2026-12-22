@@ -67,6 +67,16 @@ def test_the_clean_reruns_are_rechecked_and_the_headline_does_not_move() -> None
     assert (g.accepted_wrong, g.accepted) == (8, 25)
 
 
+def test_the_only_tests_note_is_listed_and_never_blocks() -> None:
+    """The note is true of wrong patches (algolia 305) and of a correct one (eslint-config-love 2178)."""
+    rows = COMMITTED["model_patches"]["edit_only_tests"] + COMMITTED["clean_reruns"]["edit_only_tests"]
+    seen = {(r["case_id"], r["label"]) for r in rows}
+    assert ("algolia__react-element-to-jsx-string__305", "incorrect") in seen
+    love = [r for r in rows if r["case_id"] == "mightyiam__eslint-config-love__2178"]
+    assert love
+    assert all(r["label"] == "correct" and r["accepted_today"] for r in love)
+
+
 def test_human_fix_numbers_match_the_input_and_the_manifest() -> None:
     h = COMMITTED["human_fixes"]
     before = json.loads((REPO / today.HUMAN_BEFORE).read_text(encoding="utf-8"))

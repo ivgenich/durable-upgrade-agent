@@ -132,3 +132,13 @@ def test_unknown_declarations_are_notes_never_findings() -> None:
     note = {"code": "declared_test_unknown", "path": "t::x", "lines": []}
     assert split([], [note], "approve_first", CHECKED, []) == ([], [note])
     assert split([], [note], "auto", CHECKED, []) == ([], [])
+
+
+def test_a_patch_that_edits_only_tests_is_a_note_that_never_blocks() -> None:
+    note = {"code": "patch_edits_only_tests", "path": "test/a.test.js", "lines": []}
+    assert note["code"] not in EVERY  # not a gate finding: a new Reason would block by default
+    assert split([], [note], "approve_first") == ([], [note])
+    assert split([], [note], "auto") == ([], [])
+    blocking, warned = split(["expected_value_changed", "any_type_added"], [note], "approve_first")
+    assert blocking == ["any_type_added"]
+    assert warned[-1] == note

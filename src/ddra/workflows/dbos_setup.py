@@ -131,6 +131,10 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): expected_value_changed also covers an assertion whose tested side changed
 #         (security/expected_rewritten.py). It runs inside gates_step, whose output keeps its shape: a recorded
 #         gates_step replays the findings it had, and no step is added or moved.
+#         Later within ddra-11 (no bump): gates_step's `where` may hold `patch_edits_only_tests` entries, a note for
+#         the approver that is never in `findings` (security/tests_only.py). A gates_step recorded before has none,
+#         so its replay shows no note; older code that replays a new record ignores the entries. The route is the
+#         same either way.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

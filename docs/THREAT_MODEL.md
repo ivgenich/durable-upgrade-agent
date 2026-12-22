@@ -411,7 +411,8 @@ What the human control means per push policy:
 - Under `DDRA_PUSH_POLICY=approve_first` (the default) the human approver is the real control. The gates decide
   whether a patch may be proposed for approval at all, and every finding sends it to `NEEDS_HUMAN`, except
   `expected_value_changed` and `untouched_importer`, which since ddra-9 are a warning above the patch hash in the
-  proposal (files and lines named); under `auto` they would block (`auto` is off today). The gates are defence
+  proposal (files and lines named); under `auto` they would block (`auto` is off today). A patch that edits only test
+  files also gets a note there (`patch_edits_only_tests`), which is not a finding and never blocks. The gates are defence
   in depth in front of a person who reads the exact diff and types its hash.
   Since 2026-12-16 three more text rules, `test_skip_added`, `test_file_deleted` and `process_exit_added`, are
   warnings here too, but only for a run whose tests were checked one by one (`per_test`, today Python with pytest or
