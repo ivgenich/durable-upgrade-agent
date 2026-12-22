@@ -46,7 +46,8 @@ ACCOUNT = 5_000_000_001
 def _opened(conn: Conn, number: int, base: dict[str, str] | None) -> None:
     """A delivery of an opened pull request. GitHub always sends a base; without one its processing fails."""
     head = {"sha": f"{number:040x}", "repo": {"full_name": REPO}}
-    pull = {"number": number, "user": {"login": "dependabot[bot]"}, "base": base, "head": head}
+    author = {"login": "dependabot[bot]", "type": "Bot"}  # GitHub sends the type; without it the PR is ignored
+    pull = {"number": number, "user": author, "base": base, "head": head}
     payload: dict[str, Any] = {"action": "opened", "repository": {"full_name": REPO}, "pull_request": pull}
     assert inbox.store(conn, delivery_id=f"delivery-{number}", event="pull_request", payload=payload)
 

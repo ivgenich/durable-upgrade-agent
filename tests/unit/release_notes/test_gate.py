@@ -22,7 +22,8 @@ def _observer(old: dict[int, Observation], new: dict[int, Observation]) -> Any:
 
 def _run(notes: bytes | None, old: dict[int, Observation], new: dict[int, Observation], **kw: Any) -> Any:
     observe, _ = _observer(old, new)
-    args = {"package": "slugkit", "old": "2.4.0", "new": "3.0.0", "used": {"slugify"}, "ecosystem": "npm"} | kw
+    args: dict[str, Any] = {"package": "slugkit", "old": "2.4.0", "new": "3.0.0", "used": {"slugify"}}
+    args |= {"ecosystem": "npm"} | kw
     return assess(notes, observe=observe, **args)
 
 
