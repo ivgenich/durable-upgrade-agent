@@ -354,9 +354,11 @@ security.
   `gh attestation verify`: a GitHub attestation needs `attestations: write`, which the job does not get. Not yet
   shown: a run on a real tag, and compose started from the pulled digest.
 
-**Idea 6. Repos name their own update bots (about two days).**
-- Problem: only `dependabot[bot]` and `renovate[bot]` are accepted (`src/ddra/github/event_router.py`,
-  `UPDATE_BOTS`; also `src/ddra/github/poll_events.py`).
+**Idea 6. Repos name their own update bots (about two days). Built for v0.5.0; not shown live.**
+- Problem: only `dependabot[bot]` and `renovate[bot]` were accepted, fixed in code.
+- Built: `extra_update_bots` per repo in the settings file, and one author rule for every path
+  ([SETTINGS.md](SETTINGS.md#update-bots)). Shown with tests against Postgres and the fake GitHub. Not shown: a real PR
+  by a listed bot on GitHub, by webhook or by poll.
 - Done when: the operator's settings file (`DDRA_REPO_SETTINGS`) can list more bot logins per repo.
 - Measure: a PR by a listed bot starts a run; a PR by anyone else is refused as today.
 - Failed: a human author passes as a bot.

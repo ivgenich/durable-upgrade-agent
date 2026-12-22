@@ -1,7 +1,7 @@
 # Per-repository settings
 
-The service works only on repositories you list. For each one you can set a push policy, a daily budget and who may
-approve. For each GitHub account the App is installed on (by the account's numeric id) you can set a daily budget
+The service works only on repositories you list. For each one you can set a push policy, a daily budget, who may
+approve and which update bots it takes besides Dependabot and Renovate. For each GitHub account the App is installed on (by the account's numeric id) you can set a daily budget
 too. The code is in
 `src/ddra/core/repo_settings.py` (the rules) and `src/ddra/core/repo_settings_file.py` (loading the file).
 
@@ -67,6 +67,7 @@ approvers = [                    # optional: only these users may approve; witho
   { login = "wanda", id = 583231 },   # id: `gh api users/wanda --jq .id`
   { login = "ops-user", id = 9001234 },
 ]
+extra_update_bots = ["acme-updates[bot]"]   # optional: bots taken besides Dependabot and Renovate
 
 [repos."acme/docs"]              # listed with no settings: approve_first, no repo cap
 ```
@@ -84,6 +85,9 @@ Rules, each checked at start:
   `ddra-live` read GitHub's spelling and use it, as webhooks do. An approver id listed twice is refused too.
 - `approvers` holds at least one user, each with a `login` and its numeric `id`. A bot login (ending in `[bot]`) is
   refused there: a bot never approves.
+- `extra_update_bots` holds at least one login, each ending in `[bot]` (in lower case) with only letters, digits,
+  `-` and `_` before it. An empty entry, white space, any other character, a login listed twice (case ignored),
+  `dependabot[bot]` or `renovate[bot]` (always taken), and this service's own App are refused.
 
 Access, also checked at start:
 
@@ -172,6 +176,45 @@ One gap: the read is a recorded step. If the service stops between that read and
 recorded "approved" on restart and pushes. A `/ddra reject` posted while it was down is not seen for that push.
 The pushed bytes and head are still the approved ones ([THREAT_MODEL.md](THREAT_MODEL.md), T17).
 
+## Update bots
+
+The service works only on pull requests opened by an update bot, from a branch in the repo itself. Dependabot and
+Renovate are always taken. `extra_update_bots` adds other bots for one repo, for example a self-hosted Renovate that
+runs under your own GitHub App. It cannot remove the two. With `DDRA_REPOS` there is no such list: use the file.
+
+- **Only this file counts.** A list in a file of the repository or of a pull request is never read.
+- **Two things must match**: the author's login, ignoring case as GitHub does, and GitHub's user type, which must be
+  `Bot`. A person's account has the type `User`, so it does not pass whatever its login. A payload with no type is
+  refused.
+- **One rule for every path** (`author_refusal` in `src/ddra/github/event_router.py`): webhooks, polls, the webhook
+  catch-up, `ddra-live`, `ddra-admin runs retry`, a successor run, and each run again when it loads its PR.
+- **The login** is the App's slug plus `[bot]`. Read it from a PR the bot opened:
+  `gh api repos/acme/widget/pulls/12 --jq '.user.login, .user.type'`.
+- The rest does not depend on the bot. The bump is read from the changed lockfile, not from the PR's title, branch
+  name or commit author. A PR that changes no lockfile entry ends `NEEDS_HUMAN no_bump_in_lockfile`.
+
+List only a bot whose pull requests you would let run in the sandbox and spend model budget. A shared login is as
+open as the people who can use it: `github-actions[bot]` is the author of every PR that any workflow of the repo opens
+with its `GITHUB_TOKEN`. Prefer an App of its own for the update bot.
+
+The service's own App is refused in the list. ddra opens no pull requests, and it knows the commits it pushed, so
+such an entry could not start a loop; it would only be a mistake.
+
+**Taking a bot off the list** (edit the file, restart) works like taking a repo off:
+
+- no new run starts for its PRs from any path; a successor refused this way is settled for good;
+- a proposal that waits can no longer be approved, and an approval already given no longer counts at the check right
+  before the push. `/ddra reject` still counts;
+- in webhook mode a push to the PR, or its closing, still wakes the run in progress, so it can end. In poll mode the
+  run sees it on its own timer, up to 15 minutes later.
+
+Two differences. A run that has not started yet is not parked: when its turn comes it loads the PR and ends
+`NEEDS_HUMAN not_a_bump_pr`, with no download and no model call. And after our commit is pushed, a review of it still
+decides how the run ends (`review_approved`); for a repo off the list no review counts. Nothing more is pushed in
+either case.
+
+`ddra-admin doctor owner/repo` names the open PRs ignored because of their author when that author is a bot.
+
 ## Budgets
 
 Every model call must fit every cap that applies to it, before the call:
@@ -252,6 +295,9 @@ cache is keyed by repo. A repo's client never carries another repo's token. Chec
 - A reinstalled App (a new installation, the same account): `tests/unit/test_installation_isolation.py`,
   `tests/integration/test_spend_scopes.py`.
 - Caps per account and repo, and a moved repo: `tests/integration/test_spend_scopes.py`.
+- Update bots: the list and the author rule on each path, `tests/unit/test_update_bots.py`; through the built service,
+  successor runs and a bot taken off the list, `tests/integration/test_update_bots.py`; approvals after that,
+  `tests/unit/approval/test_removed_bot.py`.
 - Approvers by user id, edited approvals, a repo taken off the list, machine users, and the re-check before each
   publish retry (an outage included): `tests/unit/approval/test_approver_roles.py`,
   `tests/unit/test_pr_workflow_paths.py`.
