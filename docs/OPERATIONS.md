@@ -794,6 +794,8 @@ required list, or wait for the open runs to end, and then turn it off.
 **Limits:**
 
 - A state that lasts less than 15 seconds may never show. The next one does.
+- If you stop the service for good, or delete its database, the checks of open runs stay open on GitHub: nothing is
+  left to close them. Seen on the scratch PR, where the test deletes its database at the end.
 - GitHub marks a check that stays open for more than 14 days as `stale`. The service writes the check again when the
   run's state changes.
 - A renamed or transferred repo: runs recorded under the old name get no more writes, so their open checks stay open.

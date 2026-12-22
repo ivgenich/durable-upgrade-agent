@@ -76,6 +76,7 @@ def scripted_runtime(request_log: Path, model_log: Path) -> Callable[[Settings],
             image=NODE_IMAGE,
             push_policy=cfg.push_policy,
             bot_login=f"{cfg.github_app_slug}[bot]",
+            app_id=cfg.github_app_id,  # without it our own status check is read as CI
             budget_usd_per_run=cfg.budget_usd_per_run,
             budget_usd_per_day=cfg.budget_usd_per_day,
             max_llm_calls=cfg.max_llm_calls,

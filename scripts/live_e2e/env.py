@@ -94,6 +94,8 @@ def service_env(
         DDRA_WORK_DIR=str(work_dir),
         DDRA_BC_PHASE=phase,  # scripts/live_bc/reqlog: names each request-log and model-log line
     )
+    if os.environ.get("DDRA_E2E_STATUS_CHECK") == "true":  # the one setting taken from the shell: off unless asked
+        env["DDRA_STATUS_CHECK"] = "true"
     if failpoint:
         env["DDRA_FAILPOINT"] = failpoint
     if scenario.real and api_key:

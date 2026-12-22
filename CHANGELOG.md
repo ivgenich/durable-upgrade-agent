@@ -18,8 +18,8 @@ source.
   ending; it is never green and approves nothing. Without the permission the runs go on, with one warning in the log
   and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). The check is left out
   of the CI reading by App id and name, and its webhooks wake no run. Not for a repo without CI where automerge runs: a
-  `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Tested against
-  Postgres and a fake GitHub; no real App has written one yet (#95).
+  `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Shown on a
+  real PR with a real App on 22 Dec 2026, with a scripted model ([RELEASES.md](docs/RELEASES.md); #95).
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
   that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or
   redefined unless the test lists it; that the migration leaves DBOS's tables alone; that a run waiting for approval
