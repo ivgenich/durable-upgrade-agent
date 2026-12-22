@@ -448,16 +448,24 @@ The service host holds every secret. Treat all of them as leaked, and make each 
 
 The nightly `ddra-compose-backup.timer` writes `pg_dump -Fc` files to the `ddra-backups` volume (newest 14), with
 `pg_dump` from the same Postgres 19 image as the server. `ddra-alert` sends "no backup" or "newest backup is N h
-old" when the newest file is over 30 hours old. To restore into a new database:
+old" when the newest file is over 30 hours old. To restore, load the dump into a new database, then give it the name
+`ddra`. The backup job always dumps the database of that name: under another name, the nightly backups would go on
+saving the old data.
 
 ```sh
 $c stop ddra-remote
 $c exec -T postgres createdb -U ddra ddra_restored
-$c run --rm --no-deps --entrypoint sh backup -c \
-  'PGPASSWORD=$(cat /run/secrets/postgres-password) pg_restore -h postgres -U ddra -d ddra_restored /backups/<file>.dump'
-sudo -e /etc/ddra/credentials/database-url     # the database name at the end: ddra_restored
+$c run --rm --no-deps --entrypoint sh backup -c 'PGPASSWORD=$(cat /run/secrets/postgres-password) \
+  pg_restore --exit-on-error -h postgres -U ddra -d ddra_restored /backups/<file>.dump'
+$c exec -T postgres psql -U ddra -d postgres \
+  -c 'ALTER DATABASE ddra RENAME TO ddra_old' -c 'ALTER DATABASE ddra_restored RENAME TO ddra'
 $c up -d --wait --force-recreate ddra-remote
 ```
+
+Stop if one of these fails. `database-url` stays as it is: it ends in `/ddra`, as the compose README sets it up. A
+rename fails while something is connected to that database, such as an alert pass: run it again. Drop `ddra_old` when
+the service has run for a day. If you restored with an older version of this page, `database-url` ends in
+`/ddra_restored`: stop the service, do the two renames, and set it back to `/ddra`.
 
 A dump moves to another Postgres major with the `pg_restore` of the target's version: a newer `pg_restore` reads
 an older dump, not the other way. The Mac setup in [OPERATIONS.md](OPERATIONS.md) uses Homebrew's

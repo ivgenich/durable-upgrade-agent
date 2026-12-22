@@ -35,10 +35,11 @@ CI runs these, the Docker and Postgres tests, and checks that the generated proo
 A PR that adds a migration, changes the workflow version or changes a setting operators must act on also needs a
 note in `docs/UPGRADING.md` ([docs/RELEASES.md](docs/RELEASES.md#upgrade-notes-in-ci)).
 
-In `.github/workflows/ci.yml` the test suite runs in five parallel shards (the `tests` job), and lint, types and the
+In `.github/workflows/ci.yml` the test suite runs in nine parallel shards (the `tests` job), and lint, types and the
 checks of the committed results run in the `static` job. The required check `check` passes only when all of them
-succeeded. A new folder under `tests/` must be added to one shard's `paths`; until then CI fails. To see it locally:
-`uv run python -m scripts.ci_shards`. A test skipped for a reason not listed in `scripts/ci_skips.py` also fails CI.
+succeeded. A new test file in an existing folder lands in a shard by itself. A new folder under `tests/` must be added
+to one shard's `paths`; until then CI fails. To see it locally: `uv run python -m scripts.ci_shards`. Each shard's log
+ends with its 25 slowest tests. A test skipped for a reason not listed in `scripts/ci_skips.py` also fails CI.
 
 The `image-smoke` job, also behind `check`, builds the service image and starts it (`scripts/image_smoke.sh`). To run it
 yourself: [docs/RELEASES.md](docs/RELEASES.md#the-image-in-ci).
@@ -46,6 +47,14 @@ yourself: [docs/RELEASES.md](docs/RELEASES.md#the-image-in-ci).
 `tests/upgrade` upgrades a database that the last release makes with its own code. It needs the release tags
 (`git fetch --tags`, no shallow clone) and fails without them. It installs that release in a temporary folder with
 `uv sync --locked`.
+
+The workflows install the newest uv that the pinned `setup-uv` action has a checksum for (`version: latest-known`). So
+CI's uv changes only in a PR that updates the action.
+
+The Postgres image is pinned to one digest in five files: `compose.yaml`, `deploy/compose/compose.yaml`,
+`deploy/linux/postgres/compose.yaml`, `.github/workflows/ci.yml` and `.github/workflows/nightly-kill-matrix.yml`.
+Our Dependabot settings cover only the three compose files, and it may not change them in one PR. On a Dependabot PR
+for Postgres, put the new tag and digest in the other files by hand; until then `tests/unit/test_image_pins.py` fails.
 
 ## How changes are written
 
