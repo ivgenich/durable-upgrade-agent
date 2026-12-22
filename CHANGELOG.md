@@ -13,8 +13,10 @@ source.
 ### Added
 
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
-  that no row, column or index is lost, that a run waiting for approval goes on after the upgrade, or ends with a
-  notice when the workflow version changed, and that the release's own backup, restored, is the way back. It also
+  that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or
+  redefined unless the test lists it; that the migration leaves DBOS's tables alone; that a run waiting for approval
+  and one waiting for CI go on after the upgrade, or end with a notice when the workflow version changed; and that
+  the release's own backup, restored, is the way back. It also
   covers v0.3.0 to v0.4.0, the refusal of `0004_repo_case` included. This is an upgrade in CI with a fake GitHub, a
   fake sandbox and a scripted model, not on a real host. No change to the service.
 

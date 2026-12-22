@@ -262,8 +262,8 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
 - v0.4.0: ideas 1 (#83), 13 (#80), 14 (#79), 4 (#84) and the CI check of idea 17 (#84) are done; idea 5's workflow
   is merged (#87) and the tag builds the image. Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index
   (migration `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
-- v0.5.0: ideas 7, 8, 12, 6, 15, 16, and the upgrade test of idea 17 (done). Idea 7 starts its pre-registration and recruiting during v0.4.0, with results
-  in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
+- v0.5.0: ideas 7, 8, 12, 6, 15, 16, and the upgrade test of idea 17 (done). Idea 7 starts its pre-registration and
+  recruiting during v0.4.0, with results in v0.5.0; it uses idea 1's clean-tag records, not the `-dirty` runs.
 - Later or research: ideas 9, 10, 11, 18.
 
 Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.

@@ -10,7 +10,8 @@ Two things hold for every upgrade:
   database that a newer release migrated ([OPERATIONS.md](OPERATIONS.md#upgrade)). See [Rolling back](#rolling-back).
 - **A new workflow version ends runs in flight.** When `APPLICATION_VERSION` in
   `src/ddra/workflows/dbos_setup.py` changes, the new process ends every run still in flight under the old version
-  as `FAILED workflow_version_retired`, including runs waiting for your approval. Approve or reject what is
+  as `FAILED workflow_version_retired`, including runs waiting for your approval. A run that had already pushed ends
+  `NEEDS_HUMAN internal_error_after_push` instead: its commit stays on the PR. Approve or reject what is
   waiting before you upgrade, or accept the loss and nudge those PRs after.
 
 The order is the same each time: look at what is in flight, let it finish, stop the service, back up, change the
@@ -19,8 +20,9 @@ everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0. Skipping a step
 is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
-([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies three migrations (`0001_baseline` adoption,
-`0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11` at one start.
+([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
+three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
+at one start.
 
 ## Summary
 
@@ -284,10 +286,10 @@ the compose stack, not these units ([LINUX.md](LINUX.md)).
 
 `tests/integration/test_migrate_repo_case.py` applies the migration on a database at `0003` with rows, and checks
 the refusal. In CI, `tests/upgrade` takes a database made by v0.3.0's own code through this upgrade with v0.4.0's
-code: every row is kept, a run waiting for approval goes on and pushes once, the refusal changes nothing and the
-retry works after one of the two runs has ended, and a v0.3.0 backup, restored, works with v0.3.0 again. That uses
-a fake GitHub, a fake sandbox and a scripted model. This upgrade has not been run on a real host yet, and CI does
-not run the Mac, Linux or compose steps below.
+code: every row is kept, a run waiting for approval goes on and pushes once, a run waiting for CI goes on, the
+refusal changes nothing and the retry works after one of the two runs has ended, and a v0.3.0 backup, restored,
+works with v0.3.0 again. That uses a fake GitHub, a fake sandbox and a scripted model. This upgrade has not been run
+on a real host yet, and CI does not run the Mac, Linux or compose steps below.
 
 ### Mac
 

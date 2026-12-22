@@ -281,19 +281,25 @@ PR, so a PR can change it; review changes to it like any other.
 
 The `upgrade` shard in `.github/workflows/ci.yml` runs `tests/upgrade`. It takes the last release's files from its
 tag, installs them with that release's own `uv.lock`, and lets that code migrate and fill an empty database
-(`tests/upgrade/old_seed.py`; no SQL dump): one run finished by the release's real workflow, one run waiting for
-approval, a run waiting for a place, two ended runs, the ledger, usage, audit and evidence rows, deliveries, and
-DBOS's own workflow rows. Then the code of the pull request upgrades it. The test checks that:
+(`tests/upgrade/from_last_release/seed.py`; no SQL dump): one run finished by the release's real workflow, one run
+waiting for approval, one that has pushed and waits for CI, a run waiting for a place, two ended runs, the ledger,
+usage, audit and evidence rows, deliveries (one failed, one dead), and DBOS's own workflow rows. Then the code of
+the pull request upgrades it. The test checks that:
 
-- `ddra-admin migrate` works, no table, column or row value is lost, and the tables and indexes are the same as in
-  a fresh database;
-- the run waiting for approval goes on and pushes once when `APPLICATION_VERSION` is unchanged, and ends
-  `workflow_version_retired` with one notice when it changed. The second case also runs with a made-up version;
+- `ddra-admin migrate` works, and every row that was there keeps its values;
+- nothing of ddra's tables (a column's type, an index, a constraint) is dropped or redefined, except what
+  `DROPPED` in `tests/upgrade/test_upgrade.py` lists; the layout is the same as in a fresh database; the migration
+  leaves the layout of DBOS's tables alone;
+- when `APPLICATION_VERSION` is unchanged, the run waiting for approval goes on and pushes once, and the run waiting
+  for CI goes on and pushes nothing more. When it changed, both end with one notice each: `workflow_version_retired`
+  for the one that had not pushed, `internal_error_after_push` for the one that had. The second case also runs with
+  a made-up version;
 - the last release refuses the upgraded database if a migration was added, and its own backup, restored, works with
   it again.
 
 The same steps run for v0.3.0 to v0.4.0, both from their tags, plus the refusal of `0004_repo_case` on two active
-runs of one pull request and the retry after one has ended.
+runs of one pull request and the retry after one has ended. v0.3.0 never changes, so its scripts in
+`tests/upgrade/from_v0_3_0/` are frozen; only `from_last_release/` follows the releases.
 
 The last release is the highest `vX.Y.Z` tag that HEAD descends from, a tag on HEAD itself left out. So on the
 release pull request it is the release before. Missing tags or a shallow clone fail the test; they never skip it.
@@ -301,13 +307,14 @@ release pull request it is the release before. Missing tags or a shallow clone f
 When it fails:
 
 - a migration that removes or rewrites data on purpose: say so in UPGRADING.md, and change the test to expect it;
-- a new table with no rows in the test: fill it in `old_seed.py` once a release has it;
-- the last release's functions changed, so `old_seed.py` breaks right after a release: update it in the next pull
-  request.
+- a migration that drops or redefines a column, an index or a constraint on purpose: list it in `DROPPED`;
+- right after a release, a table the release added has no rows, or a function that `from_last_release/seed.py` or
+  `backup.py` calls has changed: update that folder in the next pull request (step 7 of the checklist below).
 
 What it does not show: an upgrade on a real host, the steps in UPGRADING.md, `launchd`, `systemd` or compose, new
-settings, a large or old database, real GitHub, the real sandbox, or a release tagged on a branch that was never
-merged.
+settings, a run stopped at any other point (during the repair, or waiting for the review), DBOS's own migration when
+its version changes, a large or old database, real GitHub, the real sandbox, or a release tagged on a branch that
+was never merged.
 
 Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDRA_TEST_DATABASE_URL` set.
 
@@ -331,3 +338,6 @@ Run it locally: `git fetch --tags`, then `uv run pytest tests/upgrade` with `DDR
 5. Check that no draft note is left: `grep -n '<!--' docs/release-notes/vX.Y.Z.md` prints nothing. Then
    publish: `gh release create vX.Y.Z --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
 6. Read the release page once more, and check that its links open.
+7. The next pull request updates the upgrade test, before other work: from the tag on, the last release is the new
+   one. Fill any table it added in `tests/upgrade/from_last_release/seed.py`, follow its changed functions there, and
+   empty the `("last", "tree")` entry of `DROPPED`. Leave `from_v0_3_0/` as it is.
