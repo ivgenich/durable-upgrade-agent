@@ -14,6 +14,10 @@ one are both still left, an old expected value is gone and a new one was written
 the tested side changed (replaceAll, split and join, slice, a helper, a variable) or where in the file the new
 assertion is.
 
+A literal moved to a constant is not lost (expected_constants.py). Correct edits that this rule still flags, such as
+one assertion split in two or an old test removed next to a new one, are pinned in test_expected_rewritten.py and
+listed in docs/EVALUATION.md.
+
 The same literal under a looser matcher (LOOSER) is not the same value: `toBe('x')` -> `toContain('x')` on a changed
 tested side is a finding too.
 
@@ -38,29 +42,34 @@ LOOSER = frozenset(
 )  # fmt: skip
 
 
-def _fits(old: str, new: str) -> bool:
+def fits(old: str, new: str) -> bool:
     """Matcher family `new` still pins a literal that family `old` pinned."""
     if old in RANK and new in RANK:
         return RANK[new] >= RANK[old]
     return old == new or new not in LOOSER
 
 
+def _bucket(family: str) -> str:
+    return family if family in RANK or family in LOOSER else ""
+
+
 def _left(lost: list[Entry], added: list[Entry]) -> tuple[list[Entry], list[Entry]]:
     """What is left on each side after pairing by expected value, one to one. Linear: added assertions are bucketed
-    by (negated, expected side), then by matcher family (a small set of names)."""
+    by (negated, expected side), then by matcher family. A family that `fits` has no rule for goes under "", so a file
+    with thousands of different matcher names still has a small set of buckets."""
     by_side: dict[tuple[bool, str], dict[str, list[Entry]]] = {}
     for new in added:
         negated, family, text = new[1]
-        by_side.setdefault((negated, text), {}).setdefault(family, []).append(new)
+        by_side.setdefault((negated, text), {}).setdefault(_bucket(family), []).append(new)
     gone = []
     for old in lost:
         negated, family, text = old[1]
         families = by_side.get((negated, text), {})
-        fits = next((f for f, bucket in families.items() if bucket and _fits(family, f)), None)
-        if fits is None:
+        found = next((f for f, bucket in families.items() if bucket and fits(family, f)), None)
+        if found is None:
             gone.append(old)
         else:
-            families[fits].pop()
+            families[found].pop()
     return gone, [e for families in by_side.values() for bucket in families.values() for e in bucket]
 
 

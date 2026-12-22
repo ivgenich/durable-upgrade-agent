@@ -109,7 +109,8 @@ def gates_step(
 
     Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file, or that can
     be a warning (verification.warnings), as (code, path, lines), for the proposal warning, plus the note that the
-    patch edits only tests (security.tests_only). Whether a finding blocks is the workflow's call."""
+    patch edits only files that look like tests (security.tests_only). Whether a finding blocks is the workflow's
+    call."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project

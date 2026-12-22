@@ -1,12 +1,14 @@
-"""A note for the approver: the patch edits only test files, so the code under test is the same as before it.
+"""A note for the approver: the patch edits only files that look like tests, by folder or name. If none of them is
+shipped code, the code runs as it did before the patch.
 
 A note, never a finding. `gates.evaluate` does not return it, so it cannot block under any policy or change a
 benchmark count: it is also true of correct patches (eslint-config-love 2178 passes its hidden tests with an edit
 under src/test/ only). gates_step puts it in its `where` list and verification.warnings shows it.
 
-A test file is one the gates' own path rules call a test (js_source.is_test_file, py_source.is_test_path). The
-content rule (`has_test_calls`) is not used: borp's lib/run.js is source code that calls `test(...)`. So a test file
-with no test-like name or folder is not seen as one, and any edit to a source file, even a blank line, ends the note.
+A test file is one the gates' own path rules call a test (js_source.is_test_file, py_source.is_test_path). Shipped
+code can match them too (`django/test/client.py`, `app/testing/utils.py`, `src/e2e/client.ts`). The content rule
+(`has_test_calls`) is not used: borp's lib/run.js is source code that calls `test(...)`. So a test file with no
+test-like name or folder is not seen as one, and any edit to a source file, even a blank line, ends the note.
 """
 
 from collections.abc import Mapping

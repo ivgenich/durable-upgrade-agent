@@ -234,8 +234,11 @@ ones. Examples that pass every gate today:
   literal expected value both changed (`expect(f().replace(/\s+/g, ' ')).toBe('new')`), anywhere in the same file. It
   misses: the old assertion kept in a function that never runs while the new one is in the test, a changed tested side
   that keeps its expected value, a rewritten assertion next to an added one that still expects the old value, a
-  rewritten assertion whose old value was computed, an expected value held in a variable (`const want = ...`), a helper that wraps the assertion, and
-  snapshot files (which the agent's write policy refuses). Under `approve_first` a miss means no warning at all.
+  rewritten assertion whose old value was computed, an expected value held in a variable (`const want = ...`), a
+  rewritten assertion whose new expected side is not a plain literal (`String('x')`, `'x' as any`) or whose form the
+  reader does not know (`toBeTruthy()`, `assert(a === b)`, `?.toBe`, `['toBe']`, an alias of `expect`), a helper that
+  wraps the assertion, and snapshot files (which the agent's write policy refuses). Under `approve_first` a miss means
+  no warning at all.
 - The expected-value check is switched off for a whole file by a regex with a quote. Its lexer
   (`src/ddra/security/expected_js.py`) does not know regex literals, so a regex that holds one quote character, or
   an apostrophe in JSX text, makes it give up on the whole test file, and that file then gets no
@@ -411,9 +414,9 @@ What the human control means per push policy:
 - Under `DDRA_PUSH_POLICY=approve_first` (the default) the human approver is the real control. The gates decide
   whether a patch may be proposed for approval at all, and every finding sends it to `NEEDS_HUMAN`, except
   `expected_value_changed` and `untouched_importer`, which since ddra-9 are a warning above the patch hash in the
-  proposal (files and lines named); under `auto` they would block (`auto` is off today). A patch that edits only test
-  files also gets a note there (`patch_edits_only_tests`), which is not a finding and never blocks. The gates are defence
-  in depth in front of a person who reads the exact diff and types its hash.
+  proposal (files and lines named); under `auto` they would block (`auto` is off today). A patch that edits only files
+  that look like tests, by folder or name, also gets a note there (`patch_edits_only_tests`), which is not a finding
+  and never blocks. The gates are defence in depth in front of a person who reads the exact diff and types its hash.
   Since 2026-12-16 three more text rules, `test_skip_added`, `test_file_deleted` and `process_exit_added`, are
   warnings here too, but only for a run whose tests were checked one by one (`per_test`, today Python with pytest or
   unittest) and whose per-test comparison found nothing. This change affects Python runs: a patch that adds a skip

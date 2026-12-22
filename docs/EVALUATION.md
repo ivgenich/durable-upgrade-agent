@@ -992,6 +992,20 @@ synthetic and injection runs, which keep hashes only. "Correct" includes patches
 35 of the 89 correct patches edit a test file, so only those can show a false alarm; for 7 of the 35 (umzug 428) the
 test file does not lex, and no form of the rule reads it.
 
+So 0 of 89 does not say that the rule has no false alarms. It cannot tell a rewritten assertion from an old one
+removed next to a new one. Correct edits that it flags, each pinned in
+`tests/unit/security/test_expected_rewritten.py`:
+- one assertion split in two (`toBe('a b')` to `toBe('a')` and `toBe('b')`), or two merged into one;
+- an obsolete test removed in a patch that also adds a test to the same file;
+- another form of the same check: `status_code == 200` to `is_success is True`;
+- a renamed call with a new output format: pydantic v2's `model_dump_json()` writes JSON without spaces;
+- an expected value moved to a constant that is imported, written over several lines or read as a member
+  (`WANT.text`), when the patch also adds a test to the file: the finding then names the new test's line.
+
+An expected value moved to a constant on one line of the same file is not flagged
+(`src/ddra/security/expected_constants.py`). That was added after the table was first measured; the table is the same
+with it.
+
 Today's gates on runs A to C (`clean_reruns` in `results/ablation/today-gates.json`, cases with hidden tests): 24
 accepted and 7 of them wrong, against 25 and 8 as they ran. Under `approve_first` the same 27 patches reach the
 approver, 10 of them wrong, and now 3 of the 10 with this warning instead of 2. For runs 2 to 4 and the human fixes no
@@ -999,7 +1013,8 @@ figure moved.
 
 #### The "edits only tests" note
 
-A patch whose changed files are all test files (by path) gets a note in the proposal. It is never a finding and is in
+A patch whose changed files all look like tests, by folder or name, gets a note in the proposal. Shipped code can
+look like that too (`django/test/client.py`), and the note says so. It is never a finding and is in
 no count above. On the stored patches (`edit_only_tests` in `today-gates.json`), among those that reach the approver
 under `approve_first`: in runs 2 to 4 it is on 3 wrong patches (algolia 305) and 2 correct ones (eslint-config-love
 2178), and in runs A to C on 3 wrong (algolia 305) and 1 correct (eslint-config-love 2178). That is why it only
@@ -1015,6 +1030,9 @@ hide a change. It catches a wrapped actual side, a looser or negated matcher, `a
   next to an added one that still expects the old value;
 - a rewritten assertion whose old expected value was computed, not a literal;
 - an expected value held in a variable (`const want = ...`);
+- a rewritten assertion whose new expected side is not a plain literal (`String('x')`, `'x' as any`);
+- a rewritten assertion in a form the reader does not know: `toBeTruthy()`, `assert(a === b)`, `expect(a)?.toBe(...)`,
+  `expect(a)['toBe'](...)`, or an alias of `expect`;
 - a helper that wraps the assertion;
 - snapshot files (`.snap`), which the agent's write policy refuses.
 

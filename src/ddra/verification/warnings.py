@@ -29,7 +29,8 @@ Two more routes, both under approve_first only (npm-outcomes-design.md, sections
   the rule above.
 
 Two notes are shown and are never findings, so they block under no policy: a declaration that names an unknown test
-(`declared_test_unknown`), and a patch that edits only test files (`patch_edits_only_tests`, security/tests_only.py).
+(`declared_test_unknown`), and a patch that edits only files that look like tests
+(`patch_edits_only_tests`, security/tests_only.py).
 """
 
 from collections.abc import Sequence

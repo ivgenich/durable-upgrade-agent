@@ -1,4 +1,5 @@
-"""The note "this patch edits only tests" (security/tests_only.py): when it is there, and that no gate returns it."""
+"""The note "this patch edits only files that look like tests" (security/tests_only.py):
+when it is there, and that no gate returns it."""
 
 import base64
 import inspect

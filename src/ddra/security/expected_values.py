@@ -18,12 +18,14 @@ the same literal in the same family, or a stricter one, so `toBe('x')` -> `toEqu
 compare by value, not spelling (js_literals.py).
 
 A changed actual side with a changed literal expected value is caught too, wherever in the file the new assertion is
-(expected_rewritten.py).
+(expected_rewritten.py). An old literal moved to a constant of the file is not a change (expected_constants.py).
 
 Not caught: an old assertion kept in code that never runs (an unused function) next to the changed one, a new
 assertion, a new test, a renamed call that keeps its expected value, a changed actual side that keeps its expected
 value (`f()` -> `f().replace('b', 'a')`), a computed expected side (`glob.sync(p).length` -> `globSync(p).length`),
-an expected value in a variable (`const want = ...`), an assertion inside a helper, a table in a variable or a
+an expected value in a variable (`const want = ...`) or in another form that is not a plain literal (`String('x')`,
+`'x' as any`), a form the readers do not know (`toBeTruthy()`, `assert(a === b)`, `?.toBe`, `['toBe']`, an alias of
+`expect`), an assertion inside a helper, a table in a variable or a
 template-literal table, and snapshot files. An agent cannot write
 snapshot files at all (core/path_policy.py allows JS/TS and Python source only). A file that does not lex or
 parse gives no finding here (the other gates still run).
@@ -33,6 +35,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ddra.security import expected_js, expected_py
+from ddra.security.expected_constants import Constants
 from ddra.security.expected_js import RANK, ROW, Entry, Value
 from ddra.security.expected_rewritten import label, rewritten
 from ddra.security.reasons import Finding, Reason
@@ -87,7 +90,7 @@ def _unmatched(
     return gone, [item for bucket in by_side.values() for item in bucket]
 
 
-def _changed(old: list[Entry], new: list[Entry]) -> list[Changed]:
+def _changed(old: list[Entry], new: list[Entry], constants: Constants) -> list[Changed]:
     before: dict[str, list[Value]] = {}
     for key, value, _, _ in old:
         before.setdefault(key, []).append(value)
@@ -103,7 +106,8 @@ def _changed(old: list[Entry], new: list[Entry]) -> list[Changed]:
         literals = [line for _, line, literal in added if literal]
         if gone:  # the base expected something here that no patched assertion of this key still expects
             out += [Changed(line, key[:120]) for line in literals]
-            lost += [(key, value, *at[(key, value)]) for value in gone[len(literals) :]]
+            names = [value for value, _, literal in added if not literal]
+            lost += [(key, value, *at[(key, value)]) for value in constants.unmoved(gone[len(literals) :], names)]
         else:
             extra += [(key, *item) for item in added]
     extra += [(key, *item) for key, items in after.items() for item in items]
@@ -146,10 +150,11 @@ def changed_expected(path: str, old: bytes, new: bytes) -> list[Changed]:
         return []
     reader = expected_py.assertions if path.endswith(".py") else expected_js.assertions
     before = reader(old.decode("utf-8", errors="replace"))
-    after = reader(new.decode("utf-8", errors="replace"))
+    source = new.decode("utf-8", errors="replace")
+    after = reader(source)
     if before is None or after is None:
         return []
-    return _changed(before, after)
+    return _changed(before, after, Constants(source, python=path.endswith(".py")))
 
 
 def findings(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
@@ -158,9 +163,10 @@ def findings(path: str, old_bytes: bytes, new_bytes: bytes) -> list[Finding]:
     if not changed:
         return []
     lines = ", ".join(str(c.line) for c in changed[:10])
-    how = "keeps what it checks and" if changed[0].same_check else "was rewritten: it checks another form and"
-    detail = (
-        f"line {lines}: an existing assertion {how} now expects a different value"
-        f" ({changed[0].key}); a fix changes the code, not the expected result"
+    what = (
+        "an existing assertion keeps what it checks and now expects a different value"
+        if changed[0].same_check
+        else "an assertion's literal expected value is gone and a new or rewritten assertion expects a different one"
     )
+    detail = f"line {lines}: {what} ({changed[0].key}); a fix changes the code, not the expected result"
     return [Finding(Reason.EXPECTED_VALUE_CHANGED, path, detail, tuple(sorted({c.line for c in changed})))]

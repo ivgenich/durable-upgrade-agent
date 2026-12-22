@@ -1014,8 +1014,9 @@ repair ends `CANCELLED pr_closed_during_repair`, and a moved head ends the run a
 Under `approve_first`, two findings become a warning instead of a block: a changed expected value in an existing
 test assertion (`expected_value_changed`) and a file that uses the bumped package left as it was
 (`untouched_importer`). The warning is shown above the patch hash in the proposal and names each file and its
-lines; the patch can still be approved. A third alert, "This patch edits only tests", is a note and never blocks: no
-source file changes, so check that the tests did not become weaker. The warning is not part of the hashed patch. Every other finding blocks
+lines; the patch can still be approved. A third alert, "This patch edits only files that look like tests, by folder
+or name", is a note and never blocks. If none of them is shipped code, the code runs as it did before the patch, so
+check that the tests did not become weaker. The warning is not part of the hashed patch. Every other finding blocks
 (`NEEDS_HUMAN`). Under `auto` all findings would block, but `auto` is off for every ecosystem, so every run takes
 the approval route and these two findings are warnings.
 

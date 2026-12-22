@@ -33,10 +33,6 @@ source.
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
   measurement, with its limits beside it. The headline stays 8 of 25.
 
-- The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
-  valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
-  measurement, with its limits beside it. The headline stays 8 of 25.
-
 ### Changed
 
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.
@@ -65,13 +61,6 @@ source.
   `internal_error:RecursionError`. Nothing was pushed before either.
 - A long run of blanks after a `<` in a tool result no longer slows the escaping of untrusted text (40,000 blanks took
   about 5 seconds).
-
-### Fixed
-
-- One long value in a test file no longer stalls the `expected_value_changed` gate. A 40 KB number, name or object
-  literal in an npm assertion took the gate 15 seconds or more, and twice the size took about four times as long, so a
-  hostile or generated test file could hold up every run of the service. The gate now reads such a file in well under a
-  second. v0.4.0 has this fault. What the gate finds does not change.
 
 ## [0.4.0] - 2026-12-22
 

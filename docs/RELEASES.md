@@ -141,8 +141,8 @@ cover.
 
 - **What the wrong patches are, and the gate one of them passed. Built, not released.** Three parts. The
   `expected_value_changed` gate also reports an assertion whose tested side and literal expected value both changed
-  (run C's algolia 305). The proposal says when a patch edits only test files; that note never blocks. The README
-  shows the 8 wrong patches of the headline by kind, as a reading of the cases and not a second measurement
+  (run C's algolia 305). The proposal says when a patch edits only files that look like tests; that note never blocks. The
+  README shows the 8 wrong patches of the headline by kind, as a reading of the cases and not a second measurement
   ([EVALUATION.md](EVALUATION.md#the-wider-expected-value-rule)). The headline stays 8 of 25. The gate change is
   in-sample: only new cases can show whether it helps.
 - **A pre-registered rerun of the 6 budget-stopped cases with the production cap. Paid: needs the owner's OK.** In
