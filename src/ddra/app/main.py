@@ -148,6 +148,7 @@ def create_app(
         settings_self_owned=cfg.repo_settings is not None and cfg.repo_settings_self_owned,
         backup_dir=offhost_status.backup_dir_from(os.environ),
         offhost_max_age_h=cfg.backup_copy_max_age_h,
+        metrics_hosts=cfg.metrics_host_names,
     )
 
     @asynccontextmanager

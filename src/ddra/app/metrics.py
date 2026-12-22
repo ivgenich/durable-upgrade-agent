@@ -1,9 +1,10 @@
 """/metrics content: the 24-hour report's numbers (mac/report.py gather), a few inbox and run reads, and the
 process's own state.
 
-Labels: only `state`, a run state from core/states.py (13 fixed values). No repository, PR or run id labels: they
-grow with use (high cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond
-counts, ages and money totals.
+Labels: `state`, a run state from core/states.py (13 fixed values), and on ddra_gate_findings_total `code` and
+`outcome` from the fixed lists in app/gate_codes.py. No repository, PR or run id labels: they grow with use (high
+cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond counts, ages and money
+totals.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
 The counters count runs from the database since this process took its instance lock (by the database's clock,
@@ -79,6 +80,7 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
     since = state.lock.started_at if state.lock is not None else (s.beat.started_at if s.beat else None)
     if since is not None:
         started, ended = ops_reads.runs_since(conn, since)
+        state.gate_counts.update(conn, since)
         out += [
             counter("ddra_runs_started_total", "Runs created since this process took its instance lock.", started),
             counter(
@@ -86,6 +88,7 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
                 "Runs that reached an end state since this process took its instance lock.",
                 ended,
             ),
+            state.gate_counts.metric(),
         ]
     conn.commit()
     return out
