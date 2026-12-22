@@ -10,6 +10,7 @@ from ddra.bench.real.build import OutOfScopeError
 from ddra.bench.real.case import RealCase
 from ddra.bench.real.mined.python.build import build
 from ddra.bench.real.validate import Step, Validation
+from ddra.sandbox import python_images
 from ddra.sandbox.canonical_tree import CanonicalTree
 from tests.unit.mined_python.repos import lock, make_repo
 
@@ -83,3 +84,24 @@ def test_a_skipped_or_npm_candidate_is_no_python_entry(tmp_path: Path) -> None:
     for bad in (c.model_copy(update={"status": "skipped"}), c.model_copy(update={"lockfile": "npm"})):
         with pytest.raises(ValueError, match="not a Python pick"):
             mined_entry.entry_from(bad)
+
+
+def test_the_suite_dispatch_sends_mined_ids_to_the_mined_validator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Named mined cases need no DepBench dataset, and the manifest's own platform is used unless one is given."""
+    entry = entry_in(tmp_path / "real-python").model_copy(update={"platform": "linux/amd64"})
+    seen: list[str] = []
+
+    def validate(case: RealCase, **_: object) -> Validation:
+        seen.append(python_images._platform.get())
+        return Validation(case.case_id, case.image)
+
+    monkeypatch.setattr(mined_cli, "work_dir", lambda *parts: tmp_path.joinpath(*parts))
+    monkeypatch.setattr(real_validate, "validate", validate)
+    assert mined_cli.main([entry], [entry.task_id]) == 0
+    assert mined_cli.main([entry], [entry.task_id], platform="linux/arm64") == 0
+    assert seen == ["linux/amd64", "linux/arm64"]
+    assert python_images._platform.get() == ""
+    with pytest.raises(SystemExit, match="neither in the manifest nor a pick"):
+        mined_cli.main([entry], ["minedpy__x__y__1"])

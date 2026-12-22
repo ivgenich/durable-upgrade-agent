@@ -6,49 +6,82 @@
     "url": "https://huggingface.co/datasets/Depbench/build_from_source/resolve/3eef955c222baa310ef039153755ec9d7cdb03f3/depbench-main-source-build201.tar.gz",
     "revision": "3eef955c222baa310ef039153755ec9d7cdb03f3",
     "citation": "Luo et al., 'Update from Hell: Can Coding Agents Survive Hidden Breakage in Dependency Upgrades?', arXiv:2608.30300, 2026",
-    "licence_note": "Helper code MIT; task content keeps each upstream repository's licence (not relicensed). Per-task licences: DepBench analysis/task_repository_metadata.csv; see docs/DEPBENCH.md"
+    "licence_note": "Helper code MIT; task content keeps each upstream repository's licence (not relicensed). Per-task licences: DepBench analysis/task_repository_metadata.csv; see docs/DEPBENCH.md",
+    "mined": ""
   },
   "cases": [],
+  "mined": [
+    {
+      "task_id": "minedpy__tschm__pyhrp__279",
+      "package": "scipy",
+      "old_version": "1.15.1",
+      "new_version": "1.15.2",
+      "lock": "uv",
+      "python": "3.11",
+      "license": "MIT",
+      "repo_url": "https://github.com/tschm/pyhrp",
+      "pr": 279,
+      "parent_sha": "87585fbd96843218ca1d4b3fa2bd0d37c7a321d7",
+      "bump_sha": "9e2672b382e706c532baffa30ae49e6b9eacc193",
+      "fix_sha": "552cfa969abbe33b8b02302c1579f0e75c6e1dd1",
+      "set": "trigger",
+      "hidden_tests": true,
+      "live_preflight": "",
+      "hidden_adds_checks": false,
+      "platform": "linux/amd64",
+      "note": "scipy 1.15.2 checks the observation counts in a linkage matrix; build_tree wrote the wrong ones. The human's test change only adds two print calls, so this case is graded by the visible tests in effect. ecos 2.0.14 (locked) has a Linux wheel for x86_64 only."
+    }
+  ],
   "rejected": [
     {
       "task_id": "Azure-Samples__chat-with-your-data-solution-accelerator__894",
-      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read"
+      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read",
+      "source": "depbench"
     },
     {
       "task_id": "apache__iceberg-python__159",
-      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read"
+      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read",
+      "source": "depbench"
     },
     {
       "task_id": "eakmanrq__sqlframe__200",
-      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges"
+      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges",
+      "source": "depbench"
     },
     {
       "task_id": "eakmanrq__sqlframe__466",
-      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges"
+      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges",
+      "source": "depbench"
     },
     {
       "task_id": "eakmanrq__sqlframe__492",
-      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges"
+      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges",
+      "source": "depbench"
     },
     {
       "task_id": "eakmanrq__sqlframe__581",
-      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges"
+      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges",
+      "source": "depbench"
     },
     {
       "task_id": "eakmanrq__sqlframe__589",
-      "reason": "out of scope: human fix edits paths the agent may not write: ['.claude/skills/sqlglot-upgrade/SKILL.md', 'Makefile', 'docs/bigquery.md', 'docs/duckdb.md', 'docs/postgres.md', 'docs/snowflake.md']"
+      "reason": "out of scope: human fix edits paths the agent may not write: ['.claude/skills/sqlglot-upgrade/SKILL.md', 'Makefile', 'docs/bigquery.md', 'docs/duckdb.md', 'docs/postgres.md', 'docs/snowflake.md']",
+      "source": "depbench"
     },
     {
       "task_id": "iterative__dvc__7899",
-      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges"
+      "reason": "out of scope: no_python_lockfile: no uv.lock and no pinned requirements file: versions are ranges",
+      "source": "depbench"
     },
     {
       "task_id": "python-telegram-bot__python-telegram-bot__4024",
-      "reason": "out of scope: requirements_unpinned: requirements-dev.txt: 'pre-commit' is not pinned with =="
+      "reason": "out of scope: requirements_unpinned: requirements-dev.txt: 'pre-commit' is not pinned with ==",
+      "source": "depbench"
     },
     {
       "task_id": "strawberry-graphql__strawberry__282",
-      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read"
+      "reason": "out of scope: lockfile_unsupported: poetry lockfile: only uv.lock is read",
+      "source": "depbench"
     }
   ]
 }

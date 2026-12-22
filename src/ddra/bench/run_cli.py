@@ -25,6 +25,7 @@ from ddra.bench.real.suite import list_real_cases
 from ddra.bench.run import Agent, run_case
 from ddra.core.images import NODE_IMAGE
 from ddra.core.paths import work_dir
+from ddra.sandbox import python_images
 
 
 def default_out() -> Path:
@@ -131,16 +132,17 @@ def main(args: argparse.Namespace) -> int:
         if provider == "anthropic" and spent + args.max_usd_per_case > args.total_usd:
             print(f"stop: next case could pass the ${args.total_usd:.2f} total (spent ${spent:.4f})")
             break
-        record = run_case(
-            case,
-            agent,
-            provider=provider,
-            model=args.agent,
-            effort=args.effort,
-            pricing_version=pricing,
-            work=work,
-            **case_options(case),
-        )
+        with python_images.emulated(case.platform if isinstance(case, RealCase) else ""):
+            record = run_case(
+                case,
+                agent,
+                provider=provider,
+                model=args.agent,
+                effort=args.effort,
+                pricing_version=pricing,
+                work=work,
+                **case_options(case),
+            )
         spent += record.usd
         (out / f"{case.case_id}__{record.run_id}.json").write_text(record.model_dump_json(indent=2) + "\n")
         print(

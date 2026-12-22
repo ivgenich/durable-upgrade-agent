@@ -28,6 +28,9 @@ class MinedEntry(BaseModel):
     set: CaseSet | None = None  # None: not validated yet
     hidden_tests: bool | None = None  # False: graded by the visible tests only, so a wrong patch cannot be seen
     live_preflight: str = ""  # a finding that ends a live run before the model (missing_integrity: pins, no hashes)
+    # Read by hand: False when the human's test change adds no check, so the hidden tests see no more than the visible.
+    hidden_adds_checks: bool | None = None
+    platform: Literal["", "linux/amd64"] = ""  # set when a locked package has a Linux wheel for x86_64 only
     note: str = ""
 
 

@@ -91,11 +91,11 @@ def _recorded(path: Path) -> Manifest | None:
     return Manifest.model_validate_json(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def main(suite_dir: Path, ids: list[str] | None, *, write: bool = False, repeats: int = 1) -> int:
+def main(suite_dir: Path, ids: list[str] | None, *, write: bool = False, repeats: int = 1, platform: str = "") -> int:
     recorded = _recorded(suite_dir / MANIFEST)
     mined = recorded.mined if recorded else []
     mined_ids = [i for i in ids if mined_cli.is_mined(i)] if ids else [] if write else [e.task_id for e in mined]
-    bad = mined_cli.main(mined, mined_ids, repeats=repeats) if mined_ids else 0
+    bad = mined_cli.main(mined, mined_ids, repeats=repeats, platform=platform) if mined_ids else 0
     depbench = [i for i in ids if not mined_cli.is_mined(i)] if ids else None
     return bad if depbench == [] else max(bad, _depbench(suite_dir, recorded, depbench, write=write))
 

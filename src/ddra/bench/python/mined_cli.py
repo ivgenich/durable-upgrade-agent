@@ -17,6 +17,7 @@ from ddra.bench.real.mined import record
 from ddra.bench.real.mined.python.build import build
 from ddra.bench.real.validate import Validation
 from ddra.core.paths import work_dir
+from ddra.sandbox import python_images
 
 PICKS = "picks"
 MAX_VALIDATED = 40  # docs/PLAN-python-cases.md
@@ -41,19 +42,22 @@ def drift(entry: MinedEntry, result: Validation, hidden: bool) -> list[str]:
     return out
 
 
-def check(entry: MinedEntry, work: Path, repeats: int) -> dict[str, object]:
+def check(entry: MinedEntry, work: Path, repeats: int, platform: str = "") -> dict[str, object]:
+    """Build and validate one entry, on `platform` if given, else the entry's own ("": the Docker host's)."""
+    platform = platform or entry.platform
     try:
         case = build(entry, work_dir("real-python"))
     except (OutOfScopeError, GitError, OSError) as exc:
         failed = Validation(entry.task_id, "", problems=[f"build: {type(exc).__name__}: {exc}"[:800]])
-        return failed.as_dict() | {"hidden_tests": None}
-    result = real_validate.validate(case, work=work, repeats=repeats)
+        return failed.as_dict() | {"hidden_tests": None, "platform": platform}
+    with python_images.emulated(platform):
+        result = real_validate.validate(case, work=work, repeats=repeats)
     hidden = bool(case.hidden_files)
     result.problems += drift(entry, result, hidden)
-    return result.as_dict() | {"hidden_tests": hidden}
+    return result.as_dict() | {"hidden_tests": hidden, "platform": platform}
 
 
-def main(known: Iterable[MinedEntry], ids: list[str], *, repeats: int = 1) -> int:
+def main(known: Iterable[MinedEntry], ids: list[str], *, repeats: int = 1, platform: str = "") -> int:
     """Validate the named entries (manifest entries win over picks). Exit 1 if any fails."""
     entries = {e.task_id: e for e in known}
     if any(i not in entries for i in ids):
@@ -66,7 +70,7 @@ def main(known: Iterable[MinedEntry], ids: list[str], *, repeats: int = 1) -> in
     path = work / f"mined-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
     rows: list[dict[str, object]] = []
     for task_id in wanted:
-        row = check(entries[task_id], work, repeats)
+        row = check(entries[task_id], work, repeats, platform)
         rows.append(row)
         path.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
         verdict = f"{row['set']} hidden={row['hidden_tests']}" if row["ok"] else f"\n     {row['problems']}"

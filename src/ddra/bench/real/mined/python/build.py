@@ -84,4 +84,5 @@ def build(entry: MinedEntry, root: Path) -> RealCase:
         project_dir="",
         license=entry.license,
         fix_sha=entry.fix_sha,
+        platform=entry.platform,
     )
