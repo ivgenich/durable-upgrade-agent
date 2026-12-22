@@ -97,7 +97,8 @@ def installation(cfg: Settings, repo: str) -> tuple[dict[str, str], list[str]]:
         perms = reads.installation_permissions(cfg, repo)
     except Exception as e:  # 404: the App is not installed there, or the repo does not exist yet
         return {}, [f"the App is not installed on {repo} (or the repo does not exist): {type(e).__name__}"]
-    problems = [f"{repo}: the App has {k}={perms.get(k)!r}, needs {v}" for k, v in NEEDED.items() if perms.get(k) != v]
+    needed = NEEDED | ({"checks": "write"} if perms.get("checks") == "write" else {})  # write includes read
+    problems = [f"{repo}: the App has {k}={perms.get(k)!r}, needs {v}" for k, v in needed.items() if perms.get(k) != v]
     if perms.get("issues") not in ISSUES_OK:
         problems.append(f"{repo}: the App has issues={perms.get('issues')!r}, needs read")
     return perms, problems
