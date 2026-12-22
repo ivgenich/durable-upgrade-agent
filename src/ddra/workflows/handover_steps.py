@@ -19,11 +19,13 @@ from dbos import DBOS
 from ddra.approval import handover
 from ddra.core import failpoints
 from ddra.core.diff import unified_diff
+from ddra.ecosystems import dispatch
 from ddra.github.errors import GitHubError, RequestRejectedError
 from ddra.github.observe import list_all
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
+from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import runtime
@@ -48,6 +50,19 @@ def diff_of(head_dir: str, patch_b64: dict[str, str] | None) -> str | None:
     return unified_diff(before, {p: base64.b64decode(d) for p, d in patch_b64.items()})
 
 
+def search_note(head_dir: str, reason: str) -> str:
+    """Why the agent could change no JS or TS file, for the endings where that matters; else "". Read from the
+    checkout here, like the diff, so no earlier step records it. A checkout that cannot be read costs only the note."""
+    if not (reason in ("protected_edit_attempted", "still_failing") or reason.startswith("agent_")):
+        return ""
+    try:
+        why = dispatch.all_code_refused(CanonicalTree.from_dir(Path(head_dir)).write_refusal)
+    except (OSError, ValueError, RecursionError) as exc:
+        log.warning("hand-over: the write rule was not read (%s)", type(exc).__name__)
+        return ""
+    return f"The agent could not change any JS or TS file: {why}." if why is not None else ""
+
+
 @DBOS.step()
 @traced
 def handover_comment_step(
@@ -69,6 +84,7 @@ def handover_comment_step(
         if entry.status is Status.CONFIRMED:
             return entry.status.value
         instance = runs.instance_id(conn, run_id)
+        notice = " ".join(part for part in (notice, search_note(head_dir, reason)) if part)
         body = handover.render(run_id, state, reason, diff_of(head_dir, patch_b64), notice, instance)
         error: str | None = None
         try:

@@ -31,6 +31,11 @@ def is_test_file(path: str) -> bool:
     return any(p in TEST_DIRS for p in parts[:-1]) or bool(parts and _TEST_NAME.search(parts[-1]))
 
 
+def is_test_name(path: str) -> bool:
+    """Named like a test, whatever its folder."""
+    return is_js(path) and _TEST_NAME.search(PurePosixPath(path).name) is not None
+
+
 # A dotted test name: a.test.js, a.spec.ts, a.e2e.js, a.cy.js. Not a bare test.js, not speed-test.js.
 _TEST_SUFFIX = re.compile(r"\.(?:tests?|specs?|e2e|cy)\.[^/]+$", re.IGNORECASE)
 

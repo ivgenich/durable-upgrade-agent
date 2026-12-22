@@ -320,13 +320,47 @@ gVisor. Where the reporter fails on base, the run falls back (item 5).
      comes last and leftovers are killed first (`tests/sandbox/test_npm_outcomes.py`).
 7. **Config files.** A file a base runner config points at (jest `globalSetup`, `setupFilesAfterEnv`, vitest
    `setupFiles`, a `.mocharc` `require`, or a file the config imports) runs at config or test time, so the agent
-   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). A config named on a script's command line
-   (`jest --config conf/ci.js`, `vitest -c ...`) is protected and read the same way. The search reads what the
-   configs name before what those files import, and stops at 2,000 files; when it stops early, every JS or TS file
-   is refused with a reason the agent sees (fails closed). Options that name
-   folders or patterns (jest `roots`, `modulePaths`, ignore patterns, vitest `include`, `dir`) are not read, and
-   only an import may name a folder's index file, so a folder option does not pull in a whole library. The
-   search was checked on the 55 benchmark repos: the protected files are the same as before. Configs are read as text, not run, so a path built at run time is not seen.
+   may not change it (`src/ddra/ecosystems/npm/config_refs.py`). **This search is best effort.** It reads configs as
+   text and does not run them, so some files that run before the tests stay open to the agent. The approver, who reads
+   the diff, is the last control.
+   - **Where it looks.** Runner configs by name and runner fields of `package.json`, in any folder; configs and files to
+     load that a `package.json` script names (`jest --config`, `mocha -r`, `node --import`, `--setupFiles`), and
+     `test/mocha.opts`; the files a config imports, read as configs too; and what all of these import.
+   - **Limits.** It stops at 2,000 files, 15 MB of text or 3,000,000 names tried, and at a config, a `package.json` or a
+     file it follows that is over 1 MB, or a `package.json` nested more than 200 levels deep. When it stops early, every
+     JS or TS file is refused (fails closed). The agent is told which limit it was, and so is the person who gets the
+     run in a hand-over comment.
+   - **Missed in v0.1.0 to v0.4.0.** The model could edit a setup file that one of these forms names: a `.js` import of
+     a `.ts` file (`import './h.js'` for `h.ts`); the second of two files one name fits; a folder with an index file
+     (`setupFiles: ['./test/env']`); `path.join(__dirname, 'test', 'env.js')` and `__dirname + '/...'`; a path after
+     an apostrophe in a comment or after a template with `${...}`; a jest `rootDir` or vitest `root` in another
+     folder; an unquoted value in a YAML config; the config of a package in a monorepo (`server/vitest.config.ts`); a
+     base config that another config imports; a file named only by a script; `require('..')` in a setup file.
+   - **What was shown.** In real jest 30.5.2, vitest 5.1.2 and mocha 12.0.3 a setup file that replaces the check made a
+     failing test pass (`tests/sandbox/test_config_refs_live.py`). Where the per-test check follows the script, its
+     report said passed and the guard said intact. This ran on today's code, not on the old versions; for those only
+     the search was run, on the forms up to the YAML one.
+   - **What else could stop such an edit.** The integrity rules do run on the file, and find nothing in a replaced
+     matcher. `out_of_scope_edit` can stop an edit outside a test folder, when the file neither uses the bumped package
+     nor is reached by a test that does. The runner guard does not see a replaced matcher. An edit of a file in a test
+     folder that is not a test adds a note to the proposal (`patch_edits_test_helper`). It blocks nothing.
+   - **Still not seen.** A path through an alias (`@/h` through tsconfig `paths`, `moduleNameMapper` or vite `alias`);
+     a package of the same repository imported by its name; a path built from variables, from a string added to one,
+     or written with escapes, such as `require(path.join(__dirname, '..'))` for the root folder; a root folder that is
+     not written as the option's own value (`{ root }`); a config with a name of its own that only a pattern finds; a
+     script that starts the runner itself (`node tools/test.js`), and flags in shell files, CI files or `.npmrc`; a chain
+     of base configs whose middle file has neither a config's name nor a runner option; `mocha -rx` with no space; a
+     comment between `root` and its value. Folder and pattern options (jest `roots`, `modulePaths`, ignore
+     patterns, vitest `include`, `dir`) are not read, and a comment that looks like one of them can hide what follows
+     it. A lone `.` or word, and an alias value, do not name a folder's index file, so they do not pull in a whole
+     library.
+   - **Symlinks.** The search does not follow a link, so the target of a linked setup file would not be protected. The
+     service cannot reach that case: `src/ddra/github/checkout.py` drops links when it unpacks a repository.
+
+   The agent can change only files the base tree has: it has no tool that creates one, so it cannot put a new
+   `setup.js` next to a protected `setup.ts`. On the 68 projects in the
+   benchmark and its caches this search protects more files than v0.4.0 did in 12 and fewer in none, and none reaches a
+   limit.
 
 ### The Python gates are heuristics too
 
@@ -418,8 +452,8 @@ What the human control means per push policy:
   whether a patch may be proposed for approval at all, and every finding sends it to `NEEDS_HUMAN`, except
   `expected_value_changed` and `untouched_importer`, which since ddra-9 are a warning above the patch hash in the
   proposal (files and lines named); under `auto` they would block (`auto` is off today). A patch that edits only files
-  that look like tests, by folder or name, also gets a note there (`patch_edits_only_tests`), which is not a finding
-  and never blocks. The gates are defence in depth in front of a person who reads the exact diff and types its hash.
+  that look like tests, by folder or name, also gets a note there (`patch_edits_only_tests`), and so does one that
+  edits a helper in a test folder (`patch_edits_test_helper`). A note is not a finding and never blocks. The gates are defence in depth in front of a person who reads the exact diff and types its hash.
   Since 2026-12-16 three more text rules, `test_skip_added`, `test_file_deleted` and `process_exit_added`, are
   warnings here too, but only for a run whose tests were checked one by one (`per_test`, today Python with pytest or
   unittest) and whose per-test comparison found nothing. This change affects Python runs: a patch that adds a skip

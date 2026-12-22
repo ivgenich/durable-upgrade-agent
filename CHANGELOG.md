@@ -41,6 +41,9 @@ source.
 - The README and `docs/EVALUATION.md` show the 8 wrong patches of the headline by kind, next to it: 7 annotated as a
   valid fix that keeps the old behaviour and 1 as an incorrect patch. It is a reading of the cases, not a second
   measurement, with its limits beside it. The headline stays 8 of 25 (#93).
+- The proposal says when a patch edits a file in a test folder that is not a test itself, such as a helper or a setup
+  file (`patch_edits_test_helper`, npm only). It is a note for the approver, not a finding: it blocks under no policy
+  and is in no benchmark count. Still workflow version `ddra-11`.
 - `DDRA_METRICS_HOSTS`: exact Host names that may read `/metrics` besides the loopback names, for a Prometheus server
   in another container or on another host (idea 16). No wildcards; a bad entry stops the start. `/healthz` stays on the
   loopback names. Blank by default: nothing changes
@@ -48,6 +51,9 @@ source.
 - `ddra_gate_findings_total{code,outcome}` in `/metrics`: the runs each gate finding stopped (`blocked`) or was shown
   on (`warned`, `note`). A fixed set of labels, with an unknown code as `other`. No migration; still workflow version
   `ddra-11` (#94).
+- `ddra-bench write-rule` counts, at $0, which files the npm write rule refuses on the 30 real cases, with the chain of
+  files that leads from the runner config to each. It refuses part of the human fix on 5 cases. No rule changed; the
+  options are in [EVALUATION.md](docs/EVALUATION.md#what-the-npm-write-rule-blocks).
 
 ### Changed
 
@@ -79,6 +85,34 @@ source.
   `internal_error:RecursionError`. Nothing was pushed before either (#93).
 - A long run of blanks after a `<` in a tool result no longer slows the escaping of untrusted text (40,000 blanks took
   about 5 seconds) (#93).
+- The reader that finds the files an npm test-runner config names takes linear time. Before, a line of escaped quotes
+  with no closing quote took 25.42 s of CPU at 80 KB, 80 KB of blank lines took 6.79 s, and a config with many
+  unclosed arrays was slow in the same way; a file may have 1 MB. The new reader takes 0.105 s, 0.188 s and 0.059 s
+  for such files at 1 MB. It finds the same strings (see Security for the files it did not look for). Checked
+  against the old reader on 64,584 different files of the benchmark repos, 2,300,000 random and generated texts and
+  every short text of seven chosen characters. v0.4.0 has this fault.
+
+### Security
+
+- The agent could edit some files that run before the tests. In v0.1.0 to v0.4.0 the search for the files an npm test
+  config loads missed a `.js` import of a `.ts` file, a folder with an index file, paths joined from parts or put after
+  `__dirname`, a path after an apostrophe in a comment or after a template with `${...}`, a jest `rootDir` or vitest
+  `root` in another folder, and unquoted YAML values. It also missed the configs of packages in a monorepo, a shared
+  base config, setup files named only by a script (`mocha -r`, `jest --setupFiles`, `node --import`) or by
+  `test/mocha.opts`, and `require('..')`. A changed setup file could make a failing test pass. The integrity rules ran on
+  it and found nothing, and the runner guard said intact; only `out_of_scope_edit` could stop some of these edits, and
+  only outside a test folder. This was shown with real runners on today's code, not on the old versions. All of these
+  forms are protected now, and so is every file a name could mean. On the 30 real cases the configs block 76 more code
+  files than in v0.4.0, on 4 cases, and no other human fix is refused. The search is best effort: the approver, who
+  reads the diff, is the last control. What is still not seen is in [THREAT_MODEL.md](docs/THREAT_MODEL.md), "Config
+  files". Still workflow version `ddra-11`: a run in flight that edited such a file ends with a person or `FAILED`,
+  unless its checks are already recorded; then it goes on to approval as before (#97).
+- That search has a limit on the text it reads (15 MB) and on the names it tries (3,000,000), next to the 2,000 files.
+  It also stops at a config, `package.json` or setup file over 1 MB, which it did not read before, and at a
+  `package.json` nested more than 200 levels deep. At a limit every JS or TS file is refused. The message to the agent
+  says which limit it was, and so does the hand-over comment on the PR. Trees with the same files share one search. An ordinary monorepo no longer reaches a limit because of its root folders.
+- The canonical tree refuses an edit by the agent to a file that is not in the base tree. The `edit_file` tool already
+  could not create one.
 
 ## [0.4.0] - 2026-12-22
 

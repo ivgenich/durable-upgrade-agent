@@ -29,6 +29,10 @@ HEADLINES = {
         " code runs as it did before the patch. That can be right when only the tests used the old behaviour. Check"
         " that the tests did not become weaker, and that the code needs no fix, before you approve."
     ),
+    "patch_edits_test_helper": (
+        "**This patch edits files in a test folder that are not tests themselves.** Tests may load them, and a changed"
+        " helper or setup file can make a wrong result pass. Read each one before you approve."
+    ),
     "untouched_importer": (
         "**Files that use the bumped package were left as they are.** The patch changed other files that use it."
         " Check that these still work with the new version before you approve."

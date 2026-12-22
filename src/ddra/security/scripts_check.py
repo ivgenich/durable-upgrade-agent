@@ -35,8 +35,11 @@ def check(base_pkg: bytes, head_pkg: bytes) -> list[Finding]:
         return findings
     for field, code in _WATCHED:
         old, new = base.get(field), head.get(field)
-        if old != new:
-            findings.append(Finding(code, PACKAGE_JSON, f"{field} changed: {_diff(old, new)}"))
+        try:
+            if old != new:
+                findings.append(Finding(code, PACKAGE_JSON, f"{field} changed: {_diff(old, new)}"))
+        except RecursionError:  # it was read, but nests too deep to compare or to print
+            findings.append(Finding(Reason.PACKAGE_JSON_MALFORMED, PACKAGE_JSON, f"{field} nests too deep to compare"))
     return findings
 
 
@@ -67,7 +70,7 @@ def _diff(old: Any, new: Any) -> str:
 def _load(data: bytes, side: str, findings: list[Finding]) -> dict[str, Any] | None:
     try:
         doc = json.loads(data)
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # RecursionError: nested deeper than json reads
         findings.append(Finding(Reason.PACKAGE_JSON_MALFORMED, PACKAGE_JSON, f"{side} is not valid JSON: {exc}"))
         return None
     if not isinstance(doc, dict):

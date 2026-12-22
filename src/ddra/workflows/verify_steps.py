@@ -12,7 +12,7 @@ from dbos import DBOS
 
 from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
-from ddra.security import gates, tests_only
+from ddra.security import gates, helper_edits, tests_only
 from ddra.security.gates import Manifests
 from ddra.security.lockfile_kind import detect_dir
 from ddra.security.risk_rules import Bump
@@ -108,9 +108,9 @@ def gates_step(
     id, the patch (hashes and sizes only) and the findings are kept as the run's evidence.
 
     Returns `findings` (the codes, in gate order) and `where`: each finding that names lines of a file, or that can
-    be a warning (verification.warnings), as (code, path, lines), for the proposal warning, plus the note that the
-    patch edits only files that look like tests (security.tests_only). Whether a finding blocks is the workflow's
-    call."""
+    be a warning (verification.warnings), as (code, path, lines), for the proposal warning, plus the notes that the
+    patch edits only files that look like tests (security.tests_only) or a test helper (security.helper_edits).
+    Whether a finding blocks is the workflow's call."""
     bump_list = [Bump(*b) for b in bumps]
     patch = {p: base64.b64decode(d) for p, d in patch_b64.items()}
     lock = detect_dir(Path(head_dir))  # package-lock.json, or yarn.lock for a yarn v1 project
@@ -138,7 +138,8 @@ def gates_step(
         for f in found
         if f.lines or str(f.code) in WARN_UNDER_APPROVE_FIRST | WARN_WHEN_OUTCOMES_CLEAN
     ]
-    where += tests_only.places(base_tree, patch)  # a note for the approver, not in `findings`: it never blocks
+    # Notes for the approver, not in `findings`: they never block.
+    where += [*tests_only.places(base_tree, patch), *helper_edits.places(base_tree, patch)]
     annotate(files=len(patch), findings=len(findings))
     if run_id is not None:
         files = {p: {"bytes": len(c), "sha256": hashlib.sha256(c).hexdigest()} for p, c in sorted(patch.items())}

@@ -318,9 +318,10 @@ patch. Every other finding blocks (`NEEDS_HUMAN`), and under `auto` all findings
 every run takes the `approve_first` route, warnings included. A new reason code blocks
 unless it is added to the table (`tests/unit/test_warning_routes.py`).
 
-One more alert is a note, not a finding: `patch_edits_only_tests` (`security/tests_only.py`), when each file the patch
+Two more alerts are notes, not findings. One is `patch_edits_only_tests` (`security/tests_only.py`), when each file the patch
 changes is a test file by the gates' path rules. It never blocks, under any policy, and no benchmark count includes it,
-because it is also true of correct patches. `gates_step` records it in `where`, not in `findings`.
+because it is also true of correct patches. The other is `patch_edits_test_helper` (`security/helper_edits.py`), when the patch changes a JS or TS
+file in a test folder that is not a test itself. `gates_step` records both in `where`, not in `findings`.
 
 Two more routes, under `approve_first` only (since 2026-12-16, within ddra-9). One: three text rules,
 `test_skip_added`, `test_file_deleted` and `process_exit_added`, become warnings when the run's status is `per_test`

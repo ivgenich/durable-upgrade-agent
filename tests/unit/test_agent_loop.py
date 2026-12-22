@@ -2,10 +2,13 @@
 
 from typing import Any
 
+import pytest
+
 from ddra.agent.budget import Budget
 from ddra.agent.loop import CallModel, LoopResult, run_round
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.provider import Turn
+from ddra.core.path_policy import PolicyError
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.checks import CheckResult
 
@@ -98,6 +101,54 @@ def test_refused_edits_list_every_protected_attempt_even_of_missing_files() -> N
     result = _run(_tree(), _from_mock(MockProvider(script)))
     assert result.outcome == "done"
     assert result.refused_edits == [".npmrc", ".github/workflows/ci.yml", "../outside.js"]
+
+
+def test_the_agent_cannot_create_a_file() -> None:
+    """A new src/setup.js could stand in for a protected setup.ts; the write rule knows only the base tree's files."""
+    script = [
+        tool_turn(
+            ("edit_file", {"path": "src/new.js", "old_string": "", "new_string": "x"}),
+            ("edit_file", {"path": "src/config.ts", "old_string": "a", "new_string": "b"}),
+        ),
+        final_turn("done"),
+    ]
+    tree = _tree()
+    result = _run(tree, _from_mock(MockProvider(script)))
+    assert [entry["is_error"] for entry in result.tool_log] == [True, True]
+    assert tree.patch().files == {}
+    with pytest.raises(PolicyError, match="may not create files"):  # and not through the tree either
+        tree.edit("src/new.js", b"x", before_sha256=sha256(b""))
+    tree.edit("src/config.js", b"x", before_sha256=sha256(SRC))
+    assert list(tree.patch().files) == ["src/config.js"]
+
+
+def test_a_round_recorded_before_the_write_rule_grew_replays_the_same_calls_and_goes_to_a_person() -> None:
+    """The recorded turns edit a file the rule now protects. The replay makes the same model and test calls in the
+    same order (each is a recorded step), refuses the edit, and reports it, so the run ends with a person."""
+
+    def replay(config: bytes) -> tuple[list[str], LoopResult, CanonicalTree]:
+        files = {"src/config.js": SRC, "package.json": b"{}", "jest.config.js": config}
+        tree = CanonicalTree({p: BaseFile(c, sha256(c), False) for p, c in files.items()}, {})
+        mock, calls = MockProvider(list(SCRIPT)), list[str]()
+
+        def model(_n: int, messages: list[dict[str, Any]]) -> Turn:
+            calls.append("model")
+            return mock.complete(system="", tools=[], messages=messages)
+
+        def check() -> CheckResult:
+            calls.append("check")
+            return CheckResult(0, "pass", 0.1, False)
+
+        result = run_round(first_message="fix it", tree=tree, call_model=model, run_check=check, budget=_budget(),
+                           cost_of=lambda _t: 0.01)  # fmt: skip
+        return calls, result, tree
+
+    before, _, edited = replay(b"module.exports = {};")
+    after, result, refused = replay(b"module.exports = { setupFiles: [/* don't */ './src/config.js'] };")
+    assert before == after == ["model", "model", "model", "check", "model"]
+    assert list(edited.patch().files) == ["src/config.js"]
+    assert refused.patch().files == {}
+    assert result.refused_edits == ["src/config.js"]
 
 
 def test_a_clean_round_has_no_refused_edits() -> None:
