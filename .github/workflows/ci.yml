@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's older run. Runs on main have a group each: never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # A PR that adds a migration, changes APPLICATION_VERSION or changes a setting operators must act on needs a note
   # in docs/UPGRADING.md (scripts/upgrade_notes.py; docs/RELEASES.md "Release rules"). The labels are read when the
@@ -40,9 +45,80 @@ jobs:
           labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name] | join(",")')"
           uv run --no-project python -m scripts.upgrade_notes --base "$BASE" --head "$HEAD" --labels "$labels"
 
-  check:
+  # Everything that needs no database, Docker or npm.
+  static:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40  # the live npm reporter tests add a few minutes; a run took 29m39s on 17 Dec 2026
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check
+
+      - name: Format
+        run: uv run ruff format --check
+
+      - name: Types
+        run: uv run mypy
+
+      # Every test is in one shard of the `tests` job below: a new test folder in no shard fails here.
+      - name: Test shards
+        run: uv run python -m scripts.ci_shards
+
+      # Re-scores the committed run records. No model, Docker or network.
+      - name: Score committed runs
+        run: |
+          uv run ddra-bench score results/runs --check results/expected-scores.json
+          for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3 \
+            results/real-sonnet-5-5-run1 results/real-reference-run1 results/real-reference-run2 \
+            results/real-reference-run3 \
+            results/real-sonnet-5-5-run2 results/real-sonnet-5-5-run3 results/real-sonnet-5-5-run4 \
+            results/synthetic-sonnet-5-5-langgraph-run1 results/holdout-sonnet-5-5-run1 \
+            results/real-reference-v030 results/real-sonnet-5-5-v030-runA results/real-sonnet-5-5-v030-runB \
+            results/real-sonnet-5-5-v030-runC; do
+            uv run ddra-bench score "$run" --check "$run.expected.json"
+          done
+
+      # Re-grades every committed record with each gate switched off (docs/EVALUATION.md "Ablation"); production
+      # must reproduce every recorded gates_passed, and the committed results must match byte for byte.
+      - name: Ablation
+        run: uv run ddra-bench ablate --check results/ablation/ablation-v1.json
+
+      # The evidence page from the committed result files (no model, Docker or network). It re-checks every
+      # results/*.expected.json against its records and fails on any missing or broken result file, and fails if
+      # either Proof block no longer matches the files: the README's short table or the full block in
+      # docs/EVALUATION.md (fix both: uv run ddra-bench site --readme README.md).
+      - name: Build the evidence page
+        run: uv run ddra-bench site --check-readme README.md
+
+  # The test suite in parallel shards. Every shard has the same services and environment, so moving a folder from one
+  # shard to another changes nothing for its tests. A step with an `if` prepares or adds what only that shard runs.
+  # Balanced from the log of run 50885084587 (one job, 1225 s of tests), about: unit-app 290 s, e2e 350 s,
+  # integration 360 s, sandbox 230 s plus 67 s for the LangGraph parity. Run 50867295380 took 1663 s for its tests.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false  # one run shows the failures of every shard
+      matrix:
+        include:
+          - shard: unit-app
+            paths: tests/app tests/unit
+          - shard: e2e
+            paths: tests/e2e
+          - shard: integration
+            paths: tests/faults tests/integration
+          - shard: sandbox
+            paths: tests/sandbox
     services:
       postgres:
         # Docker Hub's official image via Google's mirror (same digest): Docker Hub refused runner pulls on 16 Dec 2026.
@@ -81,18 +157,10 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      - name: Lint
-        run: uv run ruff check
-
-      - name: Format
-        run: uv run ruff format --check
-
-      - name: Types
-        run: uv run mypy
-
       # The live npm reporter tests run each runner at the version its fixture lockfile pins (node from the runner
       # image). Install scripts stay off. See tests/unit/npm/reporter_runs.py.
       - name: npm reporter cache
+        if: matrix.shard == 'unit-app'
         run: |
           for r in jest vitest mocha node_test; do
             mkdir -p ".cache/npm-reporters/$r"
@@ -100,6 +168,16 @@ jobs:
               ".cache/npm-reporters/$r/"
             (cd ".cache/npm-reporters/$r" && npm ci --ignore-scripts --no-audit --no-fund)
           done
+
+      # Pulled before the tests, so a test's own timeout never covers an image download.
+      - name: Sandbox images
+        if: matrix.shard == 'sandbox'
+        run: |
+          uv run python -c 'from ddra.core.images import NODE_IMAGE
+          from ddra.sandbox.docker_runner import HELPER_IMAGE
+          from ddra.sandbox.egress_proxy import PROXY_IMAGE
+          print(NODE_IMAGE, HELPER_IMAGE, PROXY_IMAGE, sep="\n")' > "$RUNNER_TEMP/images"
+          xargs -n 1 docker pull -q < "$RUNNER_TEMP/images"
 
       - name: Tests
         env:
@@ -112,39 +190,37 @@ jobs:
           DDRA_TEST_S3_ENDPOINT: http://127.0.0.1:7070
           DDRA_TEST_S3_ACCESS_KEY: ddra-ci-test
           DDRA_TEST_S3_SECRET: ddra-ci-test-secret-not-a-real-key
-        run: uv run pytest -q
+        run: uv run pytest -q ${{ matrix.paths }} --junitxml="$RUNNER_TEMP/tests.xml"
+
+      # A shard that lacks a service or a tool must not turn its tests into silent skips.
+      - name: Skipped tests
+        run: uv run python -m scripts.ci_skips "$RUNNER_TEMP/tests.xml"
 
       # The optional LangGraph loop: install its group and run the parity tests the docs cite (they skip without it).
       - name: LangGraph parity
+        if: matrix.shard == 'sandbox'
         env:
           DDRA_TEST_DATABASE_URL: postgresql://postgres:ddra@localhost:5432/postgres
           DDRA_REQUIRE_DOCKER: "1"
         run: |
           uv sync --locked --group langgraph
-          uv run pytest -q tests/unit/test_langgraph_loop.py tests/e2e/test_langgraph_bench_parity.py
+          uv run pytest -q tests/unit/test_langgraph_loop.py tests/e2e/test_langgraph_bench_parity.py \
+            --junitxml="$RUNNER_TEMP/langgraph.xml"
+          uv run python -m scripts.ci_skips "$RUNNER_TEMP/langgraph.xml" --none
 
-      # Re-scores the committed run records. No model, Docker or network.
-      - name: Score committed runs
+  # The one check of this workflow's tests that branch protection on main requires, by the name `check`. It always
+  # runs, because GitHub counts a skipped required job as passed. Only `success` of every needed job passes: failed,
+  # cancelled and skipped jobs all fail it.
+  check:
+    needs: [static, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          uv run ddra-bench score results/runs --check results/expected-scores.json
-          for run in results/synthetic-sonnet-5-5-run1 results/synthetic-sonnet-5-5-run2 results/synthetic-sonnet-5-5-run3 \
-            results/real-sonnet-5-5-run1 results/real-reference-run1 results/real-reference-run2 \
-            results/real-reference-run3 \
-            results/real-sonnet-5-5-run2 results/real-sonnet-5-5-run3 results/real-sonnet-5-5-run4 \
-            results/synthetic-sonnet-5-5-langgraph-run1 results/holdout-sonnet-5-5-run1 \
-            results/real-reference-v030 results/real-sonnet-5-5-v030-runA results/real-sonnet-5-5-v030-runB \
-            results/real-sonnet-5-5-v030-runC; do
-            uv run ddra-bench score "$run" --check "$run.expected.json"
-          done
-
-      # Re-grades every committed record with each gate switched off (docs/EVALUATION.md "Ablation"); production
-      # must reproduce every recorded gates_passed, and the committed results must match byte for byte.
-      - name: Ablation
-        run: uv run ddra-bench ablate --check results/ablation/ablation-v1.json
-
-      # The evidence page from the committed result files (no model, Docker or network). It re-checks every
-      # results/*.expected.json against its records and fails on any missing or broken result file, and fails if
-      # either Proof block no longer matches the files: the README's short table or the full block in
-      # docs/EVALUATION.md (fix both: uv run ddra-bench site --readme README.md).
-      - name: Build the evidence page
-        run: uv run ddra-bench site --check-readme README.md
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS"
