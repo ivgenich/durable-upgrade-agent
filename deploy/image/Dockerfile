@@ -1,10 +1,10 @@
-# syntax=docker/dockerfile:1
 # The ddra-serve service image (ddra-admin and ddra-alert are in it too). Build from the repository root:
 #   docker build -f deploy/image/Dockerfile -t ddra:local .
 # No secret is in the image. At run time: the App key, the API key, the database URL and the webhook secret as
 # mounted files (DDRA_GITHUB_PRIVATE_KEY_PATH and the `*_FILE` settings), and for a remote sandbox engine the Docker
 # client certificates as a mounted folder (DOCKER_CERT_PATH). See deploy/compose/README.md.
 # Pins: `docker buildx imagetools inspect <image>:<tag>` and copy the top-level Digest (2026-12-17).
+# No `# syntax=` line: it would fetch a frontend image by tag, and the one built into BuildKit does all this file needs.
 
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
