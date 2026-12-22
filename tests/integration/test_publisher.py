@@ -435,6 +435,20 @@ def test_a_commit_that_landed_before_its_branch_was_deleted_is_confirmed(
     assert _commits(fake) == 1
 
 
+def test_a_landed_commit_is_found_when_the_log_does_not_show_the_deletion_yet(conn: Conn, fake: FakeGitHub) -> None:
+    """Our commit is then only the `after` of our own push. Missing it would end the run as if nothing was pushed."""
+    gh, req = _setup(conn, fake)
+    fake.faults.drop_response_after_apply("graphql.*")
+    assert publish(conn, gh, "run-1", req).status is Status.UNKNOWN
+    [ours] = fake.journal.writes_of("commit", req.op_key)
+    fake.delete_branch(req.branch)
+    assert fake.repo(REPO).activity.pop()["activity_type"] == "branch_deletion"
+    assert [e["after"] for e in fake.repo(REPO).activity][-1] == ours.oid
+    result = publish(conn, gh, "run-1", req)
+    assert (result.status, result.sha) == (Status.CONFIRMED, ours.oid)
+    assert _commits(fake) == 1
+
+
 def test_a_write_that_never_landed_on_a_deleted_branch_stops(conn: Conn, fake: FakeGitHub) -> None:
     gh, req = _setup(conn, fake)
     fake.faults.fail_before_apply("graphql.*", status=502)

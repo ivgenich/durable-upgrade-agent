@@ -54,10 +54,10 @@ def search(tree: CanonicalTree, pattern: str) -> str:
     for rel in itertools.chain(tree.list_files(), tree.deps_files()):  # deps: Python's site-packages only
         try:
             found = tree.read(rel)
-        except PolicyError, FileNotFoundError:
-            # A name the path policy refuses (a backslash, a tab, a zero-width character), a link among the installed
-            # files, or a repo folder named like the dependency folder: read_file cannot open it either. One such file
-            # must not end every search.
+        except PolicyError, FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError:
+            # A name the path policy refuses (a backslash, a tab, a zero-width character), a link or an unreadable file
+            # among the installed files, or a repo path that is something else there: read_file cannot open it either.
+            # One such file must not end every search.
             skipped += 1
             continue
         text = _text(found.content, rel)

@@ -77,8 +77,8 @@ NEXT_STEP: dict[str, str] = {
         "case: fix the PR by hand."
     ),
     "github_refused": (
-        "GitHub refused a request from ddra: check that the App is still installed on this repo with its "
-        "permissions, then reopen the PR to get a new run."
+        "GitHub refused a request from ddra (the service's log names it). If the App was uninstalled or lost a "
+        "permission, restore it, then reopen the PR to get a new run."
     ),
     "repo_moved": (
         "The repo was renamed or transferred: put its new name in ddra's settings, then reopen the PR to get a new run."

@@ -161,26 +161,36 @@ ACTIVITY_PAGE = 100
 
 
 def find_removed_commit(
-    gh: GitHubClient, repo: str, branch: str, parent: str, op_key: str, author: str | None = None
+    gh: GitHubClient,
+    repo: str,
+    branch: str,
+    parent: str,
+    op_key: str,
+    author: str | None = None,
+    *,
+    branch_deleted: bool = False,
 ) -> str | None:
     """Our commit, if it landed on `branch` and the branch was then taken away from it (V1-01): the repository
     activity log keeps each event's `before`. Every kind of event is read (RA-04): our commit is the `before` of the
     earliest event that moved the branch off it, whether that was a force-push, a push on top (later force-pushed
     back), or a branch deletion (the branch then created again). Raises RequestRejectedError when the log cannot be
     read or is not a list (the caller must then not write again). A `before` commit GitHub no longer has (404, or
-    422 for an unknown SHA: an old commit that was garbage-collected) is not ours to find, so it is skipped."""
+    422 for an unknown SHA: an old commit that was garbage-collected) is not ours to find, so it is skipped.
+
+    `branch_deleted`: each event's `after` is read too, for a log that shows our push but not yet the deletion. Not
+    for a branch that exists: our commit as an `after` may still be on it, behind a branch read that is late."""
     activity = gh.get(f"/repos/{repo}/activity", ref=f"refs/heads/{branch}", per_page=ACTIVITY_PAGE)
     if not isinstance(activity, list):
         raise RequestRejectedError(f"/repos/{repo}/activity: expected a list, got {type(activity).__name__}")
     checked: set[str] = {parent}
-    for event in activity:
-        before = event.get("before") if isinstance(event, dict) else None
-        if not isinstance(before, str) or before in checked or not before.strip("0"):
-            continue  # nothing to read: no commit, ours already ruled out, or a branch creation's zero sha
-        checked.add(before)
+    sides = ("before", "after") if branch_deleted else ("before",)
+    for sha in [event.get(side) for event in activity if isinstance(event, dict) for side in sides]:
+        if not isinstance(sha, str) or sha in checked or not sha.strip("0"):
+            continue  # nothing to read: no commit, ours already ruled out, or a creation's or deletion's zero sha
+        checked.add(sha)
         try:
-            if commit_is_ours(gh, repo, before, parent, op_key, author):
-                return before
+            if commit_is_ours(gh, repo, sha, parent, op_key, author):
+                return sha
         except RequestRejectedError as exc:
             if not _GONE.search(str(exc)):
                 raise

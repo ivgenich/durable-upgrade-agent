@@ -23,3 +23,11 @@ def test_a_refused_lookup_is_no_write_access(fake: FakeGitHub, status: int) -> N
     assert can_write(gh, REPO, "mona")
     fake.faults.fail_before_apply("rest.get_permission", status=status)
     assert not can_write(gh, REPO, "mona")
+
+
+def test_an_answer_that_is_not_an_object_is_no_write_access() -> None:
+    class _Gh:
+        def get(self, _path: str) -> object:
+            return ["write"]
+
+    assert not can_write(_Gh(), REPO, "mona")  # type: ignore[arg-type]

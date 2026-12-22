@@ -119,3 +119,14 @@ def test_a_repo_folder_named_like_the_dependency_folder_does_not_end_the_search(
     content, is_error = _search(tree, "needle")
     assert not is_error
     assert content.startswith("src/ok.js:1: needle")
+
+
+def test_a_repo_path_that_is_something_else_among_the_installed_files_is_skipped(tmp_path: Path) -> None:
+    """A file there where the repo has a folder, and a folder there where the repo has a file."""
+    (tmp_path / "six.js").write_text("installed\n")
+    (tmp_path / "pkg").mkdir()
+    tree = _tree({"node_modules/six.js/x.js": b"needle\n", "node_modules/pkg": b"needle\n", "src/ok.js": b"needle\n"})
+    tree.deps_snapshot = tmp_path
+    content, is_error = _search(tree, "needle")
+    assert not is_error
+    assert content.splitlines() == ["src/ok.js:1: needle", "(2 files not searched: their paths cannot be read)"]

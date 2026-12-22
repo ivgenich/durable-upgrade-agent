@@ -172,11 +172,15 @@ def _publish(
             return PublishResult(Status.NEEDS_HUMAN, None, "write_refused")
 
 
-def _removed(conn: Conn, gh: GitHubClient, req: CommitRequest) -> str | PublishResult | None:
+def _removed(
+    conn: Conn, gh: GitHubClient, req: CommitRequest, *, branch_deleted: bool = False
+) -> str | PublishResult | None:
     """Our commit if the activity log shows it landed and the branch no longer has it, None if it shows none, or the
     hand-over when the log cannot be read: a commit of ours may then exist unseen."""
     try:
-        return find_removed_commit(gh, req.repo, req.branch, req.expected_head, req.op_key, req.author)
+        return find_removed_commit(
+            gh, req.repo, req.branch, req.expected_head, req.op_key, req.author, branch_deleted=branch_deleted
+        )
     except RequestRejectedError as exc:
         ledger.set_status(conn, req.op_key, Status.NEEDS_HUMAN, error=f"activity log not readable: {exc}")
         return PublishResult(Status.NEEDS_HUMAN, None, "reconcile_unavailable")
@@ -184,7 +188,9 @@ def _removed(conn: Conn, gh: GitHubClient, req: CommitRequest) -> str | PublishR
 
 def _after_deletion(conn: Conn, gh: GitHubClient, req: CommitRequest, attempts: int) -> PublishResult:
     """The branch was deleted, so nothing is written. Did an earlier write of ours land before that?"""
-    landed = _removed(conn, gh, req) if attempts > 0 else None  # no attempt: no write was ever sent
+    landed = (
+        _removed(conn, gh, req, branch_deleted=True) if attempts > 0 else None
+    )  # no attempt: no write was ever sent
     if isinstance(landed, PublishResult):
         return landed
     if landed is not None:
