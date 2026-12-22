@@ -46,6 +46,11 @@ def secondary_rate_limit(exc: RequestRejectedError) -> bool:
     return _http_status(exc) == "403" and "rate limit" in str(exc).lower()
 
 
+def about_this_check(exc: RequestRejectedError) -> bool:
+    """A definite no to this write, and not trouble with the App or its limits, which pauses more than one check."""
+    return not (lacks_permission(exc) or bad_credentials(exc) or secondary_rate_limit(exc))
+
+
 def content(view: View) -> tuple[object, ...]:
     return (view.status, CONCLUSION if view.completed else None, view.title, view.summary, view.details_url)
 

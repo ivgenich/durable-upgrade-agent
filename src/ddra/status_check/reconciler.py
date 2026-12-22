@@ -46,6 +46,7 @@ class Reconciler:
     _no_permission: set[str] = field(default_factory=set)  # repo owners it was said for, until a write works there
     _trouble: bool = False  # trouble was said, until a write works
     _no_link: set[str] = field(default_factory=set)  # ended runs whose proposal lookup was given up
+    _no_proposal: dict[str, State] = field(default_factory=dict)  # run id -> the state a lookup found none in
     _busy: int = 0  # passes in a row that found the lock taken
 
     def run_once(self) -> int:
@@ -60,7 +61,9 @@ class Reconciler:
             due = records.due(conn)
             self.backoff.keep_only({r.run_id for r in due})
             self._no_link &= {r.run_id for r in due}
-            return self._pass(conn, due)
+            self._no_proposal = {r.run_id: s for r in due if (s := self._no_proposal.get(r.run_id)) is not None}
+            # A check GitHub would not let us close waits behind the runs that have news.
+            return self._pass(conn, sorted(due, key=lambda r: any(w.left_open for w in r.written.values())))
 
     def _pass(self, conn: Conn, due: list[DueRun]) -> int:
         tried = done = 0
@@ -78,19 +81,33 @@ class Reconciler:
                 self._no_link.add(run.run_id)  # a refused write after this must not start the lookups again
                 proposal = None  # it failed MAX_REFUSALS times: close the check without the link
             wanted = targets(run, self.web, proposal=proposal, listed=self.allowed(run.repo))
-            if not (stale := sync.stale(run, wanted)):
+            stale, left = sync.stale(run, wanted), sync.still_open(run, wanted)
+            again = [t for t in left if self.backoff.close_now(run.run_id, t.sha)]
+            if not stale and not again:
                 continue
             tried += 1
-            done += self._write(conn, run, stale, wanted[-1], proposal)
+            done += self._write(conn, run, again, stale, {t.sha for t in stale + left}, proposal)
         return done
 
-    def _write(self, conn: Conn, run: DueRun, stale: list[Target], last: Target, proposal: int | None) -> bool:
-        """True: every stale check of the run was written."""
-        target = stale[0]
+    def _write(
+        self, conn: Conn, run: DueRun, again: list[Target], stale: list[Target], open_: set[str], proposal: int | None
+    ) -> bool:
+        """True: something was written and nothing is left to try soon. `again`: checks GitHub refused to close before.
+        `open_`: every commit of the run whose check is not right yet; the run is final only when none is left."""
+        wrote = False
+        target = (again + stale)[0]
         try:
             gh = self.clients(run.repo)
-            for target in stale:
-                sync.write(conn, gh, self.app_id, run, target, proposal=proposal, last=target is last)
+            for target in again + stale:
+                try:
+                    sync.write(conn, gh, self.app_id, run, target, proposal=proposal, last=open_ == {target.sha})
+                except RequestRejectedError as exc:
+                    if target not in again or not api.about_this_check(exc):
+                        raise
+                    self.backoff.close_later(run.run_id, target.sha)  # recorded and said once already
+                    continue
+                open_.discard(target.sha)
+                wrote = True
         except psycopg.Error:
             raise  # the database: the whole pass fails, and the loop tries again
         except RateLimitedError as exc:
@@ -105,25 +122,37 @@ class Reconciler:
                 self.backoff.pause_account(run.repo, DEFAULT_RATE_LIMIT_WAIT_S)
                 self._say_trouble(run, exc)
             elif self.backoff.failed(run.run_id, refused=not api.bad_credentials(exc)):
-                sync.give_up(conn, run, target, proposal=proposal, last=target is last)
-                log.warning("run %s: status check left as it is, GitHub refused it: %s", run.run_id, exc)
+                then = ""
+                if sync.give_up(conn, run, target, proposal=proposal, last=open_ == {target.sha}):
+                    self.backoff.close_later(run.run_id, target.sha)
+                    then = "; it is still open, so closing it is tried again every hour"
+                log.warning("run %s: status check left as it is, GitHub refused it: %s%s", run.run_id, exc, then)
             return False
         except Exception as exc:  # GitHub down, an answer of another shape, the App key: never the run's problem
             self.backoff.failed(run.run_id, refused=False)
             self._say_trouble(run, exc)
             return False
-        self.backoff.worked(run.run_id)
-        self._no_permission.discard(owner(run.repo))
-        self._trouble = False
-        return True
+        if wrote:
+            self.backoff.worked(run.run_id)
+            self._no_permission.discard(owner(run.repo))
+            self._trouble = False
+        return wrote
 
     def _proposal(self, run: DueRun) -> int | None:
         """None: the run has no proposal. While the run is open it may also mean that the lookup failed: the state is
-        still shown, and the link follows. For an ended run a failed lookup raises."""
+        still shown, and the link follows. For an ended run a failed lookup raises.
+
+        A miss holds until the state changes: a lookup reads the run's steps, and a run on the auto route has no
+        proposal for days. Not while the run waits for approval: the comment is posted a little after that state."""
         if run.proposal is not None or run.state in BEFORE_PROPOSAL:
             return run.proposal
+        if self._no_proposal.get(run.run_id) is run.state:
+            return None
         try:
-            return self.proposal_id(run.run_id)
+            found = self.proposal_id(run.run_id)
+            if found is None and run.state is not State.AWAITING_APPROVAL:
+                self._no_proposal[run.run_id] = run.state
+            return found
         except Exception as exc:
             if run.state in TERMINAL:
                 raise

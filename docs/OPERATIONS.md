@@ -809,8 +809,11 @@ required list, or wait for the open runs to end, and then turn it off.
 - "Re-run" on the check does nothing.
 - `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
 - A write that GitHub refuses 5 times is left until the state changes. Every refusal counts, a 404 or a 422 for example,
-  but not a 401, a 403 for the missing permission, or a rate limit. Ended runs are looked at for 7 days, and a run that
-  never had a check only for 24 hours.
+  but not a 401, a 403 for the missing permission, or a rate limit. If the write was to close a check that is still open
+  (the run ended, or our commit made the old head's check out of date), closing it is tried again once an hour, and at
+  once after a restart. The log says so once. That stops 7 days after the run's last state change, and the check then
+  stays open. A run that ended and never had a check is looked at only for 24 hours.
+- An ended run whose check v0.5.0 gave up on is not tried again. Its check stays open.
 - If another session holds the lock for 8 passes in a row, the log says so once. The runs go on.
 - `GET /healthz` does not watch this loop. Its errors are in the log.
 - Run live on 22 Dec 2026 on one scratch PR with a real App and a scripted model. Not seen live: the states after

@@ -4,10 +4,12 @@ Safe to repeat after a crash at any point: the check carries the run id (`extern
 not recorded is found and taken, never made twice by one process at a time (the reconciler's lock).
 """
 
+from dataclasses import replace
+
 from ddra.core.states import TERMINAL
 from ddra.github.client import GitHubClient
 from ddra.status_check import api, records
-from ddra.status_check.records import DueRun, Written
+from ddra.status_check.records import DueRun, Written, is_open
 from ddra.status_check.targets import Target
 from ddra.storage.db import Conn
 
@@ -17,20 +19,33 @@ def stale(run: DueRun, wanted: list[Target]) -> list[Target]:
     return [t for t in wanted if (w := run.written.get(t.sha)) is None or w.key != t.view.key]
 
 
+def still_open(run: DueRun, wanted: list[Target]) -> list[Target]:
+    """The targets to try again slowly: GitHub refused to close the check, and it is still open. Only an existing check
+    is closed: with none there, nothing is open and none is made."""
+    return [
+        replace(t, create=False)
+        for t in wanted
+        if (w := run.written.get(t.sha)) is not None and w.left_open and w.key == t.view.key and t.view.completed
+    ]
+
+
 def write(
     conn: Conn, gh: GitHubClient, app_id: int, run: DueRun, target: Target, *, proposal: int | None, last: bool
 ) -> None:
-    """One target: GitHub, then the record. `last`: no other target of the run follows."""
+    """One target: GitHub, then the record. `last`: no other target of the run is left to write."""
     check_id = _apply(gh, app_id, run, target)
     _record(conn, run, target, check_id, proposal=proposal, last=last)
 
 
-def give_up(conn: Conn, run: DueRun, target: Target, *, proposal: int | None, last: bool) -> None:
-    """GitHub refused this write several times: leave it until the check should say something else.
+def give_up(conn: Conn, run: DueRun, target: Target, *, proposal: int | None, last: bool) -> bool:
+    """GitHub refused this write several times: leave it until the check should say something else. True: it was to
+    close a check that is still open, so the run is not final and `still_open` names the target from now on.
 
     The check's id is forgotten: the check may be deleted or belong to an App used before. The next write then looks
     for the check on GitHub, and makes one if there is none."""
-    _record(conn, run, target, None, proposal=proposal, last=last, refused=True)
+    left_open = target.view.completed and is_open(run.written.get(target.sha))
+    _record(conn, run, target, None, proposal=proposal, last=last and not left_open, refused=True)
+    return left_open
 
 
 def _record(

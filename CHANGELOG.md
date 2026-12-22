@@ -23,6 +23,9 @@ source.
 - Docs: the settings `ddra-serve` requires, the variables no list named (a test now checks this), Python 3.14 as a supported
   version, and what to do in the v0.5.0 upgrade when the database user does not own DBOS's tables.
   `ddra-bench ablate --check` says that it does not check `today-gates.json`.
+- A status check that GitHub refused to let us close 5 times stayed open for good. Closing it is now tried again every hour,
+  up to 7 days after the run's last state change. The check of an ended run that v0.5.0 already gave up on stays as it is.
+- The status check looks for a proposal once per run state, not every 15 seconds, on a run that has none.
 
 ## [0.5.0] - 2026-12-22
 

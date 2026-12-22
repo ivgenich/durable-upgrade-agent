@@ -546,7 +546,8 @@ nobody can approve there.
 the run, made after GitHub answered. A crash before the write leaves a difference the next pass sees. A crash between the
 write and the event leaves a check the next pass finds by App id, name and `external_id`, and takes over. A pass holds
 a Postgres advisory lock, so two processes do not both make one. After 5 refusals the check's id is forgotten, so a
-check that was deleted, or made by an App used before, is replaced at the next state.
+check that was deleted, or made by an App used before, is replaced at the next state. If the refused write was to close
+a check that is still open, closing it is tried again every hour, up to 7 days after the run's last state change.
 
 **It is not CI.** GitHub lists our check with the CI checks. An open one would keep the CI wait from ending, and a
 finished one would turn "no checks" (`no_ci`) into "all green". So `ci_status` leaves out a check run that has our App's
