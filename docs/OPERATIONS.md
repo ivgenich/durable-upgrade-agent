@@ -613,7 +613,7 @@ What goes, with `--apply`:
   as held back. Its records already in FILE are copies; the next prune writes them again;
 - for each deleted workflow, DBOS removes its rows in `workflow_status`, `workflow_input`, `workflow_output` and
   `operation_outputs`, and Postgres removes its rows in `notifications`, `workflow_events`,
-  `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.7.0; `tests/integration/test_prune.py`
+  `workflow_events_history` and `streams` by foreign-key cascade (DBOS 3.9.0; `tests/integration/test_prune.py`
   checks that list). Those cascade rows are not in FILE. ddra writes only `notifications` there, and those are
   empty wake messages; it uses no events or streams;
 - only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with no

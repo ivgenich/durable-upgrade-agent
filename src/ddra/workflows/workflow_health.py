@@ -99,7 +99,8 @@ class DBOSWorkflows:
 
     def cancel(self, run_id: str) -> None:
         """Also cancels every descendant. Called again on a cancelled parent, it still reaches the children: DBOS
-        cascades level by level in separate transactions, so a lost connection can stop it between two levels."""
+        3.7 cascaded level by level in separate transactions, so a lost connection could stop it between two levels.
+        DBOS 3.9 cancels the whole tree in one transaction."""
         DBOS.cancel_workflow(run_id, cancel_children=True)
 
     def active_descendant(self, workflow_id: str) -> bool:

@@ -4,7 +4,7 @@ Each row compares the original design brief with what we build, and says why.
 "Spike" means a measurement in [`spike/RESULTS.md`](../spike/RESULTS.md) (checks A–D, 2026-12-13).
 Spike numbers come from 2 DepBench cases and one scratch repo. They are not benchmark results.
 
-Stack: Python 3.14, uv, DBOS 3.7, Postgres 19, Anthropic SDK, `claude-sonnet-5-5`.
+Stack: Python 3.14, uv, DBOS 3.9, Postgres 19, Anthropic SDK, `claude-sonnet-5-5`.
 
 | Topic | Original brief | Our decision | Why | Doc |
 |---|---|---|---|---|
