@@ -19,6 +19,7 @@ from ddra.app.engine import DBOSEngine, Engine
 from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.core import failpoints
 from ddra.core.states import TERMINAL, IllegalTransitionError, State
+from ddra.core.update_bots import BotsFor, default_bots
 from ddra.publish import ledger
 from ddra.storage import admission, runs
 from ddra.storage.db import Conn, connect
@@ -61,7 +62,9 @@ class Drainer:
         held: Callable[[], bool] = lambda: False,
         allowed: RepoGate | None = None,
         max_active: int | None = None,
+        bots_for: BotsFor = default_bots,
     ) -> None:
+        self._bots_for = bots_for  # a repo's update bots; the service always sets it (app/main.py)
         self._max_active = max_active  # DDRA_MAX_ACTIVE_RUNS: runs doing work at once; None: no limit
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
         self._was_held = False
@@ -86,7 +89,7 @@ class Drainer:
     def run_once(self) -> list[Processed]:
         """Drain the inbox, then admit waiting runs. A new run is never started by the drain itself: it waits."""
         with connect(self._url) as conn:
-            done = drain(conn, _left_to_admission, self._engine.wake, allowed=self._allowed)
+            done = drain(conn, _left_to_admission, self._engine.wake, allowed=self._allowed, bots_for=self._bots_for)
             self._admit(conn)
         return done
 

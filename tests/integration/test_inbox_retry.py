@@ -18,10 +18,10 @@ pytestmark = pytest.mark.integration
 def _poison(monkeypatch: pytest.MonkeyPatch, bad_delivery_head: str) -> None:
     real = event_router.route
 
-    def route(event: str, payload: dict[str, Any], *, is_our_commit: bool) -> event_router.Decision:
+    def route(event: str, payload: dict[str, Any], **kw: Any) -> event_router.Decision:
         if payload.get("pull_request", {}).get("head", {}).get("sha") == bad_delivery_head:
             raise ValueError("cannot route this one")
-        return real(event, payload, is_our_commit=is_our_commit)
+        return real(event, payload, **kw)
 
     monkeypatch.setattr(inbox_processor, "route", route)
 

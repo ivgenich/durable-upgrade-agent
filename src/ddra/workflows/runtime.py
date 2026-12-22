@@ -12,6 +12,7 @@ from ddra.agent.provider import Provider
 from ddra.core.config import AutoRule, PushPolicy
 from ddra.core.images import NODE_IMAGE
 from ddra.core.repo_settings import RepoPolicy
+from ddra.core.update_bots import default_bots
 from ddra.github.client import GitHubClient
 from ddra.storage.spend_scope import Cap
 
@@ -86,6 +87,10 @@ class Runtime:
     def approvers_for(self, repo: str) -> frozenset[int] | None:
         """The user ids that may approve for this repo; None: any writer; empty: nobody (the repo is not listed)."""
         return self.repo_policy.approvers(repo) if self.repo_policy is not None else None
+
+    def update_bots_for(self, repo: str) -> frozenset[str]:
+        """The update bots whose PRs this repo takes. No settings (tests, benchmarks): Dependabot and Renovate."""
+        return self.repo_policy.update_bots(repo) if self.repo_policy is not None else default_bots(repo)
 
     def allows(self, repo: str) -> bool:
         """Whether a new run may start for this repo. No settings (tests, benchmarks): yes."""

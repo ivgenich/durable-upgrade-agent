@@ -96,7 +96,8 @@ Supported: npm projects with a `package-lock.json`, yarn v1 projects with a v1 `
 and Python projects at the repository root with a `uv.lock` or pinned `requirements*.txt` (Python 3.11 to 3.13,
 tests run with pytest, no package builds). Other layouts end `NEEDS_HUMAN` with a reason code
 ([docs/DECISIONS.md](docs/DECISIONS.md), "Package managers" and [Python (uv, pip)](docs/DECISIONS.md#python-uv-pip)).
-The code accepts PRs opened by Dependabot or Renovate, but every live run so far was on a Dependabot PR.
+The code accepts PRs opened by Dependabot or Renovate, and by other update bots the operator lists per repo
+([docs/SETTINGS.md](docs/SETTINGS.md#update-bots)), but every live run so far was on a Dependabot PR.
 After the service pushes, Dependabot stops rebasing that PR, because someone else has pushed to its branch.
 
 The full flow, state by state: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-pr-flow).

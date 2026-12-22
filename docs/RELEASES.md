@@ -149,8 +149,9 @@ cover.
   is a valid case, so there is no real Python reference run, and no paid model run on Python yet
   ([EVALUATION.md](EVALUATION.md), "Python projects"). 3 of those 10 use Poetry, which is refused today
   (`lockfile_unsupported`, [DECISIONS.md](DECISIONS.md)). Mine real Python cases, then decide on Poetry.
-- **Repos name their own update bots (idea 6).** The bots are fixed in code (`UPDATE_BOTS` in
-  `src/ddra/github/event_router.py`: Dependabot and Renovate). Let the settings file name others per repo.
+- **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
+  settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
+  type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
 - **A GitHub Check (idea 15).** Show the run's state as a check on the PR, next to the proposal comment.
 - **Prometheus scrape and per-gate counters (idea 16).** `/metrics` exists, but the service refuses by Host
   header, not by source address (`local_host_only` in `src/ddra/app/ops_routes.py`), so a scrape that sends the

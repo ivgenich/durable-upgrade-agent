@@ -219,7 +219,7 @@ def test_the_allowlist_reaches_every_drain_and_a_hold_comes_before_it(monkeypatc
     )
     gates: list[object] = []
 
-    def drain(_conn: object, _start: object, _wake: object, *, allowed: object = None) -> list[Any]:
+    def drain(_conn: object, _start: object, _wake: object, *, allowed: object = None, **_kw: object) -> list[Any]:
         gates.append(allowed)
         return []
 
@@ -289,7 +289,7 @@ def test_the_drain_starts_no_run_itself_only_the_admission_does(
     engine = _Engine()
     d = Drainer("postgresql://unused", cast(Engine, engine), workflows=cast(Workflows, object()), max_active=2)
 
-    def drain(_conn: object, start: Any, _wake: object, *, allowed: object = None) -> list[Any]:
+    def drain(_conn: object, start: Any, _wake: object, *, allowed: object = None, **_kw: object) -> list[Any]:
         for run_id in ("r1", "r2", "r3"):
             start(run_id)
             fake_admission.waiting.append(run_id)

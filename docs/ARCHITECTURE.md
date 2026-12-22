@@ -146,14 +146,14 @@ conflict ends `merge_conflict` instead (found live on 2026-12-14, `results/live/
 unknown ends `no_ci` with `mergeable: unknown` in the run's audit data.
 
 A Dependabot or Renovate PR from the same repo starts a run when it is opened, reopened or synchronized, whatever
-its CI says. If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
+its CI says. So does a PR by another bot the operator lists for the repo ([SETTINGS.md](SETTINGS.md#update-bots)). If the visible tests already pass in the sandbox, the run ends NEEDS_HUMAN (`tests_pass_in_sandbox`).
 
 ### The flow in one block
 
 Moved here from the README on 2026-12-16; the README now shows a short diagram.
 
 ```
-webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by Dependabot/Renovate)
+webhook -> inbox (dedup by delivery id) -> one run per PR (opened, reopened or synchronized by an update bot)
   -> PREFLIGHT   checkout base + head; npm, yarn v1 or Python pip/uv (from the lockfile or requirements files;
                  anything else -> NEEDS_HUMAN); bumps read from the lockfiles; registry only, integrity or
                  hashes; npm: no install scripts; Python: no new sdist builds; test command and its config
@@ -342,8 +342,10 @@ nothing and both post. The author check stops another bot from planting a fake p
 **Approval.** It is read back from GitHub, never from a webhook payload. It counts only if it names the current
 hash (12+ hex characters), comes from a human with write, maintain or admin access, is posted after the proposal
 (this run's own comment, so a reply to an earlier run's proposal is older), and the PR head has not moved. A review
-counts only if GitHub dated it after the proposal (a run with no proposal counts no review). Right before the first write it is read again (`decision_step`, the latest
-decision wins): the same hash, the commenter's write access now, and the same head. A reject ends the run
+counts only if GitHub dated it after the proposal (a run with no proposal counts no review). Right before the first
+write the PR's author is checked (if its bot left the list, the run ends `NEEDS_HUMAN not_a_bump_pr`), and then the
+approval is read again (`decision_step`, the latest decision wins): the same hash, the commenter's write access now,
+and the same head. A reject ends the run
 `rejected_by_human`, anything else that is not an approval ends it `NEEDS_HUMAN approval_withdrawn`. 
 Since ddra-11 each retry after an unclear write reads it again too, before it writes: a reject, or an approval that
 no longer counts, stops the retries and ends the run `NEEDS_HUMAN approval_withdrawn_during_publish` (the earlier
@@ -517,7 +519,7 @@ preflight recorded before this change has no `ecosystem` key; the workflow reads
 | Docker on the same host, or on a second host over mutual TLS (`DOCKER_HOST`, [REMOTE-SANDBOX.md](REMOTE-SANDBOX.md)) | Install and test containers, plus `alpine` helpers for volumes, all pinned by digest. Started through the `docker` CLI, never a shell. Files go in and out as tar streams on stdin and stdout, never as bind mounts, so both work the same. |
 | GitHub | PR data, tarballs, comments, the commit (GraphQL), CI and reviews. Reached with App installation tokens. |
 | Anthropic API | Model calls from the agent loop. The sandbox never calls it. |
-| `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. It refuses a fork PR or one not by Dependabot or Renovate, with the router's own check (`github/event_router.py`, `refusal`). It reads the service's repo list and per-repo settings and refuses an unlisted repo (`live/repo_gate.py`). |
+| `ddra-live` | The same workflow for one PR, polling every 20 s instead of webhooks. Used for the scratch-repo demo. It refuses a fork PR or one not by an update bot of the repo, with the router's own check (`github/event_router.py`, `refusal`). It reads the service's repo list and per-repo settings and refuses an unlisted repo (`live/repo_gate.py`). |
 
 ## The app version pin
 

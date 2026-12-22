@@ -719,7 +719,8 @@ It checks, for that one repo:
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
   hours. A cap with less room left than a first model call reserves is a FAIL: the service refuses that call;
 - waiting and parked runs, and refused reopens;
-- the open bump PRs the service would take.
+- the open bump PRs the service would take, and the open PRs by other bots it ignores because of their author. A bot
+  you want served goes in `extra_update_bots` ([SETTINGS.md](SETTINGS.md#update-bots)).
 
 It is read-only. GitHub reads use the App's token scoped to the repo; the one POST is GitHub's token mint. The
 database session is read-only (`SET default_transaction_read_only = on`), with short limits (a statement 10 s, a
@@ -1004,7 +1005,8 @@ code, our commit; approvals no longer read), with the proposal kept below it. A 
 before posting a proposal posts one hand-over comment instead: state, reason, next step, and the patch it made
 folded under "not pushed", with no approve line. Endings before checkout and outages post nothing; their reason
 code is in `repair_runs` and the run's audit events. A run checks again when it loads the PR that the PR is not
-from a fork and was opened by Dependabot or Renovate; if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`
+from a fork and was opened by an update bot (Dependabot, Renovate or one listed for the repo,
+[SETTINGS.md](SETTINGS.md#update-bots)); if not, it ends `NEEDS_HUMAN fork_pr` or `not_a_bump_pr`
 before any work. Under `approve_first` the PR is read again before the proposal: a PR closed or merged during the
 repair ends `CANCELLED pr_closed_during_repair`, and a moved head ends the run as superseded
 (`head_moved_during_repair`); neither gets a proposal.
@@ -1041,7 +1043,8 @@ approves again. A crash and resume of the same run keeps its proposal, so an app
 counts. A review ends the run approved only if GitHub dated it after this run's proposal.
 
 Right before the push, the approval is read again: the same hash, the approver's write access, the same head, and
-posted after this run's proposal.
+posted after this run's proposal. The PR's author is checked just before that: if its bot left the list, the run
+ends `NEEDS_HUMAN not_a_bump_pr`.
 If it was withdrawn, the run ends `NEEDS_HUMAN approval_withdrawn` (a `/ddra reject` ends it `rejected_by_human`).
 Since ddra-11 each retry after an unclear write reads it again too, before it writes: a reject, or an approval that
 no longer counts, stops the retries and ends the run `NEEDS_HUMAN approval_withdrawn_during_publish` (the earlier

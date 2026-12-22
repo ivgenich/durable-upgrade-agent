@@ -38,6 +38,7 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
     policy = repo_gate.load(settings)
     api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
     github, account_of, bot = app_from(settings)
+    repo_gate.refuse_own_app(policy, bot)  # an older app.json names the App outside the settings
     # Same check limits as ddra-serve (create_app): the work tmpfs size and how many checks run at once.
     check_limits.configure(
         work_bytes=settings.check_work_bytes,
@@ -77,7 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     if (why := repo_gate.refusal(rt.repo_policy, args.repo)) is not None:  # before any GitHub call or model call
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")
-    if (why := refusal(args.repo, pull)) is not None:  # the same rule ddra-serve applies to webhooks and polls
+    bots = rt.update_bots_for(args.repo)
+    if (why := refusal(args.repo, pull, bots)) is not None:  # the same rule ddra-serve applies to webhooks and polls
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     # GitHub's spelling of the name, as its webhooks carry it: `Acme/Widget` typed here finds and makes the same
     # run as ddra-serve does for `acme/widget`.

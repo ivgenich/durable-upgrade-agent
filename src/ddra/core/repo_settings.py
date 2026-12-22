@@ -10,6 +10,7 @@ too. Budgets add caps; they never raise DDRA_BUDGET_USD_PER_DAY, which still app
 `approvers`, when set, narrows who may approve: a listed GitHub user (matched by numeric user id, so a login that
 changes hands does not pass) that also has write access. Unset, any writer may. A repo no longer listed has no
 approvers at all: its runs still in progress can be rejected or end, never approved.
+`extra_update_bots` adds bot logins to Dependabot and Renovate for that repo (core/update_bots.py).
 
 An account is the GitHub user or organization that installed the App, named by its numeric id (`gh api
 users/<login> --jq .id`; it works for an organization too). A run's account is recorded when its repair begins,
@@ -26,6 +27,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ddra.core.config import PushPolicy
+from ddra.core.update_bots import DEFAULT_UPDATE_BOTS, check_entries
 
 _ACCOUNT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _REPO = re.compile(rf"{_ACCOUNT.pattern}/[A-Za-z0-9._-]{{1,100}}")
@@ -55,6 +57,7 @@ class RepoEntry(BaseModel):
     push_policy: PushPolicy = "approve_first"
     daily_budget_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     approvers: list[Approver] | None = Field(default=None, min_length=1)
+    extra_update_bots: list[str] | None = Field(default=None, min_length=1)
 
     @field_validator("approvers")
     @classmethod
@@ -63,6 +66,12 @@ class RepoEntry(BaseModel):
         ids = [a.id for a in value or ()]
         if len(set(ids)) != len(ids):
             raise ValueError("an approver id is listed twice")
+        return value
+
+    @field_validator("extra_update_bots")
+    @classmethod
+    def _bot_logins(cls, value: list[str] | None) -> list[str] | None:
+        check_entries(value or ())
         return value
 
 
@@ -147,6 +156,12 @@ class RepoPolicy:
     def account_budget(self, account_id: int | None) -> float | None:
         entry = self.accounts.get(str(account_id)) if account_id is not None else None
         return entry.daily_budget_usd if entry else None
+
+    def update_bots(self, repo: str) -> frozenset[str]:
+        """The logins, in lower case, of the bots whose PRs this repo takes: Dependabot, Renovate and its own list."""
+        entry = self.repos.get(repo.lower())
+        extra = entry.extra_update_bots if entry else None
+        return DEFAULT_UPDATE_BOTS | {login.lower() for login in extra or ()}
 
     def approvers(self, repo: str) -> frozenset[int] | None:
         """The user ids that may approve for this repo; None: any writer. A repo not listed gets the empty set:

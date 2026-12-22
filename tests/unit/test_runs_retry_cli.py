@@ -14,6 +14,7 @@ from ddra.admin.retry_select import Candidate
 from ddra.core.config import Settings
 from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
 from ddra.core.states import State
+from ddra.core.update_bots import DEFAULT_UPDATE_BOTS
 from ddra.storage.spend_scope import Cap
 from ddra.workflows.runtime import Runtime
 
@@ -41,7 +42,7 @@ def _pull(**kw: Any) -> dict[str, Any]:
     base = {
         "state": "open",
         "merged": False,
-        "user": {"login": "dependabot[bot]"},
+        "user": {"login": "dependabot[bot]", "type": "Bot"},
         "head": {"sha": "h1", "repo": {"full_name": REPO}},
         "base": {"sha": "b"},
     }
@@ -98,7 +99,7 @@ def test_the_database_rules_say_why(run: Candidate, why: str) -> None:
     ],
 )
 def test_the_pull_rules_say_why(pull: dict[str, Any], ours: bool, head_runs: int, why: str | None) -> None:
-    found = retry_check.from_pull(_run(), pull, our_commit=ours, head_runs=head_runs)
+    found = retry_check.from_pull(_run(), pull, our_commit=ours, head_runs=head_runs, bots=DEFAULT_UPDATE_BOTS)
     if why is None:
         assert found is None
     else:

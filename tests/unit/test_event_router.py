@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from ddra.core.update_bots import DEFAULT_UPDATE_BOTS
 from ddra.github.event_router import FORK, canonical_repo, refusal, route
 from ddra.github.signature import valid_signature
 
@@ -13,7 +14,7 @@ def _pr(action: str, author: str = "dependabot[bot]", fork: bool = False) -> dic
         "repository": {"full_name": "o/r"},
         "pull_request": {
             "number": 7,
-            "user": {"login": author},
+            "user": {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"},
             "head": {"sha": "abc", "repo": {"full_name": head_repo}},
         },
     }
@@ -95,22 +96,30 @@ def test_non_ascii_signature_is_simply_invalid(tail: str) -> None:
 
 
 def _bump(head: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
-    return {"user": {"login": "dependabot[bot]"}, "head": {"sha": "abc", "repo": head}, "base": {"repo": base}}
+    return {
+        "user": {"login": "dependabot[bot]", "type": "Bot"},
+        "head": {"sha": "abc", "repo": head},
+        "base": {"repo": base},
+    }
 
 
 def test_a_repo_listed_in_another_case_is_not_a_fork() -> None:
     """GitHub names ignore case: a PR of acme/widget is served when the repo is listed as Acme/Widget."""
     named = {"full_name": "acme/widget"}
-    assert refusal("Acme/Widget", _bump(named, named)) is None
+    assert refusal("Acme/Widget", _bump(named, named), DEFAULT_UPDATE_BOTS) is None
     with_ids = {"full_name": "acme/widget", "id": 41}
-    assert refusal("Acme/Widget", _bump(with_ids, with_ids)) is None
+    assert refusal("Acme/Widget", _bump(with_ids, with_ids), DEFAULT_UPDATE_BOTS) is None
 
 
 def test_a_fork_is_told_by_its_repo_id() -> None:
     fork = _bump({"full_name": "mallory/widget", "id": 99}, {"full_name": "acme/widget", "id": 41})
-    assert refusal("acme/widget", fork) == FORK
-    assert refusal("acme/widget", _bump({"full_name": "mallory/widget"}, {})) == FORK  # no ids: by name
-    assert refusal("acme/widget", _bump({}, {"full_name": "acme/widget", "id": 41})) == FORK  # a deleted fork
+    assert refusal("acme/widget", fork, DEFAULT_UPDATE_BOTS) == FORK
+    assert (
+        refusal("acme/widget", _bump({"full_name": "mallory/widget"}, {}), DEFAULT_UPDATE_BOTS) == FORK
+    )  # no ids: by name
+    assert (
+        refusal("acme/widget", _bump({}, {"full_name": "acme/widget", "id": 41}), DEFAULT_UPDATE_BOTS) == FORK
+    )  # a deleted fork
 
 
 def test_the_canonical_name_is_github_s_spelling() -> None:

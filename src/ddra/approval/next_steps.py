@@ -14,7 +14,7 @@ NEXT_STEP: dict[str, str] = {
     "review_approved": "Nothing more for ddra to do: a human can merge the PR when ready.",
     "auto_merge_enabled": f"Auto-merge is armed on this PR: disable it, then {_NEW_RUN}.",
     "merge_conflict": (
-        "The PR has merge conflicts, so GitHub runs no CI on it: resolve them (or have Dependabot rebase the PR); "
+        "The PR has merge conflicts, so GitHub runs no CI on it: resolve them (or have the update bot rebase the PR); "
         "the new head gets a new run."
     ),
     "no_ci": (
@@ -35,7 +35,7 @@ NEXT_STEP: dict[str, str] = {
     "pr_closed_during_repair": "The PR was closed or merged while ddra worked on it: nothing was proposed or pushed.",
     "head_moved_during_repair": "The PR head moved while ddra worked on it: the new head gets its own run.",
     "fork_pr": "The PR's branch is in a fork, which ddra never works on: fix the PR by hand.",
-    "not_a_bump_pr": "The PR is not from Dependabot or Renovate, which ddra never works on: fix the PR by hand.",
+    "not_a_bump_pr": "The PR's author is not an update bot ddra works for in this repo: fix the PR by hand.",
     "stale_before_push": "The PR head moved before the push: the new head gets its own run and proposal.",
     "branch_moved": "The PR branch moved during the push: the new head gets its own run and proposal.",
     "head_moved": "Someone pushed to the PR after our commit: the new head gets its own run.",

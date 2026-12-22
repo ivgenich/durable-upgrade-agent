@@ -360,6 +360,17 @@ instead. On the same refusal, check out v0.3.0, rebuild, and start again.
 Going back to v0.3.0 after the migration needs the backup: v0.3.0 refuses a database at `0004`. See
 [Rolling back](#rolling-back).
 
+## From v0.4.0 to v0.5.0 (not released yet)
+
+This section grows as v0.5.0 is built.
+
+- **New optional key in the settings file: `extra_update_bots`**, per repo ([SETTINGS.md](SETTINGS.md#update-bots)).
+  Nothing to set: without it the service takes Dependabot and Renovate, as before. No new environment variable, no
+  migration, and the workflow version stays `ddra-11`.
+- **Going back to v0.4.0:** remove `extra_update_bots` from the file before you start the old code. v0.4.0 refuses
+  keys it does not know, so it would not start. Reject or finish the waiting proposals on listed bots' PRs before
+  that: v0.4.0 does not check the PR's author when it reads an approval, so they could still be approved and pushed.
+
 ## Rolling back
 
 The only way back is the backup you took before the upgrade. The older code refuses a database that the newer

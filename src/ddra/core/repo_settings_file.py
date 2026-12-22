@@ -12,7 +12,8 @@ refused, and the service does not start, when:
 - it or any of those folders is owned by the service's own user, even when DDRA_REPO_SETTINGS_OWNER names it: that
   user could rename or replace the file and raise its own caps at the next restart;
 - the service's own user can write it or its own folder (an ACL, say; only these two are checked for ACLs);
-- it is not valid TOML, or it fails the models in core/repo_settings.py (unknown keys included).
+- it is not valid TOML, or it fails the models in core/repo_settings.py (unknown keys included);
+- it lists this service's own App as an update bot (refuse_own_app).
 
 DDRA_REPO_SETTINGS_SELF_OWNED=true is the override for one Mac, where the service runs as the owner's own user: it
 accepts a file and folders that user owns and can write, with a warning at every start.
@@ -73,9 +74,21 @@ def from_settings(settings: Settings) -> RepoPolicy:
         return RepoPolicy.from_repo_list(settings.repo_list, settings.push_policy)
     if settings.repo_list:
         raise RepoSettingsError("set DDRA_REPO_SETTINGS or DDRA_REPOS, not both: the file lists the repositories")
-    return load(
+    policy = load(
         settings.repo_settings, owner=settings.repo_settings_owner, self_owned=settings.repo_settings_self_owned
     )
+    if settings.github_app_slug:
+        refuse_own_app(policy, f"{settings.github_app_slug}[bot]")
+    return policy
+
+
+def refuse_own_app(policy: RepoPolicy, bot_login: str) -> None:
+    """ddra never works for itself. It opens no pull requests, so such an entry can only be a mistake."""
+    for name in policy.names:
+        if bot_login.lower() in policy.update_bots(name):
+            raise RepoSettingsError(
+                f"{policy.source}: repos.{name}.extra_update_bots: {bot_login!r} is this service's own App"
+            )
 
 
 def _uid_of(owner: str) -> int:

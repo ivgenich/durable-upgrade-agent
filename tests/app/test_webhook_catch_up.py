@@ -11,6 +11,7 @@ from pydantic import SecretStr, ValidationError
 from ddra.app.main import create_app
 from ddra.app.poller import Poller
 from ddra.core.config import Settings
+from ddra.core.update_bots import DEFAULT_UPDATE_BOTS
 from ddra.github import poll_events
 from ddra.github.client import GitHubClient
 from ddra.storage import heartbeat, inbox
@@ -83,7 +84,7 @@ def test_a_delivery_seen_both_ways_starts_one_run(conn: Conn, fake: FakeGitHub) 
         while not engine.started and time.monotonic() < deadline:
             time.sleep(0.05)
         pulls = GitHubClient(fake.client()).get(f"/repos/{REPO}/pulls", state="open")
-        event = poll_events.from_open_pulls(REPO, pulls)[0]
+        event = poll_events.from_open_pulls(REPO, pulls, bots=DEFAULT_UPDATE_BOTS)[0]
         with connect(db_url(conn)) as other:
             assert inbox.store(other, delivery_id="github-delivery-1", event=event.event, payload=event.payload)
         client.app.state.drainer.nudge()  # type: ignore[attr-defined]

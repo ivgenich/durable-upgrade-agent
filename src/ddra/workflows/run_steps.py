@@ -8,6 +8,7 @@ import psycopg
 from dbos import DBOS
 
 from ddra.core.states import State
+from ddra.github.event_router import refusal
 from ddra.github.retry import transient_retry
 from ddra.publish import ledger
 from ddra.storage import runs
@@ -125,9 +126,9 @@ def successor_step(repo: str, pr: int, ended_run_id: str) -> str | None:
 
 
 def create_successor(repo: str, pr: int, ended_run_id: str) -> str | None:
-    """Shared by successor_step and the reaper. Returns the new run id, or None (PR closed, a run already exists, or
-    not decided yet, or the repo is no longer on the allowlist). The question is recorded as settled whenever it has
-    an answer, so the reaper stops polling.
+    """Shared by successor_step and the reaper. Returns the new run id, or None (PR closed, a run already exists, not
+    decided yet, the repo is no longer on the allowlist, or the PR's bot is no longer on the repo's list). The
+    question is recorded as settled whenever it has an answer, so the reaper stops polling.
 
     GitHub still showing the ended run's own first head means one of two things: its head update has not shown yet
     (right after the supersede: leave it unsettled, the reaper looks again), or the branch was force-pushed back to
@@ -149,7 +150,8 @@ def create_successor(repo: str, pr: int, ended_run_id: str) -> str | None:
                 conn.commit()
                 return None
         run = None
-        if pull.get("state", "open") == "open" and not ledger.is_our_commit(conn, head):
+        taken = refusal(repo, pull, rt.update_bots_for(repo)) is None  # its bot may have left the list
+        if taken and pull.get("state", "open") == "open" and not ledger.is_our_commit(conn, head):
             base = str(pull["base"]["sha"])
             run = runs.create(conn, repo=repo, pr_number=pr, head_sha=head, base_sha=base, generation=None)
         runs.record_successor(conn, ended_run_id, run.run_id if run else None)

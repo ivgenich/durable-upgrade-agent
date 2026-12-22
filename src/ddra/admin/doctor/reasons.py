@@ -47,7 +47,10 @@ REASONS: dict[str, Entry] = {
     "event {}": _e("events", _ROUTER, "an event the service does not route"),
     "comment on an issue, not a PR": _e("events", _ROUTER, "a comment wakes only a PR's run"),
     "pull_request.{}": _e("bump_prs", _ROUTER, "a PR action that starts no run (only opened, synchronize, reopened)"),
-    "author {} is not an update bot": _e("bump_prs", _ROUTER, "only Dependabot and Renovate PRs get runs"),
+    "author {} is not an update bot": _e(
+        "bump_prs", _ROUTER, "only PRs by Dependabot, Renovate and the repo's extra_update_bots get runs"
+    ),
+    "author {} is not a bot account": _e("bump_prs", _ROUTER, "the login matches, but GitHub's user type is not Bot"),
     "head branch is in a fork": _e("bump_prs", _ROUTER, "a PR whose head branch is in a fork"),
     "not_a_bump_pr": _e("bump_prs", _ROUTER, "the run's PR is not an update bot's"),
     "fork_pr": _e("bump_prs", _ROUTER, "the run's PR head is in a fork"),

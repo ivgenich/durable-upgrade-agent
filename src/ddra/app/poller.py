@@ -1,7 +1,7 @@
 """Poll mode (DDRA_INGEST=poll): list GitHub instead of receiving webhooks, so no public endpoint is needed.
 
 Every DDRA_POLL_S seconds, for each repo in DDRA_REPOS, the poller lists:
-- the open PRs (Dependabot and Renovate ones become `pull_request` events);
+- the open PRs (the ones by the repo's update bots become `pull_request` events);
 - for each PR with an active run: its comments and reviews, and the check suites on the commits we pushed;
 - a PR with an active run that is no longer open, to see that it was closed.
 
@@ -41,6 +41,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from ddra.core.update_bots import BotsFor, default_bots
 from ddra.github import poll_events
 from ddra.github.client import GitHubClient
 from ddra.github.conditional import ConditionalCache
@@ -75,7 +76,9 @@ class Poller:
         clock: Callable[[], float] = time.monotonic,
         start_max_age_h: float = 72.0,
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
+        bots_for: BotsFor = default_bots,
     ) -> None:
+        self._bots_for = bots_for  # the repo's update bots; the service always sets it (app/main.py)
         self._max_age = timedelta(hours=start_max_age_h)
         self._wall = wall
         self._comments_since: dict[str, str] = {}  # run id -> updated_at of the newest comment seen
@@ -169,7 +172,8 @@ class Poller:
         pulls = self.cache.get_all(gh, f"/repos/{repo}/pulls", state="open", per_page=PER_PAGE)
         known = poll_targets.known_prs(conn, repo)  # active or ended: a new head on any of them may start a run
         conn.commit()
-        yield from poll_events.from_open_pulls(repo, pulls, not_before=not_before, watched=known)
+        bots = self._bots_for(repo)
+        yield from poll_events.from_open_pulls(repo, pulls, bots=bots, not_before=not_before, watched=known)
         open_numbers = {int(p["number"]) for p in pulls}
         for run in watched:
             try:

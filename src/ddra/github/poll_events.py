@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from ddra.github.event_router import UPDATE_BOTS
+from ddra.github.event_router import author_refusal
 
 
 @dataclass(frozen=True)
@@ -47,17 +47,19 @@ def from_open_pulls(
     repo: str,
     pulls: list[dict[str, Any]],
     *,
+    bots: frozenset[str],
     not_before: datetime | None = None,
     watched: frozenset[int] = frozenset(),
 ) -> list[PollEvent]:
     """Events for the open PRs an update bot opened: one per head, plus one when auto-merge is armed.
+    `bots`: the repo's update bots; the author rule is the router's own (event_router.author_refusal).
 
     A PR opened before `not_before` gives no event unless it has already had a run, active or ended (`watched`):
     turning poll mode on must not start a paid run on every old bump PR in the repo. A PR with no creation time
     counts as old."""
     out: list[PollEvent] = []
     for pr in pulls:
-        if (pr.get("user") or {}).get("login") not in UPDATE_BOTS:
+        if author_refusal(pr, bots) is not None:
             continue
         created = _created(pr)
         too_old = not_before is not None and (created is None or created < not_before)
