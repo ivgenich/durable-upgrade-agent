@@ -1,4 +1,5 @@
-"""The connection that holds a session advisory lock for the life of a process (the instance lock, an executor slot).
+"""The connection that holds a session advisory lock for the life of a process (the instance lock, an executor slot),
+or of one status-check pass.
 
 A lost connection must be noticed on both ends, because Postgres keeps the lock until it drops the backend:
 - Client side: TCP keepalives notice a dead path on an idle socket in about a minute (30 s idle, then 3 probes
@@ -22,6 +23,7 @@ import psycopg
 
 CONNECT_TIMEOUT_S = 10
 log = logging.getLogger(__name__)
+_warned: set[str] = set()  # application names the pooler warning was given for: the status check connects every pass
 SERVER_OPTIONS = (
     "-c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3 -c idle_session_timeout=0"
 )
@@ -33,10 +35,12 @@ def connect_for_lock(database_url: str, application_name: str) -> psycopg.Connec
     except psycopg.OperationalError as exc:
         if "startup parameter" not in str(exc).lower():
             raise
-    log.warning(
-        "the database refused the `options` startup parameter (a pooler such as PgBouncer?); connecting without it, "
-        "so server-side keepalives and idle_session_timeout=0 are off for this lock connection"
-    )
+    if application_name not in _warned:
+        _warned.add(application_name)
+        log.warning(
+            "the database refused the `options` startup parameter (a pooler such as PgBouncer?); connecting without "
+            "it, so server-side keepalives and idle_session_timeout=0 are off for this lock connection"
+        )
     return _connect(database_url, application_name, options=None)
 
 

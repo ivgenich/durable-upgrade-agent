@@ -139,7 +139,8 @@ def _publish(run_id: str, req: CommitRequest, write: bool) -> PublishResult:
 @traced
 @transient_retry
 def ci_step(repo: str, sha: str) -> dict[str, Any]:
-    ci = dict(observe.ci_status(runtime.current().github(repo), repo, sha))
+    rt = runtime.current()
+    ci = dict(observe.ci_status(rt.github(repo), repo, sha, rt.app_id))
     annotate(state=ci.get("state"))
     return ci
 

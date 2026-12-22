@@ -711,6 +711,7 @@ It checks, for that one repo:
 
 - the App is installed on the repo, not suspended, and names its account;
 - the installation's permissions and events, against what the service needs (`src/ddra/live/setup_app.py`);
+- the status check: off, or on with or without the permission it needs ([below](#the-status-check));
 - the repo is listed (`DDRA_REPO_SETTINGS` or `DDRA_REPOS`, read by the service's own loader). A listed name in
   another letter case than GitHub's is fine: the service matches names ignoring case and works under GitHub's
   spelling. Doctor shows both;
@@ -736,6 +737,80 @@ Each reason for giving a repo no run, at the places in the service's code the te
 (`src/ddra/admin/doctor/reasons.py`). The test fails on a new reason there without a doctor line, and on any
 reason there it cannot read. Findings about a PR's own patch (an install script, a changed `.npmrc`) are not in
 it: they come after a run starts, and the run hands them to a person.
+
+## The status check
+
+Off by default. With `DDRA_STATUS_CHECK=true`, `ddra-serve` shows each run's state as a check named `ddra repair run`
+on the PR's Checks list, with a link to the proposal comment. With it off, the service makes no GitHub call for it.
+How it works: [ARCHITECTURE.md](ARCHITECTURE.md#the-status-check).
+
+It is not an approval and not a verdict. The check never shows a green mark: it is open while the run goes on, and
+`neutral` when the run ended, whatever the ending. You still approve by replying to the proposal comment. The check
+has no button for it.
+
+**Turn it on:**
+
+1. Give the App the permission. A new App: `ddra-setup-app owner/repo --status-check ...` asks for `checks: write`
+   and writes `DDRA_STATUS_CHECK=true`. An App you have: GitHub > Settings > Developer settings > the App >
+   Permissions > Checks: read and write. Read what it allows before you do ([THREAT_MODEL.md](THREAT_MODEL.md), T35).
+2. Accept the new permission on each installation. GitHub asks the account's owner.
+3. Set `DDRA_STATUS_CHECK=true` and restart the service.
+4. Run `ddra-admin doctor owner/repo`. The `status_check` line says whether the installation has the permission.
+
+Without the permission the runs go on as before. The log has one warning per account, and the service tries again
+every hour, so accepting it later needs no restart.
+
+**If you make it a required check,** the PR cannot be merged while the run is open. That can be long: a proposal
+waits up to 7 days for a decision, CI up to 6 hours and a review up to 14 days. Ways out:
+
+- while a proposal waits, reply `/ddra reject` on the PR: the run ends and the check turns `neutral`, which GitHub counts
+  as passing;
+- before there is a proposal, or after the push: take the check off the required list, or merge with an admin's bypass.
+
+We advise against requiring it. A PR that gets no run has no check, so GitHub would wait for one that never comes: a
+PR by a person, or a repo that is not listed. Automation that waits for every
+check to finish (some automerge setups do) waits for this one too.
+
+**Do not turn it on where automerge runs in a repo without CI.** Two effects on other tools:
+
+- Our `neutral` check can count as passing CI. Read in Renovate's source on 2026-12-22 (commit `9183c43`,
+  `getBranchStatus` in `lib/modules/platform/github/index.ts`): with no commit status and no check run, a branch is
+  `yellow`, and Renovate's automerge waits. When there is
+  at least one check run and all are `skipped`, `neutral` or `success`, it is `green`.
+  So in a repo with no CI our check turns the branch green when the run ends, whatever the ending, and Renovate's
+  automerge may then merge the PR. Renovate also refuses a branch it finds modified, so this is mostly about a run that
+  ended without a commit of ours. Not tried live, and other tools were not checked.
+- By default GitHub makes a check suite for an App with `checks: write` on every push
+  ([GitHub's guide](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-checks)), also on
+  commits that get no run. The permission does this, not the setting. A tool that waits for every suite could wait for
+  one that stays empty. Not tried live. GitHub's repository preferences for check suites can turn it off per App.
+
+**Changing the App.** The new App cannot update the old App's checks. A check the old App left open stays open, and
+counts as CI: a run on that commit waits for it. Let the open runs end before you change the App.
+
+**Turning it off** leaves open checks open: with the setting off nothing writes to them. Take the check off any
+required list, or wait for the open runs to end, and then turn it off.
+
+**Limits:**
+
+- A state that lasts less than 15 seconds may never show. The next one does.
+- If you stop the service for good, or delete its database, the checks of open runs stay open on GitHub: nothing is
+  left to close them. Seen on the scratch PR, where the test deletes its database at the end.
+- GitHub marks a check that stays open for more than 14 days as `stale`. The service writes the check again when the
+  run's state changes.
+- A renamed or transferred repo: runs recorded under the old name get no more writes, so their open checks stay open.
+- Two ddra installs with different Apps on one PR each take the other's check for CI. Each waits while the other's is
+  open. Use one install per repo.
+- At most 3 runs are written per pass, one pass every 15 seconds. After you turn it on, many runs take some minutes to
+  show.
+- When the proposal's comment id cannot be read, the check of an ended run is closed after 5 tries without the link.
+- "Re-run" on the check does nothing.
+- `ddra-live` writes no check itself. A running `ddra-serve` on the same database, with the setting on, shows its runs.
+- A write GitHub refuses 5 times (a 404 or a 422) is left until the state changes. Ended runs are looked at for
+  7 days, and a run that never had a check only for 24 hours.
+- If another session holds the lock for 8 passes in a row, the log says so once. The runs go on.
+- `GET /healthz` does not watch this loop. Its errors are in the log.
+- Tested on the fake GitHub only, not with a real App.
 
 ## One instance per database
 
@@ -800,12 +875,13 @@ connection uses the same connection settings (`src/ddra/storage/lock_conn.py`), 
 on a check. That is acceptable: both lock connections go to the same server over the same path, and the instance
 lock's watch ends the whole process within about 45 s (a 15 s interval plus the 30 s timeout).
 
-**Connect directly.** The instance lock, the executor slots and the schema-migration lock are session locks. A transaction-mode pooler
-(pgbouncer with `pool_mode=transaction`) gives the session to other clients between statements, so the locks mean
-nothing through it. Point `DDRA_DATABASE_URL` at Postgres itself, or at a session-mode pooler. The lock
-connections set `idle_session_timeout=0` for their own session, so a server-wide idle timeout does not close them;
-a pooler or proxy that closes idle connections still would. Any database role that can connect can also take the
-lock and block start-up; such a role can already do worse to this database.
+**Connect directly.** The instance lock, the executor slots, the schema-migration lock and the status check's lock
+(`ddra:status-check`, application `ddra-status-check`) are session locks. A transaction-mode pooler (pgbouncer with
+`pool_mode=transaction`) gives the session to other clients between statements, so the locks mean nothing through it.
+Point `DDRA_DATABASE_URL` at Postgres itself, or at a session-mode pooler. The lock connections set
+`idle_session_timeout=0` for their own session, so a server-wide idle timeout does not close them; a pooler or proxy
+that closes idle connections still would. Any database role that can connect can also take the lock and block
+start-up; such a role can already do worse to this database.
 
 What the lock covers, and what it does not:
 
@@ -830,7 +906,8 @@ local user could not learn from `ddra-mac report`. The Linux Caddy file forwards
 not reachable from the internet there. Keep `--host 127.0.0.1`.
 
 Both answer only when the request's Host header is `127.0.0.1`, `localhost` or `[::1]` (any port); any other gets
-403. A web page that points its own name at 127.0.0.1 (DNS rebinding) cannot read them. Each answer is kept for a
+403. A web page that points its own name at 127.0.0.1 (DNS rebinding) cannot read them. `DDRA_METRICS_HOSTS` adds
+exact names for `/metrics` only ([below](#scrape-metrics-from-another-host-or-container)). Each answer is kept for a
 short time (1 s for `/healthz`, 5 s for `/metrics`) and refreshed by one caller at a time, with a 5 s statement
 timeout. A caller that asks while a refresh is running gets the previous answer without waiting. If there is none
 yet, or it is older than 10 times its keep time (a refresh that hangs), the caller gets 503 with `"status": "busy"`,
@@ -886,6 +963,7 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_runs_ended_24h{state}` | gauge | runs that ended in the last 24 h, by end state |
 | `ddra_runs_started_total` | counter | runs created since this process took its instance lock (from the database; `ddra-live` runs count too) |
 | `ddra_runs_ended_total` | counter | runs that reached an end state since this process took its instance lock |
+| `ddra_gate_findings_total{code,outcome}` | counter | runs a gate finding stopped or was shown on, since this process took its instance lock ([below](#gate-findings)) |
 | `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
 | `ddra_spend_usd_24h` | gauge | paid model usage in the last 24 h, USD. The daily cap also counts the worst case of calls in flight, so the room left can be smaller than the cap minus this |
 | `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
@@ -905,13 +983,74 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_backup_offhost_record_unreadable` | gauge | 1 when `offhost-copy.json` is there but cannot be read or is malformed (an alert is sent too); `ddra_backup_offhost_configured` then stays 1 |
 | `ddra_backup_offhost_last_ok_timestamp_seconds` | gauge | when the last off-host copy that was read back and matched was made, Unix time (absent when none) |
 
-The two counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
+The counters start at the moment the lock was taken, by the database's clock, before any start-up work, so
 runs the start-up itself creates count too.
 
-The only label is `state`, a run state from `src/ddra/core/states.py` (13 fixed values). There are no repository,
-PR or run labels: they grow with every PR, and they would put repository names on a localhost endpoint. Per-repo
-detail stays in `ddra-mac report` and the database. Spend is the last 24 hours, not the calendar day, to match the
-daily cap.
+The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), and `code` and `outcome` on
+the gate findings, from fixed lists too. There are no repository, PR or run labels: they grow with every PR, and
+they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
+database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
+
+#### Gate findings
+
+`ddra_gate_findings_total` counts runs, by finding code. A run counts once per code, however many files the code
+names. `outcome` says what the finding did:
+
+- `blocked`: the code is among the reasons that ended the run `NEEDS_HUMAN`. This includes the preflight's findings,
+  the per-test check, and the test runs themselves (`still_failing`, `check_timed_out`, `base_already_red`,
+  `nothing_to_fix`, `no_patch`).
+- `warned`: the code was shown to the approver as a warning above the patch hash.
+- `note`: a note for the approver that is not a finding (`declared_test_unknown`, `patch_edits_only_tests`).
+
+The codes are fixed lists in `src/ddra/app/gate_codes.py`. A code that is in none of them counts as `other`, so the
+metric always has the same 82 series and never shows text from a repository or a model. All series are there from the
+start, at 0. `increase()` sees a code's initial hit only if a scrape read that 0 before it.
+
+What it does not count: a gate finding on a patch whose own tests failed (the run ended for `still_failing`), a
+warning on a run that another finding stopped (the approver never saw it), and endings that are no gate's, such as a
+failed CI or a person's reject. The run's `gate_findings` evidence row has every code.
+
+It is a counter kept in the process, not a count of stored rows. Each refresh adds the runs' transitions recorded
+since the refresh before it. So `ddra-admin prune --export-audit`, which deletes audit rows, never lowers it. It
+starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
+scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
+`/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
+recorded around then can be counted twice or missed.
+
+One refresh reads at most one day, so after a long time without a scrape the counts catch up over several scrapes. If
+only this read fails, such as on the 5 s statement timeout, the metric is left out of that answer and a warning is
+logged; the other metrics stay and `ddra_database_up` stays 1.
+
+Cost, measured on a Mac with Postgres 19 in Docker, on a seeded database of 200,000 ended runs over 90 days and
+2,000,000 audit rows: the whole database read for `/metrics` took 46.5 ms (median of 20) with these counts and
+34.3 ms without. With all 90 days still to read, the counts caught up in 91 refreshes, 34.7 ms each (median; the
+slowest 48.2 ms), for this read alone.
+
+#### Scrape /metrics from another host or container
+
+A Prometheus server on the same host can scrape `127.0.0.1:8000` with no setting. Prometheus sends the target's name
+as Host, so any other target, such as `ddra:8000`, gets 403 until that name is listed:
+
+```sh
+# comma list; restart the service after a change
+DDRA_METRICS_HOSTS=ddra
+```
+
+In an env file keep a comment on its own line: systemd takes text after the value as part of it.
+
+- An entry is one exact name or IP address, in any letter case, without a port: any port is accepted. An IPv6 address
+  goes in brackets. `ddra` does not cover `ddra.example.com` or `ddra.` (trailing dot).
+- A wildcard, a leading dot, a port, a URL or anything that is not a host name stops the start with an error that
+  names the entry.
+- It opens `/metrics` only. `/healthz` stays on the loopback names: a scraper does not need it, and the alert job sends
+  `Host: 127.0.0.1` itself. The webhook endpoint has its signature check and is not affected.
+- `X-Forwarded-Host` and `Forwarded` are never read. A request with two Host headers gets 403, on both endpoints.
+- List only names that no outsider can point somewhere else in DNS. For a listed name the guard against rebinding is
+  off ([THREAT_MODEL.md](THREAT_MODEL.md), T34).
+
+The Host check is not access control: any client that reaches the port can write any Host. Keep the port on loopback
+or a private network. The compose example is in
+[deploy/compose/README.md](../deploy/compose/README.md#prometheus).
 
 ## Settings, the GitHub App and run behaviour (any host)
 
@@ -958,7 +1097,8 @@ needed to receive the approval comment (`issue_comment`); the PR comments are po
 requests write. This is tested on the fake GitHub only and is unproven live with a real App. An App created
 earlier keeps its old permission (issues write) until you change it in the App's settings. GitHub generates the webhook secret; the command writes `DDRA_GITHUB_APP_ID`,
 `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH` and `DDRA_WEBHOOK_SECRET` to `~/.config/ddra/ddra.env`
-(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. Without
+(mode 0600; the key itself goes to `~/.config/ddra/app.pem`) and never prints the secret or the key. With `--status-check` it also asks
+for checks write ([The status check](#the-status-check)); without it the permissions are the ones above. Without
 `--webhook-url` the App has no webhook, which is enough for `ddra-live`. Then install the App on that one repo only
 (the command prints the link).
 

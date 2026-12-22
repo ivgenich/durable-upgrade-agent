@@ -63,7 +63,9 @@ class Drainer:
         allowed: RepoGate | None = None,
         max_active: int | None = None,
         bots_for: BotsFor = default_bots,
+        own_app: int | None = None,
     ) -> None:
+        self._own_app = own_app  # our App's id: webhooks about our own status check wake no run
         self._bots_for = bots_for  # a repo's update bots; the service always sets it (app/main.py)
         self._max_active = max_active  # DDRA_MAX_ACTIVE_RUNS: runs doing work at once; None: no limit
         self._held = held  # True: start no run now (the sandbox engine is down); deliveries stay in the inbox
@@ -89,7 +91,14 @@ class Drainer:
     def run_once(self) -> list[Processed]:
         """Drain the inbox, then admit waiting runs. A new run is never started by the drain itself: it waits."""
         with connect(self._url) as conn:
-            done = drain(conn, _left_to_admission, self._engine.wake, allowed=self._allowed, bots_for=self._bots_for)
+            done = drain(
+                conn,
+                _left_to_admission,
+                self._engine.wake,
+                allowed=self._allowed,
+                bots_for=self._bots_for,
+                own_app=self._own_app,
+            )
             self._admit(conn)
         return done
 

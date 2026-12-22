@@ -88,10 +88,10 @@ def _upstream_problems(text: str, case_ids: list[str], lines_of: LinesOf = upstr
     return found
 
 
-def problems(doc: object, lines_of: LinesOf = upstream_lines) -> list[str]:
+def problems(doc: object, lines_of: LinesOf = upstream_lines, max_text: int = MAX_RECORD_TEXT) -> list[str]:
     strings = list(_strings(doc, "$"))
     found = [f"{where}: {len(s)} chars" for where, s in strings if len(s) > MAX_STRING]
-    if (total := sum(len(s) for _, s in strings)) > MAX_RECORD_TEXT:
+    if (total := sum(len(s) for _, s in strings)) > max_text:
         found.append(f"{total} chars of text in one record")
     if not isinstance(doc, dict):
         return found
@@ -130,6 +130,8 @@ OTHER_FILES = [p for p in FILES if p.suffix not in (".json", ".jsonl")]
 
 
 MAX_MATRIX_FILE = 256 * 1024  # all strings of one e2e matrix file together; run 1's is under 20 KB
+# One capture holds the scratch PR's own comments and one run's audit rows (17,247 characters with the status check on).
+MAX_CAPTURE_TEXT = 20 * 1024
 CAPTURE_LISTS = ("snapshots", "requests", "model_calls")
 
 
@@ -174,7 +176,7 @@ def matrix_units(doc: dict[str, Any]) -> Iterator[object]:
 def matrix_problems(doc: dict[str, Any]) -> list[str]:
     if shape := matrix_shape(doc):
         return shape
-    found = [p for unit in matrix_units(doc) for p in problems(unit)]
+    found = [p for unit in matrix_units(doc) for p in problems(unit, max_text=MAX_CAPTURE_TEXT)]
     if (total := sum(len(s) for _, s in _strings(doc, "$"))) > MAX_MATRIX_FILE:
         found.append(f"{total} chars of text in one matrix file")
     return found

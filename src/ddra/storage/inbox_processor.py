@@ -137,11 +137,11 @@ def _claim(conn: Conn, lease_s: float, max_attempts: int) -> str | None:
 
 
 def _route(
-    conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None, bots_for: BotsFor
+    conn: Conn, event: str, payload: dict[str, Any], allowed: RepoGate | None, bots_for: BotsFor, own_app: int | None
 ) -> tuple[str, list[str]]:
     head = (payload.get("pull_request") or {}).get("head", {}).get("sha")
     ours = bool(head) and own_commits.is_our_commit(conn, str(head))
-    decision = route(event, payload, is_our_commit=ours, bots_for=bots_for)
+    decision = route(event, payload, is_our_commit=ours, bots_for=bots_for, own_app=own_app)
     run_ids: list[str] = []
     action: str = decision.action
     if decision.wake_active and decision.pr_number is not None:
@@ -171,10 +171,12 @@ def process_one(
     max_attempts: int = MAX_ATTEMPTS,
     allowed: RepoGate | None = None,
     bots_for: BotsFor = default_bots,
+    own_app: int | None = None,
 ) -> Processed | None:
     """Handle the oldest unclaimed delivery. `allowed`: the allowlist; a run-starting delivery for a repo it refuses
     starts nothing (`ignore_not_allowed`). The service always passes it (app/main.py); None, for tests of the
-    processor alone, lets every repo through. `bots_for`: each repo's update bots, passed by the service too."""
+    processor alone, lets every repo through. `bots_for`: each repo's update bots, passed by the service too.
+    `own_app`: our App's id; a delivery about our own check wakes nothing."""
     delivery_id = _claim(conn, lease_s, max_attempts)
     if delivery_id is None:
         return None
@@ -189,7 +191,7 @@ def process_one(
         payload: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(str(row[1]))
         try:
             with conn.transaction():  # a savepoint: a failure undoes only this delivery's work
-                action, run_ids = _route(conn, event, payload, allowed, bots_for)
+                action, run_ids = _route(conn, event, payload, allowed, bots_for, own_app)
                 conn.execute(
                     "UPDATE webhook_inbox SET processed_at = now(), claimed_at = NULL, run_id = %s"
                     " WHERE delivery_id = %s",
@@ -224,12 +226,20 @@ def drain(
     max_attempts: int = MAX_ATTEMPTS,
     allowed: RepoGate | None = None,
     bots_for: BotsFor = default_bots,
+    own_app: int | None = None,
 ) -> list[Processed]:
     """Process up to `limit` deliveries. A delivery that fails is recorded and skipped: it never blocks the rest."""
     done: list[Processed] = []
     while len(done) < limit and (
         item := process_one(
-            conn, start, wake, lease_s=lease_s, max_attempts=max_attempts, allowed=allowed, bots_for=bots_for
+            conn,
+            start,
+            wake,
+            lease_s=lease_s,
+            max_attempts=max_attempts,
+            allowed=allowed,
+            bots_for=bots_for,
+            own_app=own_app,
         )
     ):
         done.append(item)

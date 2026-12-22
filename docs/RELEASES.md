@@ -171,11 +171,20 @@ cover.
 - **Repos name their own update bots (idea 6). Built; not shown live.** `extra_update_bots` in the operator's
   settings file adds bots to Dependabot and Renovate per repo ([SETTINGS.md](SETTINGS.md#update-bots)). GitHub's user
   type must be `Bot` as well as the login matching. Open: a run on a real PR by a listed bot.
-- **A GitHub Check (idea 15).** Show the run's state as a check on the PR, next to the proposal comment.
-- **Prometheus scrape and per-gate counters (idea 16).** `/metrics` exists, but the service refuses by Host
-  header, not by source address (`local_host_only` in `src/ddra/app/ops_routes.py`), so a scrape that sends the
-  service's own name gets 403. Add an operator setting for extra exact Host names (never wildcards, which would
-  undo the guard against DNS rebinding), and a counter for each gate and finding.
+- **A GitHub Check (idea 15). Built, not released.** With `DDRA_STATUS_CHECK=true` the run's state is a check on the
+  PR that links to the proposal comment. Off by default, because it needs the App permission `checks: write`. It is
+  `neutral` at every ending and never green ([ARCHITECTURE.md](ARCHITECTURE.md#the-status-check)). Run live on 22 Dec 2026
+  on a scratch PR with a real App and a scripted model, $0: scenarios 09 (CI fails after our push) and 10 (the service
+  is killed twice). Each run had one check per commit; it followed the run's state and ended `neutral` when CI
+  failed. Evidence: `results/live/status-check-20261222.jsonl` (what GitHub showed) and the two `e2e-matrix-20261222*`
+  runs. Scenario 10 failed in the earlier of them: the test tool's service did not know its App's id, read our own open
+  check as CI and waited for it. The tool is fixed and the rerun passed; `ddra-serve` and `ddra-live` always set the
+  id. Not seen live: the check at the states after green CI, and beside an automerge tool.
+- **Prometheus scrape and per-gate counters (idea 16). Built, not released.** `DDRA_METRICS_HOSTS` lists extra exact
+  Host names that may read `/metrics`; a bad entry stops the start, and nothing changes without it.
+  `ddra_gate_findings_total` counts the runs each gate finding code stopped or was shown on
+  ([OPERATIONS.md](OPERATIONS.md#gate-findings)). Shown with a real Prometheus server and a stub workflow engine; not
+  shown on a deployed service or with the compose file itself.
 - **An upgrade test from the last release (idea 17). Built.** CI upgrades a database that the last release made with
   its own code, and v0.3.0 to v0.4.0 with the refusal of `0004_repo_case`
   ([The upgrade test in CI](#the-upgrade-test-in-ci)). No upgrade has been run on a real host yet.

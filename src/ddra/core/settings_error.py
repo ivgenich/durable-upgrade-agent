@@ -20,5 +20,6 @@ def line(exc: ValidationError) -> str:
     parts = []
     for error in exc.errors(include_url=False, include_input=False):
         where = env_name(str(error["loc"][0])) if error["loc"] else "settings"
-        parts.append(f"{where}: {error['msg']}")
+        message = error["msg"].removeprefix(f"Value error, {where}: ")  # our own checks may name the setting too
+        parts.append(f"{where}: {message}")
     return "; ".join(parts)

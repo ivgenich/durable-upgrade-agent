@@ -92,6 +92,7 @@ def runtime_for(model: str, request_log: Path, model_log: Path, wait_poll_s: flo
             push_policy=cfg.push_policy,
             auto_rule=cfg.auto_rule,
             bot_login=f"{cfg.github_app_slug}[bot]",
+            app_id=cfg.github_app_id,  # without it our own status check is read as CI
             wait_poll_s=wait_poll_s,
             budget_usd_per_run=cfg.budget_usd_per_run,
             budget_usd_per_day=cfg.budget_usd_per_day,

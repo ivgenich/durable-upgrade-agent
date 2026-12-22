@@ -19,6 +19,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ddra.core import host_names
+
 PushPolicy = Literal["approve_first", "auto"]
 AutoRule = Literal["off", "pristine_canary"]
 Ingest = Literal["webhook", "poll"]
@@ -63,6 +65,9 @@ class Settings(BaseSettings):
     # harness canary, verification/auto_rule.py). Only with DDRA_PUSH_POLICY=auto too. It awaits more adversarial
     # review and the owner's decision (docs/THREAT_MODEL.md, "The auto rule (off)").
     auto_rule: AutoRule = "off"
+    # Show each run's state as a check run on its PR (status_check/). Off: no GitHub call is made for it. On: the App
+    # needs the permission `checks: write`, which each installation must accept (docs/OPERATIONS.md, "Status check").
+    status_check: bool = False
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "medium"
     # Per-run limits, passed to the Runtime; each repair round records the values it started with.
@@ -105,6 +110,9 @@ class Settings(BaseSettings):
     # Poll mode never starts a run on a bump PR opened more than this many hours ago, nor before the service first
     # ran against this database (app/poller.py). A PR that already has a run is still followed.
     poll_start_max_age_h: float = Field(default=72.0, gt=0)
+    # Comma list of exact Host names that may read GET /metrics besides the loopback names (app/host_check.py): the
+    # name a Prometheus server uses for this service. No wildcards. Blank: loopback only.
+    metrics_hosts: str = ""
     # How long a sandbox call waits for Docker Desktop after `open -a Docker` (sandbox/docker_host.py).
     docker_start_s: float = Field(default=120.0, gt=0)
     # runc: Docker's default. runsc: gVisor for the check containers; Docker must have it registered.
@@ -144,6 +152,16 @@ class Settings(BaseSettings):
             if name:
                 first.setdefault(name.lower(), name)
         return tuple(first.values())
+
+    @property
+    def metrics_host_names(self) -> frozenset[str]:
+        return host_names.exact_names(self.metrics_hosts, "DDRA_METRICS_HOSTS")
+
+    @field_validator("metrics_hosts")
+    @classmethod
+    def _metrics_hosts_are_exact_names(cls, value: str) -> str:
+        host_names.exact_names(value, "DDRA_METRICS_HOSTS")
+        return value
 
     @field_validator("repos")
     @classmethod

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ddra.app.gate_counts import GateCounts
 from ddra.app.instance_lock import InstanceLock
 
 
@@ -29,6 +30,8 @@ class OpsState:
     lock: InstanceLock | None = None  # set by the start-up once the lock is taken
     backup_dir: Path | None = None  # where offhost-copy.json is (offhost/status.py); None: not shown
     offhost_max_age_h: float = 36.0
+    metrics_hosts: frozenset[str] = frozenset()  # DDRA_METRICS_HOSTS: extra Host names for /metrics only
+    gate_counts: GateCounts = field(default_factory=GateCounts)
 
     def drain_age_s(self, now: float) -> float | None:
         at = self.drainer.last_pass_at

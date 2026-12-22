@@ -84,3 +84,24 @@ def test_repo_access_fails_when_the_repo_cannot_be_read() -> None:
 def test_archived_repo_fails() -> None:
     gh = FakeGitHub(repo={"full_name": "Acme/Widget", "default_branch": "main", "archived": True})
     assert checks_app.repo_access(facts(gh)).status == "FAIL"
+
+
+def _with_checks(level: str, *, on: bool) -> list[tuple[str, str]]:
+    perms = dict(installation()["permissions"]) | {"checks": level}
+    f = facts(FakeGitHub(install=installation(permissions=perms)), cfg=settings(status_check=on))
+    return [(c.status, c.why + c.fix) for c in (checks_app.permissions(f), checks_app.status_check(f))]
+
+
+def test_the_status_check_permission_is_named_only_when_the_setting_is_on() -> None:
+    (permissions, _), (status, why) = _with_checks("read", on=True)
+    assert (permissions, status) == ("OK", "WARN")  # a WARN: the repo still gets runs
+    assert "has checks: read" in why
+    assert "accept it on the installation" in why
+    assert [s for s, _ in _with_checks("write", on=True)] == ["OK", "OK"]
+    assert all("checks: write" not in text for _, text in _with_checks("read", on=False))
+
+
+def test_checks_write_with_the_setting_off_is_more_than_needed() -> None:
+    (status, why), _ = _with_checks("write", on=False)
+    assert status == "WARN"
+    assert "checks: write" in why

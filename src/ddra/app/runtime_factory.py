@@ -41,6 +41,7 @@ def build_runtime(settings: Settings, repo_policy: RepoPolicy | None = None) -> 
         push_policy=settings.push_policy,
         auto_rule=settings.auto_rule,
         bot_login=f"{settings.github_app_slug}[bot]",
+        app_id=settings.github_app_id,
         budget_usd_per_run=settings.budget_usd_per_run,
         budget_usd_per_day=settings.budget_usd_per_day,
         max_llm_calls=settings.max_llm_calls,

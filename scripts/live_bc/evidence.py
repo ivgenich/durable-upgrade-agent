@@ -186,7 +186,7 @@ def capture(args: argparse.Namespace) -> int:
         "pr": pr,
         "commits": reads.commits(gh, args.repo, args.pr),
         "comments": reads.comments(gh, args.repo, args.pr),
-        "checks_on_head": reads.check_conclusions(gh, args.repo, pr["head_sha"]),
+        "checks_on_head": reads.check_conclusions(gh, args.repo, pr["head_sha"], cfg.github_app_id),
         "db": reads.database(cfg.database_url, args.repo, args.pr),
     }
     data = _load(args.out)

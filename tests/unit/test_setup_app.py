@@ -57,6 +57,8 @@ def test_every_github_write_the_service_makes_is_covered() -> None:
     covered = {
         "/repos/{}/issues/{}/comments",  # a comment on the PR: Pull requests write
         "/repos/{}/issues/comments/{}",  # an edit of our comment: Pull requests write
+        "/repos/{}/check-runs",  # the status check: Checks write, asked for only with --status-check
+        "/repos/{}/check-runs/{}",
         "/graphql",  # createCommitOnBranch: Contents write
         "/app/installations/{}/access_tokens",  # the App's own token: no repository permission
     }
@@ -73,3 +75,13 @@ def test_every_github_write_the_service_makes_is_covered() -> None:
             found.add(re.sub(r"\{[^}]*\}", "{}", arg.removeprefix("f").strip('"')))
     assert found <= covered, found - covered
     assert {"/repos/{}/issues/{}/comments", "/repos/{}/issues/comments/{}", "/graphql"} <= found
+
+
+def test_the_status_check_permission_is_asked_for_only_with_the_flag(tmp_path: Path) -> None:
+    assert manifest("o/r", 8765, "abc123")["default_permissions"] == PERMISSIONS
+    assert PERMISSIONS["checks"] == "read"
+    asked = manifest("o/r", 8765, "abc123", status_check=True)["default_permissions"]
+    assert asked == PERMISSIONS | {"checks": "write"}
+    app: dict[str, object] = {"id": 42, "slug": "ddra-x"}
+    assert "DDRA_STATUS_CHECK" not in settings_env(app, tmp_path / "app.pem")
+    assert "DDRA_STATUS_CHECK=true" in settings_env(app, tmp_path / "app.pem", status_check=True)

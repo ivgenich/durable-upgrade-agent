@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ddra.core.update_bots import BotsFor, default_bots
+from ddra.github.own_checks import is_own_event
 
 Action = Literal["start_run", "wake_run", "ignore"]
 FORK = "head branch is in a fork"
@@ -23,10 +24,19 @@ class Decision:
 
 
 def route(
-    event: str, payload: dict[str, Any], *, is_our_commit: bool = False, bots_for: BotsFor = default_bots
+    event: str,
+    payload: dict[str, Any],
+    *,
+    is_our_commit: bool = False,
+    bots_for: BotsFor = default_bots,
+    own_app: int | None = None,
 ) -> Decision:
-    """`bots_for`: the update bots of a repo (core/repo_settings.RepoPolicy.update_bots); the service passes it."""
+    """`bots_for`: the update bots of a repo (core/repo_settings.RepoPolicy.update_bots); the service passes it.
+    `own_app`: our App's id. GitHub tells an App about its own checks too. Our status check is not CI: it
+    wakes nothing."""
     repo = str(payload.get("repository", {}).get("full_name", ""))
+    if is_own_event(event, payload, own_app):
+        return Decision("ignore", "our own status check", repo)
     match event:
         case "pull_request":
             return _pull_request(repo, payload, is_our_commit, bots_for(repo))

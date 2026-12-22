@@ -33,7 +33,7 @@ def capture(cfg: Settings, repo: str, pr: int, label: str) -> dict[str, Any]:
         "pr": pull,
         "commits": reads.commits(gh, repo, pr),
         "comments": kept([ours.view(c) for c in list_all(gh, f"/repos/{repo}/issues/{pr}/comments")]),
-        "checks_on_head": reads.check_conclusions(gh, repo, pull["head_sha"]),
+        "checks_on_head": reads.check_conclusions(gh, repo, pull["head_sha"], cfg.github_app_id),
         "db": reads.database(cfg.database_url, repo, pr),
         "audit": dbreads.audit(cfg.database_url, repo, pr),
         "spend": dbreads.spend(cfg.database_url),

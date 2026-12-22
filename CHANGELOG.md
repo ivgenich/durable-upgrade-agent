@@ -12,6 +12,14 @@ source.
 
 ### Added
 
+- The run's state as a check on its PR, with a link to the proposal comment (ROADMAP idea 15). Off by default:
+  `DDRA_STATUS_CHECK=true` turns it on, and the App then needs the permission `checks: write`
+  (`ddra-setup-app --status-check`, or by hand). The check is open while the run goes on and `neutral` at every
+  ending; it is never green and approves nothing. Without the permission the runs go on, with one warning in the log
+  and a line in `ddra-admin doctor` ([OPERATIONS.md](docs/OPERATIONS.md#the-status-check)). The check is left out
+  of the CI reading by App id and name, and its webhooks wake no run. Not for a repo without CI where automerge runs: a
+  `neutral` check can count as passing there. No migration; still workflow version `ddra-11`. Shown on a
+  real PR with a real App on 22 Dec 2026, with a scripted model ([RELEASES.md](docs/RELEASES.md); #95).
 - CI upgrades a database that the last release made with its own code (`tests/upgrade`, ROADMAP idea 17). It checks
   that every seeded row keeps its values; that no table, column, index or constraint of ddra's is dropped or
   redefined unless the test lists it; that the migration leaves DBOS's tables alone; that a run waiting for approval
@@ -39,9 +47,18 @@ source.
   tests add no check to the visible ones. The human fix passes at $0; no model has been run on it. 28 PRs were
   dropped only for a Poetry lock. `cases validate --platform linux/amd64` runs mined cases on an emulated image. No
   change to what the service does ([EVALUATION.md](docs/EVALUATION.md#python-projects-uv-pip)).
+- `DDRA_METRICS_HOSTS`: exact Host names that may read `/metrics` besides the loopback names, for a Prometheus server
+  in another container or on another host (idea 16). No wildcards; a bad entry stops the start. `/healthz` stays on the
+  loopback names. Blank by default: nothing changes
+  ([OPERATIONS.md](docs/OPERATIONS.md#scrape-metrics-from-another-host-or-container)) (#94).
+- `ddra_gate_findings_total{code,outcome}` in `/metrics`: the runs each gate finding stopped (`blocked`) or was shown
+  on (`warned`, `note`). A fixed set of labels, with an unknown code as `other`. No migration; still workflow version
+  `ddra-11` (#94).
 
 ### Changed
 
+- `/healthz` and `/metrics` refuse a request with two Host headers, or a malformed one such as `[::1]x`. Before, only
+  the leading Host was read, and the text after `]` was dropped (#94).
 - A PR's author must have GitHub's user type `Bot` as well as an update bot's login, on every path that starts a run.
   GitHub sends the type with every PR, and Dependabot and Renovate have it.
 - A successor run is no longer made for a PR the service would refuse (its author or a fork); before, such a run was

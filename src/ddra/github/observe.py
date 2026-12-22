@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict
 
 from ddra.github.client import GitHubClient
 from ddra.github.errors import RequestRejectedError, UnclearResponseError
+from ddra.github.own_checks import is_own
 from ddra.github.permissions import can_write
 
 PER_PAGE = 100
@@ -37,11 +38,17 @@ def list_all(gh: GitHubClient, path: str, key: str | None = None, **params: Any)
             return
 
 
-def ci_status(gh: GitHubClient, repo: str, sha: str) -> CIStatus:
-    """Check runs (latest per name, GitHub's default filter) plus commit statuses (latest per context)."""
+def ci_status(gh: GitHubClient, repo: str, sha: str, own_app: int | None = None) -> CIStatus:
+    """Check runs (latest per name, GitHub's default filter) plus commit statuses (latest per context).
+
+    `own_app`: our App's id. The service's own status check (github/own_checks.py) is not CI: open, it would hold the
+    run waiting for itself; ended, it would turn "no checks" into "all green". Any other check of that App is CI.
+    """
     failing: list[str] = []
     pending = seen = False
     for run in list_all(gh, f"/repos/{repo}/commits/{sha}/check-runs", key="check_runs"):
+        if is_own(run, own_app):
+            continue
         seen = True
         if run.get("status") != "completed":
             pending = True

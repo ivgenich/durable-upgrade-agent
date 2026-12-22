@@ -35,3 +35,11 @@ def app_from(settings: Settings, config_dir: Path = CONFIG_DIR) -> tuple[Clients
     cfg = json.loads(legacy.read_text())
     clients, accounts = app_access(int(cfg["id"]), config_dir / "app.pem", settings.github_api_url)
     return clients, accounts, f"{cfg['slug']}[bot]"
+
+
+def app_id_from(settings: Settings, config_dir: Path = CONFIG_DIR) -> int | None:
+    """The id of the App `app_from` uses, or None when there is none."""
+    if settings.github_app_id is not None:
+        return settings.github_app_id
+    legacy = config_dir / "app.json"
+    return int(json.loads(legacy.read_text())["id"]) if legacy.is_file() else None
