@@ -20,7 +20,7 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
-v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1, then v0.6.1 to v0.7.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -35,6 +35,7 @@ at one start.
 | v0.4.0 → v0.5.0 | `ddra-11`, unchanged | none; DBOS changes its own tables at the start | none | a newer build of Postgres 19 in the compose files |
 | v0.5.0 → v0.6.0 | `ddra-11`, unchanged | none | none | compose: a memory and a process limit for the service, and log rotation |
 | v0.6.0 → v0.6.1 | `ddra-11`, unchanged | none | none | none |
+| v0.6.1 → v0.7.0 | `ddra-11`, unchanged | none | none to add; a misspelled `DDRA_*` name must go | none |
 
 ## From v0.1.0 to v0.2.0
 
@@ -546,6 +547,47 @@ from reading the code; that way back was not run.
 
    ```sh
    cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.6.1
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   ```
+
+4. Start: `sudo systemctl start ddra-serve`.
+5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
+
+**Compose:** [With the published image](#with-the-published-image-compose).
+
+## From v0.6.1 to v0.7.0
+
+Not released yet: this section grows with the changes on `main`. Runs in flight go on: the workflow version is still
+`ddra-11`. No migration, no setting to add. This upgrade has not been run on a real host; CI runs it with a fake GitHub
+and a scripted model.
+
+### What changes
+
+- **A misspelled setting stops the start.** `ddra-serve` and `ddra-live` refuse to start when a `DDRA_*` name is
+  unknown, in the environment, `.env` or `~/.config/ddra/ddra.env`. v0.6.1 ignored it. The error names it and the
+  closest known name. Look for such a name before you restart, for example a setting of your own that starts with
+  `DDRA_`, and correct or remove it. `DDRA_ENV_FILES` may only be `none`, or left out.
+- **The audit trail says who approved.** A push approved after the upgrade has the approver, the comment's id and the
+  patch hash in its `PUBLISHING` row. Rows written before stay as they are.
+
+**Going back to v0.6.1:** the code is enough, no restore. This comes from reading the code; that way back was not run.
+
+### Mac
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Back up: `uv run ddra-mac backup`.
+3. Get the release: `git fetch --tags && git checkout v0.7.0 && uv sync`.
+4. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+5. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat, and `uv run ddra-serve --version` shows 0.7.0.
+
+### Linux (systemd)
+
+1. Stop the service: `sudo systemctl stop ddra-serve`.
+2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+3. Get the release:
+
+   ```sh
+   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.7.0
    sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
    ```
 

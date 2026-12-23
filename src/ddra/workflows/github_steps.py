@@ -93,7 +93,7 @@ def decision_step(
         bots=rt.update_bots_for(repo),
     )
     annotate(kind=d.kind)
-    return {"kind": d.kind, "by": d.by, "reason": d.reason}
+    return {"kind": d.kind, "by": d.by, "by_id": d.by_id, "reason": d.reason}
 
 
 @DBOS.step()

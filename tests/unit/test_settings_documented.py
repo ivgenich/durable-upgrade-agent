@@ -26,7 +26,9 @@ def _names(text: str) -> set[str]:
 
 
 def _in_code() -> set[str]:
-    files = [p for p in (ROOT / "src").rglob("*") if p.suffix in {".py", ".cjs", ".mjs"}]
+    # setting_names.py lists names that others read (compose, tests); tests/unit/test_setting_names.py checks it.
+    here = {".py", ".cjs", ".mjs"}
+    files = [p for p in (ROOT / "src").rglob("*") if p.suffix in here and p.name != "setting_names.py"]
     literal = set().union(*(_names(p.read_text(encoding="utf-8")) for p in files))
     return literal | {f"DDRA_{field.upper()}" for field in Settings.model_fields if field != "anthropic_api_key"}
 

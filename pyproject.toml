@@ -16,6 +16,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
+    "python-dotenv>=1.2.4",
     "sqlalchemy>=2.1.10",  # imported directly (admin/cli.py); dbos brings it in too
     "uvicorn>=0.56.0",
 ]

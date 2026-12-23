@@ -21,6 +21,7 @@ from ddra.core.config import MissingSettingsError, Settings
 from ddra.core.keychain import KeychainError
 from ddra.core.repo_settings_file import RepoSettingsError
 from ddra.core.secret_files import SecretFileError
+from ddra.core.setting_names import UnknownSettingError
 from ddra.github.errors import GitHubError, RateLimitedError, UnclearResponseError
 from ddra.mac.backup import BackupError
 from ddra.sandbox.docker_endpoint import DockerEndpointError
@@ -34,6 +35,7 @@ MAX_CHARS = 500
 # Raised with a text of our own that names what to change.
 OWN_WORDS = (
     MissingSettingsError,
+    UnknownSettingError,
     RepoSettingsError,
     SecretFileError,
     KeychainError,

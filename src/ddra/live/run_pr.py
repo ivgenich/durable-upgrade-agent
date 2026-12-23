@@ -16,7 +16,7 @@ from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
 from ddra.console.errors import plain_errors
-from ddra.core import keychain, version
+from ddra.core import keychain, setting_names, version
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import canonical_repo, refusal
@@ -81,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
 def _prepare(argv: list[str] | None) -> tuple[runtime.Runtime, str, str]:
     """The runtime, the database URL and the id of the run to go on with; refuses here what must not run."""
     args = _parser().parse_args(argv)
+    setting_names.check()  # a misspelled DDRA_ name stops here instead of being ignored
     settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
     database_url = args.database_url or settings.database_url
     rt = live_runtime(settings, model=args.model or settings.model, database_url=database_url, poll_s=args.poll_s)

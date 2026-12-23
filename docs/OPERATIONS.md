@@ -1150,6 +1150,10 @@ variables, then `.env` in the working directory, then `~/.config/ddra/ddra.env`.
 `.env.example` lists these settings with their defaults; a blank value means the default. `ANTHROPIC_API_KEY` may sit in
 `.env`: it is read as a secret and passed to the SDK, never logged.
 
+Both refuse to start when a `DDRA_*` name is unknown, in the environment or in one of those files. The error names it,
+where it was found and the closest known name, never the value. A blank value passes. The names other ddra commands,
+the compose file and the tests use are known too (`src/ddra/core/setting_names.py`).
+
 `ddra-serve` refuses to start, with one error naming each missing setting, until it has:
 
 - the App's id, slug and private key (`DDRA_GITHUB_APP_ID`, `DDRA_GITHUB_APP_SLUG`, `DDRA_GITHUB_PRIVATE_KEY_PATH`, or
