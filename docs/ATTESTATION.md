@@ -38,6 +38,16 @@ checkout as hostile. It starts git on an empty repository of its own and gives i
 point to further ones, as in a shared clone), so the checkout's config, hooks, filters, attributes and replace refs are not used. Each object is hashed again. It needs git 2.29
 or later. The service image has no git: use `--repo-dir` on another machine.
 
+Tried live on 23 Dec 2026 on a scratch pull request, with a real App and a scripted model (scenario 10 of the live matrix, code
+`c02e2be`): the service was killed right after the push and started again, and it signed the record. The record and the public
+half of its throwaway key are in `results/live/`. The commit is no longer on a branch, so fetch it by its id:
+
+```sh
+git clone https://github.com/ivgenich/ddra-scratch-pytest scratch
+git -C scratch fetch origin 7039bdeeae26dc5fec15c0875553df3f08442b0a
+ddra-admin attest verify results/live/attestation-20261223.jsonl --key results/live/attestation-20261223.pub --repo-dir scratch
+```
+
 ## What it does not prove
 
 - **That the person was the person.** The service signs, not the approver. The record says which GitHub account approved, as

@@ -96,6 +96,15 @@ def test_graphql_other_errors_are_returned_to_the_caller() -> None:
     assert result["errors"][0]["type"] == "STALE_DATA"
 
 
+def test_a_400_in_html_is_unclear_and_one_in_json_is_a_refusal() -> None:
+    """Seen live: GitHub refused a comment with its HTML "Bad request" page and took the same one minutes later."""
+    page = _answer(400, {"content-type": "text/html; charset=utf-8"}, b"<html><title>Bad request</title></html>")
+    with pytest.raises(UnclearResponseError, match="HTTP 400"):
+        page.post("/repos/o/r/issues/1/comments", {"body": "x"})
+    with pytest.raises(RequestRejectedError, match="HTTP 400"):
+        _answer(400, {"content-type": "application/json"}).post("/repos/o/r/issues/1/comments", {"body": "x"})
+
+
 @pytest.mark.parametrize("body", [b"<html>502 Bad Gateway</html>", b"", b"{not json"])
 def test_a_2xx_that_is_not_json_is_unclear(body: bytes) -> None:
     # V1-02: a proxy's HTML page with HTTP 200 must not crash the caller as a JSONDecodeError.
