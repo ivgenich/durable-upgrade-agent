@@ -15,7 +15,7 @@ from ddra.core.diff import unified_diff
 from ddra.github import observe
 from ddra.github.client import GitHubClient
 from ddra.github.commits import CommitRequest
-from ddra.github.errors import RateLimitedError, RequestRejectedError
+from ddra.github.errors import RateLimitedError, RequestRejectedError, UnclearResponseError
 from ddra.github.event_router import author_refusal
 from ddra.github.retry import TRANSIENT, transient_retry
 from ddra.publish.publisher import BRANCH_GONE, PublishResult, publish
@@ -23,6 +23,7 @@ from ddra.storage import runs
 from ddra.storage.db import connect
 from ddra.workflows import push_check, runtime
 from ddra.workflows.checkout_steps import read_or_empty
+from ddra.workflows.db_retry import with_db
 from ddra.workflows.step_trace import annotate, traced
 
 
@@ -76,9 +77,12 @@ def decision_step(
     head: str,
     last_wins: bool = False,
     deadline_s: float | None = None,
+    reread_of: str | None = None,
 ) -> dict[str, Any]:
     """`last_wins`: the re-check right before the push. `deadline_s`: an approval GitHub dated later than the proposal
-    plus this does not count (approval.decision). The verdict is this step's recorded output, so replay keeps it."""
+    plus this does not count (approval.decision). The verdict is this step's recorded output, so replay keeps it.
+    `reread_of`: the run, on a read before a retry of an unclear push. An approval it finds is kept in the audit trail:
+    it may be another person's than the one the PUBLISHING transition names (attest/facts.py)."""
     rt = runtime.current()
     d = decision.find_decision(
         rt.github(repo),
@@ -93,7 +97,18 @@ def decision_step(
         bots=rt.update_bots_for(repo),
     )
     annotate(kind=d.kind)
+    if reread_of is not None and d.kind == "approved":
+        _keep_reread(reread_of, d)
     return {"kind": d.kind, "by": d.by, "by_id": d.by_id, "reason": d.reason}
+
+
+def _keep_reread(run_id: str, d: decision.Decision) -> None:
+    """Not kept is the same as not read: the retry then only looks for our commit and does not write."""
+    data = {"approved_by": d.by, "approved_by_id": d.by_id, "approval": d.reason}
+    try:
+        with_db(runtime.current().database_url, lambda conn: runs.audit(conn, run_id, runs.APPROVAL_REREAD, data))
+    except psycopg.Error as exc:
+        raise UnclearResponseError(f"the approval was read and not recorded: {type(exc).__name__}") from exc
 
 
 @DBOS.step()

@@ -53,8 +53,11 @@ def objects_folder(checkout: Path) -> Path:
 
 
 def _pointer(path: Path) -> str:
-    with path.open("rb") as f:
-        return os.fsdecode(f.read(_MAX_POINTER_BYTES)).strip("\r\n")
+    try:
+        with path.open("rb") as f:
+            return os.fsdecode(f.read(_MAX_POINTER_BYTES)).strip("\r\n")
+    except OSError as exc:
+        raise CheckoutError(f"cannot read {path}: {exc.strerror or type(exc).__name__}") from None
 
 
 class Objects:

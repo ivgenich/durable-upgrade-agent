@@ -20,6 +20,7 @@ from ddra.core.patch_hash import patch_sha256
 # GitHub's createCommitOnBranch keeps the mode of a file it changes (tried on 2026-12-23: a 100755 file stayed 100755).
 FILE, EXECUTABLE, LINK, FOLDER, MODULE = b"100644", b"100755", b"120000", b"40000", b"160000"
 KINDS = {LINK: "a symlink", MODULE: "a submodule"}
+OLD_FORMS = {b"040000": FOLDER, b"100664": FILE}  # old tools wrote these; git reads them as the same modes
 MAX_DEPTH = 200
 
 
@@ -107,7 +108,8 @@ def _tree(objects: Objects, oid: str) -> dict[bytes, Entry]:
         name = data[space + 1 : end]
         if not name or b"/" in name or name in out:
             raise ObjectError(f"tree {oid} has a name git would not write")
-        out[name] = Entry(data[at:space], data[end + 1 : end + 1 + width].hex())
+        mode = data[at:space]
+        out[name] = Entry(OLD_FORMS.get(mode, mode), data[end + 1 : end + 1 + width].hex())
         at = end + 1 + width
     return out
 

@@ -186,6 +186,7 @@ def test_a_standing_approval_goes_on_to_the_push(
         "approved_by": "mona",
         "approved_by_id": 7,
         "approval": "comment 9",
+        "rereads_kept": True,
         "patch_sha256": "f" * 64,
     }
 
@@ -223,7 +224,9 @@ def test_a_retried_push_reads_the_approval_again_and_the_last_command_wins(
     monkeypatch.setattr(s, "now_step", iter([0.0, wf.PUBLISH_UNKNOWN_DEADLINE_S]).__next__)
     result = _run()
     assert (result["state"], result["reason"]) == ("NEEDS_HUMAN", "approval_withdrawn_during_publish")
-    assert asked == [("acme/app", 3, 41, "f" * 64, "h1", True, wf.APPROVAL_DEADLINE_S)] * 2  # last_wins both times
+    before_the_push = ("acme/app", 3, 41, "f" * 64, "h1", True, wf.APPROVAL_DEADLINE_S)  # last_wins both times
+    assert [a[:7] for a in asked] == [before_the_push] * 2
+    assert [len(a[7:]) for a in asked] == [0, 1]  # the read before a retry names the run, to keep what it finds
     assert approved.count(("publish",)) == 1
 
 

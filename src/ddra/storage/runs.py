@@ -168,6 +168,13 @@ def last_transition(conn: Conn, run_id: str) -> dict[str, Any]:
     return dict(row[0]) if row and isinstance(row[0], dict) else {}
 
 
+APPROVAL_REREAD = "approval_reread"  # an approval found again before a retry of an unclear push
+
+
+def audit(conn: Conn, run_id: str, kind: str, data: dict[str, Any]) -> None:
+    _audit(conn, run_id, kind, data)
+
+
 def _audit(conn: Conn, run_id: str, kind: str, data: dict[str, Any]) -> None:
     conn.execute("INSERT INTO audit_events (run_id, kind, data) VALUES (%s, %s, %s)", (run_id, kind, json.dumps(data)))
 

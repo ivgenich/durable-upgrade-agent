@@ -2,11 +2,13 @@
 and the audit export do with them."""
 
 import base64
+import inspect
 import io
 import json
 import logging
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -16,15 +18,19 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from ddra.admin.audit_export import AuditExport
 from ddra.admin.cli import main
 from ddra.admin.purge_rows import RepoRows
+from ddra.approval import decision
+from ddra.approval.decision import Decision
 from ddra.attest import facts, keys, records, signer, verify
 from ddra.attest.keys import SigningKey
 from ddra.attest.signer import Signer
 from ddra.core.config import Settings
+from ddra.github.errors import UnclearResponseError
 from ddra.publish import ledger
 from ddra.publish.ledger import Status
 from ddra.storage import evidence, prune, runs
 from ddra.storage.db import Conn, connect
 from ddra.storage.lock_conn import connect_for_lock
+from ddra.workflows import github_steps, runtime
 from tests.attest_seed import COMMIT, HEAD, IMAGE, REPO, contents, seed_push
 from tests.helpers import db_url
 
@@ -340,3 +346,64 @@ def test_a_record_changes_nothing_the_run_reads(conn: Conn, key: SigningKey) -> 
     Signer(db_url(conn), key).run_once()
     with connect(db_url(conn)) as other:
         assert (runs.last_transition(other, run_id), runs.get(other, run_id)) == before
+
+
+ALICE = {"approved_by": "alice", "approved_by_id": 1, "approval": "comment 100"}
+BOB = {"approved_by": "bob", "approved_by_id": 2, "approval": "comment 101"}
+
+
+@pytest.mark.parametrize(
+    ("again", "signed"),
+    [([], True), ([ALICE], True), ([{**ALICE, "approved_by": "alice-renamed"}], True), ([BOB], False),
+     ([ALICE, BOB], False), ([BOB, ALICE], False), ([{**ALICE, "approval": "comment 102"}], False)],
+)  # fmt: skip
+def test_a_retry_under_another_approval_has_no_record(
+    conn: Conn, key: SigningKey, again: list[dict[str, Any]], signed: bool
+) -> None:
+    """Alice approved, the push was unclear, her comment went, Bob approved: a record must not name Alice."""
+    run_id = seed_push(conn, approval={**ALICE, "rereads_kept": True})
+    for row in again:
+        runs.audit(conn, run_id, runs.APPROVAL_REREAD, row)
+    conn.commit()
+    assert Signer(db_url(conn), key).run_once() == int(signed)
+    assert ["another approval" in r for r in _reasons(conn, run_id)] == ([] if signed else [True])
+
+
+def test_an_approval_from_before_the_rereads_were_kept_has_no_record(conn: Conn, key: SigningKey) -> None:
+    run_id = seed_push(conn, approval=ALICE)
+    assert Signer(db_url(conn), key).run_once() == 0
+    assert "before v0.8.0" in _reasons(conn, run_id)[0]
+
+
+def test_the_step_keeps_an_approval_it_reads_again(conn: Conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_id = seed_push(conn)
+    step = inspect.unwrap(github_steps.decision_step)
+    found = Decision("approved", "bob", 2, "comment 101")
+    monkeypatch.setattr(decision, "find_decision", lambda *a, **k: found)
+    monkeypatch.setattr(github_steps, "annotate", lambda **k: None)
+    rt = SimpleNamespace(
+        database_url=db_url(conn), github=lambda r: None, approvers_for=lambda r: (), update_bots_for=lambda r: ()
+    )
+    monkeypatch.setattr(runtime, "current", lambda: rt)
+    answer = step(REPO, 7, 1, "f" * 64, HEAD, True, None)
+    assert step(REPO, 7, 1, "f" * 64, HEAD, True, None, run_id) == answer
+    rows = conn.execute("SELECT data FROM audit_events WHERE kind = %s", (runs.APPROVAL_REREAD,)).fetchall()
+    assert [r[0] for r in rows] == [BOB]  # the first call, with no run, kept nothing
+
+    def refused(*args: Any) -> None:
+        raise psycopg.errors.DataError("no")
+
+    # The row cannot be written: the read does not count, and the retry writes nothing.
+    monkeypatch.setattr(runs, "audit", refused)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    with pytest.raises(UnclearResponseError, match="not recorded"):
+        step(REPO, 7, 1, "f" * 64, HEAD, True, None, run_id)
+
+
+def test_sign_for_a_repository_with_no_push_says_so(
+    conn: Conn, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys.generate(tmp_path / "a.key")
+    code, out = _admin(conn, "sign", "--repo", "acme/wdiget", key_file=tmp_path / "a.key")
+    assert (code, out) == (1, "")
+    assert "has no pushed run" in capsys.readouterr().err

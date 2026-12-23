@@ -23,7 +23,7 @@ REPO = "acme/widget"
 HEAD, COMMIT = "a" * 40, "b" * 40
 IMAGE = "node:24@sha256:" + "0" * 64
 FILES = {"src/greet.js": b"fmt.format(name);\n"}
-APPROVAL = {"approved_by": "maintainer", "approved_by_id": 41, "approval": "comment 1234"}
+APPROVAL = {"approved_by": "maintainer", "approved_by_id": 41, "approval": "comment 1234", "rereads_kept": True}
 NOW = datetime(2026, 12, 23, 10, 0, 0, tzinfo=UTC)
 TO_APPROVAL = (State.PREFLIGHT, State.REPAIRING, State.VERIFYING, State.AWAITING_APPROVAL)
 

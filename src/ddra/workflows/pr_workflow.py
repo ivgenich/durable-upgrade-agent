@@ -421,6 +421,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             "approved_by": again["by"],
             "approved_by_id": again.get("by_id"),  # None in a decision recorded before v0.7.0
             "approval": again["reason"],  # the comment's id
+            "rereads_kept": True,  # each later read that finds an approval has an audit row of its own (v0.8.0)
         }
     seen["publishing"] = True  # from here a commit may land: a "not pushed" hand-over could be false
     # Who approved which patch, in the audit trail: the comment on GitHub can be edited or deleted later.
@@ -429,7 +430,9 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
     if policy != push_route.AUTO:  # every retry of an unclear write reads the approval again (ddra-11)
 
         def recheck() -> dict[str, Any]:
-            return s.decision_step(repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S)
+            return s.decision_step(
+                repo, number, posted["comment_id"], sha256, pr["head"], True, APPROVAL_DEADLINE_S, run_id
+            )
 
     headline = f"Fix code for {bump.package} {bump.to_version}"
     pub = _publish(run_id, repo, pr["branch"], pr["head"], patch, headline, recheck)

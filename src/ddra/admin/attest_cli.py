@@ -62,25 +62,33 @@ def offline(args: argparse.Namespace, write: Write) -> int:
 def command(args: argparse.Namespace, settings: Callable[[], Settings], write: Write) -> int:
     """sign and export."""
     if args.repo is not None and args.repo.count("/") != 1:
-        write(f"ddra-admin: expected OWNER/NAME, not {shown(args.repo)}\n")
+        _say(f"ddra-admin: expected OWNER/NAME, not {shown(args.repo)}\n")
         return USAGE
     cfg = settings()
     url = args.database_url or cfg.database_url
     with connect(url) as conn:
         if pending := pending_migrations(conn):
-            write(f"ddra-admin: the database has {len(pending)} migrations pending. Run `ddra-admin migrate` before.\n")
+            _say(f"ddra-admin: the database has {len(pending)} migrations pending. Run `ddra-admin migrate` before.\n")
             return NOT_GOOD
         run_ids = [args.run_id] if args.repo is None else records.pushed_runs(conn, args.repo)
         if args.attest_command == "export":
             return _export(conn, run_ids, args.out, write)
+    if not run_ids:
+        _say(f"ddra-admin: {shown(args.repo)} has no pushed run in this database\n")
+        return NOT_GOOD
     return _sign(cfg.attest_key_path, url, run_ids, write)
+
+
+def _say(text: str) -> None:
+    """To stderr: stdout is often redirected to the key's or the records' file."""
+    sys.stderr.write(text)
 
 
 def _keygen(path: Path, write: Write) -> int:
     try:
         key = keys.generate(path)
     except AttestKeyError as exc:
-        write(f"ddra-admin: {exc}\n")
+        _say(f"ddra-admin: {exc}\n")
         return NOT_GOOD
     write(key.public_pem())
     write(f"key id: {key.key_id}\n")
@@ -89,12 +97,12 @@ def _keygen(path: Path, write: Write) -> int:
 
 def _sign(path: Path | None, url: str, run_ids: list[str], write: Write) -> int:
     if path is None:
-        write("ddra-admin: DDRA_ATTEST_KEY_PATH is not set, so there is no key to sign with\n")
+        _say("ddra-admin: DDRA_ATTEST_KEY_PATH is not set, so there is no key to sign with\n")
         return NOT_GOOD
     try:
         outcomes = signer.sign_now(url, keys.load_private(path.expanduser()), run_ids)
     except (AttestKeyError, signer.BusyError) as exc:
-        write(f"ddra-admin: {exc}\n")
+        _say(f"ddra-admin: {exc}\n")
         return NOT_GOOD
     for o in outcomes:
         write(f"{o.run_id}: {'signed' if o.made else f'not signed: {o.why}'}\n")
@@ -145,13 +153,13 @@ def _verify(args: argparse.Namespace, write: Write) -> int:
         with args.file.open("rb") as f:
             data = f.read(verify.MAX_FILE_BYTES + 1)
     except AttestKeyError as exc:
-        write(f"ddra-admin: {exc}\n")
+        _say(f"ddra-admin: {exc}\n")
         return USAGE
     except OSError as exc:
-        write(f"ddra-admin: cannot read {args.file}: {exc.strerror or type(exc).__name__}\n")
+        _say(f"ddra-admin: cannot read {args.file}: {exc.strerror or type(exc).__name__}\n")
         return USAGE
     if len(data) > verify.MAX_FILE_BYTES:
-        write(f"ddra-admin: {args.file} is larger than {verify.MAX_FILE_BYTES} bytes\n")
+        _say(f"ddra-admin: {args.file} is larger than {verify.MAX_FILE_BYTES} bytes\n")
         return NOT_GOOD
     found = verify.split(data)
     if not found:
@@ -162,7 +170,7 @@ def _verify(args: argparse.Namespace, write: Write) -> int:
         try:
             checked = verify.check(record, public, args.repo_dir)
         except CheckoutError as exc:
-            write(f"ddra-admin: {exc}\n")
+            _say(f"ddra-admin: {exc}\n")
             return USAGE
         about = checked.statement
         if args.commit is not None and about is not None and about.commit != args.commit.lower():

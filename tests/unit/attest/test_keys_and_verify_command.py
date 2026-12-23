@@ -173,7 +173,9 @@ def test_verify_with_a_checkout(tmp_path: Path, pair: tuple[keys.SigningKey, Pat
     assert "  proved: " not in said
 
 
-def test_a_wrong_call_exits_2(tmp_path: Path, pair: tuple[keys.SigningKey, Path]) -> None:
+def test_a_wrong_call_exits_2(
+    tmp_path: Path, pair: tuple[keys.SigningKey, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
     key, public = pair
     file = tmp_path / "r.json"
     file.write_text(json.dumps(dsse.sign(payload(), key)))
@@ -187,6 +189,14 @@ def test_a_wrong_call_exits_2(tmp_path: Path, pair: tuple[keys.SigningKey, Path]
         ("export",),
     ):
         assert _run(*args)[0] == 2, args
-    code, said = _run("verify", file, "--key", tmp_path / "signer.pem")
-    assert code == 2
-    assert "holds a private key" in said
+    capsys.readouterr()
+    assert _run("verify", file, "--key", tmp_path / "signer.pem") == (2, "")
+    assert "holds a private key" in capsys.readouterr().err
+
+
+def test_a_refused_keygen_writes_nothing_to_stdout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """stdout is redirected to the public key's file: an error there would replace the key that verifiers need."""
+    assert _run("keygen", tmp_path / "a.key")[0] == 0
+    assert _run("keygen", tmp_path / "a.key") == (1, "")
+    assert "already" in capsys.readouterr().err
+    assert _run("keygen", tmp_path / "no-folder" / "a.key") == (1, "")

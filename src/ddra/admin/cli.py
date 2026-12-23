@@ -142,7 +142,8 @@ def main(
                 return attest_cli.command(args, settings, write)
             return runs_cli.command(args, settings, write, args.database_url)
         except psycopg.Error as exc:
-            write(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
+            say = sys.stderr.write if args.command == "attest" else write  # `attest export` is redirected to a file
+            say(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
             return 1
         except (MigrationError, AdoptionError) as exc:  # a database this code cannot use, as for prune
             write(f"ddra-admin: {exc}\n")

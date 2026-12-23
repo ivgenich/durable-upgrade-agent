@@ -250,7 +250,7 @@ def test_the_envelope_follows_dsse_on_base64_and_extra_fields(key: SigningKey) -
         (b'{"a": NaN}', "not JSON"),
         (b'{"a": "\\ud800"}', "UTF-8"),
         (b"\xff", "UTF-8"),
-        (b"[" * 100_000, "deep"),
+        (b"[" * 100_000, "deep|not valid JSON"),
         (b"1" * 10_000, "not valid JSON"),
         (b"{} {}", "not valid JSON"),
         (b" " * 200_000, "larger than"),

@@ -11,7 +11,7 @@ failure here delays no run.
 ```sh
 ddra-admin attest keygen ~/.config/ddra/attest.key > attest.pub     # a new private key (0600); the public key goes to attest.pub
 # set DDRA_ATTEST_KEY_PATH=~/.config/ddra/attest.key and restart ddra-serve: each push then gets a record
-ddra-admin attest sign --repo owner/name                            # optional: older pushes, once
+ddra-admin attest sign --repo owner/name                            # optional: pushes from v0.8.0 on, made before the key was set
 ddra-admin attest export --repo owner/name --out records.jsonl      # or one RUN_ID; without --out they are printed
 ddra-admin attest verify records.jsonl --key attest.pub --repo-dir path/to/checkout
 ```
@@ -34,8 +34,8 @@ Without `--commit`, a good answer says that the records are good, not that they 
 the commit it prints, or give `--commit`.
 
 The checkout needs the pushed commit and its parent. A shallow clone may lack the parent: fetch it. `verify` treats the
-checkout as hostile. It starts git on an empty repository of its own and reads only the checkout's objects, so the
-checkout's config, hooks, filters, attributes and replace refs are not used. Each object is hashed again. It needs git 2.29
+checkout as hostile. It starts git on an empty repository of its own and gives it only the checkout's object folder (which can
+point to further ones, as in a shared clone), so the checkout's config, hooks, filters, attributes and replace refs are not used. Each object is hashed again. It needs git 2.29
 or later. The service image has no git: use `--repo-dir` on another machine.
 
 ## What it does not prove
@@ -59,7 +59,9 @@ A push has a record when ddra knows for certain that it landed, a person approve
 the database. ddra never fills a gap. It makes no record, and says why in the log, once, and in `attest export`:
 
 - a push under the `auto` policy (turned off today): no person approved it;
-- a run approved before v0.7.0: the approver's user id was not kept;
+- a run approved before v0.8.0: ddra did not keep everything the record needs;
+- a push that was tried again under another approval than the first (another person or another comment): ddra cannot say for
+  certain which of the two the commit rests on;
 - a push whose result is unknown: no record until ddra finds the commit;
 - evidence that is missing, does not match its own hash, or does not fit the approval;
 - a run whose rows were pruned or purged.
@@ -75,7 +77,8 @@ name, no text from the model and no secret. Think before you make the records of
 are readable, and a hash lets someone confirm a guess of what was hashed.
 
 Records are rows of `audit_events` (kind `attestation`). How long they stay, and how to keep them:
-[DATA.md](DATA.md#what-stays-on-the-host). Export the records you want to keep before you prune or purge.
+[DATA.md](DATA.md#what-stays-on-the-host). Export the records you want to keep before you prune or purge. Do not run `attest sign`
+for a repository while `purge-repo` deletes it: a record made in that moment stays, until you run `purge-repo` again.
 
 ## The key
 

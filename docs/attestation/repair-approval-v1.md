@@ -63,9 +63,9 @@ Every field is required. Times are UTC, in whole seconds.
 | `approval.policy` | Always `approve_first`: a person approved. A push without a person's approval gets no record. |
 | `approval.approver` | The GitHub `login` and the `githubUserId`. A login can change hands, the id cannot. |
 | `approval.commentId` | The id of the GitHub comment with the approval. |
-| `approval.recordedAt` | When ddra read the approval again and recorded it, right before the push. It is **not** the time of the comment: ddra does not keep that. |
+| `approval.recordedAt` | When ddra read the approval again and recorded it, before the first try of the push. An unclear answer from GitHub can put the push up to a day later. It is **not** the time of the comment: ddra does not keep that. |
 | `evidence` | The run's evidence rows: `kind`, `label`, the `sha256` of the row's content, and a few plain `facts`. |
-| `checkImage` | The container image the checks ran in, or `null` when it was not recorded (checks made before v0.8.0). For npm it is an image with its digest. For Python it is the tag ddra gave the image it built, which means nothing on another host. |
+| `checkImage` | The container image the tests with the patch ran in, or `null` when it was not recorded (checks made before v0.8.0). For npm it is an image with its digest. For Python it is the tag ddra gave the image it built, which means nothing on another host. |
 | `signer` | `ddraVersion` and `workflowVersion` of the ddra that **made the record**. The run itself may have been done by an older one. |
 | `signedAt` | The clock of the signing host. No outside party confirms it. |
 

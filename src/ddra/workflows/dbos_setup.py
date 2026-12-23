@@ -168,6 +168,8 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
 #         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
 #         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
+#         Later within ddra-11 (no bump): the read before a retry of the push also writes an audit row (one
+#         more argument, the same answer), and the PUBLISHING transition's audit row says so. No step is added or moved.
 #         Later within ddra-11 (no bump): a daily cap's refusal ends the run `daily_cap`, not `agent_budget`.
 #         reserve_call_step's refusal and model_turn_step's refusal gain a `daily_cap` mark, and the round's output then
 #         has `reason`, which pr_run already ends a run with. No step is added or moved. A refusal or a round recorded

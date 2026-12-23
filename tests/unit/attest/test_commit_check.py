@@ -282,3 +282,28 @@ def test_the_work_is_bounded(repo: Git, monkeypatch: pytest.MonkeyPatch) -> None
     assert "nested" in _problems(repo, _with(BASE, deep), deep)[0]
     monkeypatch.setattr(git_objects, "MAX_OBJECT_BYTES", 5)
     assert "larger than 5 bytes" in _problems(repo, FIXED)[0]
+
+
+def _raw_tree(repo: Git, *entries: tuple[str, str, str]) -> str:
+    """A tree object written byte by byte: (mode, name, object id)."""
+    data = b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(oid) for mode, name, oid in entries)
+    return repo.run("hash-object", "-t", "tree", "-w", "--stdin", "--literally", stdin=data)
+
+
+@pytest.mark.parametrize(("mode", "good"), [("100664", True), ("100755", False)])
+def test_the_old_forms_of_a_mode_are_no_change(repo: Git, mode: str, good: bool) -> None:
+    """Old tools wrote 100664 for a file and 040000 for a folder; git reads both as 100644 and 40000."""
+    before, after = repo.blob(b"old\n"), repo.blob(FIX["src/greet.js"])
+    old = _raw_tree(repo, ("040000", "src", _raw_tree(repo, (mode, "greet.js", before))))
+    new = _raw_tree(repo, ("40000", "src", _raw_tree(repo, ("100644", "greet.js", after))))
+    head = repo.run("commit-tree", old, "-m", "m")
+    found = _record_problems(repo, head, repo.run("commit-tree", new, "-p", head, "-m", "m"))
+    assert (found == []) is good
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_pointer_file_that_cannot_be_read_is_a_wrong_call(tmp_path: Path) -> None:
+    (tmp_path / ".git").write_text("gitdir: x")
+    (tmp_path / ".git").chmod(0)
+    with pytest.raises(CheckoutError, match="cannot read"), git_objects.opened(tmp_path, "a" * 40):
+        pass

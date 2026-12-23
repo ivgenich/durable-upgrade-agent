@@ -664,7 +664,6 @@ What goes, with `--apply`:
   empty wake messages; it uses no events or streams;
 - only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with no
   run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before
-  its delete commits;
   its delete commits. This includes the signed [approval records](#signed-approval-records). To take them out of FILE:
   `jq -c 'select(.table=="audit_events" and .row.kind=="attestation") | .row.data.envelope' FILE > records.jsonl`;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14

@@ -2,6 +2,7 @@
 
 Nothing is worked out or filled in here. A run gets a record only when its rows say all of it and agree:
 - the PUBLISHING transition's audit row: who approved (login and GitHub user id), the comment, the patch sha256;
+- the audit row of each approval read again before a retry of the push: the same person and comment;
 - the action_ledger COMMIT row, CONFIRMED: the head the commit was written on, and our commit;
 - the evidence rows verification wrote, each still equal to its own sha256.
 """
@@ -15,6 +16,7 @@ from typing import Any
 from ddra.storage import evidence
 from ddra.storage.db import Conn
 from ddra.storage.evidence import Evidence
+from ddra.storage.runs import APPROVAL_REREAD
 
 APPROVE_FIRST = "approve_first"
 # What verification writes for every run that reaches an approval (workflows/verify_steps.py, edge_steps.py).
@@ -52,7 +54,7 @@ class Facts:
     approver: str
     approver_id: int
     comment_id: int
-    approval_recorded_at: datetime  # when the service read the approval again and recorded it, right before the push
+    approval_recorded_at: datetime  # when the approval was read again and recorded, before the first try
     evidence: tuple[Evidence, ...]
     check_image: str | None  # None: the run's evidence was written before the image was kept
 
@@ -70,6 +72,9 @@ def read(conn: Conn, run_id: str) -> Facts:
             " WHERE run_id = %s AND kind = 'transition' AND data->>'to' = 'PUBLISHING' ORDER BY id",
             (run_id,),
         ).fetchall()
+        rereads = conn.execute(
+            "SELECT data FROM audit_events WHERE run_id = %s AND kind = %s", (run_id, APPROVAL_REREAD)
+        ).fetchall()
         rows = evidence.for_run(conn, run_id)
     if run is None:
         raise GapError("there is no such run")
@@ -84,6 +89,9 @@ def read(conn: Conn, run_id: str) -> Facts:
     assert isinstance(data, dict)
     assert isinstance(at, datetime)
     login, user_id, comment_id = _approval(data)
+    if any(not isinstance(r[0], dict) or _named(r[0]) != _named(data) for r in rereads):
+        # Which of the tries landed is not known for certain, so neither is whose approval the commit rests on.
+        raise GapError("a retry of the push had another approval than the first try, so who approved it is not certain")
     sha = data.get("patch_sha256")
     content = _evidence(rows)
     patch = content[("patch", "patch")]
@@ -115,7 +123,14 @@ def _approval(data: Mapping[str, Any]) -> tuple[str, int, int]:
     comment = _COMMENT.fullmatch(str(data.get("approval")))
     if not isinstance(login, str) or not login or not isinstance(user_id, int) or comment is None:
         raise GapError("who approved it was not recorded in full (runs before v0.7.0)")
+    if data.get("rereads_kept") is not True:
+        raise GapError("whether a retry of the push had another approval was not recorded (approved before v0.8.0)")
     return login, user_id, int(comment.group(1))
+
+
+def _named(data: Mapping[str, Any]) -> tuple[Any, Any]:
+    """The person by id, not by login, which can change; and the comment."""
+    return data.get("approved_by_id"), data.get("approval")
 
 
 def _evidence(rows: list[Evidence]) -> dict[tuple[str, str], dict[str, Any]]:
