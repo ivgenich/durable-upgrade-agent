@@ -5,6 +5,7 @@ Needs Postgres (DDRA_TEST_DATABASE_URL) and Docker. The model is scripted, so it
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -115,8 +116,11 @@ def test_round_survives_kill(conn: Conn, tmp_path: Path, failpoint: str | None, 
 
 
 def _volumes(run_id: str) -> list[str]:
+    """The run's Docker volumes. A volume name holds the start of the run id with `-` for `:` and `/`, so match
+    on that: the whole id of a PR's run (`ddra:v1:owner/name:7:<sha>`) is in no volume name."""
     out = subprocess.run(["docker", "volume", "ls", "-q", "--filter", "label=ddra=1"], capture_output=True, text=True)
-    return [v for v in out.stdout.split() if run_id in v]
+    key = re.sub(r"[^A-Za-z0-9_.-]", "-", run_id)[:40]
+    return [v for v in out.stdout.split() if key in v]
 
 
 def test_a_call_killed_before_its_usage_row_stays_on_both_caps(conn: Conn, tmp_path: Path) -> None:

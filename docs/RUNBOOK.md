@@ -488,8 +488,8 @@ $c run --rm --no-deps backup                   # at once: the only dump of the l
 $c run --rm --no-deps backup-copy              # if you use off-host copies
 ```
 
-The restore with the renames, and this repair, have not been run on a host. The dump, the restore and the renames were
-tried in one Postgres 19 container on a Mac, 22 December 2026.
+The restore with the renames was tried in the compose stack on a Mac with Docker Desktop, 23 December 2026, with the
+published v0.6.0 image. It has not been run on a Linux host, and this repair has not been run at all.
 
 A dump moves to another Postgres major with the `pg_restore` of the target's version: a newer `pg_restore` reads
 an older dump, not the other way. The Mac setup in [OPERATIONS.md](OPERATIONS.md) uses Homebrew's

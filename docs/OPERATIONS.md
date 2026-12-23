@@ -105,6 +105,13 @@ Do these once. Nothing here is done for you.
 
 A run survives a restart. The service resumes it where it stopped.
 
+Restarts are counted. Each start of the service counts once for every run in flight, and the count never goes back.
+A run survives 200 starts. Its repair round, the minutes in which the model is called, survives 20: a crash in the
+middle of a model call pays for that call again, so a service that keeps crashing must stop paying. One start past
+its limit a run ends `FAILED` with `workflow_max_recovery_attempts_exceeded`, and its PR is told. Bring it back with
+`ddra-admin runs retry --include-crashed` ([Retrying runs after an outage](#retrying-runs-after-an-outage)). Up to v0.6.0 the limit of a run was 20 too, so a
+run that only waited for an approval ended at the 22nd start of the service.
+
 At start the service waits for Postgres while it is only down, logging "waiting for Postgres"; a configuration
 error (wrong password, missing database or role) fails at once and counts toward the crash guard. A wrong port in
 `DDRA_DATABASE_URL` looks the same as a stopped Postgres (connection refused), so the service waits instead of

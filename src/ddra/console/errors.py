@@ -52,11 +52,17 @@ REFUSED = {
     "does not exist": f"the database or the user in {URL} does not exist",
     "permission denied": f"the user in {URL} may not connect to that database",
     "no pg_hba.conf entry": f"Postgres does not let this host or user in (pg_hba.conf); check {URL}",
-    "failed to resolve host": f"the host name in {URL} cannot be resolved",
+    # In the compose stack the name `postgres` exists only while that container runs.
+    "failed to resolve host": (
+        f"the host name in {URL} cannot be resolved: check the name, and if Postgres runs in a container"
+        " on the same Docker network, that the container is running"
+    ),
     "no such file or directory": f"there is no Postgres socket at the path in {URL}",
     "connection info string": f"{URL} cannot be read: it must look like postgresql://user:password@host:5432/name",
     "connection option": f"{URL} has an option or a port that cannot be used",
     "invalid uri": f"{URL} cannot be read: it must look like postgresql://user:password@host:5432/name",
+    # libpq's text for a space also says "percent-encoded", so it is matched first
+    "unexpected spaces": f"{URL} cannot be read: a space in the password must be written %20",
     "percent-encoded": f"{URL} cannot be read: a % in the password must be written %25",
 }
 
