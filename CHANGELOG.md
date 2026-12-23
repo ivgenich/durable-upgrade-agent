@@ -10,6 +10,8 @@ source.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
 ### Changed
 
 - A new run waits while a daily cap that applies to it (all runs, its account, its repo) has no room for a whole run,
@@ -17,54 +19,57 @@ source.
   `NEEDS_HUMAN agent_budget` with a comment on the PR, and was never tried again. Runs of a repo or an account that has
   room are not held up by one that has not. `ddra-mac report`, `ddra-admin doctor`, the waiting alert and
   `ddra_runs_held_by_cap` on `/metrics` say how many runs a cap holds, and which cap. See
-  [OPERATIONS](docs/OPERATIONS.md#load-limits).
+  [OPERATIONS](docs/OPERATIONS.md#load-limits) (#130).
 - A run a daily cap stops part-way ends `NEEDS_HUMAN daily_cap`. `agent_budget` now means the run's own limits only.
-  `ddra-admin runs retry` restarts `daily_cap` runs.
+  `ddra-admin runs retry` restarts `daily_cap` runs (#130).
 - A daily cap smaller than one model call can cost is an error in the log at the start of `ddra-serve`, and a FAIL in
-  `ddra-admin doctor`. Runs under it do not wait, since waiting would never end: they end `daily_cap`.
+  `ddra-admin doctor`. Runs under it do not wait, since waiting would never end: they end `daily_cap`. A
+  cap smaller than a whole run may need is a warning in both (#130).
 - `ddra-serve` and `ddra-live` refuse to start when the model has no price, and name the models that have one. Before,
   each run paid for one call and then stopped as `budget`. See
-  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080) (#130).
 - A model call the API refuses because of the key, the credit, a spend limit or the model id ends the run
   `FAILED model_refused`, at once. Before, it ended `internal_error:AuthenticationError` or a similar code, posted an
   error comment on each PR, and `ddra-admin runs retry` skipped it. Now it gets no comment, `runs retry` restarts it, and
   it does not count toward a head's 3 runs. A monthly spend cap (a 429) is no longer waited out for half an hour. A
-  request the API finds wrong in itself, such as a prompt that is too long, ends as before.
+  request the API finds wrong in itself, such as a prompt that is too long, ends as before (#130).
 - `ddra-admin prune --apply` also deletes the trace files of runs older than the retention, with or without an export.
   Before, nothing deleted them. The compose `admin` job now mounts the `ddra-state` volume for that. See
-  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
-- `ddra-serve` no longer answers `/docs`, `/redoc` and `/openapi.json`: they are 404.
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080) (#130).
+- `ddra-serve` no longer answers `/docs`, `/redoc` and `/openapi.json`: they are 404 (#130).
 
 ### Added
 
 - `DDRA_MODEL_FALLBACK` (default `true`, as before): `false` turns off the API's server-side refusal fallback, a beta in
-  which another Anthropic model may answer. Then neither the beta nor the field is sent, and a call reserves one attempt.
+  which another Anthropic model may answer. Then neither the beta nor the field is sent, and a call reserves one attempt
+  (#130).
 - `ddra-admin doctor` says whether the model has a price. With `--check-key` it also asks Anthropic, with one free token
-  count, whether the API key and the model are accepted.
+  count, whether the API key and the model are accepted (#130).
 - Two alerts, on the Mac and on Linux: one run ended `model_refused`, and the last 3 runs all ended `FAILED` with an
   outage reason or an internal error. Each says what to check. See
-  [RUNBOOK](docs/RUNBOOK.md#the-alert-says-the-model-api-refused-a-call).
+  [RUNBOOK](docs/RUNBOOK.md#the-alert-says-the-model-api-refused-a-call) (#130).
 - `ddra-admin purge-repo OWNER/NAME`: deletes the stored data of one repository's ended runs: DBOS workflows, audit rows,
   evidence, processed deliveries and trace files. A dry run unless `--apply`. A run that has not ended, ended in the last
   24 hours or is still in use is kept whole. The rows that stop a second run or push, and the spend, stay. See
-  [OPERATIONS](docs/OPERATIONS.md#delete-one-repositorys-data).
+  [OPERATIONS](docs/OPERATIONS.md#delete-one-repositorys-data) (#130).
 - `/metrics`: `ddra_runs_ended_by_reason_24h{reason}`, from a fixed set of reasons, and how long runs took to their
-  proposal and to their end: `ddra_run_duration_seconds_24h{until,quantile}` and `ddra_run_duration_runs_24h{until}`.
+  proposal and to their end: `ddra_run_duration_seconds_24h{until,quantile}` and `ddra_run_duration_runs_24h{until}`
+  (#130).
 - Signed approval records, off by default. With `DDRA_ATTEST_KEY_PATH` set, `ddra-serve` signs a record of each push a person
   approved: the patch hash and each file's hash, the approver, the evidence hashes and the pushed commit (in-toto Statement
   v1 in a DSSE envelope, Ed25519). `ddra-admin attest keygen`, `sign`, `export` and `verify`; `verify` needs the public key only,
   and with `--repo-dir` also compares the commit itself. The service signs, not the approver: what a record does not prove is in
-  [ATTESTATION](docs/ATTESTATION.md#what-it-does-not-prove).
-- The evidence row of each check names the container image it ran in.
+  [ATTESTATION](docs/ATTESTATION.md#what-it-does-not-prove) (#131).
+- The evidence row of each check names the container image it ran in (#131).
 - A vulnerability scan in CI (`.github/workflows/vulnerability-scan.yml`): pip-audit on the locked Python packages and
-  Grype on the service image, weekly and on a pull request that changes either. It is not a required check.
+  Grype on the service image, weekly and on a pull request that changes either. It is not a required check (#130).
 
 ### Fixed
 
 - GitHub's HTML "Bad request" page (HTTP 400) no longer ends a run as `github_refused`. It does not come from GitHub's API,
-  which answers in JSON, so the request is tried again, as after a 5xx. Seen live on 23 Dec 2026.
+  which answers in JSON, so the request is tried again, as after a 5xx. Seen live on 23 Dec 2026 (#132).
 - `ddra-admin prune` deleted the DBOS workflows of a run younger than the retention when an older, superseded run of the
-  same PR had started it. The older run now waits for it.
+  same PR had started it. The older run now waits for it (#130).
 
 ## [0.7.0] - 2026-12-23
 
@@ -720,7 +725,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...v0.6.0
