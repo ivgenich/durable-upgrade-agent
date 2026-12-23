@@ -33,5 +33,5 @@ def runs_since(conn: Conn, since: datetime) -> tuple[int, int]:
 
 
 def runs_waiting(conn: Conn) -> int:
-    """Runs waiting for the active-run limit (storage/admission.py): made, workflow not started."""
+    """Runs waiting to start, whatever they wait for (storage/admission.py): made, workflow not started."""
     return _int(conn.execute("SELECT count(*) FROM repair_runs WHERE waiting AND NOT terminal").fetchone())

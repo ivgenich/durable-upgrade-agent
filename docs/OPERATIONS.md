@@ -232,6 +232,24 @@ why each is needed.
 - **Order and fairness.** Waiting runs start in the order they were made, whatever their repo. A repo that opens
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
+- **A daily cap with no room holds new runs.** The same pass leaves a run waiting while a daily cap that applies to it
+  (all runs, its account, its repo) has less room than a run's opening model call is expected to reserve. The run
+  starts by itself in the pass that finds room, as spend leaves the 24-hour window or after you raise the cap and
+  restart. It takes no place, so runs behind it whose caps have room start before it; it keeps its own place in the
+  order. Its PR shows what any waiting run shows: nothing, or "Waiting to start" with `DDRA_STATUS_CHECK=true`. When it
+  starts it reads the PR then, so a PR that was closed or moved on meanwhile ends or restarts the run as usual
+  (`src/ddra/storage/cap_room.py`).
+  - Each run already at work and without a reservation counts one call against the room. So runs started together do
+    not count the same room, and near the cap fewer runs work at once than `DDRA_MAX_ACTIVE_RUNS` allows.
+  - The room is a forecast; the check before each call is the real limit. A run that started and then meets a cap ends
+    `NEEDS_HUMAN daily_cap` with a hand-over comment. `ddra-admin runs retry` can restart it.
+  - A cap smaller than one call holds nothing, because waiting would never end. Runs under it start and end
+    `daily_cap`. `ddra-serve` logs an error for such a cap at its start, and `ddra-admin doctor` fails on it.
+  - An account cap holds a run only when a run of the same repo or owner spent something in the last 24 hours: a run
+    that has not started has no account recorded. Otherwise the check before its call applies.
+  - Not held: successor runs and `ddra-live` runs (next point).
+  - To see them: `ddra-mac report` ("held by a daily cap"), `ddra-admin doctor owner/repo`, `ddra_runs_held_by_cap` on
+    `/metrics`, and one log line for each run when a cap begins to hold it.
 - **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
   run start at once. They count against the limit but are not held back by it. When `ddra-live` picks up a run
   that `ddra-serve` made and that still waits, it marks the run not waiting first (an `admitted` audit event with
@@ -569,9 +587,11 @@ never touch them.
 
 - **Which runs.** `FAILED` runs whose reason is an outage: `github_unavailable`, `model_unavailable`,
   `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
-  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
+  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). A run
   that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
-  call. Never retried: a bug (`internal_error:*`), a cancelled workflow, and every `NEEDS_HUMAN` reason. A crash
+  call. One `NEEDS_HUMAN` reason is retried too: `daily_cap`. A daily cap stopped that run before it pushed anything, and
+  that says nothing about the PR. It counts toward the 3 runs per head, because it may have paid for calls. Never
+  retried: a bug (`internal_error:*`), a cancelled workflow, and every other `NEEDS_HUMAN` reason. A crash
   loop (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`, with a warning: a
   database that kept dropping can cause it, but so can a bug that crashes the new run too. The list is
   `src/ddra/admin/retry_reasons.py`.
@@ -586,7 +606,7 @@ never touch them.
   reservation: the model's full output allowance (both attempts with the refusal fallback) and the fixed slack, at
   the price table's rates (`src/ddra/admin/retry_call_usd.py`). Each run it makes in the same go counts that much
   against its caps, so a batch does not pass a cap the first run already fills. A skipped run can be retried
-  later. This only keeps it from making runs that would stop at their first call: the workflow still checks the
+  later. This only keeps it from making runs that could do no more than wait: the workflow still checks the
   caps before every call.
 - **How the run starts.** The command makes a new run row that waits, as the inbox does, and starts no workflow.
   `ddra-serve`'s drain pass admits waiting runs whoever made them, under `DDRA_MAX_ACTIVE_RUNS` and its allowlist,
@@ -694,6 +714,8 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
   - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H`): the service is not starting runs, or
     `DDRA_MAX_ACTIVE_RUNS` is too low for the load. `ddra-mac report` shows the oldest waiting run. A run whose
     repo left the allowlist is not counted; the report lists those apart;
+  - a run a daily cap has held for as long: the text names the cap. Nothing is wrong with the service, and the run
+    starts by itself when the cap has room ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap));
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
   - the service down: no heartbeat for over 30 minutes;
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
@@ -1006,7 +1028,8 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 | `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
 | `ddra_spend_usd_24h` | gauge | paid model usage in the last 24 h, USD. The daily cap also counts the worst case of calls in flight, so the room left can be smaller than the cap minus this |
 | `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
-| `ddra_runs_waiting` | gauge | runs made and waiting for `DDRA_MAX_ACTIVE_RUNS` (also counted in `ddra_runs_active`, as `RECEIVED`) |
+| `ddra_runs_waiting` | gauge | runs made and not started: for `DDRA_MAX_ACTIVE_RUNS`, a daily cap, or a repo off the list (also counted in `ddra_runs_active`, as `RECEIVED`) |
+| `ddra_runs_held_by_cap{cap}` | gauge | waiting runs a daily cap holds, by whose cap: `all`, `account` or `repo` (also counted in `ddra_runs_waiting`) |
 | `ddra_inbox_unprocessed` | gauge | inbox rows stored and not processed yet |
 | `ddra_last_delivery_age_seconds` | gauge | seconds since the newest inbox row (a webhook, or a poll pass's event) |
 | `ddra_poll_pass_age_seconds` | gauge | seconds since the poller's last pass, failed or not (absent without a poller) |
@@ -1030,7 +1053,7 @@ The counters start at the moment the lock was taken, by the database's clock, be
 runs the start-up itself creates count too.
 
 The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
-findings, from fixed lists too, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
+findings, from fixed lists too, `cap` on the held runs, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
 

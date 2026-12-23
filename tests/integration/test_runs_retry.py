@@ -152,15 +152,38 @@ def test_selection_takes_outage_failures_in_the_window_only(conn: Conn) -> None:
     capped = runs.create(conn, repo=REPO, pr_number=5, head_sha="h5", base_sha="b")
     assert capped is not None
     runs.transition(conn, capped.run_id, State.NEEDS_HUMAN, reason="agent_budget")
+    daily = runs.create(conn, repo=REPO, pr_number=8, head_sha="h8", base_sha="b")
+    assert daily is not None
+    runs.transition(conn, daily.run_id, State.NEEDS_HUMAN, reason="daily_cap")
     old = _failed(conn, 6, "model_unavailable")
     conn.execute("UPDATE repair_runs SET updated_at = now() - interval '2 days' WHERE run_id = %s", (old,))
     other = _failed(conn, 7, "docker_unavailable", repo="other/repo")
     conn.commit()
     fake = Fake()
     found = [line.run_id for line in _go(conn, fake)]
-    assert found == [outage, retired, other]
-    assert [line.run_id for line in _go(conn, fake, repo="ACME/widget")] == [outage, retired]
+    assert found == [outage, retired, daily.run_id, other]
+    assert [line.run_id for line in _go(conn, fake, repo="ACME/widget")] == [outage, retired, daily.run_id]
     assert old in [line.run_id for line in _go(conn, fake, since_s=3 * DAY)]
+
+
+def test_a_run_a_daily_cap_stopped_is_retried_and_counts_toward_the_heads_runs(conn: Conn) -> None:
+    run = runs.create(conn, repo=REPO, pr_number=5, head_sha="h5", base_sha="b")
+    assert run is not None
+    runs.transition(conn, run.run_id, State.NEEDS_HUMAN, reason="daily_cap")
+    conn.commit()
+    last = run.run_id
+    fake = Fake()
+    fake.pulls[5] = _pull(5, "h5")
+    for _ in range(2):
+        (line,) = _go(conn, fake, run_ids=[last], apply=True)
+        assert line.new_run is not None, line
+        assert admission.is_waiting(conn, line.new_run)
+        last = line.new_run
+        runs.transition(conn, last, State.NEEDS_HUMAN, reason="daily_cap")
+        conn.commit()
+    (line,) = _go(conn, fake, run_ids=[last], apply=True)
+    assert line.skip is not None
+    assert "already had 3 runs" in line.skip
 
 
 def test_a_named_run_says_why_it_is_not_retried(conn: Conn) -> None:
@@ -170,7 +193,7 @@ def test_a_named_run_says_why_it_is_not_retried(conn: Conn) -> None:
     conn.commit()
     lines = _go(conn, Fake(), run_ids=[bug, active.run_id, "nope"], apply=True)
     assert [line.skip for line in lines] == [
-        "not an outage, so not retried",
+        "not an outage or a daily cap, so not retried",
         "still active (RECEIVED): only an ended run is retried",
         "no such run",
     ]
@@ -386,4 +409,4 @@ def test_a_crash_loop_is_retried_only_with_the_flag(conn: Conn) -> None:
     assert line.new_run is not None
     assert "CRASH LOOP" in line.text(apply=True)
     [still] = _go(conn, fake, run_ids=[bug], apply=True, include_crashed=True)
-    assert still.skip == "not an outage, so not retried"
+    assert still.skip == "not an outage or a daily cap, so not retried"

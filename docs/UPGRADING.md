@@ -599,6 +599,17 @@ and a scripted model.
 
 **Compose:** [With the published image](#with-the-published-image-compose).
 
+## From v0.7.0 to v0.8.0
+
+### What changes
+
+- **New runs wait while a daily cap is full**, where v0.7.0 started them and ended them `agent_budget`. Nothing to set.
+  Expect runs that wait for hours when a cap is tight, and an alert after `DDRA_ALERT_WAITING_H`
+  ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap)).
+- **New reason code `daily_cap`** (`NEEDS_HUMAN`) for a run a daily cap stopped part-way. `agent_budget` now means the
+  run's own limits. Change a dashboard or a script of your own that looks for `agent_budget`. Runs that ended before the
+  upgrade keep their code.
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general

@@ -109,6 +109,10 @@ NEXT_STEP: dict[str, str] = {
     "no_bump_in_lockfile": "No version bump was found in the lockfile: this PR needs a human.",
     "tests_pass_in_sandbox": "The tests pass in ddra's sandbox: the red CI is likely infrastructure or secrets.",
     "agent_made_no_change": "The repair agent made no change: fix the PR by hand.",
+    "daily_cap": (
+        "ddra reached a daily spending cap before it had a fix, and it pushed nothing: fix the PR by hand, or once the "
+        f"cap has room, {_NEW_RUN}."
+    ),
     # the verification verdict (verification.verify), before any proposal
     "check_timed_out": "The tests ran past the time limit in ddra's sandbox: run them yourself and fix the PR by hand.",
     "base_already_red": "The tests already fail on the base branch: fix the base branch first, then reopen the PR.",

@@ -1,10 +1,11 @@
 """/metrics content: the 24-hour report's numbers (mac/report.py gather), a few inbox and run reads, and the
 process's own state.
 
-Labels: `state`, a run state from core/states.py (13 fixed values); on ddra_gate_findings_total `code` and `outcome`
-from the fixed lists in app/gate_codes.py; `kind` from core/outside_calls.py; and the installed `version`. No
-repository, PR or run id labels: they grow with use (high cardinality), and the endpoint is served to anyone on
-localhost, so it carries nothing beyond counts, ages, money totals and the version.
+Labels: `cap` (all, account or repo) on ddra_runs_held_by_cap; `state`, a run state from core/states.py (13 fixed
+values); on ddra_gate_findings_total `code` and `outcome` from the fixed lists in app/gate_codes.py; `kind` from
+core/outside_calls.py; and the installed `version`. No repository, PR or run id labels: they grow with use (high
+cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond counts, ages, money
+totals and the version.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
 The counters count runs from the database since this process took its instance lock (by the database's clock,
@@ -24,7 +25,7 @@ from ddra.app.ops_state import OpsState
 from ddra.core import version
 from ddra.core.outside_calls import GITHUB, MODEL
 from ddra.core.states import TERMINAL, State
-from ddra.mac import report
+from ddra.mac import held_runs, report
 from ddra.sandbox import check_limits
 from ddra.storage import ops_reads
 from ddra.storage.db import Conn
@@ -71,8 +72,16 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
         ),
         gauge(
             "ddra_runs_waiting",
-            "Runs made and waiting for the active-run limit (DDRA_MAX_ACTIVE_RUNS); counted in ddra_runs_active too.",
+            "Runs made and not started (the active-run limit, a daily cap, or a repo off the list); counted in"
+            " ddra_runs_active too.",
             ops_reads.runs_waiting(conn),
+        ),
+        by_label(
+            "ddra_runs_held_by_cap",
+            "gauge",
+            "Waiting runs held until a daily cap has room, by whose cap; counted in ddra_runs_waiting too.",
+            "cap",
+            held_runs.by_kind(s.held),
         ),
         gauge(
             "ddra_inbox_unprocessed",

@@ -14,17 +14,29 @@ A waiting run whose repo is off the allowlist is parked, not late. Each change i
 when admit() first finds its repo unlisted (or `waiting_again` from wait_again), `waiting_listed` when the repo is
 listed again. The alert jobs read them (mac/report.py) to tell a parked run from a stalled one, and to count a wait
 from when the run could start. admit() reads the audit table only when a waiting run is left over.
+
+A waiting run whose daily cap has no room for a model call is held (storage/cap_room.py says which cap). It takes no
+place, so runs behind it whose caps have room start before it, and it keeps its own place in the order. It is a waiting
+run like any other: nothing but the admission starts it, and when it starts, its workflow reads the PR then (closed,
+head moved). Its audit events are `waiting_capped` (which cap, and since when a cap has held it) and `waiting_uncapped`
+(room again, but no place under the limit yet).
 """
 
 import json
+import logging
 from collections.abc import Callable
 
 from ddra.core.states import State
+from ddra.storage.cap_room import CapGate, Room
 from ddra.storage.db import Conn
+from ddra.storage.spend_scope import Cap
 
+log = logging.getLogger(__name__)
 WORK_STATES = (State.RECEIVED, State.PREFLIGHT, State.REPAIRING, State.VERIFYING)
 UNLISTED = ("waiting_again", "waiting_unlisted")  # the latest of PARKING is one of these: parked, repo unlisted
-PARKING = ("admitted", *UNLISTED, "waiting_listed")
+CAPPED = "waiting_capped"  # the latest of PARKING is this: held by a daily cap
+UNCAPPED = "waiting_uncapped"
+PARKING = ("admitted", *UNLISTED, "waiting_listed", CAPPED, UNCAPPED)
 LOCK = "ddra:admission"  # hashtext() of this: one admission pass at a time, across processes
 
 
@@ -45,13 +57,16 @@ def waiting(conn: Conn) -> list[tuple[str, str]]:
     return [(str(r[0]), str(r[1])) for r in rows]
 
 
-def admit(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None = None) -> list[str]:
+def admit(
+    conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None = None, gate: CapGate | None = None
+) -> list[str]:
     """Mark the oldest waiting runs not waiting, so at most `limit` do work (None: no limit), and commit. Returns
     their ids, oldest at the front; the caller starts their workflows. A waiting run whose repo `allowed` refuses stays
-    waiting and takes no place: it starts if the repo is listed again."""
+    waiting and takes no place: it starts if the repo is listed again. So does a run held by a daily cap (`gate`; None:
+    no cap holds a run), until the cap has room."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (LOCK,))
-        chosen = _choose(conn, limit, allowed)
+        chosen = _choose(conn, limit, allowed, gate)
         if chosen:
             conn.execute("UPDATE repair_runs SET waiting = false WHERE run_id = ANY(%s)", (chosen,))
             for run_id in chosen:
@@ -63,16 +78,23 @@ def admit(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None =
     return chosen
 
 
-def _choose(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None) -> list[str]:
+def _choose(conn: Conn, limit: int | None, allowed: Callable[[str], bool] | None, gate: CapGate | None) -> list[str]:
+    found = waiting(conn)
+    if not found:
+        return []
     free = None if limit is None else limit - working(conn)
+    room = Room(conn, gate) if gate is not None else None
     chosen: list[str] = []
-    left: list[tuple[str, bool]] = []  # (run id, repo listed) of the runs that keep waiting
-    for run_id, repo in waiting(conn):
+    left: list[tuple[str, bool, Cap | None]] = []  # (run id, repo listed, the cap that holds it): keeps waiting
+    for run_id, repo in found:
         listed = allowed is None or allowed(repo)
-        if listed and (free is None or len(chosen) < free):
+        cap = room.full(repo) if room is not None and listed else None
+        if listed and cap is None and (free is None or len(chosen) < free):
             chosen.append(run_id)
+            if room is not None:
+                room.take(repo)
         else:
-            left.append((run_id, listed))
+            left.append((run_id, listed, cap))
     _mark_parked(conn, left)
     return chosen
 
@@ -95,20 +117,39 @@ def take(conn: Conn, run_id: str) -> bool:
     return row is not None
 
 
-def _mark_parked(conn: Conn, left: list[tuple[str, bool]]) -> None:
-    """Record when a waiting run's repo leaves or rejoins the allowlist (module docstring)."""
+def _mark_parked(conn: Conn, left: list[tuple[str, bool, Cap | None]]) -> None:
+    """Record when what keeps a run waiting changes: its repo left or rejoined the allowlist, or a daily cap holds it
+    or has room again (module docstring). One read for all runs, and a write only on a change."""
     if not left:
         return
     rows = conn.execute(
-        "SELECT DISTINCT ON (run_id) run_id, kind FROM audit_events WHERE run_id = ANY(%s) AND kind = ANY(%s)"
-        " ORDER BY run_id, id DESC",
-        ([r for r, _ in left], list(PARKING)),
+        "SELECT DISTINCT ON (run_id) run_id, kind, data->>'cap', coalesce(data->>'since', created_at::text)"
+        " FROM audit_events WHERE run_id = ANY(%s) AND kind = ANY(%s) ORDER BY run_id, id DESC",
+        ([r for r, _, _ in left], list(PARKING)),
     ).fetchall()
-    parked = {str(run_id) for run_id, kind in rows if kind in UNLISTED}
-    for run_id, listed in left:
-        if listed == (run_id in parked):
-            kind = "waiting_listed" if listed else "waiting_unlisted"
-            conn.execute("INSERT INTO audit_events (run_id, kind) VALUES (%s, %s)", (run_id, kind))
+    last = {str(run_id): (str(kind), cap, since) for run_id, kind, cap, since in rows}
+    for run_id, listed, cap in left:
+        kind, label, since = last.get(run_id, ("", None, None))
+        if not listed:
+            if kind not in UNLISTED:
+                _event(conn, run_id, "waiting_unlisted")
+        elif cap is not None:
+            if kind != CAPPED or label != cap.label:
+                data = {"cap": cap.label, "kind": cap.kind}
+                if kind == CAPPED:  # another cap holds it now: the wait goes on
+                    data["since"] = str(since)
+                _event(conn, run_id, CAPPED, data)
+                log.info("run %s: waits for the daily cap of %s ($%.2f)", run_id, cap.label, cap.usd)
+        elif kind in UNLISTED:
+            _event(conn, run_id, "waiting_listed")
+        elif kind == CAPPED:
+            _event(conn, run_id, UNCAPPED)
+
+
+def _event(conn: Conn, run_id: str, kind: str, data: dict[str, str] | None = None) -> None:
+    conn.execute(
+        "INSERT INTO audit_events (run_id, kind, data) VALUES (%s, %s, %s)", (run_id, kind, json.dumps(data or {}))
+    )
 
 
 def wait_again(conn: Conn, run_id: str) -> bool:

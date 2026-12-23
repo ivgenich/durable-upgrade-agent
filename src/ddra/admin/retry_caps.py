@@ -4,8 +4,8 @@ The caps are the ones the run's workflow checks before every model call (workflo
 runs, the account that holds the repo, the repo. A call is refused when what the cap's scope committed in the last
 24 hours plus the call's reservation passes the cap (storage/spend.py). This is an early filter with the same rule:
 it uses a lower bound of one call's reservation (admin/retry_call_usd.py), and counts that much for every run made
-earlier in the same batch. The workflow still checks every call; this only keeps `runs retry` from making a run that
-would stop at its first one.
+earlier in the same batch. The service holds a waiting run until its caps have room (storage/cap_room.py) and the
+workflow still checks every call; this keeps `runs retry` from making a run that could only wait.
 """
 
 from ddra.core.repo_settings import RepoPolicy

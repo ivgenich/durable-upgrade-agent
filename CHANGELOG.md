@@ -10,6 +10,19 @@ source.
 
 ## [Unreleased]
 
+### Changed
+
+- A new run waits while a daily cap that applies to it (all runs, its account, its repo) has no room for a model call,
+  and starts by itself when the 24-hour window has room. Before, it started, installed, tested, ended
+  `NEEDS_HUMAN agent_budget` with a comment on the PR, and was never tried again. Runs of a repo or an account that has
+  room are not held up by one that has not. `ddra-mac report`, `ddra-admin doctor`, the waiting alert and
+  `ddra_runs_held_by_cap` on `/metrics` say how many runs a cap holds, and which cap. See
+  [OPERATIONS](docs/OPERATIONS.md#load-limits).
+- A run a daily cap stops part-way ends `NEEDS_HUMAN daily_cap`. `agent_budget` now means the run's own limits only.
+  `ddra-admin runs retry` restarts `daily_cap` runs.
+- A daily cap smaller than one model call can cost is an error in the log at the start of `ddra-serve`, and a FAIL in
+  `ddra-admin doctor`. Runs under it do not wait, since waiting would never end: they end `daily_cap`.
+
 ## [0.7.0] - 2026-12-23
 
 ### Security

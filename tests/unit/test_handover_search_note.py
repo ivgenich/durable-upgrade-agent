@@ -17,7 +17,7 @@ def checkout(root: Path, package: str) -> str:
 
 
 @pytest.mark.parametrize(
-    "reason", ["protected_edit_attempted", "agent_made_no_change", "agent_budget", "still_failing"]
+    "reason", ["protected_edit_attempted", "agent_made_no_change", "agent_budget", "daily_cap", "still_failing"]
 )
 def test_the_note_names_the_limit(tmp_path: Path, reason: str) -> None:
     deep = json.dumps({"jest": 0}).replace("0", "[" * 300 + "]" * 300)

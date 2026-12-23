@@ -60,7 +60,8 @@ the service ([deploy/compose/README.md](../deploy/compose/README.md)), never wit
 
 After GitHub, Anthropic, Docker, the sandbox engine or Postgres was out, runs that waited it out end `FAILED` with
 `github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable` or `service_unavailable`.
-An upgrade can end runs `FAILED workflow_version_retired`. Their PRs get no new run by themselves. Give them one,
+An upgrade can end runs `FAILED workflow_version_retired`, and a full daily cap ends a run at work
+`NEEDS_HUMAN daily_cap`. Their PRs get no new run by themselves. Give them one,
 all at once:
 
 ```sh
@@ -78,7 +79,7 @@ uv run ddra-admin runs retry --yes      # make the new runs
   (run it again later). The runs it makes in one go count against the caps too. This is an early
   filter; the new run's workflow still checks the caps before every call.
 - A run that ended any other way is not retried: never a bug (`internal_error:*`), a cancelled workflow, or any
-  `NEEDS_HUMAN` ending (a gate, a cap, a reject). A run whose process crashed again and again
+  other `NEEDS_HUMAN` ending (a gate, the run's own budget, a reject). A run whose process crashed again and again
   (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`. The command then prints a
   warning, and each such line says `CRASH LOOP`: if a bug did it, the new run crashes the same way and pays for its
   calls again. Read the service log first.
@@ -201,11 +202,28 @@ The service pushed one commit on the bot's branch after you approved its hash. I
 You get the alert "Spend ... of the daily cap".
 
 1. `uv run ddra-mac report` shows the spend and the runs in flight.
-2. New model calls already stop at `DDRA_BUDGET_USD_PER_DAY`. To stop all work now:
+2. New model calls already stop at `DDRA_BUDGET_USD_PER_DAY`, and new runs wait until it has room. To stop all work now:
    `uv run ddra-mac uninstall`. Runs resume when you install again.
 3. Lower `DDRA_BUDGET_USD_PER_RUN` or `DDRA_BUDGET_USD_PER_DAY` in `~/.config/ddra/ddra.env`, then
    `uv run ddra-mac install`.
 4. Check the Anthropic console's monthly limit is set.
+
+## Runs held by a daily cap
+
+You get the alert "... run(s) held by a daily cap", or `uv run ddra-mac report` shows "held by a daily cap". New runs
+wait because the last 24 hours' spend leaves no room for a model call under the cap it names. Raising
+`DDRA_MAX_ACTIVE_RUNS` does not help.
+
+1. Nothing to do if the wait is fine: the runs start by themselves as spend leaves the 24-hour window.
+2. `uv run ddra-admin doctor owner/repo` shows each cap of the repo and what is spent under it.
+3. To start them sooner, raise the cap and restart the service: `DDRA_BUDGET_USD_PER_DAY` for all runs, or
+   `daily_budget_usd` of the account or the repo in the settings file ([SETTINGS.md](SETTINGS.md#budgets)).
+4. A run that was at work when the cap filled up ended `NEEDS_HUMAN daily_cap`. Give those PRs a new run once there is
+   room: `uv run ddra-admin runs retry`, then again with `--yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
+
+If `ddra-serve` logs that a cap "is smaller than one model call can cost", no run under it can repair anything, and its
+runs do not wait: raise that cap.
 
 ## Restore from backup
 

@@ -19,6 +19,7 @@ from ddra.storage.db import Conn
 
 DAY_S = 24 * 3600.0
 RESERVATION_TTL_S = 3600.0  # longer than a call (300 s timeout) and its durable outage retries (27.5 min)
+DAILY_CAP = "daily_cap"  # the reason a run ends with when one of these caps refused its next model call
 EPS_USD = 1e-6  # amounts are stored as numeric(12, 6): a sum may differ from the float check by this much
 
 Kind = Literal["all", "account", "repo"]
@@ -44,11 +45,13 @@ _PAID = (
     "  OR (%(kind)s = 'repo' AND lower(r.repo) = %(key)s)"
     "  OR (%(kind)s = 'account' AND r.account_id::text = %(key)s))"
 )
+# What one intent (alias i) holds; also read by storage/cap_room.py.
+INTENT_HOLDS_USD = (
+    "i.orphaned_usd + CASE WHEN i.state = 'calling' THEN i.usd"
+    " WHEN i.state = 'open' AND i.updated_at > now() - make_interval(secs => %(open_ttl)s) THEN i.usd ELSE 0 END"
+)
 _HELD = (
-    "SELECT coalesce(sum(i.orphaned_usd"
-    "  + CASE WHEN i.state = 'calling' THEN i.usd"
-    "         WHEN i.state = 'open' AND i.updated_at > now() - make_interval(secs => %(open_ttl)s) THEN i.usd"
-    "         ELSE 0 END), 0) FROM call_intents i JOIN repair_runs r ON r.run_id = i.run_id"
+    f"SELECT coalesce(sum({INTENT_HOLDS_USD}), 0) FROM call_intents i JOIN repair_runs r ON r.run_id = i.run_id"  # noqa: S608 (fixed text)
     " WHERE i.updated_at > now() - make_interval(secs => %(day)s)"
     " AND (%(kind)s = 'all'"
     "  OR (%(kind)s = 'repo' AND lower(r.repo) = %(key)s)"

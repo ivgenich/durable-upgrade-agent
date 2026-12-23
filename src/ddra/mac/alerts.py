@@ -4,6 +4,7 @@
 - spend over 80% of DDRA_BUDGET_USD_PER_DAY in the last 24 hours (no cap set: no spend alert);
 - a run waiting to start (the active-run limit) for over DDRA_ALERT_WAITING_H (6 hours): the service is not
   starting runs, or the limit is too low for the load;
+- a run a daily cap has held for as long (mac/held_runs.py): it starts by itself, or the operator raises the cap;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings (`database_down`), or not answering in time
   (`database_slow`): checked without the database, so it is sent while Postgres is down.
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ddra.mac import held_runs
 from ddra.mac.report import DOWN_AFTER_S, Summary
 
 SPEND_SHARE = 0.8
@@ -43,6 +45,7 @@ def check(s: Summary, *, now: datetime | None = None, waiting_after_s: float = W
             "ddra-serve is running and its log, or raise DDRA_MAX_ACTIVE_RUNS"
         )
         out.append(Alert(f"waiting:{w.run_id}", text))
+    out += [Alert(key, text) for key, text in held_runs.alert_texts(s.held, waiting_after_s)]
     cap = s.daily_cap_usd
     if cap and s.spend_usd >= SPEND_SHARE * cap:
         share = s.spend_usd / cap

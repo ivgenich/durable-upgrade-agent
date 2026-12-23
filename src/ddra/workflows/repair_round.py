@@ -10,11 +10,12 @@ worst case (intent_step, storage/call_intents.py): both the run's cap and the da
 Before each model call a recorded step reserves that call's worst case (reserve_steps.py) and checks the optional
 spend caps across runs (all runs, the account, the repo). The model step reads the run's cap and those caps
 again on every attempt, so a round recovered after a crash cannot keep paying for the same call
-(storage/replay_check.py); a refusal there ends the round as over budget. A model outage is waited out durably
-(durable_retry.py); an error the API request itself raised is taken as unpaid and leaves no usage row, so a retry
-charges nothing twice (model_retry.py). A request the client gave up on after its timeout is not taken as unpaid:
-it gets a usage row at its reserved worst case, and the round reserves again and retries it once; a second timeout
-ends the round (agent/loop.py).
+(storage/replay_check.py); a refusal there ends the round as over budget. A round a daily cap stopped has outcome
+`budget` like one that used up the run's own budget, and `reason` `daily_cap`, which the run then ends with.
+A model outage is waited out durably (durable_retry.py); an error the API request itself raised is taken as
+unpaid and leaves no usage row, so a retry charges nothing twice (model_retry.py). A request the client gave up
+on after its timeout is not taken as unpaid: it gets a usage row at its reserved worst case, and the round
+reserves again and retries it once; a second timeout ends the round (agent/loop.py).
 """
 
 import base64
@@ -32,6 +33,7 @@ from ddra.ecosystems.python.project_metadata import WRITE_FAILED_MARK
 from ddra.ecosystems.python.sdists import NEEDS_BUILD_MARK
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
+from ddra.storage.spend_scope import DAILY_CAP
 from ddra.workflows import durable_retry, turns
 from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.reserve_steps import reserve_call_step
@@ -128,12 +130,15 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     run_total = {"usd": budget.spent_usd}
     reserved: dict[int, float] = {}  # per turn: the worst case its reservation priced, for its call intent
 
+    refused_by = {"daily_cap": False}  # a daily cap, not the run's own budget, refused the next call
+
     def reserve_usd(messages: list[dict[str, Any]]) -> float:
         turn_no = sum(1 for m in messages if m.get("role") == "assistant") + 1  # the call this reserves for
         call_key = f"{spec.run_id}:{spec.round_no}:{turn_no}"
         room = budget.max_usd - budget.spent_usd
         got = reserve_call_step(messages, spec.run_id, call_key, room, begun["repo"], begun.get("account_id"))
         if not got["allowed"]:
+            refused_by["daily_cap"] = bool(got.get("daily_cap"))  # older records have no mark: agent_budget, as then
             cap, whose = got["day_cap"], got.get("cap_label") or "all runs"  # older records have no label
             raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of {whose} in 24 hours")
         reserved[turn_no] = float(got["usd"])
@@ -156,6 +161,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
             )
         )
         if "refused" in recorded:  # the caps, read again by this attempt, had no room: nothing was called
+            refused_by["daily_cap"] = bool(recorded.get("daily_cap"))
             raise BudgetExceededError(f"next call could pass {recorded['refused']}")
         if not recorded["priced"]:
             budget.stop(f"no price for model {recorded['turn']['model']!r}: stopped before spending more")
@@ -183,9 +189,11 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     outcome, final_text = result.outcome, result.final_text
     if budget.stopped is not None:  # an unpriced call ends the round as over budget, even on a final turn
         outcome, final_text = "budget", budget.stopped
+    capped = refused_by["daily_cap"] and outcome == "budget" and budget.stopped is None
     patch = tree.patch()
     return {
         "outcome": outcome,
+        **({"reason": DAILY_CAP} if capped else {}),  # pr_workflow ends the run with it
         "final_text": final_text,
         "turns": result.turns,
         "checks": counter["checks"],

@@ -1,4 +1,4 @@
-"""`ddra-admin runs retry`: give the PRs of runs an outage ended a new run, as the service would.
+"""`ddra-admin runs retry`: give the PRs of runs that an outage or a daily cap ended a new run, as the service would.
 
 It lists by default and changes nothing; --yes makes the runs. For each run it checks the service's rules
 (admin/retry_check.py, admin/retry_caps.py), reads the PR from GitHub now, and makes a new waiting run for the PR's

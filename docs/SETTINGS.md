@@ -275,6 +275,11 @@ The caps are read again by every attempt of a paid call, a replay after a crash 
 the counted calls reach a cap. The round then ends over budget. See [ARCHITECTURE.md](ARCHITECTURE.md), the budget
 section.
 
+A new run waits while one of its daily caps has no room for a model call, and starts by itself when there is room. A
+cap smaller than one call can cost never has room: runs under it end `daily_cap`, and `ddra-serve` logs an error at its
+start. The least a cap can usefully be depends on the model; `ddra-admin doctor` prints the amount when a cap is too small
+([OPERATIONS.md](OPERATIONS.md#load-limits)).
+
 Budgets are read when the service starts. A change applies to calls after the restart, also inside runs already
 in progress, because each call reads the caps again.
 
@@ -289,6 +294,7 @@ per check slot), and the rest start in the order they arrived, whatever their re
 own limit, `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). Successor runs and `ddra-live` runs are not held back by the
 run limit ([OPERATIONS.md](OPERATIONS.md#load-limits)). A run that has waited to start for more than
 `DDRA_ALERT_WAITING_H` hours (default 6) is an alert, and `ddra-mac report` shows the oldest waiting run.
+A repo or an account at its daily cap does not hold up the others: its runs wait and take no place.
 
 ## Credentials
 

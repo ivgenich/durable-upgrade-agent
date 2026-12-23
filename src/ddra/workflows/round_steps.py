@@ -113,7 +113,8 @@ def model_turn_step(
 
     Every attempt, a replay or a recovery included, reads the caps again before the call: the run's own
     (`run_cap_usd`) and the daily caps of all runs, the run's account (`account_id`) and its repo
-    (`repo`). Over any of them, the step returns {"refused": why} and calls nothing (storage/replay_check.py)."""
+    (`repo`). Over any of them, the step returns {"refused": why, "daily_cap": whether a daily cap refused} and
+    calls nothing (storage/replay_check.py)."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
     call_key = f"{run_id}:{round_no}:{turn_no}"
@@ -122,7 +123,7 @@ def model_turn_step(
     attempt = uuid.uuid4().hex
     caps = rt.spend_caps_for(repo, account_id)
 
-    def begin(conn: Conn) -> str | None:
+    def begin(conn: Conn) -> replay_check.Refused | None:
         return replay_check.begin_checked(
             conn,
             call_key=call_key,
@@ -135,8 +136,8 @@ def model_turn_step(
 
     refused = with_db(rt.database_url, begin)  # before the call: an exit here replays without paying
     if refused is not None:
-        annotate(refused=refused)
-        return {"refused": refused}
+        annotate(refused=refused.why)
+        return {"refused": refused.why, "daily_cap": refused.daily}
     try:
         turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
         model_errors.note(turn)

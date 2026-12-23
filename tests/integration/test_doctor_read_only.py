@@ -8,9 +8,11 @@ import pytest
 
 from ddra.admin.doctor import checks_queue, checks_spend
 from ddra.admin.doctor.db_read import SESSION, open_read_only, schema_note
-from ddra.storage import runs
+from ddra.storage import admission, runs
+from ddra.storage.cap_room import CapGate
 from ddra.storage.db import Conn
 from ddra.storage.migrate import migrate
+from ddra.storage.spend_scope import Cap
 from tests.conftest import ADMIN_URL
 from tests.unit.admin.doctor_fakes import facts, policy_file, settings
 
@@ -89,6 +91,19 @@ def test_queue_line_counts_waiting_runs(db: tuple[Conn, Conn]) -> None:
     assert line.status == "WARN"
     assert "parked" in line.why
     assert checks_queue.queue(facts(db=ro)).why.startswith("1 active run(s), 1 waiting")
+
+
+def test_queue_line_names_the_cap_that_holds_the_repos_runs(db: tuple[Conn, Conn]) -> None:
+    rw, ro = db
+    _spend(rw, "Acme/Widget", 3.0)
+    for pr, repo in ((2, "Acme/Widget"), (3, "Acme/Widget"), (4, "acme/other")):
+        assert runs.create(rw, repo=repo, pr_number=pr, head_sha="h", base_sha="b", waiting=True) is not None
+    rw.commit()
+    admission.admit(rw, 5, None, CapGate(lambda repo, _a: (Cap("all", 3.0),), 0.4))
+    line = checks_queue.queue(facts(db=ro))
+    assert line.status == "WARN"
+    assert "2 run(s) held by a daily cap (all runs 2)" in line.why
+    assert "DDRA_MAX_ACTIVE_RUNS" not in line.why
 
 
 def test_session_timeouts(db: tuple[Conn, Conn]) -> None:

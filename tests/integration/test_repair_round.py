@@ -195,6 +195,7 @@ def test_budget_charges_the_runs_usage_rows_including_earlier_spend(env: Env) ->
     result = _run(env.spec())
     # $0.50 spent + ~$0.40 worst case <= $1.00: one call ($0.30) is made; $0.80 + $0.40 > $1.00 stops the next.
     assert result["outcome"] == "budget"
+    assert "reason" not in result  # the run's own budget: agent_budget
     assert len(mock.calls) == 1
     assert result["usd"] == pytest.approx(0.8)
     total = env.conn.execute("SELECT sum(usd) FROM usage_records WHERE run_id = %s", (RUN_ID,)).fetchone()
@@ -309,6 +310,7 @@ def test_the_spend_cap_across_runs_stops_a_round_before_the_call(env: Env) -> No
     result = _run(env.spec(), "round-capped")
     assert result["outcome"] == "budget"
     assert "spend cap of all runs" in result["final_text"]
+    assert result["reason"] == "daily_cap"
     assert counting.inner.calls == []
 
 
@@ -345,6 +347,7 @@ def test_the_accounts_cap_stops_the_round_at_the_reservation(env: Env) -> None:
     assert result["outcome"] == "budget"
     assert f"spend cap of account {ACCOUNT}" in result["final_text"]
     assert "replay check" not in result["final_text"]  # refused by the reservation, not later by the model step
+    assert result["reason"] == "daily_cap"
     assert counting.inner.calls == []
 
 
@@ -357,6 +360,51 @@ def test_the_accounts_cap_stops_a_replayed_call_in_the_model_step(env: Env, monk
     result = _run(env.spec(), "round-account-replay")
     assert result["outcome"] == "budget"
     assert f"account {ACCOUNT} in 24 hours (replay check)" in result["final_text"]
+    assert result["reason"] == "daily_cap"
+    assert counting.inner.calls == []
+
+
+@pytest.mark.parametrize("where", ["reservation", "model step"])
+def test_a_refusal_recorded_before_the_reason_existed_ends_as_it_did(
+    env: Env, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """v0.7.0's records have no `daily_cap` mark: the round's replay gives no reason, so the run ends agent_budget."""
+    counting = _account_spent(env, 0.95)
+    label = f"account {ACCOUNT}"
+    allowed = {"usd": 0.01, "allowed": True, "day_spent": None, "day_cap": None, "cap_label": None}
+    refused = {"usd": 0.2, "allowed": False, "day_spent": 0.95, "day_cap": 1.0, "cap_label": label}
+    if where == "reservation":
+        monkeypatch.setattr(round_module, "reserve_call_step", lambda *_a: refused)
+    else:
+        why = {"refused": f"the $1.00 spend cap of {label} in 24 hours (replay check)"}
+        monkeypatch.setattr(round_module, "reserve_call_step", lambda *_a: allowed)
+        monkeypatch.setattr(round_module, "model_turn_step", lambda *_a, **_k: why)
+    result = _run(env.spec(), f"round-old-{where.split()[0]}")
+    assert result["outcome"] == "budget"
+    assert "reason" not in result
+    assert counting.inner.calls == []
+
+
+def test_the_runs_own_cap_read_again_by_the_model_step_gives_no_daily_cap(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counting = _account_spent(env, 0.5)
+    env.configure(counting, budget_usd_per_run=0.6, budget_usd_per_day=100.0)
+    allowed = {"usd": 0.05, "allowed": True, "day_spent": None, "day_cap": None, "cap_label": None}
+
+    def reserve(*_a: Any) -> dict[str, Any]:  # after it, a killed call of this run is counted at its worst case
+        env.conn.execute(
+            "INSERT INTO call_intents (call_key, run_id, usd, orphaned_usd, orphaned_calls)"
+            " VALUES ('k', %s, 0.1, 0.1, 1)",
+            (RUN_ID,),
+        )
+        env.conn.commit()
+        return allowed
+
+    monkeypatch.setattr(round_module, "reserve_call_step", reserve)
+    result = _run(env.spec(), "round-own-cap")
+    assert "the run's $0.60 cap" in result["final_text"]
+    assert "reason" not in result
     assert counting.inner.calls == []
 
 

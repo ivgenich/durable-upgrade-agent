@@ -175,7 +175,7 @@ def admitted() -> set[str]:
         for k, v in zip(n.keys, n.values, strict=True)
         if isinstance(k, ast.Constant) and k.value == "why"
     ]
-    return set(admission.UNLISTED) | _strings(whys, s)
+    return {*admission.UNLISTED, admission.CAPPED} | _strings(whys, s)
 
 
 def drained() -> set[str]:

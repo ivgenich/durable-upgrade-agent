@@ -283,6 +283,7 @@ alerts and some more:
 - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
   runs, or `DDRA_MAX_ACTIVE_RUNS` is too low for the load. A run whose repo left the allowlist is not counted:
   `ddra-mac report` lists those apart ("waiting, repo not listed"), and they start if the repo is listed again;
+- a run a daily cap has held for as long, with the cap's name ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap));
 - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings, or not answering in time. The pass gives the database

@@ -107,6 +107,19 @@ def test_a_python_install_that_needs_a_build_ends_needs_build(
     assert flow["ended"][:2] == ("NEEDS_HUMAN", "needs_build")
 
 
+@pytest.mark.parametrize(
+    ("extra", "ending"), [({}, "agent_budget"), ({"reason": "daily_cap"}, "daily_cap")], ids=["own budget", "daily cap"]
+)
+def test_a_budget_stop_ends_with_whose_budget_it_was(
+    monkeypatch: pytest.MonkeyPatch, flow: dict[str, Any], extra: dict[str, str], ending: str
+) -> None:
+    """A round recorded by v0.7.0 has no reason for either, and keeps `agent_budget`."""
+    _preflight(monkeypatch, None)
+    _round(monkeypatch, {"outcome": "budget", "patch": {}, "final_text": "x", **extra}, [])
+    wf._pr_run(RUN, {}, {})
+    assert flow["ended"][:2] == ("NEEDS_HUMAN", ending)
+
+
 def test_the_model_gets_the_python_prompt_and_tools_only_in_a_python_round() -> None:
     assert dispatch.agent_text("npm") == (SYSTEM, TOOLS)
     system, tools = dispatch.agent_text("uv")

@@ -268,7 +268,8 @@ parallel runs cannot both take the last room. There can be three daily caps, eac
 (`storage/spend_scope.py`): `DDRA_BUDGET_USD_PER_DAY` over all runs, and from the settings file
 ([SETTINGS.md](SETTINGS.md)) one per GitHub account (the runs recorded with its id; a reinstall of the App keeps
 it) and one per repo. The call must
-fit all of them. Right before the call, the model step checks the run's cap and the daily caps again
+fit all of them. A run a daily cap stops ends `daily_cap`; one that used up its own limits ends `agent_budget`. A new
+run is not started while one of its daily caps has no room (`storage/cap_room.py`). Right before the call, the model step checks the run's cap and the daily caps again
 (`storage/replay_check.py`), now counting this call as in flight. On a step's normal attempt this passes whenever
 the reservation passed; on a replay after a kill it also counts the killed calls, so a crash loop stops at the cap. The `intent_step` turns the reservation into the call's intent,
 so the room is held once, and the model step settles the intent with the call's usage row. An open intent or

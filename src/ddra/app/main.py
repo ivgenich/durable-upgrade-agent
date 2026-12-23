@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
+from ddra.app import cap_gate, instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
@@ -129,6 +129,7 @@ def create_app(
         bots_for=policy.update_bots,
         max_active=cfg.active_runs_limit,
         own_app=cfg.github_app_id if cfg.status_check else None,
+        cap_gate=cap_gate.build(cfg, policy),
     )
     log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
     poller = None

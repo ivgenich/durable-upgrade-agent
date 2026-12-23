@@ -123,3 +123,13 @@ def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> Non
     assert line.status == "FAIL"
     assert "all runs" in line.why
     assert "first model call" in line.why
+    assert "held until there is room" in line.why
+
+
+def test_a_cap_smaller_than_a_call_fails_with_nothing_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    _spent(monkeypatch, {})
+    pol = policy_file({"Acme/Widget": {"daily_budget_usd": 0.05}})
+    line = checks_spend.caps(facts(policy=pol, cfg=settings(repos=""), db=DB))
+    assert line.status == "FAIL"
+    assert "the cap of repo acme/widget is smaller than one model call" in line.why
+    assert "raise the cap" in line.fix

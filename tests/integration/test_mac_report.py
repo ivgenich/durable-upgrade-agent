@@ -181,11 +181,12 @@ def test_waiting_runs_is_fast_on_a_large_audit_table_and_agrees_with_the_per_run
     assert scans, plan
     assert all("loops=1)" in line for line in scans), scans  # read once, not once per waiting run
     began = time.monotonic()
-    count, oldest, unlisted = report.waiting_runs(conn)
+    count, oldest, unlisted, held = report.waiting_runs(conn)
     took = time.monotonic() - began
     rows = conn.execute(_LATERAL, (list(admission.UNLISTED), list(admission.PARKING))).fetchall()
     ready = {str(r): float(str(w)) for r, w, u in rows if not u}
     assert (count, unlisted) == (len(ready), len(rows) - len(ready))
+    assert held == []
     assert 0 < count < 100
     assert oldest is not None
     assert oldest.run_id == max(ready, key=lambda r: (ready[r], r))
