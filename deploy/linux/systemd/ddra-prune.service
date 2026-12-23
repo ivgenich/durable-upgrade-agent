@@ -1,6 +1,6 @@
 # ddra-admin prune --apply, 90-day retention (docs/OPERATIONS.md, Pruning). Without --export-audit FILE, which
-# this unit does not pass, it deletes only processed webhook_inbox rows the service did not sweep; DBOS
-# workflows, audit rows and evidence stay. It frees space only if you add an export. Off by default:
+# this unit does not pass, it deletes only processed webhook_inbox rows the service did not sweep and old trace files; DBOS
+# workflows, audit rows and evidence stay. It frees database space only if you add an export. Off by default:
 # enable ddra-prune.timer yourself, after one dry run (docs/LINUX.md, Database upkeep).
 # A fresh backup comes before every prune: starting this unit starts ddra-backup.service and waits for it; if the
 # backup fails, the prune does not run. With an off-host copy configured, a failed copy also makes the backup unit

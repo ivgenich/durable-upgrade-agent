@@ -20,6 +20,7 @@ from ddra.admin import dbos_export, dbos_prune
 from ddra.admin.cli import main
 from ddra.agent.mock_provider import MockProvider
 from ddra.agent.pricing import PriceTable
+from ddra.core.tracing import Tracer
 from ddra.storage import prune
 from ddra.storage.db import Conn
 from ddra.workflows import runtime
@@ -92,6 +93,13 @@ def staged(conn: Conn, url: str, tmp_path: Path) -> Conn:
         )
     conn.commit()
     return conn
+
+
+@pytest.fixture(autouse=True)
+def trace_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The service's trace folder under a work folder of this test's own."""
+    monkeypatch.setenv("DDRA_WORK_DIR", str(tmp_path / "work"))
+    return tmp_path / "work" / "runs" / "traces"
 
 
 def _prune(url: str, *args: str) -> str:
@@ -493,3 +501,62 @@ def test_a_database_error_after_the_dbos_delete_says_what_went(
     assert not {"old-done", "child-done"} & _workflows(staged)  # what the message says can be true
     assert _exported_workflows(export) == {"old-done", "child-done"}
     assert "old-done" in _per_run(staged, "audit_events")  # our rows of the batch stay
+
+
+def _traces(folder: Path, *run_ids: str) -> None:
+    folder.mkdir(parents=True)
+    for run_id in run_ids:
+        Tracer(folder, run_id).append({"span_id": "s", "name": "x"})
+
+
+@pytest.mark.parametrize("with_export", [False, True])
+def test_the_trace_files_of_old_runs_go_with_apply_and_are_counted_without(
+    staged: Conn, url: str, tmp_path: Path, trace_dir: Path, with_export: bool
+) -> None:
+    every_run = ("old-done", "old-wf-active", "old-child-active", "old-no-workflow", "live", "recent", "no-such-run")
+    _traces(trace_dir, *every_run)
+    files = {p.name for p in trace_dir.iterdir()}
+    assert "would delete: trace files 2, in " in _prune(url)
+    assert {p.name for p in trace_dir.iterdir()} == files
+    export = ["--export-audit", str(tmp_path / "audit.jsonl")] if with_export else []
+    text = _prune(url, "--apply", *export)
+    assert f"deleted: trace files 2, in {trace_dir}" in text
+    gone = files - {p.name for p in trace_dir.iterdir()}
+    assert gone == {"old-done.spans.jsonl", "old-no-workflow.spans.jsonl"}
+    assert "deleted: trace files 0, in " in _prune(url, "--apply", *export)
+
+
+def test_a_missing_trace_folder_is_said(staged: Conn, url: str, trace_dir: Path) -> None:
+    text = _prune(url)
+    assert "would delete: trace files 0\n" in text
+    assert f"no trace files read in: {trace_dir} (not there)" in text
+
+
+def _superseded_pair(conn: Conn, *, later_age: str) -> None:
+    """`old-done` started the PR's next run, `next`, from its own workflow: DBOS records it as a child."""
+    conn.execute("UPDATE repair_runs SET pr_number = 7 WHERE run_id = 'old-done'")
+    _run(conn, "next", 7, terminal=True, age=later_age)
+    _clone(conn, "child-done", "next", "old-done")
+
+
+def test_a_run_waits_for_the_later_run_its_workflow_started(staged: Conn, url: str, tmp_path: Path) -> None:
+    _superseded_pair(staged, later_age="10 days")
+    text = _prune(url, "--apply", "--export-audit", str(tmp_path / "a.jsonl"))
+    assert "with a later run of the same PR that is newer: 1" in text
+    assert {"old-done", "child-done", "next"} <= _workflows(staged)
+    assert {"old-done", "next"} <= set(_per_run(staged, "audit_events"))
+
+
+def test_a_run_and_its_later_run_go_in_one_prune(staged: Conn, url: str, tmp_path: Path) -> None:
+    _superseded_pair(staged, later_age=OLD)
+    _clone(staged, "old-done", notice_id("next"), None)
+    planned = _prune(url, "--export-audit", "/nonexistent/x.jsonl")
+    export = tmp_path / "a.jsonl"
+    text = _prune(url, "--apply", "--export-audit", str(export))
+    counts = "DBOS workflows 3 (and 1 child workflows), audit_events 3, evidence 3,"
+    assert counts in planned
+    assert counts in text
+    assert "held back, a DBOS workflow still active: 2\n" in text
+    assert not {"old-done", "child-done", "next", notice_id("next")} & _workflows(staged)
+    assert not {"old-done", "next"} & set(_per_run(staged, "audit_events"))
+    assert _exported_workflows(export) == {"old-done", "child-done", "next", notice_id("next")}

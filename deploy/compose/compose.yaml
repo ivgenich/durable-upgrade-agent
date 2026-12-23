@@ -221,7 +221,7 @@ services:
       - ${DDRA_BACKUP_S3_SECRET:-/dev/null}:/run/backup-s3-secret:ro
     command: ["ddra-offhost", "copy"]
 
-  # ddra-admin (migrate, prune). `docker compose ... run --rm --no-deps admin ddra-admin prune` (dry run;
+  # ddra-admin (migrate, prune, purge-repo). `docker compose ... run --rm --no-deps admin ddra-admin prune` (dry run;
   # --apply deletes). `--export-audit /exports/audit.jsonl` writes to the ddra-exports volume (README, Pruning).
   admin:
     <<: *hardened
@@ -235,6 +235,7 @@ services:
       DDRA_DATABASE_URL_FILE: /run/secrets/database-url
     volumes:
       - ddra-exports:/exports
+      - ddra-state:/var/lib/ddra  # prune and purge-repo delete the ended runs' trace files there
     command: ["ddra-admin", "--help"]
 
 # Files under DDRA_ETC, owned by root, group 10100, mode 0640 (README, Files): compose mounts them under
