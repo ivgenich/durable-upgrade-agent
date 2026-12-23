@@ -6,7 +6,7 @@ class GitHubError(Exception):
 
 
 class UnclearResponseError(GitHubError):
-    """Timeout, dropped connection or 5xx after the request was sent: the write may have happened."""
+    """Timeout, dropped connection, 5xx or an HTML 400 after the request was sent: the write may have happened."""
 
 
 class RateLimitedError(GitHubError):

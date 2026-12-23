@@ -59,6 +59,12 @@ def redirect_message(method: str, path: str, status: int) -> tuple[bool, str]:
     return False, f"{method} {path}: GitHub redirected {path} (HTTP {status}); not followed"
 
 
+def _is_a_web_page(resp: httpx.Response) -> bool:
+    """A 400 in HTML is not from the API, which answers in JSON: a server in front of it did not pass the request on
+    as sent. Seen live on 2026-12-23: a comment refused so was taken a few minutes later. Tried again like a 5xx."""
+    return resp.status_code == 400 and resp.headers.get("content-type", "").lower().startswith("text/html")
+
+
 def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = "") -> None:
     """Only a 2xx passes. A 3xx is never taken for the answer: its body is GitHub's "Moved Permanently" note, not
     the list or object asked for. The client does not follow it (a write sent on to a new address is not what was
@@ -71,7 +77,7 @@ def _raise_for_status(method: str, path: str, resp: httpx.Response, body: str = 
     if 300 <= resp.status_code < 400:
         moved, said = redirect_message(method, path, resp.status_code)
         raise MovedError(said) if moved else RequestRejectedError(said)
-    if resp.status_code >= 500:
+    if resp.status_code >= 500 or _is_a_web_page(resp):
         raise UnclearResponseError(f"{method} {path}: HTTP {resp.status_code}")
     if resp.status_code >= 400:
         raise RequestRejectedError(f"{method} {path}: HTTP {resp.status_code} {body[:300]}".rstrip())

@@ -61,6 +61,8 @@ source.
 
 ### Fixed
 
+- GitHub's HTML "Bad request" page (HTTP 400) no longer ends a run as `github_refused`. It does not come from GitHub's API,
+  which answers in JSON, so the request is tried again, as after a 5xx. Seen live on 23 Dec 2026.
 - `ddra-admin prune` deleted the DBOS workflows of a run younger than the retention when an older, superseded run of the
   same PR had started it. The older run now waits for it.
 
