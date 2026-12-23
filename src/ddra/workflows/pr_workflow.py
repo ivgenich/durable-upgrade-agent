@@ -404,6 +404,7 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
 
     if (blocked := _publish_blocker(repo, number)) is not None:
         return _end(run_id, *blocked)
+    approval: dict[str, Any] = {"approved_by": None, "policy": policy}  # the auto rule: no person approved
     if policy != push_route.AUTO:
         # R1-03: read the decision again right before the push: same hash, a writer now, the PR head unchanged, and
         # no later reject. A retry after an unclear write reads it again too (_publish, `recheck`).
@@ -416,8 +417,14 @@ def _pr_run(run_id: str, posted: dict[str, Any], seen: dict[str, Any]) -> dict[s
             return _stale(run_id, repo, number, again["reason"])
         if again["kind"] != "approved":
             return _end(run_id, State.NEEDS_HUMAN, "approval_withdrawn", detail=again["reason"])
+        approval = {
+            "approved_by": again["by"],
+            "approved_by_id": again.get("by_id"),  # None in a decision recorded before v0.7.0
+            "approval": again["reason"],  # the comment's id
+        }
     seen["publishing"] = True  # from here a commit may land: a "not pushed" hand-over could be false
-    s.transition_step(run_id, State.PUBLISHING.value)
+    # Who approved which patch, in the audit trail: the comment on GitHub can be edited or deleted later.
+    s.transition_step(run_id, State.PUBLISHING.value, None, {**approval, "patch_sha256": sha256})
     recheck = None
     if policy != push_route.AUTO:  # every retry of an unclear write reads the approval again (ddra-11)
 

@@ -10,6 +10,19 @@ source.
 
 ## [Unreleased]
 
+### Changed
+
+- `ddra-serve` and `ddra-live` refuse to start when a `DDRA_*` name is unknown, in the environment or in a settings
+  file, and name the closest known one. Before, a misspelled setting was ignored without a word, so a wrong
+  `DDRA_REQUIRE_SANDBOX_RUNTIME` left the weaker sandbox in place. `DDRA_ENV_FILES` with a value other than `none` is
+  refused too. See [UPGRADING](docs/UPGRADING.md#from-v061-to-v070).
+
+### Added
+
+- The audit trail says who approved a push: the `PUBLISHING` row holds the approver's login and GitHub user id, the id
+  of the approving comment and the hash of the patch. Before, only the comment on GitHub told it, and a comment can be
+  deleted.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed

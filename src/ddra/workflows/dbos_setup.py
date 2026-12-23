@@ -158,6 +158,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         DBOS reads the limit from the decorator at each start, so a recorded run takes the new one. When the
 #         awaited round is past its limit, pr_run ends the run through fail_step where it re-raised before: a
 #         workflow that re-raised there ended ERROR and is never replayed, so no recorded run reaches the new call.
+#         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
+#         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
+#         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
