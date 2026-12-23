@@ -15,6 +15,7 @@ record for every claim.
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Out, 22 Dec 2026 |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Out, 22 Dec 2026 |
 | [v0.6.0](#v060-fixes-from-a-review-of-the-whole-project) | Fixes from a review of the whole project | Out, 23 Dec 2026 |
+| [v0.6.1](#v061-restarts-and-a-clean-stop) | Restarts and a clean stop | Out, 23 Dec 2026 |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
@@ -236,6 +237,18 @@ Tested against a fake GitHub only: the contact alert, a revoked App, a branch de
 retry. Scenarios 09 and 10 ran on real GitHub with the service code of #120 (`git:v0.5.0-38-g87590c2`, scripted model, $0:
 `results/live/e2e-matrix-20261222T212932Z.json`).
 
+## v0.6.1: restarts and a clean stop
+
+Out, 23 Dec 2026. Fixes only, found by installing and upgrading the published v0.6.0 image by hand. Still `ddra-11`, no
+migration, no setting. Notes: [release-notes/v0.6.1.md](release-notes/v0.6.1.md).
+
+- **A waiting run survives restarts. Done (#124).** A run was ended at the 22nd start of the service, also while it only
+  waited for an approval. A run now survives 200 starts; its repair round, which pays for model calls, keeps 20.
+- **The service in a container stops when asked. Done (#124).** It stayed until Docker killed it.
+- **Two database messages and several doc mistakes. Done (#124).**
+
+Tested with a fake GitHub and a scripted model only. The container stop was measured on a Mac with Docker Desktop.
+
 ## Later or research
 
 Not planned for a release. Each is assessed on its own before any work starts.
@@ -449,7 +462,7 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
    [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
-   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.6.0.
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.6.1.
 7. Publish the release, last of all, from a checkout of the tag:
    `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
    stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.

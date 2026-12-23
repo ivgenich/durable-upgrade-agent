@@ -10,6 +10,8 @@ source.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
 ### Fixed
 
 - A run that waited for approval was ended at the 22nd start of the service: `FAILED`,
@@ -636,7 +638,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...v0.4.0
