@@ -22,7 +22,7 @@ class _Admission:
     def is_waiting(self, _conn: object, run_id: str) -> bool:
         return run_id in self.waiting
 
-    def admit(self, _conn: object, limit: int | None, _allowed: object = None) -> list[str]:
+    def admit(self, _conn: object, limit: int | None, _allowed: object = None, _gate: object = None) -> list[str]:
         chosen = self.waiting[: len(self.waiting) if limit is None else limit]
         self.waiting = self.waiting[len(chosen) :]
         return chosen

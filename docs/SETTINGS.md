@@ -51,6 +51,13 @@ repo gets its push policy, its approvers and its daily cap, and the run's accoun
 it had already recorded: a pre-push approval check made with no approver list, and a round with no account (so no
 account cap for that round). The per-run cap still bounds it. Finish such runs before you upgrade.
 
+## The model fallback is one setting for the service
+
+`DDRA_MODEL_FALLBACK` (default `true`) lets the Anthropic API answer with another of its models when `DDRA_MODEL` declines
+a call. It uses a beta of the API (`server-side-fallback-2026-07-01`). Set it to `false` when your policy forbids a beta or
+a second model. It is an environment setting for every listed repo, not a key of this file. What changes:
+[OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback).
+
 ## The status check is one setting for the service
 
 `DDRA_STATUS_CHECK=true` shows each run's state as a check on its PR, for every listed repo. It is an environment
@@ -275,6 +282,11 @@ The caps are read again by every attempt of a paid call, a replay after a crash 
 the counted calls reach a cap. The round then ends over budget. See [ARCHITECTURE.md](ARCHITECTURE.md), the budget
 section.
 
+A new run waits while one of its daily caps has no room for a whole run (2.5 times what one model call reserves), and starts by itself when there is room. A
+cap smaller than one call can cost never has room: runs under it end `daily_cap`, and `ddra-serve` logs an error at its
+start. The least a cap can usefully be depends on the model; `ddra-admin doctor` prints the amount when a cap is too small
+([OPERATIONS.md](OPERATIONS.md#load-limits)).
+
 Budgets are read when the service starts. A change applies to calls after the restart, also inside runs already
 in progress, because each call reads the caps again.
 
@@ -289,6 +301,7 @@ per check slot), and the rest start in the order they arrived, whatever their re
 own limit, `DDRA_MAX_CONCURRENT_INSTALLS` (default 4). Successor runs and `ddra-live` runs are not held back by the
 run limit ([OPERATIONS.md](OPERATIONS.md#load-limits)). A run that has waited to start for more than
 `DDRA_ALERT_WAITING_H` hours (default 6) is an alert, and `ddra-mac report` shows the oldest waiting run.
+A repo or an account at its daily cap does not hold up the others: its runs wait and take no place.
 
 ## Credentials
 

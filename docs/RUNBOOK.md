@@ -9,6 +9,10 @@ First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 A repo gets no run, and the service is up: `uv run ddra-admin doctor owner/repo` says why
 ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
 
+The service does not start and its log says `the model ... has no price`: set `DDRA_MODEL` to one of the models the line
+names and start it again. Runs in flight wait in the database
+([OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback)).
+
 ## Start a run by hand with `ddra-live`
 
 `uv run ddra-live owner/repo <pr>` starts or resumes the run of one PR in its own process. To restart every PR an
@@ -60,7 +64,9 @@ the service ([deploy/compose/README.md](../deploy/compose/README.md)), never wit
 
 After GitHub, Anthropic, Docker, the sandbox engine or Postgres was out, runs that waited it out end `FAILED` with
 `github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable` or `service_unavailable`.
-An upgrade can end runs `FAILED workflow_version_retired`. Their PRs get no new run by themselves. Give them one,
+A run the model API refused for the key, the credit or the model id ends `FAILED model_refused`.
+An upgrade can end runs `FAILED workflow_version_retired`, and a full daily cap ends a run at work
+`NEEDS_HUMAN daily_cap`. Their PRs get no new run by themselves. Give them one,
 all at once:
 
 ```sh
@@ -78,7 +84,7 @@ uv run ddra-admin runs retry --yes      # make the new runs
   (run it again later). The runs it makes in one go count against the caps too. This is an early
   filter; the new run's workflow still checks the caps before every call.
 - A run that ended any other way is not retried: never a bug (`internal_error:*`), a cancelled workflow, or any
-  `NEEDS_HUMAN` ending (a gate, a cap, a reject). A run whose process crashed again and again
+  other `NEEDS_HUMAN` ending (a gate, the run's own budget, a reject). A run whose process crashed again and again
   (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`. The command then prints a
   warning, and each such line says `CRASH LOOP`: if a bug did it, the new run crashes the same way and pays for its
   calls again. Read the service log first.
@@ -153,6 +159,46 @@ After the outage, a failed run's PR does not get a new run by itself. Give them 
 `uv run ddra-admin runs retry --yes` ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)), or wait
 for a new head from Dependabot. For one PR, `uv run ddra-live owner/repo <pr>` works too.
 
+## The alert says the model API refused a call
+
+"the model API refused a call for the account or the setup (model_refused)". A run ended `FAILED model_refused`, and no
+model call was answered since. Every other run will end the same way. The PRs get no comment about it. The alert repeats
+every 6 hours for up to a day after the last such run, and stops once a call is answered.
+
+1. Find the error's type in the service log: the line `run <run id>: model_refused; ending the run`, and the
+   `ModelRefusedError: <type>` under it. The API's own message is left out on purpose.
+
+   | Type | Check |
+   |---|---|
+   | `AuthenticationError` | The key was revoked, has expired or is wrong. |
+   | `BadRequestError` | The account has no credit, a spend limit you set is reached, the organization is disabled, or the model needs data retention turned on. |
+   | `EnforcedSpendLimitReachedError`, `ContractSpendLimitReachedError` | The monthly spend cap is reached. |
+   | `PermissionDeniedError` | The key's workspace may not use the API or the model. |
+   | `NotFoundError` | `DDRA_MODEL` is misspelled, retired, or not open to your account. |
+   | another type | The Claude Console, for billing, limits and the organization's settings. |
+
+2. Fix it: the credit and the limits in the Claude Console, the key as in [A key leaked](#a-key-leaked) (a new key, then
+   a restart), or `DDRA_MODEL` in the service's settings and a restart.
+3. List the runs, then give them a new one: `uv run ddra-admin runs retry`, then the same with `--yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)). Runs older than a day need `--since`.
+
+A run that ended `internal_error:AuthenticationError` on v0.7.0 or older is not retried by the command. Close and reopen
+its PR, or use `ddra-live`.
+
+## The alert says the last runs ended FAILED
+
+"The last 3 runs ended FAILED, most often ...". The last 3 ended runs, of at least two PRs, all failed in the last 24
+hours with an outage reason or `internal_error:*`. The alert names the most common reason. Runs whose PR moved on or was
+closed, and runs an upgrade retired, are not counted. If all your failures are of one PR, there is no such alert.
+
+- An outage reason: check that service (GitHub, Anthropic, Docker, Postgres). Once it is back, run
+  `uv run ddra-admin runs retry`, then with `--yes`.
+- `internal_error:<type>`: read the service log at the time of those runs. It is a bug or a setup ddra does not know.
+  `runs retry` does not restart these; close and reopen the PR once the cause is gone.
+
+It repeats every 6 hours while the last 3 runs are still these, for up to a day. One run that ends in any other way
+stops it.
+
 ## A repo was renamed or moved
 
 In poll mode the log says `GitHub moved owner/name (renamed or transferred?)` each pass, and that repo gets no new
@@ -201,11 +247,28 @@ The service pushed one commit on the bot's branch after you approved its hash. I
 You get the alert "Spend ... of the daily cap".
 
 1. `uv run ddra-mac report` shows the spend and the runs in flight.
-2. New model calls already stop at `DDRA_BUDGET_USD_PER_DAY`. To stop all work now:
+2. New model calls already stop at `DDRA_BUDGET_USD_PER_DAY`, and new runs wait until it has room. To stop all work now:
    `uv run ddra-mac uninstall`. Runs resume when you install again.
 3. Lower `DDRA_BUDGET_USD_PER_RUN` or `DDRA_BUDGET_USD_PER_DAY` in `~/.config/ddra/ddra.env`, then
    `uv run ddra-mac install`.
 4. Check the Anthropic console's monthly limit is set.
+
+## Runs held by a daily cap
+
+You get the alert "... run(s) held by a daily cap", or `uv run ddra-mac report` shows "held by a daily cap". New runs
+wait because the last 24 hours' spend leaves no room for a whole run under the cap it names. Raising
+`DDRA_MAX_ACTIVE_RUNS` does not help.
+
+1. Nothing to do if the wait is fine: the runs start by themselves as spend leaves the 24-hour window.
+2. `uv run ddra-admin doctor owner/repo` shows each cap of the repo and what is spent under it.
+3. To start them sooner, raise the cap and restart the service: `DDRA_BUDGET_USD_PER_DAY` for all runs, or
+   `daily_budget_usd` of the account or the repo in the settings file ([SETTINGS.md](SETTINGS.md#budgets)).
+4. A run that was at work when the cap filled up ended `NEEDS_HUMAN daily_cap`. Give those PRs a new run once there is
+   room: `uv run ddra-admin runs retry`, then again with `--yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)).
+
+If `ddra-serve` logs that a cap "is smaller than one model call can cost", no run under it can repair anything, and its
+runs do not wait: raise that cap.
 
 ## Restore from backup
 
@@ -369,7 +432,9 @@ successor run: push a new commit, or start one with `ddra-live`.
 2. Compose: install it as `/etc/ddra/credentials/anthropic-api-key` or `webhook-secret` (above), then
    `$c up -d --wait --force-recreate ddra-remote`. The alert URLs: `sudo -e /etc/ddra/alert.env`; the next alert
    pass reads it. Host install: `sudo -e /etc/ddra/secrets.env` or `alert.env`, then `systemctl restart ddra-serve`.
-3. Disable the old API key or URL. Webhook deliveries signed with the old secret during the switch get 401; the
+3. For the API key: `ddra-admin doctor owner/repo --check-key` says whether Anthropic accepts it
+   ([compose](../deploy/compose/README.md#start-check-stop), [Linux](LINUX.md#7-check-that-it-works)).
+4. Disable the old API key or URL. Webhook deliveries signed with the old secret during the switch get 401; the
    catch-up poll picks them up.
 
 ### Rotate the Postgres password

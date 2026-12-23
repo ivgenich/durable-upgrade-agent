@@ -59,6 +59,21 @@ def test_a_failed_count_reserves_from_the_local_estimate(tmp_path: Path) -> None
     assert out["allowed"] is True
 
 
+def test_a_failed_count_reserves_the_input_of_every_attempt(tmp_path: Path) -> None:
+    provider = AnthropicProvider(object(), model="claude-sonnet-5-5")  # type: ignore[arg-type]  # no count possible
+    runtime.configure(runtime.Runtime(provider, load_prices(), "postgresql://unused", work_dir=tmp_path))
+    messages = [{"role": "user", "content": "x" * 300_000}]
+    step = reserve_steps.reserve_call_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]
+    out = step(messages, "run", "run:1:1", 100.0)
+    counted = provider.per_call_input(reserve_steps.local_estimate(messages))
+    assert counted > 2 * reserve_steps.local_estimate(messages)
+    expected = reserve_steps.worst_case_usd(
+        load_prices(), "claude-sonnet-5-5", counted_input=counted, max_tokens=provider.max_tokens
+    )
+    assert out["usd"] == pytest.approx(expected)
+    assert out["attempts"] == 2
+
+
 def test_the_scripted_model_reserves_nothing(tmp_path: Path) -> None:
     runtime.configure(runtime.Runtime(MockProvider([]), load_prices(), "postgresql://unused", work_dir=tmp_path))
     step = reserve_steps.reserve_call_step.__wrapped__.__wrapped__  # type: ignore[attr-defined]

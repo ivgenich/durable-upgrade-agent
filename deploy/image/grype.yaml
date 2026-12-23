@@ -1,0 +1,30 @@
+# Known findings the image scan does not fail on (.github/workflows/vulnerability-scan.yml).
+# All are in the docker-buildx program copied from the docker:29.10.2-cli image, the newest one on 2026-12-23. Only a
+# newer build of it can fix them. Each entry names one advisory, one package and that one file, so the same advisory
+# elsewhere, or a new one in this file, still fails the scan. Remove the entries when the docker-cli image in
+# deploy/image/Dockerfile is updated.
+ignore:
+  - vulnerability: GO-2026-7051
+    package:
+      name: golang.org/x/net
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx
+  - vulnerability: GO-2026-7051
+    package:
+      name: stdlib
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx
+  - vulnerability: GO-2026-7052
+    package:
+      name: stdlib
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx
+  - vulnerability: GO-2026-7037
+    package:
+      name: stdlib
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx
+  - vulnerability: GO-2026-7038
+    package:
+      name: stdlib
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx
+  - vulnerability: GHSA-hfg8-hc9c-6c3h
+    package:
+      name: github.com/moby/go-archive
+      location: /usr/local/libexec/docker/cli-plugins/docker-buildx

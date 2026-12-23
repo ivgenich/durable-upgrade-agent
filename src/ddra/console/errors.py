@@ -24,6 +24,7 @@ from ddra.core.secret_files import SecretFileError
 from ddra.core.setting_names import UnknownSettingError
 from ddra.github.errors import GitHubError, RateLimitedError, UnclearResponseError
 from ddra.mac.backup import BackupError
+from ddra.pricing.start_check import ModelNotPricedError
 from ddra.sandbox.docker_endpoint import DockerEndpointError
 from ddra.sandbox.runtime_check import SandboxRuntimeError
 from ddra.storage.db_errors import is_connection_loss
@@ -36,6 +37,7 @@ MAX_CHARS = 500
 OWN_WORDS = (
     MissingSettingsError,
     UnknownSettingError,
+    ModelNotPricedError,
     RepoSettingsError,
     SecretFileError,
     KeychainError,

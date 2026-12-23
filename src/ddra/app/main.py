@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
+from ddra.app import cap_gate, instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
@@ -38,6 +38,7 @@ from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import repo_clients
 from ddra.offhost import status as offhost_status
+from ddra.pricing import start_check
 from ddra.sandbox import check_limits, docker_host
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
@@ -108,6 +109,7 @@ def create_app(
     sandbox = sandbox_start.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # refuses a wrong setting
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
+        start_check.check(cfg.model)  # reads the price file only, never the API: an outage must not stop a start
     # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
     policy = repo_settings_file.from_settings(cfg)
     log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)
@@ -129,6 +131,7 @@ def create_app(
         bots_for=policy.update_bots,
         max_active=cfg.active_runs_limit,
         own_app=cfg.github_app_id if cfg.status_check else None,
+        cap_gate=cap_gate.build(cfg, policy),
     )
     log.info("at most %d runs do work at once (DDRA_MAX_ACTIVE_RUNS)", cfg.active_runs_limit)
     poller = None
@@ -214,7 +217,10 @@ def create_app(
             await drainer.stop()
             eng.shutdown()
 
-    app = FastAPI(title="durable-upgrade-agent", lifespan=single_instance)
+    # No /docs, /redoc or /openapi.json: nobody needs them here, and behind a proxy they would tell anyone the routes.
+    app = FastAPI(
+        title="durable-upgrade-agent", lifespan=single_instance, docs_url=None, redoc_url=None, openapi_url=None
+    )
     app.add_middleware(PlainStartFailure)
     app.include_router(ops_routes.router)  # /healthz and /metrics, in both ingest modes
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach

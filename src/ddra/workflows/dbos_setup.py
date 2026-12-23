@@ -168,6 +168,22 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
 #         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
 #         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
+#         Later within ddra-11 (no bump): a daily cap's refusal ends the run `daily_cap`, not `agent_budget`.
+#         reserve_call_step's refusal and model_turn_step's refusal gain a `daily_cap` mark, and the round's output then
+#         has `reason`, which pr_run already ends a run with. No step is added or moved. A refusal or a round recorded
+#         before has no mark, so it ends `agent_budget` as it did. Older code ignores the marks and follows `reason`.
+#         The admission also holds a waiting run while a cap is full (storage/cap_room.py): no workflow code.
+#         Later within ddra-11 (no bump): reserve_call_step's output gains `attempts` and model_turn_step takes it as an
+#         argument, so a call never bills more attempts than its recorded reservation covers when DDRA_MODEL_FALLBACK
+#         changes between the two. No step is added or moved. A reservation recorded before has no `attempts`: the
+#         fallback was always on then, so it covers both attempts, and None sets no limit. Older code ignores the key.
+#         Later within ddra-11 (no bump): a model call refused for the key, the credit or the model id raises
+#         ModelRefusedError inside model_turn_step (workflows/model_refusal.py), where the API's own error type was
+#         raised before. Neither is retried by durable_retry.model, so both end the round at the same step, and pr_run
+#         goes to fail_step: no hand-over comment for the new error. A step or a round that recorded the old type
+#         replays it and ends internal_error:<type>, with its hand-over, as before. A spend-cap 429 recorded as
+#         ModelUnavailableError replays its sleeps; the next attempt that is not recorded raises the new error. v0.7.0
+#         cannot read a recorded ModelRefusedError; only a run between that record and its end could meet it.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

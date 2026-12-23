@@ -11,7 +11,7 @@ that string goes in the file. A value JSON cannot hold is written as text: an ex
 bytes as base64, anything else as its repr. So building a record never fails on a value.
 
 DBOS's delete and our file cannot share one transaction. So the order is, per run: export, read again, delete
-(admin/prune_run.py). A write that fails leaves the run's workflows in DBOS; a run whose workflows changed during
+(admin/run_delete.py). A write that fails leaves the run's workflows in DBOS; a run whose workflows changed during
 the export is kept whole; a crash after the write but before the delete leaves them both in the file and in DBOS.
 The next prune writes them again: a duplicate with the same key. A workflow's DBOS notifications (empty wake
 messages) go with it by cascade and are not written.
@@ -30,6 +30,7 @@ from dbos import DBOSClient, WorkflowStatus
 from ddra.workflows.notice_ids import run_of
 
 TABLE = "dbos_workflows"
+RUN_WORKFLOW = "pr_run"  # workflows/pr_workflow.py: a run's own workflow, as DBOS names it
 
 Write = Callable[[str, list[str]], None]
 
@@ -48,16 +49,19 @@ def export(client: DBOSClient, workflows: list[str], write: Write) -> list[str]:
 
 def records(client: DBOSClient, root: str) -> list[tuple[str, str]]:
     """The workflow `root` and every descendant (parents before children): (workflow id, JSON text)."""
-    run = run_of(root)
+    run = {root: run_of(root)}
     out: list[tuple[str, str]] = []
     seen = {root}
     level = client.list_workflows(workflow_ids=[root], load_input=True, load_output=True)
     while level:
-        out += [(s.workflow_id, _record(client, s, run)) for s in level]
+        out += [(s.workflow_id, _record(client, s, run[s.workflow_id])) for s in level]
         listed = client.list_workflows(
             parent_workflow_id=[s.workflow_id for s in level], load_input=True, load_output=True
         )
         level = [s for s in listed if s.workflow_id not in seen]
+        for s in level:  # the PR's next run is a child too, with the workflow name of a run; a round is its run's
+            own = s.name == RUN_WORKFLOW
+            run[s.workflow_id] = s.workflow_id if own else run[s.parent_workflow_id or root]
         seen.update(s.workflow_id for s in level)
     return out
 

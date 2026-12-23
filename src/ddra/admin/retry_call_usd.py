@@ -14,8 +14,9 @@ from ddra.pricing import load_prices
 from ddra.workflows.reserve_steps import worst_case_usd
 
 
-def first_call_usd(model: str) -> float:
-    provider = AnthropicProvider(cast(Any, None), model=model)  # the service's defaults: reply size, fallback
+def first_call_usd(model: str, *, fallback: bool) -> float:
+    """`fallback`: DDRA_MODEL_FALLBACK. On, a call reserves two attempts; off, one."""
+    provider = AnthropicProvider(cast(Any, None), model=model, fallback=fallback)
     return worst_case_usd(
         load_prices(), model, counted_input=provider.per_call_input(0), max_tokens=provider.max_tokens
     )

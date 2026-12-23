@@ -214,6 +214,17 @@ so neither is reachable from outside. In webhook mode, an unsigned POST must get
 -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
 
+To check the Anthropic key and the model, and whether a repo would get runs, run doctor with the service's settings and
+keys ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)). This form is not tested on a VM:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
+  -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
+  sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" \
+    exec /opt/ddra/.venv/bin/ddra-admin doctor you/repo-one --check-key'
+```
+
 ## Webhooks (optional)
 
 Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`
@@ -280,9 +291,11 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 alerts and some more:
 
 - a stuck run (not finished, no step for 2 hours);
+- a run the model API refused (`model_refused`), or the last 3 runs all failed ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
 - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
   runs, or `DDRA_MAX_ACTIVE_RUNS` is too low for the load. A run whose repo left the allowlist is not counted:
   `ddra-mac report` lists those apart ("waiting, repo not listed"), and they start if the repo is listed again;
+- a run a daily cap has held for as long, with the cap's name ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap));
 - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours;
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings, or not answering in time. The pass gives the database
@@ -373,13 +386,16 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 Any ddra tool run by hand as the `ddra` user needs `DDRA_ENV_FILES=none`, set in its environment or passed with
 `systemd-run` as below. `ddra-admin` without `--database-url` builds the same settings as the service to find
 `DDRA_DATABASE_URL`, so without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
-`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)).
+`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)). `prune` and
+`purge-repo` read the settings with `--database-url` too, to find the trace files, and stop at an invalid one.
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
   -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env \
   /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; DBOS workflows and audit rows are kept
 ```
+
+`ddra-admin purge-repo OWNER/NAME` runs the same way ([OPERATIONS.md](OPERATIONS.md#delete-one-repositorys-data)).
 
 To export the DBOS workflows and audit rows and then delete them too, add
 `--apply --export-audit /var/lib/ddra/audit-export.jsonl`: an absolute path in a directory `ddra` can write (its
@@ -389,7 +405,8 @@ For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and st
 `prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
 `sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
 not prune if the backup fails. It passes no `--export-audit`, so it deletes only processed webhook_inbox rows the
-service did not sweep: DBOS workflows, audit rows and evidence stay, and no space is freed. Do not pass
+service did not sweep, and the trace files of old runs: DBOS workflows, audit rows and evidence stay, and no space is
+freed in the database. Do not pass
 `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
 tested on a VM.
 

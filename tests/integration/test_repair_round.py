@@ -5,10 +5,12 @@ the start, the recorded random nonce, unpriced models stopping the round, and tr
 """
 
 import shutil
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import anthropic
@@ -25,7 +27,7 @@ from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.storage.db import Conn
-from ddra.workflows import durable_retry, model_retry, round_rebuild, runtime
+from ddra.workflows import durable_retry, model_retry, reserve_steps, round_rebuild, runtime
 from ddra.workflows import repair_round as round_module
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
@@ -195,6 +197,7 @@ def test_budget_charges_the_runs_usage_rows_including_earlier_spend(env: Env) ->
     result = _run(env.spec())
     # $0.50 spent + ~$0.40 worst case <= $1.00: one call ($0.30) is made; $0.80 + $0.40 > $1.00 stops the next.
     assert result["outcome"] == "budget"
+    assert "reason" not in result  # the run's own budget: agent_budget
     assert len(mock.calls) == 1
     assert result["usd"] == pytest.approx(0.8)
     total = env.conn.execute("SELECT sum(usd) FROM usage_records WHERE run_id = %s", (RUN_ID,)).fetchone()
@@ -309,6 +312,7 @@ def test_the_spend_cap_across_runs_stops_a_round_before_the_call(env: Env) -> No
     result = _run(env.spec(), "round-capped")
     assert result["outcome"] == "budget"
     assert "spend cap of all runs" in result["final_text"]
+    assert result["reason"] == "daily_cap"
     assert counting.inner.calls == []
 
 
@@ -345,6 +349,7 @@ def test_the_accounts_cap_stops_the_round_at_the_reservation(env: Env) -> None:
     assert result["outcome"] == "budget"
     assert f"spend cap of account {ACCOUNT}" in result["final_text"]
     assert "replay check" not in result["final_text"]  # refused by the reservation, not later by the model step
+    assert result["reason"] == "daily_cap"
     assert counting.inner.calls == []
 
 
@@ -357,6 +362,51 @@ def test_the_accounts_cap_stops_a_replayed_call_in_the_model_step(env: Env, monk
     result = _run(env.spec(), "round-account-replay")
     assert result["outcome"] == "budget"
     assert f"account {ACCOUNT} in 24 hours (replay check)" in result["final_text"]
+    assert result["reason"] == "daily_cap"
+    assert counting.inner.calls == []
+
+
+@pytest.mark.parametrize("where", ["reservation", "model step"])
+def test_a_refusal_recorded_before_the_reason_existed_ends_as_it_did(
+    env: Env, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """v0.7.0's records have no `daily_cap` mark: the round's replay gives no reason, so the run ends agent_budget."""
+    counting = _account_spent(env, 0.95)
+    label = f"account {ACCOUNT}"
+    allowed = {"usd": 0.01, "allowed": True, "day_spent": None, "day_cap": None, "cap_label": None}
+    refused = {"usd": 0.2, "allowed": False, "day_spent": 0.95, "day_cap": 1.0, "cap_label": label}
+    if where == "reservation":
+        monkeypatch.setattr(round_module, "reserve_call_step", lambda *_a: refused)
+    else:
+        why = {"refused": f"the $1.00 spend cap of {label} in 24 hours (replay check)"}
+        monkeypatch.setattr(round_module, "reserve_call_step", lambda *_a: allowed)
+        monkeypatch.setattr(round_module, "model_turn_step", lambda *_a, **_k: why)
+    result = _run(env.spec(), f"round-old-{where.split()[0]}")
+    assert result["outcome"] == "budget"
+    assert "reason" not in result
+    assert counting.inner.calls == []
+
+
+def test_the_runs_own_cap_read_again_by_the_model_step_gives_no_daily_cap(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counting = _account_spent(env, 0.5)
+    env.configure(counting, budget_usd_per_run=0.6, budget_usd_per_day=100.0)
+    allowed = {"usd": 0.05, "allowed": True, "day_spent": None, "day_cap": None, "cap_label": None}
+
+    def reserve(*_a: Any) -> dict[str, Any]:  # after it, a killed call of this run is counted at its worst case
+        env.conn.execute(
+            "INSERT INTO call_intents (call_key, run_id, usd, orphaned_usd, orphaned_calls)"
+            " VALUES ('k', %s, 0.1, 0.1, 1)",
+            (RUN_ID,),
+        )
+        env.conn.commit()
+        return allowed
+
+    monkeypatch.setattr(round_module, "reserve_call_step", reserve)
+    result = _run(env.spec(), "round-own-cap")
+    assert "the run's $0.60 cap" in result["final_text"]
+    assert "reason" not in result
     assert counting.inner.calls == []
 
 
@@ -400,3 +450,74 @@ def test_timed_out_calls_are_recorded_at_their_reservations_and_retried_once(env
     assert result["usd"] <= 2.0
     left = env.conn.execute("SELECT count(*) FROM spend_reservations").fetchone()
     assert left == (0,)
+
+
+class _Answers:
+    """An API that answers with SCRIPT and records what each create was sent. The process dies before `die_at`."""
+
+    def __init__(self, die_at: int | None = None) -> None:
+        self.creates: list[dict[str, Any]] = []
+        self.messages = self
+        self.beta = self
+        self.max_retries = 0
+        self.die_at = die_at
+
+    def count_tokens(self, **_: Any) -> Any:
+        return SimpleNamespace(input_tokens=1_000)
+
+    def create(self, **kwargs: Any) -> Any:
+        turn_no = sum(1 for m in kwargs["messages"] if m["role"] == "assistant") + 1
+        if self.die_at == turn_no:
+            raise SystemExit("killed")
+        self.creates.append(kwargs)
+        turn = SCRIPT[turn_no - 1]
+        blocks = [SimpleNamespace(**b, to_dict=lambda b=b: b) for b in turn.content]
+        usage = SimpleNamespace(
+            input_tokens=10, output_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0
+        )
+        return SimpleNamespace(
+            content=blocks, stop_reason=turn.stop_reason, usage=usage, model="claude-sonnet-5-5", _request_id=None
+        )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "old_record"),
+    [(False, True, False), (True, False, False), (True, False, True)],  # v0.7.0 always reserved for both attempts
+)
+def test_a_round_replays_when_the_fallback_setting_changed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, before: bool, after: bool, old_record: bool
+) -> None:
+    """Killed after turn 2 was reserved with one value, resumed with the other. The steps replay; turn 2's call makes
+    no more attempts than its recorded reservation covers, and later turns follow the setting."""
+    if old_record:
+        real = reserve_steps.reserve_call_step
+        monkeypatch.setattr(
+            round_module, "reserve_call_step", lambda *a: {k: v for k, v in real(*a).items() if k != "attempts"}
+        )
+    caps = {"budget_usd_per_run": 2.0, "budget_usd_per_day": 10.0}
+    dying = _Answers(die_at=2)
+    env.configure(AnthropicProvider(cast(Any, dying), model="claude-sonnet-5-5", fallback=before), **caps)
+    with SetWorkflowID("round-flip"):
+        handle = DBOS.start_workflow(repair_round, env.spec())
+    _until_turn_2_is_calling(env)
+    DBOS.destroy()
+    resumed = _Answers()
+    env.configure(AnthropicProvider(cast(Any, resumed), model="claude-sonnet-5-5", fallback=after), **caps)
+    DBOS(config=dbos_config(env.url, name="ddra-round-test"))
+    DBOS.launch()
+    result: dict[str, Any] = DBOS.retrieve_workflow(handle.workflow_id).get_result()
+    assert result["outcome"] == "done"
+    assert ["fallbacks" in c for c in dying.creates] == [before]
+    # turn 2 is held to what was reserved; a reservation for two attempts sets no limit on a setting of one
+    assert ["fallbacks" in c for c in resumed.creates] == [before and after, after, after]
+
+
+def _until_turn_2_is_calling(env: Env) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        row = env.conn.execute("SELECT state FROM call_intents WHERE call_key = %s", (f"{RUN_ID}:1:2",)).fetchone()
+        env.conn.commit()
+        if row == ("calling",):
+            return
+        time.sleep(0.05)
+    raise AssertionError("turn 2 was never called")

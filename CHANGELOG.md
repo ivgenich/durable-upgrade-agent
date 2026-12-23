@@ -10,6 +10,54 @@ source.
 
 ## [Unreleased]
 
+### Changed
+
+- A new run waits while a daily cap that applies to it (all runs, its account, its repo) has no room for a whole run,
+  and starts by itself when the 24-hour window has room. Before, it started, installed, tested, ended
+  `NEEDS_HUMAN agent_budget` with a comment on the PR, and was never tried again. Runs of a repo or an account that has
+  room are not held up by one that has not. `ddra-mac report`, `ddra-admin doctor`, the waiting alert and
+  `ddra_runs_held_by_cap` on `/metrics` say how many runs a cap holds, and which cap. See
+  [OPERATIONS](docs/OPERATIONS.md#load-limits).
+- A run a daily cap stops part-way ends `NEEDS_HUMAN daily_cap`. `agent_budget` now means the run's own limits only.
+  `ddra-admin runs retry` restarts `daily_cap` runs.
+- A daily cap smaller than one model call can cost is an error in the log at the start of `ddra-serve`, and a FAIL in
+  `ddra-admin doctor`. Runs under it do not wait, since waiting would never end: they end `daily_cap`.
+- `ddra-serve` and `ddra-live` refuse to start when the model has no price, and name the models that have one. Before,
+  each run paid for one call and then stopped as `budget`. See
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+- A model call the API refuses because of the key, the credit, a spend limit or the model id ends the run
+  `FAILED model_refused`, at once. Before, it ended `internal_error:AuthenticationError` or a similar code, posted an
+  error comment on each PR, and `ddra-admin runs retry` skipped it. Now it gets no comment, `runs retry` restarts it, and
+  it does not count toward a head's 3 runs. A monthly spend cap (a 429) is no longer waited out for half an hour. A
+  request the API finds wrong in itself, such as a prompt that is too long, ends as before.
+- `ddra-admin prune --apply` also deletes the trace files of runs older than the retention, with or without an export.
+  Before, nothing deleted them. The compose `admin` job now mounts the `ddra-state` volume for that. See
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+- `ddra-serve` no longer answers `/docs`, `/redoc` and `/openapi.json`: they are 404.
+
+### Added
+
+- `DDRA_MODEL_FALLBACK` (default `true`, as before): `false` turns off the API's server-side refusal fallback, a beta in
+  which another Anthropic model may answer. Then neither the beta nor the field is sent, and a call reserves one attempt.
+- `ddra-admin doctor` says whether the model has a price. With `--check-key` it also asks Anthropic, with one free token
+  count, whether the API key and the model are accepted.
+- Two alerts, on the Mac and on Linux: one run ended `model_refused`, and the last 3 runs all ended `FAILED` with an
+  outage reason or an internal error. Each says what to check. See
+  [RUNBOOK](docs/RUNBOOK.md#the-alert-says-the-model-api-refused-a-call).
+- `ddra-admin purge-repo OWNER/NAME`: deletes the stored data of one repository's ended runs: DBOS workflows, audit rows,
+  evidence, processed deliveries and trace files. A dry run unless `--apply`. A run that has not ended, ended in the last
+  24 hours or is still in use is kept whole. The rows that stop a second run or push, and the spend, stay. See
+  [OPERATIONS](docs/OPERATIONS.md#delete-one-repositorys-data).
+- `/metrics`: `ddra_runs_ended_by_reason_24h{reason}`, from a fixed set of reasons, and how long runs took to their
+  proposal and to their end: `ddra_run_duration_seconds_24h{until,quantile}` and `ddra_run_duration_runs_24h{until}`.
+- A vulnerability scan in CI (`.github/workflows/vulnerability-scan.yml`): pip-audit on the locked Python packages and
+  Grype on the service image, weekly and on a pull request that changes either. It is not a required check.
+
+### Fixed
+
+- `ddra-admin prune` deleted the DBOS workflows of a run younger than the retention when an older, superseded run of the
+  same PR had started it. The older run now waits for it.
+
 ## [0.7.0] - 2026-12-23
 
 ### Security

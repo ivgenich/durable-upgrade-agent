@@ -43,7 +43,7 @@ def test_the_proposal_is_linked_once_there_is_one() -> None:
     assert view.of_state(State.REPAIRING, None, PR, None).details_url == PR
 
 
-@pytest.mark.parametrize("reason", ["ci_failed", "agent_budget", *sorted(NEXT_STEP)[:5]])
+@pytest.mark.parametrize("reason", ["ci_failed", "agent_budget", "daily_cap", *sorted(NEXT_STEP)[:5]])
 def test_a_known_reason_code_is_shown(reason: str) -> None:
     assert f"`{reason}`" in view.of_state(State.NEEDS_HUMAN, reason, PR, None).summary
 

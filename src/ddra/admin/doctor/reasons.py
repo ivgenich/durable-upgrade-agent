@@ -66,6 +66,7 @@ REASONS: dict[str, Entry] = {
     "waiting_unlisted": _e("allowlist", _ADMIT, "a waiting run parked: its repo is off the list"),
     "waiting_again": _e("allowlist", _ADMIT, "a never-started run parked again: its repo is off the list"),
     "repo_not_allowed": _e("allowlist", _ADMIT, "why a run was put back to waiting"),
+    "waiting_capped": _e("caps", _ADMIT, "a waiting run held: a daily cap has no room for a new run"),
     # The drainer ends runs whose workflow cannot go on: the host's trouble, not the repo's.
     "workflow_error": _e(HOST, _DRAIN, "the run's workflow failed"),
     "workflow_cancelled": _e(HOST, _DRAIN, "the run's workflow was cancelled"),
@@ -79,7 +80,7 @@ REASONS: dict[str, Entry] = {
     "tool call limit {} reached": _e("caps", _BUDGET, "DDRA_MAX_TOOL_CALLS per run"),
     "next call could pass {}": _e("caps", _ROUND, "a daily cap, read again at the call, has no room"),
     "next call could pass the ${} spend cap of {} in 24 hours": _e("caps", _ROUND, "a daily cap has no room"),
-    "no price for model {}: stopped before spending more": _e(HOST, _ROUND, "the price table lacks the model"),
+    "no price for model {}: stopped before spending more": _e("model", _ROUND, "the price table lacks the model"),
     "cap:all": _e("caps", _RUNTIME, "DDRA_BUDGET_USD_PER_DAY over all runs"),
     "cap:account": _e("caps", _RUNTIME, "the account's daily cap in the settings file"),
     "cap:repo": _e("caps", _RUNTIME, "the repo's daily cap in the settings file"),

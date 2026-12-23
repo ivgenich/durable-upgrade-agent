@@ -96,6 +96,9 @@ Do these once. Nothing here is done for you.
    macOS may ask once whether "ddra-serve" and "ddra-mac" may run in the background. Allow it. It may also ask
    whether Script Editor may send notifications. Allow that too, or the summary and alerts stay silent.
 
+8. **Check the key and the model**, for one of your repos: `uv run ddra-admin doctor you/repo-one --check-key`. It also
+   says whether the repo would get runs ([below](#why-does-a-repo-get-no-run)).
+
 ## Start, stop, restart
 
 - Stop everything: `uv run ddra-mac uninstall`. It unloads the agents and removes their plists.
@@ -232,6 +235,29 @@ why each is needed.
 - **Order and fairness.** Waiting runs start in the order they were made, whatever their repo. A repo that opens
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
+- **A daily cap with no room holds new runs.** The same pass leaves a run waiting while a daily cap that applies to it
+  (all runs, its account, its repo) has less room than a whole run is expected to need. The run
+  starts by itself in the pass that finds room, as spend leaves the 24-hour window or after you raise the cap and
+  restart. It takes no place, so runs behind it whose caps have room start before it; it keeps its own place in the
+  order. Its PR shows what any waiting run shows: nothing, or "Waiting to start" with `DDRA_STATUS_CHECK=true`. When it
+  starts it reads the PR then, so a PR that was closed or moved on meanwhile ends or restarts the run as usual
+  (`src/ddra/storage/cap_room.py`).
+  - The room a run waits for is 2.5 times what one model call reserves, or all of a smaller cap. Each run at work counts
+    for what it may still need. So runs started together do not count the same room, and near the cap fewer runs work
+    at once than `DDRA_MAX_ACTIVE_RUNS` allows.
+  - The room is a forecast; the check before each call is the real limit. A run that started and then meets a cap ends
+    `NEEDS_HUMAN daily_cap` with a hand-over comment. `ddra-admin runs retry` can restart it.
+  - A cap smaller than one call holds nothing, because waiting would never end. Runs under it start and end
+    `daily_cap`. `ddra-serve` logs an error for such a cap at its start, and `ddra-admin doctor` fails on it.
+  - An account cap holds a run only when a run of the same repo or owner spent something in the last 24 hours: a run
+    that has not started has no account recorded. Otherwise the check before its call applies.
+  - Every waiting run is held, also one that would need no model call: whether it does is known only after its tests.
+    Its PR gets its answer when the run starts.
+  - A small cap can be filled by one run at work that does not get on, for example during a GitHub outage: the others
+    wait until it moves or ends.
+  - Not held: successor runs and `ddra-live` runs (next point).
+  - To see them: `ddra-mac report` ("held by a daily cap"), `ddra-admin doctor owner/repo`, `ddra_runs_held_by_cap` on
+    `/metrics`, and one log line for each run when a cap begins to hold it.
 - **What does not wait.** A successor run (a PR's head moved and the run ended `SUPERSEDED`) and a `ddra-live`
   run start at once. They count against the limit but are not held back by it. When `ddra-live` picks up a run
   that `ddra-serve` made and that still waits, it marks the run not waiting first (an `admitted` audit event with
@@ -568,10 +594,13 @@ never touch them.
 [RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry). How it works:
 
 - **Which runs.** `FAILED` runs whose reason is an outage: `github_unavailable`, `model_unavailable`,
-  `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
-  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
+  `docker_unavailable`, `database_unavailable`, `service_unavailable`, `model_refused` (the model API refused the
+  key, the account or the model id), or `workflow_version_retired` (an upgrade retired the run's workflow). By default
+  those that ended in the last 24 hours (`--since`). A run
   that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
-  call. Never retried: a bug (`internal_error:*`), a cancelled workflow, and every `NEEDS_HUMAN` reason. A crash
+  call. One `NEEDS_HUMAN` reason is retried too: `daily_cap`. A daily cap stopped that run before it pushed anything, and
+  that says nothing about the PR. It counts toward the 3 runs per head, because it may have paid for calls. Never
+  retried: a bug (`internal_error:*`), a cancelled workflow, and every other `NEEDS_HUMAN` reason. A crash
   loop (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`, with a warning: a
   database that kept dropping can cause it, but so can a bug that crashes the new run too. The list is
   `src/ddra/admin/retry_reasons.py`.
@@ -583,10 +612,10 @@ never touch them.
 - **The caps, as an early filter.** A model call is refused when what its cap's scope committed in the last 24
   hours plus the call's reservation passes the cap. The command applies the same rule to the new run's first call,
   for the service-wide, account and repo caps. It cannot know that call's input, so it uses a lower bound of its
-  reservation: the model's full output allowance (both attempts with the refusal fallback) and the fixed slack, at
+  reservation: the model's full output allowance (both attempts with the refusal fallback, one with it off) and the fixed slack, at
   the price table's rates (`src/ddra/admin/retry_call_usd.py`). Each run it makes in the same go counts that much
   against its caps, so a batch does not pass a cap the first run already fills. A skipped run can be retried
-  later. This only keeps it from making runs that would stop at their first call: the workflow still checks the
+  later. This only keeps it from making runs that could do no more than wait: the workflow still checks the
   caps before every call.
 - **How the run starts.** The command makes a new run row that waits, as the inbox does, and starts no workflow.
   `ddra-serve`'s drain pass admits waiting runs whoever made them, under `DDRA_MAX_ACTIVE_RUNS` and its allowlist,
@@ -608,7 +637,7 @@ migrates: with migrations pending, or a database newer than the code, it refuses
 ```
 uv run ddra-admin prune                # dry run, retention 90 days
 uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
-uv run ddra-admin prune --apply        # delete; DBOS workflows, audit rows and evidence are kept
+uv run ddra-admin prune --apply        # delete; DBOS workflows, audit rows and evidence are kept, trace files go
 uv run ddra-admin prune --apply --export-audit ~/ddra-audit-2026.jsonl   # export them, then delete them too
 ```
 
@@ -637,7 +666,28 @@ What goes, with `--apply`:
   run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before
   its delete commits;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
-  days, so this count is usually 0.
+  days, so this count is usually 0;
+- the trace files of those runs, with or without an export: `<run>.spans.jsonl` in `runs/traces` and `live/traces` under
+  `DDRA_WORK_DIR`. Only regular files with the exact name of such a run; links are never followed. The output names the
+  folders it read. A folder that is not there is named too: then the command ran on another host, in another folder (the
+  default work folder is relative) or with other settings than the service. A file that cannot be deleted makes the
+  exit code 1.
+
+A run that was superseded started the PR's next run from its own workflow, and DBOS deletes such a child with its
+parent. So it is held back until the next run is old enough too, and the output says how many wait for that.
+
+<a id="a-run-that-is-always-held-back"></a>**A run that is always held back.** The output of prune and `purge-repo` names a few of the runs that an active workflow
+holds. A run that ended days ago and is still listed was most likely left behind by a kill just before its workflow
+returned, followed by an upgrade: no process of the new version takes that workflow up, so it never ends. Check that the
+run has ended (`ddra-mac report` does not list it as in flight), then cancel its workflow and any `<run id>:notice:<n>`
+with DBOS's own command, and run prune or `purge-repo` again:
+
+```sh
+uv run dbos workflow cancel '<run id>' --sys-db-url "$DDRA_DATABASE_URL"
+```
+
+Cancel only a run that has ended. Always give `--sys-db-url`: without it the command uses another database. The URL, with
+its password, is visible in the process list while the command runs.
 
 The export file. One JSON object per line, written as `{"table":"<table>","row":{...}}`; split lines on `\n` only,
 because row text can hold other line-break characters. DBOS workflows are lines that start with
@@ -684,6 +734,48 @@ It is safe to run while the service runs: it takes row locks only, on rows of ru
 does not write those. Do not resume a DBOS workflow by hand while a prune runs: DBOS's delete does not check the
 status, so the reads narrow that race but cannot close it. Take a backup before the initial large prune.
 
+### Delete one repository's data
+
+`ddra-admin purge-repo OWNER/NAME` deletes what is stored of one repository's ended runs, whatever their age. The name
+matches in any letter case. Without `--apply` it only prints counts.
+
+```
+uv run ddra-admin purge-repo acme/widget                    # dry run
+uv run ddra-admin purge-repo acme/widget --apply            # delete; no copy is made
+uv run ddra-admin purge-repo acme/widget --apply --export-audit ~/widget.jsonl   # export, then delete
+```
+
+Take the repository off the service's list and restart the service before that. Otherwise new runs store new rows.
+
+What goes: the DBOS workflows of its ended runs with their children and notices, their `audit_events` and `evidence`
+rows, their trace files, the repository's processed `webhook_inbox` rows, and the events of a refused reopen or a dead
+delivery that can still be tied to it. Unlike prune, this needs no export. The export file, if you ask for one, has
+the format above; it does not get the `webhook_inbox` rows.
+
+What is kept:
+
+- `repair_runs` and `action_ledger`: they stop a second run for the same head and a second push, and tell the service
+  which commits are its own. `usage_records`, `call_intents` and `spend_reservations`: the caps are counted from them.
+  They hold the repository's name, PR numbers, commit hashes, states, costs and the error text of a failed write to
+  GitHub, and no code;
+- every row of a run that is held back whole:
+  - it has not ended, or one of its DBOS workflows is still active;
+  - it ended in the last 24 hours. For that long the service reads its audit rows. Without them a superseded run looks
+    unfinished, and the PR would get one more run that costs money;
+  - its notice on the PR is not posted yet, or its [status check](#the-status-check) did not get its last write. The
+    service gives up on both after 7 days, and then the run may go;
+  - a later run of the same PR, started from its workflow, is held back;
+- deliveries not processed yet, processed in the last 24 hours, or of a run held back.
+
+The output counts each of these. Run the command again later to delete the rest; that also finishes a purge that
+stopped on an error. Prune's 7 days do not apply here: a purge is asked for by name, so it waits only where deleting
+would do harm.
+
+Not reached: database dumps, off-host copies, earlier export files and the service log ([DATA.md](DATA.md#deleting)). Runs
+made before the repository was renamed are under the old name: purge that name too. If you purge between a run's end
+and the next read of `/metrics`, `ddra_gate_findings_total` misses that run, and purged runs leave the
+`until="proposal"` times.
+
 ## Monitoring
 
 - `uv run ddra-mac report`: the last 24 hours. Service alive or down (from its heartbeat), runs by end state,
@@ -694,6 +786,12 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
   - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H`): the service is not starting runs, or
     `DDRA_MAX_ACTIVE_RUNS` is too low for the load. `ddra-mac report` shows the oldest waiting run. A run whose
     repo left the allowlist is not counted; the report lists those apart;
+  - a run a daily cap has held for as long: the text names the cap. Nothing is wrong with the service, and the run
+    starts by itself when the cap has room ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap));
+  - a run that ended `model_refused` in the last 24 hours, with no model call answered since: check the key, the credit
+    and `DDRA_MODEL` ([RUNBOOK](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
+  - the last 3 ended runs, of at least two PRs, all `FAILED` in the last 24 hours with an outage reason or an internal
+    error ([RUNBOOK](RUNBOOK.md#the-alert-says-the-last-runs-ended-failed));
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
   - the service down: no heartbeat for over 30 minutes;
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
@@ -734,17 +832,40 @@ It checks, for that one repo:
   spelling. Doctor shows both;
 - the lockfile kind on the default branch: npm, yarn v1, uv or pinned pip;
 - the push policy and the approvers in effect, and whether each listed approver still has write access;
+- the model has a price. Without one `ddra-serve` does not start
+  ([below](#the-model-its-price-and-the-fallback));
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
-  hours. A cap with less room left than a first model call reserves is a FAIL: the service refuses that call;
+  hours. A cap with less room left than a new run waits for (2.5 times what one model call reserves) is a FAIL: new runs are held;
 - waiting and parked runs, and refused reopens;
 - the open bump PRs the service would take, and the open PRs by other bots it ignores because of their author. A bot
   you want served goes in `extra_update_bots` ([SETTINGS.md](SETTINGS.md#update-bots)).
 
 It is read-only. GitHub reads use the App's token scoped to the repo; the one POST is GitHub's token mint. The
 database session is read-only (`SET default_transaction_read_only = on`), with short limits (a statement 10 s, a
-lock wait 2 s, an idle transaction 30 s), so it never holds up the service. No model call. Without the database it
+lock wait 2 s, an idle transaction 30 s), so it never holds up the service. Without the database it
 still runs, and says what it could not read. With migrations pending it reads no table and says to run
 `ddra-admin migrate`.
+
+It does not call Anthropic, unless you ask:
+
+```
+uv run ddra-admin doctor acme/widget --check-key
+```
+
+This adds the line `model_key`. Doctor sends one token count of one fixed word with the service's API key and
+`DDRA_MODEL`. Anthropic documents token counting as [free](https://platform.claude.com/docs/en/build-with-claude/token-counting#pricing-and-rate-limits),
+and no model answers. Nothing of the repo is sent. It waits at most 10 seconds for a connection or for the answer, and
+does not try again.
+
+| Line | Meaning |
+|---|---|
+| OK | The key and the model are accepted. It does not say that the account has credit, or room under its spend limit |
+| FAIL | Refused (HTTP 400, 401, 402, 403 or 404), or there is no usable key. The line says what to check |
+| WARN | Not checked: no connection, a rate limit, an error at Anthropic, or a proxy that answered in its place |
+
+The line shows the error's type and status, never the API's text or the key. Use it after you set the service up, and
+after you change the key or the model. `ddra-serve` makes no such call at start: an outage at Anthropic must not stop
+the service from starting.
 
 Run it as the service's user, with its settings, as for `ddra-live`: the settings file loader refuses a file the
 running user can write. Host checks (settings, database, sandbox engine, TLS) are not doctor's job: the start-up
@@ -1000,13 +1121,17 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 |---|---|---|
 | `ddra_runs_active{state}` | gauge | runs not finished, by state (every non-end state, 0 included) |
 | `ddra_runs_ended_24h{state}` | gauge | runs that ended in the last 24 h, by end state |
+| `ddra_runs_ended_by_reason_24h{reason}` | gauge | the same runs, by reason ([below](#ended-runs-by-reason-and-run-times)) |
+| `ddra_run_duration_seconds_24h{until,quantile}` | gauge | seconds from a run's creation to its proposal (`until="proposal"`) or its end (`until="end"`), for those reached in the last 24 h; absent with none |
+| `ddra_run_duration_runs_24h{until}` | gauge | how many runs those times are from |
 | `ddra_runs_started_total` | counter | runs created since this process took its instance lock (from the database; `ddra-live` runs count too) |
 | `ddra_runs_ended_total` | counter | runs that reached an end state since this process took its instance lock |
 | `ddra_gate_findings_total{code,outcome}` | counter | runs a gate finding stopped or was shown on, since this process took its instance lock ([below](#gate-findings)) |
 | `ddra_runs_stuck` | gauge | runs not finished with no step for 2 h, as in `ddra-mac report` |
 | `ddra_spend_usd_24h` | gauge | paid model usage in the last 24 h, USD. The daily cap also counts the worst case of calls in flight, so the room left can be smaller than the cap minus this |
 | `ddra_daily_cap_usd` | gauge | `DDRA_BUDGET_USD_PER_DAY` (absent when unset) |
-| `ddra_runs_waiting` | gauge | runs made and waiting for `DDRA_MAX_ACTIVE_RUNS` (also counted in `ddra_runs_active`, as `RECEIVED`) |
+| `ddra_runs_waiting` | gauge | runs made and not started: for `DDRA_MAX_ACTIVE_RUNS`, a daily cap, or a repo off the list (also counted in `ddra_runs_active`, as `RECEIVED`) |
+| `ddra_runs_held_by_cap{cap}` | gauge | waiting runs a daily cap holds, by whose cap: `all`, `account` or `repo` (also counted in `ddra_runs_waiting`) |
 | `ddra_inbox_unprocessed` | gauge | inbox rows stored and not processed yet |
 | `ddra_last_delivery_age_seconds` | gauge | seconds since the newest inbox row (a webhook, or a poll pass's event) |
 | `ddra_poll_pass_age_seconds` | gauge | seconds since the poller's last pass, failed or not (absent without a poller) |
@@ -1030,13 +1155,31 @@ The counters start at the moment the lock was taken, by the database's clock, be
 runs the start-up itself creates count too.
 
 The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
-findings, from fixed lists too, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
+findings, from fixed lists too, `cap` on the held runs, `reason`, `until` and `quantile` on the ended runs and run times,
+also fixed, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
 
 `kind` is one of `auth` (a 401, or a 403 that is no rate limit), `rate_limit`, `server` (a 5xx), `network` (no answer
 or a timeout) and `other`. For GitHub `other` includes answers that are part of normal work, such as a 404 for a branch
 that is gone, so alert on `auth`, `server` and `network`, not on the sum.
+
+#### Ended runs by reason, and run times
+
+`reason` is one of a fixed set in `src/ddra/app/end_reasons.py`, 0 included. Anything else is folded:
+`internal_error:<type>` counts as `internal_error`, an unknown `agent_*` as `agent_other`, a run without a reason as
+`none`, and the rest as `other`. The exact text is in the run's `repair_runs` row. The reasons add up to
+`ddra_runs_ended_24h` over all states.
+
+`ddra_run_duration_seconds_24h` has the `quantile` values `0.5`, `0.9` and `1` (the longest). Each is a time that a run
+really took. They are gauges over a moving window, not a histogram, so do not use `rate()` or
+`histogram_quantile()` on them, and read them with `ddra_run_duration_runs_24h`: with a few runs a quantile says little.
+Both times start when the run is made, so waiting for `DDRA_MAX_ACTIVE_RUNS` counts. The time to the end also holds
+the wait for a person, CI and a review, and the runs that ended early, such as superseded ones.
+
+Cost, measured on a Mac with Postgres 19 in Docker, on a seeded database of 200,000 ended runs and 2,000,000 audit
+rows, 2,221 of the runs in the window: 22.5 ms for these reads alone, 67.1 ms for the whole database read (medians of
+20). If only these reads fail, their metrics are left out and the others stay.
 
 #### Gate findings
 
@@ -1062,7 +1205,7 @@ It is a counter kept in the process, not a count of stored rows. Each refresh ad
 since the refresh before it. So `ddra-admin prune --export-audit`, which deletes audit rows, never lowers it. It
 starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
 scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
-`/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
+`/metrics` between the ending and the prune (prune keeps at least 7 days, `purge-repo` 24 hours). If the database's clock is set back, runs
 recorded around then can be counted twice or missed. A transition whose transaction stayed open for more than a day is
 missed too, and one open for more than 10 minutes under a database role that the service may not see in
 `pg_stat_activity` (the service and `ddra-live` use one role).
@@ -1162,6 +1305,30 @@ the compose file and the tests use are known too (`src/ddra/core/setting_names.p
 - a repo list: `DDRA_REPOS` or `DDRA_REPO_SETTINGS`;
 - `DDRA_BUDGET_USD_PER_DAY`. It has no default.
 
+#### The model, its price and the fallback
+
+`ddra-serve` and `ddra-live` refuse to start when `DDRA_MODEL` (or `--model`) has no price in ddra's price file
+(`src/ddra/pricing/`). The error names the model and the models that have a price. Set one of those: without a price ddra
+cannot hold the calls to your caps. A price for another model comes with a new ddra release. The check reads that file
+only and calls nothing.
+
+When the service refuses to start, runs in flight stay where they are in the database. Nothing is ended, pushed or
+lost: correct the setting, start again, and they go on from their recorded steps. Meanwhile no approval, CI result or
+reject is read, and a deadline that passes in that time counts.
+
+`DDRA_MODEL_FALLBACK` (default `true`): when the model declines a call, the API may answer with another Anthropic model.
+This is a beta of the API. With `false`:
+
+- neither the beta header nor the `fallbacks` field is sent, and only `DDRA_MODEL` answers;
+- a declined call stays declined, so more runs can end with a person (`agent_refusal`);
+- each call reserves one attempt against the caps, not two.
+
+You can change it while runs are in flight. A call reserved before the restart makes no more attempts than were reserved
+for it. A run whose recorded conversation holds a fallback model's answer goes on without the model's recorded thinking,
+which the API would refuse. Do not turn it off and on again while such a run is in flight: the API may refuse the
+run's next call, and the run then ends `internal_error:BadRequestError`. This was tested with a scripted API, not with
+the real one. `ddra-shadow` and the benchmarks do not read this setting.
+
 These variables are not in `.env.example`. Set them in the environment of the command: they are not read from `.env`.
 
 | Variable | Read by | What it does |
@@ -1226,7 +1393,7 @@ so a lost delivery that would start a run still starts it. A head delivered both
 comment was caught up live (see "Catch-up after sleep"); a lost run-starting delivery is tested on the fake GitHub
 only.
 
-Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
+Both resume unfinished runs after a restart, and both honour the same settings: model, `DDRA_MODEL_FALLBACK` and `DDRA_EFFORT`,
 `DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; a repo in the settings file can narrow it, never widen it; `auto` is turned off for
 every ecosystem, so every run still waits for an approval, because a test file can forge the per-test results
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)); a run that recorded `auto` before this change keeps that route),
@@ -1305,7 +1472,9 @@ reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conf
 fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
-about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A model call refused for the
+key, the credit, a spend limit or the model id is not waited out: the run ends `FAILED model_refused` at once, with no
+hand-over comment (`src/ddra/workflows/model_refusal.py`). A lost database connection
 in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
 that blames an internal error. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch (or

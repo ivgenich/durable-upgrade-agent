@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     status_check: bool = False
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "medium"
+    # The API's server-side refusal fallback, a beta: another Anthropic model may answer a call the model declines. Off:
+    # neither the beta nor the `fallbacks` field is sent, and a call reserves one attempt (agent/anthropic_provider.py).
+    model_fallback: bool = True
     # Per-run limits, passed to the Runtime; each repair round records the values it started with.
     budget_usd_per_run: float = Field(default=2.0, gt=0)
     max_llm_calls: int = Field(default=25, gt=0)

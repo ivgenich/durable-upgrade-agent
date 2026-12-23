@@ -60,3 +60,15 @@ def test_other_endings_still_use_up_the_heads_limit(conn: Conn) -> None:
     fake.pulls[1] = _pull(1, "h1")
     [line] = _go(conn, fake, apply=True)
     assert line.skip == "its head already had 3 runs (limit 3; outage endings not counted)"
+
+
+def test_a_refused_model_does_not_use_up_the_heads_limit(conn: Conn) -> None:
+    fake = Fake()
+    fake.pulls[1] = _pull(1, "h1")
+    runs_made = _failed(conn, 1, "model_refused", head="h1")
+    for _ in range(3):
+        *_, line = _go(conn, fake, apply=True)
+        assert line.new_run is not None, line.skip
+        assert line.new_run != runs_made
+        runs.transition(conn, line.new_run, State.FAILED, reason="model_refused")
+        conn.commit()

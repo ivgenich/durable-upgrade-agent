@@ -5,7 +5,8 @@ Several passes (or several processes) may overlap: the processor claims rows wit
 
 A delivery that makes a run makes it waiting. After the inbox, each pass starts the oldest waiting runs while fewer
 than DDRA_MAX_ACTIVE_RUNS do work (storage/admission.py), so a slot freed by a run that reached its proposal or
-ended is filled within one pass.
+ended is filled within one pass. A run whose daily cap has no room keeps waiting (storage/cap_room.py) and starts in
+the pass that finds room.
 """
 
 import asyncio
@@ -22,6 +23,7 @@ from ddra.core.states import TERMINAL, IllegalTransitionError, State
 from ddra.core.update_bots import BotsFor, default_bots
 from ddra.publish import ledger
 from ddra.storage import admission, runs
+from ddra.storage.cap_room import CapGate
 from ddra.storage.db import Conn, connect
 from ddra.storage.inbox_processor import Processed, RepoGate, drain
 from ddra.storage.inbox_sweep import RETENTION_DAYS, Swept, sweep
@@ -64,7 +66,9 @@ class Drainer:
         max_active: int | None = None,
         bots_for: BotsFor = default_bots,
         own_app: int | None = None,
+        cap_gate: CapGate | None = None,
     ) -> None:
+        self._cap_gate = cap_gate  # the daily caps a waiting run must have room under; None: no cap holds a run
         self._own_app = own_app  # our App's id: webhooks about our own status check wake no run
         self._bots_for = bots_for  # a repo's update bots; the service always sets it (app/main.py)
         self._max_active = max_active  # DDRA_MAX_ACTIVE_RUNS: runs doing work at once; None: no limit
@@ -103,10 +107,10 @@ class Drainer:
         return done
 
     def _admit(self, conn: Conn) -> int:
-        """Start the oldest waiting runs that fit under the limit. A failed start is left to the resume pass: the
-        run is marked not waiting already, and a run not waiting with no workflow is started there."""
+        """Start the oldest waiting runs that fit under the limit and their daily caps. A failed start is left to the
+        resume pass: the run is marked not waiting already, and a run not waiting with no workflow is started there."""
         started = 0
-        admitted = admission.admit(conn, self._max_active, self._allowed)
+        admitted = admission.admit(conn, self._max_active, self._allowed, self._cap_gate)
         failpoints.failpoint("admission.after_commit")
         for run_id in admitted:
             try:

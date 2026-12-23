@@ -12,12 +12,19 @@ recovery: each earlier attempt was counted (as an orphaned call), but nothing st
 On a step's normal attempt this passes whenever the reservation passed: the same amounts are counted.
 """
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from ddra.storage import call_intents
 from ddra.storage.db import Conn
 from ddra.storage.spend import take_lock
 from ddra.storage.spend_scope import EPS_USD, Cap, over
+
+
+@dataclass(frozen=True)
+class Refused:
+    why: str
+    daily: bool  # a daily cap refused, not the run's own
 
 
 def run_spent(conn: Conn, run_id: str) -> float:
@@ -37,21 +44,23 @@ def begin_checked(
     usd: float,
     run_cap: float | None,
     caps: tuple[Cap, ...],
-) -> str | None:
-    """Begin the attempt if every cap still has room for it. None: call. A string: why not (the intent is then
-    `refused`). Commits its own transaction, so the orphan count stays even when the call is refused."""
-    why: str | None = None
+) -> Refused | None:
+    """Begin the attempt if every cap still has room for it. None: call. Else why not (the intent is then `refused`).
+    Commits its own transaction, so the orphan count stays even when the call is refused."""
+    refused: Refused | None = None
     with conn.transaction():
         take_lock(conn)
         call_intents.begin_attempt(conn, call_key=call_key, run_id=run_id, attempt=attempt, usd=usd)
         if run_cap is not None and (spent := run_spent(conn, run_id)) > run_cap + EPS_USD:
-            why = f"the run's ${run_cap:.2f} cap: ${spent:.4f} counted with this call (replay check)"
+            refused = Refused(
+                f"the run's ${run_cap:.2f} cap: ${spent:.4f} counted with this call (replay check)", False
+            )
         elif (cap := over(conn, caps, adding=0.0, other_than=call_key)[0]) is not None:
-            why = f"the ${cap.usd:.2f} spend cap of {cap.label} in 24 hours (replay check)"
-        if why is not None:
+            refused = Refused(f"the ${cap.usd:.2f} spend cap of {cap.label} in 24 hours (replay check)", True)
+        if refused is not None:
             conn.execute(
                 "UPDATE call_intents SET state = 'refused', updated_at = now() WHERE call_key = %s AND attempt = %s",
                 (call_key, attempt),
             )
     conn.commit()
-    return why
+    return refused

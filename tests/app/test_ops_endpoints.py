@@ -7,9 +7,11 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import psycopg
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -22,16 +24,20 @@ from ddra.app.single_flight import SingleFlight
 from ddra.core import version
 from ddra.core.config import Settings
 from ddra.core.outside_calls import Calls
+from ddra.core.repo_settings import RepoPolicy
 from ddra.core.states import State
 from ddra.offhost import status as offhost_status
-from ddra.storage import gate_events, inbox, runs
+from ddra.storage import admission, gate_events, inbox, run_window, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
 from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
-LABELS = r'state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+"|kind="[a-z_]+"|version="[0-9a-z.+]+"'
+LABELS = (
+    r'state="[A-Z_]+"|reason="[a-z_]+"|(quantile="[0-9.]+",)?until="[a-z]+"|code="[a-z_]+",outcome="[a-z]+"'
+    r'|kind="[a-z_]+"|cap="[a-z]+"|version="[0-9a-z.+]+"'
+)
 SAMPLE = re.compile(rf"[a-z0-9_]+(\{{({LABELS})\}})? -?[0-9.e+]+")
 
 
@@ -171,6 +177,35 @@ def test_metrics_carry_the_listed_names_and_no_secret_or_repo(served: Served, co
         assert leaked not in health_text, leaked
 
 
+def test_a_run_held_by_the_daily_cap_shows_in_the_metrics_and_starts_with_room(served: Served, conn: Conn) -> None:
+    """The service's own wiring (app/main.py): its cap of $5 is spent, so its drain pass holds the waiting run."""
+    paid = runs.create(conn, repo="acme/widget", pr_number=1, head_sha="h1", base_sha="b")
+    held = runs.create(conn, repo="acme/widget", pr_number=2, head_sha="h2", base_sha="b", waiting=True)
+    assert paid is not None
+    assert held is not None
+    runs.transition(conn, paid.run_id, State.CANCELLED, reason="pr_not_open")
+    conn.execute(
+        "INSERT INTO usage_records (call_key, request_id, run_id, model, input_tokens, output_tokens, usd,"
+        " pricing_version) VALUES ('k', 'r', %s, 'm', 0, 0, 5, 'v')",
+        (paid.run_id,),
+    )
+    conn.commit()
+    app = cast(FastAPI, served.client.app)
+    listed = RepoPolicy.from_repo_list(("acme/widget",), "approve_first")
+    app.state.drainer._allowed = listed.allows  # the fixture lists no repo
+    app.state.drainer.run_once()
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    text = served.client.get("/metrics").text
+    assert 'ddra_runs_held_by_cap{cap="all"} 1' in text
+    assert 'ddra_runs_held_by_cap{cap="repo"} 0' in text
+    assert "ddra_runs_waiting 1" in text
+    conn.execute("UPDATE usage_records SET created_at = now() - interval '25 hours'")
+    conn.commit()
+    app.state.drainer.run_once()
+    assert not admission.is_waiting(conn, held.run_id)
+    assert 'ddra_runs_held_by_cap{cap="all"} 0' in served.client.get("/metrics").text
+
+
 def test_a_run_the_gates_stopped_shows_in_the_metrics(served: Served, conn: Conn) -> None:
     run = runs.create(conn, repo="acme/widget", pr_number=7, head_sha="a" * 40, base_sha="b" * 40)
     assert run is not None
@@ -182,6 +217,28 @@ def test_a_run_the_gates_stopped_shows_in_the_metrics(served: Served, conn: Conn
     assert "# TYPE ddra_gate_findings_total counter\n" in text
     for code in found:
         assert f'ddra_gate_findings_total{{code="{code}",outcome="blocked"}} 1\n' in text
+
+
+def test_a_failed_read_of_the_run_times_leaves_out_only_those_metrics(
+    served: Served, conn: Conn, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    _blocked(conn)
+    text = served.client.get("/metrics").text
+    assert 'ddra_runs_ended_by_reason_24h{reason="install_script"} 1\n' in text
+    assert 'ddra_run_duration_runs_24h{until="end"} 1\n' in text
+    monkeypatch.setattr(run_window, "proposed", lambda c, _w: c.execute("SELECT 1/0").fetchall())
+    text = served.client.get("/metrics").text
+    assert "ddra_runs_ended_by_reason_24h" not in text
+    assert "ddra_run_duration" not in text
+    assert "run reasons and times left out of /metrics: DivisionByZero" in caplog.text
+    assert 'ddra_runs_ended_24h{state="NEEDS_HUMAN"} 1\n' in text
+    assert "ddra_database_up 1\n" in text
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_the_api_docs_are_off(served: Served, path: str) -> None:
+    assert served.client.get(path).status_code == 404
 
 
 def test_neither_endpoint_needs_the_webhook_secret(served: Served) -> None:

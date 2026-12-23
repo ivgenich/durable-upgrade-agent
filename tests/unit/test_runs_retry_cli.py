@@ -63,6 +63,7 @@ def test_since_refuses_anything_else(text: str) -> None:
 def test_an_ended_outage_run_passes_the_database_rules() -> None:
     assert retry_check.from_database(_run(), LISTED, RETRYABLE) is None
     assert retry_check.from_database(_run(reason="workflow_version_retired"), LISTED, RETRYABLE) is None
+    assert retry_check.from_database(_run(state=State.NEEDS_HUMAN, reason="daily_cap"), LISTED, RETRYABLE) is None
 
 
 @pytest.mark.parametrize(
@@ -70,6 +71,7 @@ def test_an_ended_outage_run_passes_the_database_rules() -> None:
     [
         (_run(state=State.REPAIRING, reason=None), "still active (REPAIRING): only an ended run is retried"),
         (_run(state=State.NEEDS_HUMAN, reason="agent_budget"), "not an outage"),
+        (_run(reason="daily_cap"), "not an outage"),  # only NEEDS_HUMAN carries it
         (_run(reason="internal_error:KeyError"), "not an outage"),
         (_run(reason="workflow_cancelled"), "not an outage"),
         (_run(state=State.CANCELLED, reason="pr_not_open"), "not an outage"),
@@ -208,7 +210,7 @@ def test_a_crash_loop_needs_the_flag_and_a_bug_never_passes() -> None:
     assert retry_check.from_database(_run(reason=CRASHED), LISTED, allowed(include_crashed=True)) is None
     for flag in (False, True):
         found = retry_check.from_database(_run(reason="internal_error:KeyError"), LISTED, allowed(flag))
-        assert found == "not an outage, so not retried"
+        assert found == "not an outage or a daily cap, so not retried"
 
 
 def test_the_first_call_floor_is_below_any_real_reservation() -> None:
@@ -219,7 +221,7 @@ def test_the_first_call_floor_is_below_any_real_reservation() -> None:
     from ddra.workflows.reserve_steps import worst_case_usd
 
     model = Settings(_env_file=None).model  # type: ignore[call-arg]
-    floor = first_call_usd(model)
+    floor = first_call_usd(model, fallback=True)
     assert floor > 0
     provider = AnthropicProvider(None, model=model)  # type: ignore[arg-type]
     for counted in (1, 5_000, 200_000):
@@ -227,7 +229,7 @@ def test_the_first_call_floor_is_below_any_real_reservation() -> None:
             load_prices(), model, counted_input=provider.per_call_input(counted), max_tokens=provider.max_tokens
         )
         assert real >= floor
-    assert first_call_usd("mock") == 0.0
+    assert first_call_usd("mock", fallback=True) == 0.0
 
 
 def test_the_help_says_what_is_never_retried() -> None:

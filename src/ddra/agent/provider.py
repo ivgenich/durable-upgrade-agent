@@ -6,7 +6,7 @@ Messages are kept as plain JSON-able dicts so a turn can be stored by a durable 
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause_turn", "other"]
 # The text of the "other" turn a provider returns for a call the client gave up on (anthropic_provider).
@@ -89,6 +89,13 @@ class Turn:
     model: str = ""
     request_id: str | None = None
     refusal_category: str | None = None
+
+
+def within_attempts(provider: Provider, attempts: int | None) -> Provider:
+    """The provider held to the model attempts a call's reservation covers (AnthropicProvider.within). One that makes a
+    single attempt (the scripted model) is returned as it is."""
+    held = getattr(provider, "within", None)
+    return cast(Provider, held(attempts)) if callable(held) else provider
 
 
 class Provider(Protocol):

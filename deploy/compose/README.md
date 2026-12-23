@@ -153,6 +153,17 @@ $c logs -f ddra-remote
 $c down                               # keeps the database; `down -v` deletes it (below)
 ```
 
+Check the API key and the model, and whether a repo would get runs, before or after the start (use `ddra-local` with that
+profile):
+
+```sh
+$c run --rm ddra-remote ddra-admin doctor you/repo-one --check-key
+```
+
+It runs in a container of its own, with the service's settings and secrets, and starts Postgres if it is down. With
+`--check-key` it sends Anthropic one free token count ([OPERATIONS.md](../../docs/OPERATIONS.md#why-does-a-repo-get-no-run)). The `admin`
+container cannot do this: it has neither key.
+
 `up --wait` returns when Postgres and the service report healthy. Both restart after a crash or a reboot
 (`restart: unless-stopped`). A container you stopped yourself, with `$c stop`, `docker stop` or `docker kill`, is not
 started again by Docker: use `$c up -d`. Run one profile at a time: both publish the same port and take the same
@@ -211,14 +222,18 @@ $c start ddra-remote
 ```
 
 `ddra-admin` reads the database URL from its secret file, so the password is not on the command line. Prune is
-safe while the service runs; migrate is not. Prune keeps DBOS workflows (the model turns), audit rows and evidence unless
+safe while the service runs; migrate is not. With `--apply` it also deletes the trace files of old runs in `ddra-state`.
+Prune keeps DBOS workflows (the model turns), audit rows and evidence unless
 `--export-audit FILE` is given; in the `admin` container, write that file to the `ddra-exports` volume
 (`--export-audit /exports/audit-<date>.jsonl`), then copy it off the host
 (`sudo docker run --rm -v ddra_ddra-exports:/e:ro ...`).
 
+`$c run --rm --no-deps admin ddra-admin purge-repo OWNER/NAME` counts what one repository's ended runs left, and
+deletes it with `--apply` ([OPERATIONS.md](../../docs/OPERATIONS.md#delete-one-repositorys-data)).
+
 A weekly `prune --apply` timer is shipped but off. Its unit starts a backup and waits for it, and does not prune
 if the backup fails. It passes no export, so it deletes only processed webhook_inbox rows the service did not
-sweep; no space is freed. Enable it after one dry run:
+sweep, and old trace files; no space is freed in the database. Enable it after one dry run:
 `sudo cp deploy/compose/systemd/ddra-compose-prune.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo
 systemctl enable --now ddra-compose-prune.timer` (it needs `ddra-compose-backup.service` installed, below).
 
@@ -269,7 +284,8 @@ bucket. Why the copy is encrypted and checked, and the bucket rights to give:
 
 ## Alerts
 
-`ddra-alert check` sends the Mac alert agent's alerts (a stuck run, spend over 80% of the daily cap, no heartbeat
+`ddra-alert check` sends the Mac alert agent's alerts (a stuck run, a model API that refuses the key or
+the account, the last 3 runs all failed, spend over 80% of the daily cap, no heartbeat
 for 30 minutes, the database not reachable or refusing our settings, a run waiting to start for over 6 hours) and
 more: `/healthz` not answering 200, no contact with GitHub for over 2 hours (`DDRA_ALERT_GITHUB_H` in `ddra.env`; the
 App key revoked, the App suspended, or GitHub down, while `/healthz` stays 200), no backup in 30 hours (`DDRA_BACKUP_MAX_AGE_H` in `ddra.env`), a configured

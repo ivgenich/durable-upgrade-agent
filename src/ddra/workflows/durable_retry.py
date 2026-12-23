@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from dbos import DBOS
 
+from ddra.core.reasons import Reason
 from ddra.github.retry import TRANSIENT
 from ddra.sandbox.docker_host import DockerUnavailableError
 from ddra.sandbox.egress_proxy import NetworkPoolExhaustedError
@@ -32,6 +33,15 @@ class ModelUnavailableError(OutageError):
     """The model API kept answering 429/5xx/overloaded or could not be reached."""
 
     reason = "model_unavailable"
+
+
+class ModelRefusedError(OutageError):
+    """The model API refused the operator's key, account or model id (model_refusal.py). Not waited out: `model`
+    below retries only ModelUnavailableError, since a dead key or an empty balance does not heal in half an hour,
+    and each run would hold its place under the active-run limit for that time. `detail` is the API error's type
+    name only."""
+
+    reason = Reason.MODEL_REFUSED.value
 
 
 class GitHubUnavailableError(OutageError):

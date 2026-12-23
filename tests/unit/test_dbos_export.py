@@ -30,7 +30,10 @@ class _FakeClient:
         self.loaded: list[tuple[bool, bool]] = []
 
     def _status(self, wid: str, parent: str | None) -> SimpleNamespace:
-        return SimpleNamespace(workflow_id=wid, status="SUCCESS", parent_workflow_id=parent, input={"args": [wid]})
+        name = "pr_run" if wid.startswith("run-") else "repair_round"
+        return SimpleNamespace(
+            workflow_id=wid, name=name, status="SUCCESS", parent_workflow_id=parent, input={"args": [wid]}
+        )
 
     def list_workflows(self, **kw: Any) -> list[SimpleNamespace]:
         self.loaded.append((kw["load_input"], kw["load_output"]))

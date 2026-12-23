@@ -28,6 +28,7 @@ from ddra.publish.ledger import Status
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.storage import runs
 from ddra.storage.db import connect
+from ddra.storage.spend_scope import DAILY_CAP
 from ddra.workflows import runtime
 from ddra.workflows.checkout_steps import read_or_empty
 from ddra.workflows.step_trace import annotate, traced
@@ -53,7 +54,7 @@ def diff_of(head_dir: str, patch_b64: dict[str, str] | None) -> str | None:
 def search_note(head_dir: str, reason: str) -> str:
     """Why the agent could change no JS or TS file, for the endings where that matters; else "". Read from the
     checkout here, like the diff, so no earlier step records it. A checkout that cannot be read costs only the note."""
-    if not (reason in ("protected_edit_attempted", "still_failing") or reason.startswith("agent_")):
+    if not (reason in ("protected_edit_attempted", "still_failing", DAILY_CAP) or reason.startswith("agent_")):
         return ""
     try:
         why = dispatch.all_code_refused(CanonicalTree.from_dir(Path(head_dir)).write_refusal)

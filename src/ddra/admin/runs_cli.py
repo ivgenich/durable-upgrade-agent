@@ -15,13 +15,15 @@ from ddra.core.repo_settings_file import RepoSettingsError
 from ddra.live.github_app import app_from
 from ddra.storage.db import connect
 from ddra.storage.migrate import check
+from ddra.storage.spend_scope import DAILY_CAP
 
 DEFAULT_SINCE = "24h"
 EPILOG = textwrap.fill(
     "Retried: FAILED runs that ended "
     + ", ".join(sorted(RETRYABLE))
-    + f". With --include-crashed also {CRASHED}. Never retried: internal_error:* (a bug), workflow_cancelled, and"
-    " every NEEDS_HUMAN ending. The daily caps are an early filter: the new run's workflow still checks every call.",
+    + f", and runs a daily cap stopped (NEEDS_HUMAN {DAILY_CAP}). With --include-crashed also {CRASHED}. Never retried:"
+    " internal_error:* (a bug), workflow_cancelled, and every other NEEDS_HUMAN ending. The daily caps"
+    " are an early filter: the new run's workflow still checks every call.",
     width=100,
 )
 CRASHED_WARNING = (
@@ -91,7 +93,7 @@ def command(
         daily_usd=cfg.budget_usd_per_day,
         read_pull=lambda repo, pr: clients(repo).get(f"/repos/{repo}/pulls/{pr}"),
         account_of=account_of,
-        call_usd=first_call_usd(cfg.model),
+        call_usd=first_call_usd(cfg.model, fallback=cfg.model_fallback),
     )
     with connect(database_url or cfg.database_url) as conn:
         if pending := check(conn):

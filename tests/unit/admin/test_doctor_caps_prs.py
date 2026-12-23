@@ -116,10 +116,27 @@ def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> Non
     $0.20 left under a $10 cap is not room for a run, so doctor must not say runs are possible."""
     from ddra.admin.retry_call_usd import first_call_usd
 
-    need = first_call_usd(settings().model)
+    need = first_call_usd(settings().model, fallback=True)
     assert need > 0.20
     _spent(monkeypatch, {"all": 9.80})
     line = checks_spend.caps(facts(db=DB))
     assert line.status == "FAIL"
     assert "all runs" in line.why
-    assert "first model call" in line.why
+    assert "a new run waits for" in line.why
+    assert "held until there is room" in line.why
+
+
+def test_a_cap_smaller_than_a_run_is_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    _spent(monkeypatch, {})
+    line = checks_spend.caps(facts(cfg=settings(budget_usd_per_day=0.5), db=DB))
+    assert line.status == "WARN"
+    assert "smaller than a whole run may need" in line.why
+
+
+def test_a_cap_smaller_than_a_call_fails_with_nothing_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    _spent(monkeypatch, {})
+    pol = policy_file({"Acme/Widget": {"daily_budget_usd": 0.05}})
+    line = checks_spend.caps(facts(policy=pol, cfg=settings(repos=""), db=DB))
+    assert line.status == "FAIL"
+    assert "the cap of repo acme/widget is smaller than one model call" in line.why
+    assert "raise the cap" in line.fix

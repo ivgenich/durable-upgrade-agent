@@ -8,10 +8,19 @@ from typing import TextIO
 
 import psycopg
 
-from ddra.admin.doctor import checks_app, checks_lockfile, checks_prs, checks_queue, checks_settings, checks_spend
+from ddra.admin.doctor import (
+    checks_app,
+    checks_lockfile,
+    checks_model,
+    checks_prs,
+    checks_queue,
+    checks_settings,
+    checks_spend,
+)
 from ddra.admin.doctor.db_read import one_line, open_read_only, schema_note
 from ddra.admin.doctor.facts import KEY_HINT, LOCAL_ERRORS, Facts, read_github
 from ddra.admin.doctor.github_read import AppReader, Reader
+from ddra.admin.doctor.key_check import check_key
 from ddra.admin.doctor.result import Line, as_json, exit_code, text, warn
 from ddra.app.runtime_factory import app_key
 from ddra.core import repo_settings_file
@@ -33,6 +42,7 @@ CHECKS: tuple[Check, ...] = (
     checks_lockfile.lockfile,
     checks_settings.push_policy,
     checks_settings.approvers,
+    checks_model.model,
     checks_spend.caps,
     checks_queue.queue,
     checks_prs.bump_prs,
@@ -115,10 +125,13 @@ def main(
     as_json_output: bool,
     settings: Settings,
     out: TextIO,
+    ask_anthropic: bool = False,
     reader: Callable[[Settings], Reader] = app_reader,
     policy: Callable[[Settings], tuple[RepoPolicy | None, str]] = load_policy,
     db: Callable[[str], tuple[Conn | None, str]] = open_db,
+    key: Callable[[Settings], Line] = check_key,
 ) -> int:
+    """`ask_anthropic` (--check-key): one more line, from one free request (doctor/key_check.py)."""
     if not REPO.fullmatch(repo) or repo.split("/")[1] in (".", ".."):
         out.write(f"ddra-admin doctor: expected owner/name, not {repo!r}\n")
         return 2
@@ -128,5 +141,7 @@ def main(
     finally:
         if facts.db is not None:
             facts.db.close()
+    if ask_anthropic:
+        lines.append(key(settings))
     out.write(as_json(facts.name, lines) if as_json_output else text(facts.name, lines))
     return exit_code(lines)

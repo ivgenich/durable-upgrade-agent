@@ -1,11 +1,15 @@
 """The repo's runs in the database: waiting for a place under DDRA_MAX_ACTIVE_RUNS, parked while the repo is off
-the allowlist (storage/admission.py), and reopens refused (storage/reopen_guard.py). Read-only."""
+the allowlist or held by a daily cap (storage/admission.py), and reopens refused (storage/reopen_guard.py).
+Read-only."""
+
+from collections import Counter
 
 import psycopg
 
 from ddra.admin.doctor.db_read import MIGRATE, one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, ok, warn
+from ddra.mac import report
 from ddra.storage import admission
 from ddra.storage.reopen_guard import MAX_RUNS_PER_HEAD, REFUSED_AUDIT
 
@@ -24,7 +28,9 @@ def queue(f: Facts) -> Line:
     try:
         row = f.db.execute(_ACTIVE, (f.name,)).fetchone()
         active = int(str(row[0])) if row else 0
-        waiting = sum(1 for _run, repo in admission.waiting(f.db) if repo.lower() == f.name.lower())
+        ids = {run for run, repo in admission.waiting(f.db) if repo.lower() == f.name.lower()}
+        waiting = len(ids)
+        held = Counter(h.cap for h in report.waiting_runs(f.db)[3] if h.run_id in ids)
         working = admission.working(f.db)
         reopens_row = f.db.execute(_REOPENS, (REFUSED_AUDIT, f.name)).fetchone()
         reopens = int(str(reopens_row[0])) if reopens_row else 0
@@ -37,8 +43,13 @@ def queue(f: Facts) -> Line:
     notes: list[str] = []
     if waiting and f.policy is not None and not f.policy.allows(f.name):
         notes.append(f"{waiting} run(s) parked: the repo is off the list (waiting_unlisted); they start once listed")
-    elif waiting and working >= limit:
-        notes.append(f"{waiting} run(s) wait for a place: {working} of {limit} do work (DDRA_MAX_ACTIVE_RUNS)")
+    elif waiting > held.total() and working >= limit:
+        notes.append(
+            f"{waiting - held.total()} run(s) wait for a place: {working} of {limit} do work (DDRA_MAX_ACTIVE_RUNS)"
+        )
+    if held:
+        caps = ", ".join(f"{cap} {n}" for cap, n in sorted(held.items()))
+        notes.append(f"{held.total()} run(s) held by a daily cap ({caps}); they start once it has room")
     if reopens:
         limit_text = f"a head gets at most {MAX_RUNS_PER_HEAD} runs (outage endings not counted)"
         notes.append(f"{reopens} reopen(s) refused in 7 days ({REFUSED_AUDIT}: {limit_text})")

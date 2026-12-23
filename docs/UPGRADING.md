@@ -20,7 +20,7 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
-v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1, then v0.6.1 to v0.7.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1, then v0.6.1 to v0.7.0, then v0.7.0 to v0.8.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -36,6 +36,7 @@ at one start.
 | v0.5.0 → v0.6.0 | `ddra-11`, unchanged | none | none | compose: a memory and a process limit for the service, and log rotation |
 | v0.6.0 → v0.6.1 | `ddra-11`, unchanged | none | none | none |
 | v0.6.1 → v0.7.0 | `ddra-11`, unchanged | none | none to add; a misspelled `DDRA_*` name must go | none |
+| v0.7.0 → v0.8.0 | `ddra-11`, unchanged | none | none to add; `DDRA_MODEL` must be a model with a price | compose: the `admin` job mounts `ddra-state` |
 
 ## From v0.1.0 to v0.2.0
 
@@ -598,6 +599,43 @@ and a scripted model.
 5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
 
 **Compose:** [With the published image](#with-the-published-image-compose).
+
+## From v0.7.0 to v0.8.0
+
+### What changes
+
+- **New runs wait while a daily cap is full**, where v0.7.0 started them and ended them `agent_budget`. Nothing to set.
+  Expect runs that wait for hours when a cap is tight, and an alert after `DDRA_ALERT_WAITING_H`
+  ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap)).
+- **New reason code `daily_cap`** (`NEEDS_HUMAN`) for a run a daily cap stopped part-way. `agent_budget` now means the
+  run's own limits. Change a dashboard or a script of your own that looks for `agent_budget`. Runs that ended before the
+  upgrade keep their code.
+- **A model with no price stops the start.** `ddra-serve` and `ddra-live` refuse to start when `DDRA_MODEL` has no price
+  in ddra's price file. v0.7.0 started, and each run paid for one call and ended with a person. The default model has a
+  price. If you set another, check before you stop the old service: the models with a price are in
+  `src/ddra/pricing/anthropic-2026-12-22.json`. If the new version does not start, runs in flight wait in the database;
+  correct the setting and start again.
+- **New optional setting:** `DDRA_MODEL_FALLBACK` (default `true`, as v0.7.0 behaves). `false` turns off the API beta in
+  which another Anthropic model may answer ([OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback)).
+- **Going back to v0.7.0, if you set `DDRA_MODEL_FALLBACK`:** remove the line before. v0.7.0 does not know the name and
+  does not start with it.
+- **New reason code `model_refused`.** Runs the model API refused for the key, the credit, a spend limit or the model id
+  ended `internal_error:<type>` (a monthly spend cap: `model_unavailable`). Now they end `FAILED model_refused`, with no
+  comment on the PR, and `ddra-admin runs retry` restarts them. Change a dashboard or a script of your own that looks
+  for the old codes. Runs that ended before the upgrade keep their code, and `runs retry` does not take
+  `internal_error:*`: close and reopen those PRs.
+- **Going back to v0.7.0 with a run that is just ending `model_refused`:** v0.7.0 cannot read that record. The run ends
+  `internal_error:AttributeError` with a comment on the PR. Close and reopen the PR to get a new run.
+- **Two new alerts**, with nothing to set: a run ended `model_refused`, and the last 3 runs all failed
+  ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call)).
+- **`ddra-admin prune --apply` deletes trace files.** Until now nothing deleted `<run>.spans.jsonl` in `runs/traces` under
+  `DDRA_WORK_DIR`. Now those of runs older than the retention (90 days by default) go, also without `--export-audit`, and
+  so also from the shipped prune timers. If you use one and want to keep old trace files, copy them away before you
+  upgrade. `ddra-admin prune` shows how many would go.
+- **`ddra-admin prune --database-url URL`** now also reads the service's settings, to find the trace files, and stops at an
+  invalid one.
+- **Compose:** the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
+  and says so.
 
 ## With the published image (compose)
 
