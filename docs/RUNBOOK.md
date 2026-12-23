@@ -60,6 +60,7 @@ the service ([deploy/compose/README.md](../deploy/compose/README.md)), never wit
 
 After GitHub, Anthropic, Docker, the sandbox engine or Postgres was out, runs that waited it out end `FAILED` with
 `github_unavailable`, `model_unavailable`, `docker_unavailable`, `database_unavailable` or `service_unavailable`.
+A run the model API refused for the key, the credit or the model id ends `FAILED model_refused`.
 An upgrade can end runs `FAILED workflow_version_retired`. Their PRs get no new run by themselves. Give them one,
 all at once:
 
@@ -152,6 +153,46 @@ GitHub's Retry-After time.
 After the outage, a failed run's PR does not get a new run by itself. Give them all one with
 `uv run ddra-admin runs retry --yes` ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)), or wait
 for a new head from Dependabot. For one PR, `uv run ddra-live owner/repo <pr>` works too.
+
+## The alert says the model API refused a call
+
+"the model API refused a call for the account or the setup (model_refused)". A run ended `FAILED model_refused`, and no
+model call was answered since. Every other run will end the same way. The PRs get no comment about it. The alert repeats
+every 6 hours for up to a day after the last such run, and stops once a call is answered.
+
+1. Find the error's type in the service log: the line `run <run id>: model_refused; ending the run`, and the
+   `ModelRefusedError: <type>` under it. The API's own message is left out on purpose.
+
+   | Type | Check |
+   |---|---|
+   | `AuthenticationError` | The key was revoked, has expired or is wrong. |
+   | `BadRequestError` | The account has no credit, a spend limit you set is reached, the organization is disabled, or the model needs data retention turned on. |
+   | `EnforcedSpendLimitReachedError`, `ContractSpendLimitReachedError` | The monthly spend cap is reached. |
+   | `PermissionDeniedError` | The key's workspace may not use the API or the model. |
+   | `NotFoundError` | `DDRA_MODEL` is misspelled, retired, or not open to your account. |
+   | another type | The Claude Console, for billing, limits and the organization's settings. |
+
+2. Fix it: the credit and the limits in the Claude Console, the key as in [A key leaked](#a-key-leaked) (a new key, then
+   a restart), or `DDRA_MODEL` in the service's settings and a restart.
+3. List the runs, then give them a new one: `uv run ddra-admin runs retry`, then the same with `--yes`
+   ([above](#restart-the-runs-an-outage-ended-ddra-admin-runs-retry)). Runs older than a day need `--since`.
+
+A run that ended `internal_error:AuthenticationError` on v0.7.0 or older is not retried by the command. Close and reopen
+its PR, or use `ddra-live`.
+
+## The alert says the last runs ended FAILED
+
+"The last 3 runs ended FAILED, most often ...". The last 3 ended runs, of at least two PRs, all failed in the last 24
+hours with an outage reason or `internal_error:*`. The alert names the most common reason. Runs whose PR moved on or was
+closed, and runs an upgrade retired, are not counted. If all your failures are of one PR, there is no such alert.
+
+- An outage reason: check that service (GitHub, Anthropic, Docker, Postgres). Once it is back, run
+  `uv run ddra-admin runs retry`, then with `--yes`.
+- `internal_error:<type>`: read the service log at the time of those runs. It is a bug or a setup ddra does not know.
+  `runs retry` does not restart these; close and reopen the PR once the cause is gone.
+
+It repeats every 6 hours while the last 3 runs are still these, for up to a day. One run that ends in any other way
+stops it.
 
 ## A repo was renamed or moved
 

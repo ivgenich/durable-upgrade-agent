@@ -599,6 +599,18 @@ and a scripted model.
 
 **Compose:** [With the published image](#with-the-published-image-compose).
 
+## From v0.7.0 to v0.8.0
+
+### What changes
+
+- **New reason code `model_refused`.** Runs the model API refused for the key, the credit, a spend limit or the model id
+  ended `internal_error:<type>` (a monthly spend cap: `model_unavailable`). Now they end `FAILED model_refused`, with no
+  comment on the PR, and `ddra-admin runs retry` restarts them. Change a dashboard or a script of your own that looks
+  for the old codes. Runs that ended before the upgrade keep their code, and `runs retry` does not take
+  `internal_error:*`: close and reopen those PRs.
+- **Two new alerts**, with nothing to set: a run ended `model_refused`, and the last 3 runs all failed
+  ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call)).
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general

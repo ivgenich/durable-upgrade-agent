@@ -229,7 +229,8 @@ the work-folder rebuilds in replay rule 3:
    `workflows/durable_retry.py`). A restart in the middle resumes the schedule. A model call that fails with an API
    error writes no usage row and is taken as unpaid (whether such calls are billed was not checked). Any other
    failure keeps the call counted at its reservation. If the outage outlasts the schedule the run ends `FAILED`
-   with `model_unavailable` or `github_unavailable`.
+   with `model_unavailable` or `github_unavailable`. A model call refused for the operator's key, account or model id is
+   not waited out: the run ends `FAILED model_refused` (`workflows/model_refusal.py`).
 6. An unexpected error ends the run as `FAILED` with reason `internal_error:<type>`, or with a code of its own when the
    repo or the setup caused it (`checkout_refused`, `github_refused`, `repo_moved`, `sandbox_failed`), unless the ledger shows a
    commit was pushed or attempted: then `NEEDS_HUMAN` (`internal_error_after_push` with the commit sha, or

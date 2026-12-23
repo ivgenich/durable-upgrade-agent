@@ -17,6 +17,7 @@ from collections.abc import Callable
 import anthropic
 
 from ddra.workflows import model_errors
+from ddra.workflows.model_refusal import concerns_account
 
 TRANSIENT_MODEL_ERRORS: tuple[type[Exception], ...] = (
     anthropic.APIConnectionError,  # includes APITimeoutError
@@ -45,7 +46,8 @@ def call_with_retry[T](
             return call()
         except anthropic.APIError as exc:
             model_errors.failed(exc)
-            if attempt == attempts or not isinstance(exc, TRANSIENT_MODEL_ERRORS):
+            # A spend cap is a 429 too, and does not clear by itself in minutes.
+            if attempt == attempts or not isinstance(exc, TRANSIENT_MODEL_ERRORS) or concerns_account(exc):
                 raise
             sleep(backoff_s(attempt))
     raise AssertionError("unreachable")

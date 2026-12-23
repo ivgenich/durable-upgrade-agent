@@ -1,7 +1,8 @@
 """`ddra-alert`: the Mac alert agent's checks, plus /healthz, for a Linux host or the compose stack.
 
-  check   send each alert that is due: a stuck run, spend over 80% of the daily cap, the service down (no
-          heartbeat), the database not reachable or refusing our settings, /healthz not answering 200,
+  check   send each alert that is due: a stuck run, a model API that refuses the key or the account, the last
+          runs all failed (mac/failed_runs.py), spend over 80% of the daily cap, the service down (no heartbeat),
+          the database not reachable or refusing our settings, /healthz not answering 200,
           the service without contact to GitHub for DDRA_ALERT_GITHUB_H hours (alert/github_contact.py)
           and, when set: a sandbox TLS certificate near expiry, no recent backup, a missing or stale off-host
           backup copy, a disk nearly full (alert/host_checks.py); then the dead-man ping

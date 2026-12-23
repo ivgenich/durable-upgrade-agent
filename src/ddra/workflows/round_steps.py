@@ -22,7 +22,8 @@ from ddra.storage import call_intents, replay_check, runs, spend
 from ddra.storage.db import Conn
 from ddra.workflows import model_errors, runtime, turns
 from ddra.workflows.db_retry import with_db
-from ddra.workflows.durable_retry import ModelUnavailableError
+from ddra.workflows.durable_retry import ModelRefusedError, ModelUnavailableError
+from ddra.workflows.model_refusal import concerns_account
 from ddra.workflows.model_retry import TRANSIENT_MODEL_ERRORS, call_with_retry
 from ddra.workflows.step_trace import annotate, traced
 from ddra.workflows.usage import record_usage, run_spent_usd
@@ -146,6 +147,10 @@ def model_turn_step(
             with_db(rt.database_url, lambda conn: call_intents.release(conn, call_key=call_key, attempt=attempt))
         # Anything else may come after the API answered (reading the reply): the attempt stays 'calling', counted at
         # its reservation, and a retry's new attempt books it as an orphaned call.
+        if concerns_account(
+            exc
+        ):  # the key, the credit or the model id: before the transient check, a spend cap is a 429
+            raise ModelRefusedError(type(exc).__name__) from None
         if isinstance(exc, TRANSIENT_MODEL_ERRORS):  # the round waits durably and calls this step again
             raise ModelUnavailableError(type(exc).__name__) from None
         raise

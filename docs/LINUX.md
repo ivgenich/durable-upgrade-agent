@@ -280,6 +280,7 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 alerts and some more:
 
 - a stuck run (not finished, no step for 2 hours);
+- a run the model API refused (`model_refused`), or the last 3 runs all failed ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
 - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
   runs, or `DDRA_MAX_ACTIVE_RUNS` is too low for the load. A run whose repo left the allowlist is not counted:
   `ddra-mac report` lists those apart ("waiting, repo not listed"), and they start if the repo is listed again;

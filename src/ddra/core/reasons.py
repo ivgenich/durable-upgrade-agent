@@ -78,6 +78,7 @@ class Reason(StrEnum):
     CHECKOUT_REFUSED = "checkout_refused"  # too large, too many files, or paths that differ only in case
     GITHUB_REFUSED = "github_refused"  # a 4xx: the App was uninstalled, or lost a permission
     REPO_MOVED = "repo_moved"  # renamed or transferred: GitHub redirects the old name, which is never followed
+    MODEL_REFUSED = "model_refused"  # the key, the credit or the model id (workflows/model_refusal.py): an outage
     SANDBOX_FAILED = "sandbox_failed"  # Docker is up but could not run the container (an image it cannot pull)
 
 

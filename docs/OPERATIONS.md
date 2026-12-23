@@ -568,8 +568,8 @@ never touch them.
 [RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry). How it works:
 
 - **Which runs.** `FAILED` runs whose reason is an outage: `github_unavailable`, `model_unavailable`,
-  `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
-  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
+  `docker_unavailable`, `database_unavailable`, `service_unavailable`, `model_refused` (the model API refused the
+  key, the account or the model id), or `workflow_version_retired` (an upgrade retired the run's workflow). By default those that ended in the last 24 hours (`--since`). Only `FAILED`: a run
   that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
   call. Never retried: a bug (`internal_error:*`), a cancelled workflow, and every `NEEDS_HUMAN` reason. A crash
   loop (`workflow_max_recovery_attempts_exceeded`) is retried only with `--include-crashed`, with a warning: a
@@ -694,6 +694,10 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
   - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H`): the service is not starting runs, or
     `DDRA_MAX_ACTIVE_RUNS` is too low for the load. `ddra-mac report` shows the oldest waiting run. A run whose
     repo left the allowlist is not counted; the report lists those apart;
+  - a run that ended `model_refused` in the last 24 hours, with no model call answered since: check the key, the credit
+    and `DDRA_MODEL` ([RUNBOOK](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
+  - the last 3 ended runs, of at least two PRs, all `FAILED` in the last 24 hours with an outage reason or an internal
+    error ([RUNBOOK](RUNBOOK.md#the-alert-says-the-last-runs-ended-failed));
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
   - the service down: no heartbeat for over 30 minutes;
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
@@ -1305,7 +1309,9 @@ reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conf
 fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
-about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A model call refused for the
+key, the credit, a spend limit or the model id is not waited out: the run ends `FAILED model_refused` at once, with no
+hand-over comment (`src/ddra/workflows/model_refusal.py`). A lost database connection
 in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
 that blames an internal error. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch (or
