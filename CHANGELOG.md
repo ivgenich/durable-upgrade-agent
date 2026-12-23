@@ -10,6 +10,29 @@ source.
 
 ## [Unreleased]
 
+### Added
+
+- `ddra-admin purge-repo OWNER/NAME`: deletes the stored data of one repository's ended runs: DBOS workflows, audit rows,
+  evidence, processed deliveries and trace files. A dry run unless `--apply`. A run that has not ended, ended in the last
+  24 hours or is still in use is kept whole. The rows that stop a second run or push, and the spend, stay. See
+  [OPERATIONS](docs/OPERATIONS.md#delete-one-repositorys-data).
+- `/metrics`: `ddra_runs_ended_by_reason_24h{reason}`, from a fixed set of reasons, and how long runs took to their
+  proposal and to their end: `ddra_run_duration_seconds_24h{until,quantile}` and `ddra_run_duration_runs_24h{until}`.
+- A vulnerability scan in CI (`.github/workflows/vulnerability-scan.yml`): pip-audit on the locked Python packages and
+  Grype on the service image, weekly and on a pull request that changes either. It is not a required check.
+
+### Changed
+
+- `ddra-admin prune --apply` also deletes the trace files of runs older than the retention, with or without an export.
+  Before, nothing deleted them. The compose `admin` job now mounts the `ddra-state` volume for that. See
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+- `ddra-serve` no longer answers `/docs`, `/redoc` and `/openapi.json`: they are 404.
+
+### Fixed
+
+- `ddra-admin prune` deleted the DBOS workflows of a run younger than the retention when an older, superseded run of the
+  same PR had started it. The older run now waits for it.
+
 ## [0.7.0] - 2026-12-23
 
 ### Security

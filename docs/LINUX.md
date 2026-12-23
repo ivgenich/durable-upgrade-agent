@@ -381,6 +381,8 @@ sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDR
   /opt/ddra/.venv/bin/ddra-admin prune            # add --apply to delete; DBOS workflows and audit rows are kept
 ```
 
+`ddra-admin purge-repo OWNER/NAME` runs the same way ([OPERATIONS.md](OPERATIONS.md#delete-one-repositorys-data)).
+
 To export the DBOS workflows and audit rows and then delete them too, add
 `--apply --export-audit /var/lib/ddra/audit-export.jsonl`: an absolute path in a directory `ddra` can write (its
 home under systemd-run). Copy the file off the host afterwards if it must survive the host.
@@ -389,7 +391,8 @@ For `migrate`, stop the service before (`sudo systemctl stop ddra-serve`) and st
 `prune --apply` is shipped as `ddra-prune.timer`, off by default: enable it after one dry run, with
 `sudo systemctl enable --now ddra-prune.timer`. Its unit starts `ddra-backup.service` and waits for it, and does
 not prune if the backup fails. It passes no `--export-audit`, so it deletes only processed webhook_inbox rows the
-service did not sweep: DBOS workflows, audit rows and evidence stay, and no space is freed. Do not pass
+service did not sweep, and the trace files of old runs: DBOS workflows, audit rows and evidence stay, and no space is
+freed in the database. Do not pass
 `--database-url` on the command line: the password would show in `ps` and in the shell history. This form is not
 tested on a VM.
 

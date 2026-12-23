@@ -40,15 +40,15 @@ sandbox or to the model.
 
 | Where | What it holds | How long |
 |---|---|---|
-| Postgres, DBOS tables | Every model reply, the patch (whole changed files), the end of each test output, and what was read from GitHub. This holds repository code. | For good, unless you run `ddra-admin prune --apply --export-audit FILE` |
+| Postgres, DBOS tables | Every model reply, the patch (whole changed files), the end of each test output, and what was read from GitHub. This holds repository code. | For good, unless you run `ddra-admin prune --apply --export-audit FILE`, or `purge-repo` for one repository |
 | Postgres, `audit_events` and `evidence` | State changes, who approved (login and GitHub user id), hashes, the gates' findings with file names and lines | The same |
 | Postgres, `webhook_inbox` | GitHub's webhook bodies: PR text, comments, logins (webhook mode) | 14 days after they were processed |
-| Postgres, `repair_runs`, `action_ledger`, `usage_records`, `call_intents` | Repository names, PR numbers, commit hashes, states, costs. No code. | For good. Prune does not touch them: they stop a second run or a second push |
+| Postgres, `repair_runs`, `action_ledger`, `usage_records`, `call_intents` | Repository names, PR numbers, commit hashes, states, costs. No code. | For good. Neither prune nor `purge-repo` touches them: they stop a second run or a second push, and hold the spend |
 | `DDRA_WORK_DIR`, run folders and Docker volumes | A copy of the repository and its packages | Until the run ends |
-| `DDRA_WORK_DIR`, `runs/traces` | One file per run: step names, times, ids, costs | For good. Nothing deletes them; you can |
+| `DDRA_WORK_DIR`, `runs/traces` | One file per run: step names, times, ids, costs | Until `ddra-admin prune --apply` (older than 90 days by default) or `purge-repo` deletes them. `ddra-live` keeps its own in `live/traces`; both commands cover them |
 | Nightly dumps, if you set them up | The whole database, **not encrypted** (file mode 0600) | The newest 14 |
 | Off-host copies | The same, encrypted with your key | Until your bucket's own rule deletes them |
-| The prune export file | What prune deleted, repository code included | Until you delete it |
+| The export file of prune or `purge-repo` | What the command deleted, repository code included | Until you delete it |
 | Service log | Run ids, repository names, errors. No model text on purpose; an error's text may quote a little of what failed. | 6 files of 10 MB on a Mac; 20 MB a file in compose; the journal's own rule under systemd |
 
 **Personal data** is what GitHub sends with a PR: logins, user ids, and the text people write in comments.
@@ -56,9 +56,16 @@ sandbox or to the model.
 ## Deleting
 
 - **Old runs:** `uv run ddra-admin prune` shows what would go; add `--apply --export-audit FILE` to delete it, then delete
-  FILE. At least 7 days are always kept; the default is 90 ([OPERATIONS.md](OPERATIONS.md#pruning)). The dumps still hold
-  the rows until 14 newer ones have replaced them.
-- **One repository:** there is no command for it. Take it off your list so no new run starts, and prune.
+  FILE. At least 7 days are always kept; the default is 90 ([OPERATIONS.md](OPERATIONS.md#pruning)). With `--apply`
+  the trace files of those runs go too.
+- **One repository:** take it off your list and restart the service, so no new run starts. Then
+  `uv run ddra-admin purge-repo OWNER/NAME` shows what would go, and `--apply` deletes it: the DBOS workflows, audit rows
+  and evidence of its ended runs, its processed webhook bodies and its trace files. No copy is made. A run that has not
+  ended, or ended in the last 24 hours, is kept whole; run the command again later. What it keeps, and why, is in
+  [OPERATIONS.md](OPERATIONS.md#delete-one-repositorys-data). A repository that was renamed has runs under both names:
+  purge each.
+- **Not reached by either command:** the nightly dumps, the off-host copies, earlier export files, the service log, and
+  what Anthropic and GitHub keep. The dumps hold the deleted rows until 14 newer ones have replaced them.
 - **Everything:** stop the service, drop the database, and delete `DDRA_WORK_DIR`, the backups folder and the off-host
   copies.
 - **On GitHub:** ddra never deletes its comments or commits. You can.

@@ -599,6 +599,17 @@ and a scripted model.
 
 **Compose:** [With the published image](#with-the-published-image-compose).
 
+## From v0.7.0 to v0.8.0
+
+### What changes
+
+- **`ddra-admin prune --apply` deletes trace files.** Until now nothing deleted `<run>.spans.jsonl` in `runs/traces` under
+  `DDRA_WORK_DIR`. Now those of runs older than the retention (90 days by default) go, also without `--export-audit`, and
+  so also from the shipped prune timers. If you use one and want to keep old trace files, copy them away before you
+  upgrade. `ddra-admin prune` shows how many would go.
+- **Compose:** the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
+  and says so.
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general

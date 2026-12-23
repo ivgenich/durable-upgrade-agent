@@ -608,7 +608,7 @@ migrates: with migrations pending, or a database newer than the code, it refuses
 ```
 uv run ddra-admin prune                # dry run, retention 90 days
 uv run ddra-admin prune --days 30      # dry run, another retention (at least 7 days)
-uv run ddra-admin prune --apply        # delete; DBOS workflows, audit rows and evidence are kept
+uv run ddra-admin prune --apply        # delete; DBOS workflows, audit rows and evidence are kept, trace files go
 uv run ddra-admin prune --apply --export-audit ~/ddra-audit-2026.jsonl   # export them, then delete them too
 ```
 
@@ -637,7 +637,15 @@ What goes, with `--apply`:
   run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before
   its delete commits;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
-  days, so this count is usually 0.
+  days, so this count is usually 0;
+- the trace files of those runs, with or without an export: `<run>.spans.jsonl` in `runs/traces` and `live/traces` under
+  `DDRA_WORK_DIR`. Only regular files with the exact name of such a run; links are never followed. The output names the
+  folders it read. A folder that is not there is named too: then the command ran on another host, in another folder (the
+  default work folder is relative) or with other settings than the service. A file that cannot be deleted makes the
+  exit code 1.
+
+A run that was superseded started the PR's next run from its own workflow, and DBOS deletes such a child with its
+parent. So it is held back until the next run is old enough too, and the output says how many wait for that.
 
 The export file. One JSON object per line, written as `{"table":"<table>","row":{...}}`; split lines on `\n` only,
 because row text can hold other line-break characters. DBOS workflows are lines that start with
@@ -683,6 +691,48 @@ nothing of the run it was on is deleted.
 It is safe to run while the service runs: it takes row locks only, on rows of runs that ended, and the service
 does not write those. Do not resume a DBOS workflow by hand while a prune runs: DBOS's delete does not check the
 status, so the reads narrow that race but cannot close it. Take a backup before the initial large prune.
+
+### Delete one repository's data
+
+`ddra-admin purge-repo OWNER/NAME` deletes what is stored of one repository's ended runs, whatever their age. The name
+matches in any letter case. Without `--apply` it only prints counts.
+
+```
+uv run ddra-admin purge-repo acme/widget                    # dry run
+uv run ddra-admin purge-repo acme/widget --apply            # delete; no copy is made
+uv run ddra-admin purge-repo acme/widget --apply --export-audit ~/widget.jsonl   # export, then delete
+```
+
+Take the repository off the service's list and restart the service before that. Otherwise new runs store new rows.
+
+What goes: the DBOS workflows of its ended runs with their children and notices, their `audit_events` and `evidence`
+rows, their trace files, the repository's processed `webhook_inbox` rows, and the events of a refused reopen or a dead
+delivery that can still be tied to it. Unlike prune, this needs no export. The export file, if you ask for one, has
+the format above; it does not get the `webhook_inbox` rows.
+
+What is kept:
+
+- `repair_runs` and `action_ledger`: they stop a second run for the same head and a second push, and tell the service
+  which commits are its own. `usage_records`, `call_intents` and `spend_reservations`: the caps are counted from them.
+  They hold the repository's name, PR numbers, commit hashes, states, costs and the error text of a failed write to
+  GitHub, and no code;
+- every row of a run that is held back whole:
+  - it has not ended, or one of its DBOS workflows is still active;
+  - it ended in the last 24 hours. For that long the service reads its audit rows. Without them a superseded run looks
+    unfinished, and the PR would get one more run that costs money;
+  - its notice on the PR is not posted yet, or its [status check](#the-status-check) did not get its last write. The
+    service gives up on both after 7 days, and then the run may go;
+  - a later run of the same PR, started from its workflow, is held back;
+- deliveries not processed yet, processed in the last 24 hours, or of a run held back.
+
+The output counts each of these. Run the command again later to delete the rest; that also finishes a purge that
+stopped on an error. Prune's 7 days do not apply here: a purge is asked for by name, so it waits only where deleting
+would do harm.
+
+Not reached: database dumps, off-host copies, earlier export files and the service log ([DATA.md](DATA.md#deleting)). Runs
+made before the repository was renamed are under the old name: purge that name too. If you purge between a run's end
+and the next read of `/metrics`, `ddra_gate_findings_total` misses that run, and purged runs leave the
+`until="proposal"` times.
 
 ## Monitoring
 
@@ -1000,6 +1050,9 @@ Prometheus text format (0.0.4). A value that is not known yet (no heartbeat, no 
 |---|---|---|
 | `ddra_runs_active{state}` | gauge | runs not finished, by state (every non-end state, 0 included) |
 | `ddra_runs_ended_24h{state}` | gauge | runs that ended in the last 24 h, by end state |
+| `ddra_runs_ended_by_reason_24h{reason}` | gauge | the same runs, by reason ([below](#ended-runs-by-reason-and-run-times)) |
+| `ddra_run_duration_seconds_24h{until,quantile}` | gauge | seconds from a run's creation to its proposal (`until="proposal"`) or its end (`until="end"`), for those reached in the last 24 h; absent with none |
+| `ddra_run_duration_runs_24h{until}` | gauge | how many runs those times are from |
 | `ddra_runs_started_total` | counter | runs created since this process took its instance lock (from the database; `ddra-live` runs count too) |
 | `ddra_runs_ended_total` | counter | runs that reached an end state since this process took its instance lock |
 | `ddra_gate_findings_total{code,outcome}` | counter | runs a gate finding stopped or was shown on, since this process took its instance lock ([below](#gate-findings)) |
@@ -1030,13 +1083,30 @@ The counters start at the moment the lock was taken, by the database's clock, be
 runs the start-up itself creates count too.
 
 The labels are `state`, a run state from `src/ddra/core/states.py` (13 fixed values), `code` and `outcome` on the gate
-findings, from fixed lists too, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
+findings, from fixed lists too, `reason`, `until` and `quantile` on the ended runs and run times, also fixed, `kind` on the error counters, and `version` on `ddra_build_info`. There are no repository, PR or run labels: they grow with every PR, and
 they would put repository names on a localhost endpoint. Per-repo detail stays in `ddra-mac report` and the
 database. Spend is the last 24 hours, not the calendar day, to match the daily cap.
 
 `kind` is one of `auth` (a 401, or a 403 that is no rate limit), `rate_limit`, `server` (a 5xx), `network` (no answer
 or a timeout) and `other`. For GitHub `other` includes answers that are part of normal work, such as a 404 for a branch
 that is gone, so alert on `auth`, `server` and `network`, not on the sum.
+
+#### Ended runs by reason, and run times
+
+`reason` is one of a fixed set in `src/ddra/app/end_reasons.py`, 0 included. Anything else is folded:
+`internal_error:<type>` counts as `internal_error`, an unknown `agent_*` as `agent_other`, a run without a reason as
+`none`, and the rest as `other`. The exact text is in the run's `repair_runs` row. The reasons add up to
+`ddra_runs_ended_24h` over all states.
+
+`ddra_run_duration_seconds_24h` has the `quantile` values `0.5`, `0.9` and `1` (the longest). Each is a time that a run
+really took. They are gauges over a moving window, not a histogram, so do not use `rate()` or
+`histogram_quantile()` on them, and read them with `ddra_run_duration_runs_24h`: with a few runs a quantile says little.
+Both times start when the run is made, so waiting for `DDRA_MAX_ACTIVE_RUNS` counts. The time to the end also holds
+the wait for a person, CI and a review, and the runs that ended early, such as superseded ones.
+
+Cost, measured on a Mac with Postgres 19 in Docker, on a seeded database of 200,000 ended runs and 2,000,000 audit
+rows, 2,221 of the runs in the window: 22.5 ms for these reads alone, 67.1 ms for the whole database read (medians of
+20). If only these reads fail, their metrics are left out and the others stay.
 
 #### Gate findings
 
@@ -1062,7 +1132,7 @@ It is a counter kept in the process, not a count of stored rows. Each refresh ad
 since the refresh before it. So `ddra-admin prune --export-audit`, which deletes audit rows, never lowers it. It
 starts again at 0 when the service restarts, as Prometheus expects of a counter. Two gaps: what ended after the last
 scrape and before a restart is not seen, and after a prune, neither is what the prune deleted if nobody read
-`/metrics` between the ending and the prune (prune keeps at least 7 days). If the database's clock is set back, runs
+`/metrics` between the ending and the prune (prune keeps at least 7 days, `purge-repo` 24 hours). If the database's clock is set back, runs
 recorded around then can be counted twice or missed. A transition whose transaction stayed open for more than a day is
 missed too, and one open for more than 10 minutes under a database role that the service may not see in
 `pg_stat_activity` (the service and `ddra-live` use one role).
