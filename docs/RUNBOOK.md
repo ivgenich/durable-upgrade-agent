@@ -231,6 +231,26 @@ Do both keys if you are not sure which one leaked.
 3. Restart the service as above.
 4. Check the console's usage page for spend you do not recognise.
 
+## The key of the approval records is lost or leaked
+
+This is the key in `DDRA_ATTEST_KEY_PATH` ([ATTESTATION.md](ATTESTATION.md)). It opens nothing: no push, no approval and no
+login depends on it. But whoever has it can sign false records that look like yours.
+
+**Lost.** Make a new one and restart ([Change the key](OPERATIONS.md#signed-approval-records)). Records signed before stay good
+under the old public key: keep giving it out.
+
+**Leaked.**
+
+1. Make a new key in a new file, set `DDRA_ATTEST_KEY_PATH` to it and restart the service. Delete the old private key.
+2. Tell everyone who has the old public key to stop using it, and give them the new one. There is no list ddra or a verifier
+   looks at: a verifier trusts the keys it is given.
+3. From now on a record signed with the old key proves nothing, also one dated before the leak: the thief chooses the date.
+4. If you trust your database, sign the pushes again: `ddra-admin attest sign --repo owner/name`, for each repository, then
+   `attest export`. Each push then has two records. Give out those that `attest verify --key new.pub` calls good. Pushes whose rows
+   were pruned cannot be signed again.
+5. If the key leaked with the host, the database is not to be trusted either. Compare what you sign with the approval
+   comments on GitHub.
+
 ## A bad patch was pushed after approval
 
 The service pushed one commit on the bot's branch after you approved its hash. It never merges.
@@ -502,6 +522,7 @@ The service host holds every secret. Treat all of them as leaked, and make each 
    - the Postgres password, and with it `database-url` (and on a managed database, its admin password);
    - the webhook secret, on the App's settings page;
    - the alert webhook and dead-man URLs (`alert.env`);
+   - the key of the approval records, if you use it ([above](#the-key-of-the-approval-records-is-lost-or-leaked));
    - the sandbox TLS client key and the CA: a new CA (Rotate the sandbox TLS certificates), since the old client
      key opens the sandbox engine.
 5. Restore the database from a backup taken before the suspected time, if you doubt the database (Backups and

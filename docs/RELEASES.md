@@ -267,7 +267,8 @@ Not planned for a release. Each is assessed on its own before any work starts.
   patches come from idea 1's clean-tag records (done), not the `-dirty` runs. Until then nobody has measured how well a
   person tells these patches apart.
 
-- **A signed approval attestation (idea 9).** A signed record that a named person approved a given patch hash.
+- **A signed approval attestation (idea 9).** Built, in the CHANGELOG under Unreleased: a signed record that a named
+  person approved a given patch hash ([ATTESTATION.md](ATTESTATION.md)).
 - **Bring your own agent (idea 10).** Let another repair agent propose the patch, with the same gates, sandbox
   and approval.
 - **`ddra-verify`, report-only (idea 11).** The gates as a standalone check on any dependency PR, with no model

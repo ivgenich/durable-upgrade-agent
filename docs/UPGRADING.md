@@ -634,6 +634,12 @@ and a scripted model.
   upgrade. `ddra-admin prune` shows how many would go.
 - **`ddra-admin prune --database-url URL`** now also reads the service's settings, to find the trace files, and stops at an
   invalid one.
+- **New optional setting:** `DDRA_ATTEST_KEY_PATH`, off by default, signs a record of each approved push
+  ([ATTESTATION.md](ATTESTATION.md)). After you turn it on, the service signs the pushes of the last 7 days too.
+  `ddra-admin attest sign` signs older ones, back to runs approved under v0.7.0. A check made before the upgrade did not record its
+  image, and the record says so.
+- **Going back to v0.7.0, if you set `DDRA_ATTEST_KEY_PATH`:** remove the line before. v0.7.0 does not know the name and does
+  not start with it. The records stay in the database, and v0.7.0 ignores them.
 - **Compose:** the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
   and says so.
 

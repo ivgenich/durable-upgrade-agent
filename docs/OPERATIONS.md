@@ -665,6 +665,8 @@ What goes, with `--apply`:
 - only with `--export-audit FILE`: `audit_events` and `evidence` rows of those runs, and `audit_events` rows with no
   run (`inbox_dead`, `reopen_refused`) older than the retention. Each batch is appended to FILE and fsynced before
   its delete commits;
+  its delete commits. This includes the signed [approval records](#signed-approval-records). To take them out of FILE:
+  `jq -c 'select(.table=="audit_events" and .row.kind=="attestation") | .row.data.envelope' FILE > records.jsonl`;
 - processed `webhook_inbox` rows older than the retention. The drainer's sweeper already deletes these after 14
   days, so this count is usually 0;
 - the trace files of those runs, with or without an export: `<run>.spans.jsonl` in `runs/traces` and `live/traces` under
@@ -744,6 +746,8 @@ uv run ddra-admin purge-repo acme/widget                    # dry run
 uv run ddra-admin purge-repo acme/widget --apply            # delete; no copy is made
 uv run ddra-admin purge-repo acme/widget --apply --export-audit ~/widget.jsonl   # export, then delete
 ```
+
+Its signed [approval records](#signed-approval-records) go too. To keep them, run `ddra-admin attest export --repo` before.
 
 Take the repository off the service's list and restart the service before that. Otherwise new runs store new rows.
 
@@ -954,6 +958,47 @@ required list, or wait for the open runs to end, and then turn it off.
 - `GET /healthz` does not watch this loop. Its errors are in the log.
 - Run live on 22 Dec 2026 on one scratch PR with a real App and a scripted model. Not seen live: the states after
   green CI, and beside an automerge tool.
+
+## Signed approval records
+
+Off by default. With `DDRA_ATTEST_KEY_PATH` set, `ddra-serve` signs a record of each push a person approved: the patch, the
+approver, the evidence and the commit. What it proves and what it does not: [ATTESTATION.md](ATTESTATION.md).
+
+On a Mac:
+
+```sh
+uv run ddra-admin attest keygen ~/.config/ddra/attest.key > attest.pub
+echo 'DDRA_ATTEST_KEY_PATH=~/.config/ddra/attest.key' >> ~/.config/ddra/ddra.env
+launchctl kickstart -k gui/$(id -u)/com.ddra.serve
+```
+
+On Linux: [LINUX.md](LINUX.md#5-settings-and-secrets). With compose:
+[deploy/compose/README.md](../deploy/compose/README.md#files). On a Mac this key is a file, not a Keychain entry, also with
+`DDRA_SECRETS=keychain`.
+
+- At the start the log names the key's id ("approval records are signed with the key sha256:..."). A missing file, a file
+  that a group or others can read, or another kind of key stops the start with a message that names the file.
+- Every 30 seconds the service signs the pushes of the last 7 days that have no record. It writes "approval record signed", or
+  one warning "no approval record: <why>" for a run that lacks something. It does not try that run again by itself: use
+  `ddra-admin attest sign RUN_ID`.
+- One process signs at a time (a Postgres advisory lock). `attest sign` waits up to 30 seconds for it.
+- `GET /healthz` and `ddra-alert` do not watch this. A failed pass is an error in the log, and the next one tries again.
+- `ddra-admin attest export` reads only, and needs no key. Its exit code is 1 when there is no record to write.
+- `attest sign` exits 1 when every run it looked at lacks something.
+
+**The key.** Keep a copy off the host only if you want to go on with the same key after the host is lost. Old records stay
+checkable with the public key alone, so a lost private key costs nothing but a new one. The dumps and off-host copies hold the
+records, not the key.
+
+**Change the key** once a year, or when someone who could read it leaves:
+
+1. Make a new key in a new file (`keygen` never overwrites one) and keep the old public key.
+2. Point `DDRA_ATTEST_KEY_PATH` at the new file and restart.
+3. Give out the new public key and the date. Verifiers give both: `--key old.pub --key new.pub`.
+4. Delete the old private key.
+
+Old records are not signed again. `ddra-admin attest sign --repo owner/name` adds a second record with the new key to each
+push whose rows are still there. That is only needed when the old key is not to be trusted any more.
 
 ## One instance per database
 

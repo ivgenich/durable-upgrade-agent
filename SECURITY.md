@@ -35,6 +35,9 @@ In scope:
 - Ways to forge a webhook, or to replay one so that it starts a run or approves a patch. (A signed body sent again
   under a new delivery id is stored again by design and starts nothing new; see T2 in
   [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).)
+- Ways to make `ddra-admin attest verify` call a record good that was not signed with a given key, or, with `--repo-dir`,
+  whose commit is not exactly the recorded patch; or to make it run code from the checkout or the record. That the holder
+  of the key can sign anything is known ([docs/ATTESTATION.md](docs/ATTESTATION.md#what-it-does-not-prove)).
 - Ways to make the service merge a pull request.
 
 The patch gates (egress rules, test-weakening rules, hidden-character and look-alike checks) are text-pattern
