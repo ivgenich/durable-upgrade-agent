@@ -75,7 +75,12 @@ def _pr_run(env: Env, monkeypatch: pytest.MonkeyPatch, workflow_id: str) -> tupl
         return repair_round(spec)
 
     monkeypatch.setattr(wf, "_pr_run", inner)
-    monkeypatch.setattr(s, "handover_comment_step", lambda *a: posts.append(a) or "CONFIRMED")
+
+    def post(*args: Any) -> str:
+        posts.append(args)
+        return "CONFIRMED"
+
+    monkeypatch.setattr(s, "handover_comment_step", post)
     with SetWorkflowID(workflow_id):
         result: dict[str, Any] = DBOS.start_workflow(wf.pr_run, RUN_ID).get_result()
     return result, posts
@@ -90,11 +95,12 @@ def test_the_pr_run_ends_model_refused_with_no_comment_and_no_message(
     env.configure(Refusing())
     result, posts = _pr_run(env, monkeypatch, RUN_ID)
     assert (result["state"], result["reason"], posts) == ("FAILED", "model_refused", [])
-    kept = env.conn.execute("SELECT string_agg(data::text, ' ') FROM audit_events").fetchone()
-    assert kept is not None
-    assert "model_refused" in kept[0]
-    assert SECRET not in kept[0]
-    assert "x-api-key" not in kept[0]
+    row = env.conn.execute("SELECT string_agg(data::text, ' ') FROM audit_events").fetchone()
+    assert row is not None
+    kept = str(row[0])
+    assert "model_refused" in kept
+    assert SECRET not in kept
+    assert "x-api-key" not in kept
     # What docs/RUNBOOK.md tells the operator to look for in the log.
     assert f"run {RUN_ID}: model_refused; ending the run" in caplog.text
     assert "ModelRefusedError: AuthenticationError" in caplog.text
@@ -115,5 +121,5 @@ def test_a_step_recorded_by_v070_replays_to_its_old_ending(env: Env, monkeypatch
     )  # fmt: skip
     with pytest.raises(Exception) as info:  # noqa: PT011 - the type is what is checked
         DBOS.fork_workflow("round-v070", step + 1).get_result()
-    assert wf._error_reason(info.value) == ("internal_error:AuthenticationError", False)  # type: ignore[arg-type]
+    assert wf._error_reason(info.value) == ("internal_error:AuthenticationError", False)
     assert model.calls == 1

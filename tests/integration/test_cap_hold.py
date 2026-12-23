@@ -261,7 +261,7 @@ def test_a_pass_makes_the_same_number_of_queries_for_many_waiting_runs(conn: Con
         seen: list[str] = []
 
         class Counting(psycopg.Cursor[tuple[object, ...]]):
-            def execute(self, query, params=None, **kw):  # type: ignore[no-untyped-def, override]
+            def execute(self, query, params=None, **kw):  # type: ignore[no-untyped-def]
                 seen.append(str(query))
                 return super().execute(query, params, **kw)
 

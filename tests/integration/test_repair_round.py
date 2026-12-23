@@ -27,7 +27,7 @@ from ddra.sandbox import checks
 from ddra.sandbox.canonical_tree import CanonicalTree
 from ddra.sandbox.checks import CheckResult
 from ddra.storage.db import Conn
-from ddra.workflows import durable_retry, model_retry, round_rebuild, runtime
+from ddra.workflows import durable_retry, model_retry, reserve_steps, round_rebuild, runtime
 from ddra.workflows import repair_round as round_module
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.repair_round import repair_round
@@ -490,7 +490,7 @@ def test_a_round_replays_when_the_fallback_setting_changed(
     """Killed after turn 2 was reserved with one value, resumed with the other. The steps replay; turn 2's call makes
     no more attempts than its recorded reservation covers, and later turns follow the setting."""
     if old_record:
-        real = round_module.reserve_call_step
+        real = reserve_steps.reserve_call_step
         monkeypatch.setattr(
             round_module, "reserve_call_step", lambda *a: {k: v for k, v in real(*a).items() if k != "attempts"}
         )
@@ -505,7 +505,7 @@ def test_a_round_replays_when_the_fallback_setting_changed(
     env.configure(AnthropicProvider(cast(Any, resumed), model="claude-sonnet-5-5", fallback=after), **caps)
     DBOS(config=dbos_config(env.url, name="ddra-round-test"))
     DBOS.launch()
-    result = DBOS.retrieve_workflow(handle.workflow_id).get_result()
+    result: dict[str, Any] = DBOS.retrieve_workflow(handle.workflow_id).get_result()
     assert result["outcome"] == "done"
     assert ["fallbacks" in c for c in dying.creates] == [before]
     # turn 2 is held to what was reserved; a reservation for two attempts sets no limit on a setting of one
