@@ -177,9 +177,25 @@ def test_the_approval_is_read_again_right_before_the_push(
 def test_a_standing_approval_goes_on_to_the_push(
     monkeypatch: pytest.MonkeyPatch, approved: list[tuple[Any, ...]]
 ) -> None:
-    monkeypatch.setattr(s, "decision_step", lambda *a: {"kind": "approved", "by": "mona", "reason": ""})
+    again = {"kind": "approved", "by": "mona", "by_id": 7, "reason": "comment 9"}
+    monkeypatch.setattr(s, "decision_step", lambda *a: again)
     _run()
     assert ("publish",) in approved
+    [publishing] = [c for c in approved if c[:2] == ("transition", "PUBLISHING")]
+    assert publishing[3] == {  # who approved which patch, as read right before the push
+        "approved_by": "mona",
+        "approved_by_id": 7,
+        "approval": "comment 9",
+        "patch_sha256": "f" * 64,
+    }
+
+
+def test_an_automatic_push_names_no_approver(monkeypatch: pytest.MonkeyPatch, approved: list[tuple[Any, ...]]) -> None:
+    monkeypatch.setattr(s, "policy_step", lambda *a, **k: "auto")
+    monkeypatch.setattr(s, "decision_step", lambda *a: pytest.fail("read an approval"))
+    _run()
+    [publishing] = [c for c in approved if c[:2] == ("transition", "PUBLISHING")]
+    assert publishing[3] == {"approved_by": None, "policy": "auto", "patch_sha256": "f" * 64}
 
 
 def test_a_retried_push_reads_the_approval_again_and_the_last_command_wins(

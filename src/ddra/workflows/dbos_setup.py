@@ -165,6 +165,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         same patch. One exception: a recorded edit that took only a part of a token is refused now. The round's own
 #         answer is recorded once it ends, so this meets only a round in flight, whose patch is then checked again.
 #         Check outputs recorded from now on are masked inside their step; their shape is the same.
+#         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
+#         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
+#         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

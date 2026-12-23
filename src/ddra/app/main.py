@@ -33,7 +33,7 @@ from ddra.app.poller import Clients, Poller
 from ddra.app.run_cleanup import remove_run_leftovers
 from ddra.app.runtime_factory import app_key, build_runtime
 from ddra.app.start_failure import PlainStartFailure
-from ddra.core import hard_exit, keychain, repo_settings_file
+from ddra.core import hard_exit, keychain, repo_settings_file, setting_names
 from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import repo_clients
@@ -96,6 +96,8 @@ def create_app(
     on_lock_lost: Callable[[str], None] = hard_exit.die,
     lock_watch_s: float = instance_lock.WATCH_S,
 ) -> FastAPI:
+    if settings is None:
+        setting_names.check()  # a misspelled DDRA_ name stops the start instead of being ignored
     cfg = keychain.apply(settings or Settings())  # DDRA_SECRETS=keychain: the secrets from the macOS Keychain
     check_limits.configure(
         work_bytes=cfg.check_work_bytes,

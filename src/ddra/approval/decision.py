@@ -51,6 +51,7 @@ STALE_COMMENTS = "too many comments"
 class Decision:
     kind: Kind
     by: str | None = None
+    by_id: int | None = None  # GitHub's user id: a login can change hands, an id cannot
     reason: str = ""
     ignored: tuple[str, ...] = field(default=())  # commands that did not count, and why
 
@@ -157,7 +158,9 @@ def find_decision(
         if kind == "pending" or why:
             ignored.append(f"comment {comment['id']} by {who}: {why}")
             continue
-        decided = Decision(kind, by=who, reason=f"comment {comment['id']}", ignored=tuple(ignored))
+        decided = Decision(
+            kind, by=who, by_id=_user_id(comment), reason=f"comment {comment['id']}", ignored=tuple(ignored)
+        )
         if not last_wins:
             return decided
     return decided or Decision("pending", reason="no valid approval yet", ignored=tuple(ignored))
