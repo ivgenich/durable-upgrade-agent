@@ -20,7 +20,7 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
-v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1, then v0.6.1 to v0.7.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1, then v0.6.1 to v0.7.0, then v0.7.0 to v0.8.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -36,6 +36,7 @@ at one start.
 | v0.5.0 → v0.6.0 | `ddra-11`, unchanged | none | none | compose: a memory and a process limit for the service, and log rotation |
 | v0.6.0 → v0.6.1 | `ddra-11`, unchanged | none | none | none |
 | v0.6.1 → v0.7.0 | `ddra-11`, unchanged | none | none to add; a misspelled `DDRA_*` name must go | none |
+| v0.7.0 → v0.8.0 | `ddra-11`, unchanged | none | none to add; `DDRA_MODEL` must be a model with a price | compose: the `admin` job mounts `ddra-state` |
 
 ## From v0.1.0 to v0.2.0
 
@@ -627,6 +628,12 @@ and a scripted model.
   `internal_error:AttributeError` with a comment on the PR. Close and reopen the PR to get a new run.
 - **Two new alerts**, with nothing to set: a run ended `model_refused`, and the last 3 runs all failed
   ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call)).
+- **`ddra-admin prune --apply` deletes trace files.** Until now nothing deleted `<run>.spans.jsonl` in `runs/traces` under
+  `DDRA_WORK_DIR`. Now those of runs older than the retention (90 days by default) go, also without `--export-audit`, and
+  so also from the shipped prune timers. If you use one and want to keep old trace files, copy them away before you
+  upgrade. `ddra-admin prune` shows how many would go.
+- **Compose:** the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
+  and says so.
 
 ## With the published image (compose)
 

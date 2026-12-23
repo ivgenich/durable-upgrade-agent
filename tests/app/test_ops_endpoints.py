@@ -27,14 +27,17 @@ from ddra.core.outside_calls import Calls
 from ddra.core.repo_settings import RepoPolicy
 from ddra.core.states import State
 from ddra.offhost import status as offhost_status
-from ddra.storage import admission, gate_events, inbox, runs
+from ddra.storage import admission, gate_events, inbox, run_window, runs
 from ddra.storage.db import Conn
 from tests.app.test_service import SECRET, StubEngine
 from tests.fakes import FakeGitHub
 from tests.helpers import db_url
 
 pytestmark = pytest.mark.integration
-LABELS = r'state="[A-Z_]+"|code="[a-z_]+",outcome="[a-z]+"|kind="[a-z_]+"|cap="[a-z]+"|version="[0-9a-z.+]+"'
+LABELS = (
+    r'state="[A-Z_]+"|reason="[a-z_]+"|(quantile="[0-9.]+",)?until="[a-z]+"|code="[a-z_]+",outcome="[a-z]+"'
+    r'|kind="[a-z_]+"|cap="[a-z]+"|version="[0-9a-z.+]+"'
+)
 SAMPLE = re.compile(rf"[a-z0-9_]+(\{{({LABELS})\}})? -?[0-9.e+]+")
 
 
@@ -214,6 +217,28 @@ def test_a_run_the_gates_stopped_shows_in_the_metrics(served: Served, conn: Conn
     assert "# TYPE ddra_gate_findings_total counter\n" in text
     for code in found:
         assert f'ddra_gate_findings_total{{code="{code}",outcome="blocked"}} 1\n' in text
+
+
+def test_a_failed_read_of_the_run_times_leaves_out_only_those_metrics(
+    served: Served, conn: Conn, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    served.routes.metrics_cache = SingleFlight(served.routes._metrics_text, 0.0)
+    _blocked(conn)
+    text = served.client.get("/metrics").text
+    assert 'ddra_runs_ended_by_reason_24h{reason="install_script"} 1\n' in text
+    assert 'ddra_run_duration_runs_24h{until="end"} 1\n' in text
+    monkeypatch.setattr(run_window, "proposed", lambda c, _w: c.execute("SELECT 1/0").fetchall())
+    text = served.client.get("/metrics").text
+    assert "ddra_runs_ended_by_reason_24h" not in text
+    assert "ddra_run_duration" not in text
+    assert "run reasons and times left out of /metrics: DivisionByZero" in caplog.text
+    assert 'ddra_runs_ended_24h{state="NEEDS_HUMAN"} 1\n' in text
+    assert "ddra_database_up 1\n" in text
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_the_api_docs_are_off(served: Served, path: str) -> None:
+    assert served.client.get(path).status_code == 404
 
 
 def test_neither_endpoint_needs_the_webhook_secret(served: Served) -> None:

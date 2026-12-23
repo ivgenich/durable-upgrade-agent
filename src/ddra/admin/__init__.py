@@ -1,1 +1,1 @@
-"""`ddra-admin`: database upkeep for any host (migrate, prune)."""
+"""`ddra-admin`: database upkeep for any host (migrate, prune, purge-repo)."""

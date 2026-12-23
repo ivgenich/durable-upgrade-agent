@@ -2,10 +2,10 @@
 process's own state.
 
 Labels: `cap` (all, account or repo) on ddra_runs_held_by_cap; `state`, a run state from core/states.py (13 fixed
-values); on ddra_gate_findings_total `code` and `outcome` from the fixed lists in app/gate_codes.py; `kind` from
-core/outside_calls.py; and the installed `version`. No repository, PR or run id labels: they grow with use (high
-cardinality), and the endpoint is served to anyone on localhost, so it carries nothing beyond counts, ages, money
-totals and the version.
+values); on ddra_gate_findings_total `code` and `outcome` from the fixed lists in app/gate_codes.py; `reason` from the
+fixed list in app/end_reasons.py; `until` and `quantile` from app/run_metrics.py; `kind` from core/outside_calls.py; and
+the installed `version`. No repository, PR or run id labels: they grow with use (high cardinality), and the endpoint is
+served to anyone on localhost, so it carries nothing beyond counts, ages, money totals and the version.
 
 Spend uses the last 24 hours, the same window as the daily cap (storage/spend.py) and `ddra-mac report`.
 The counters count runs from the database since this process took its instance lock (by the database's clock,
@@ -20,6 +20,7 @@ from datetime import datetime
 
 import psycopg
 
+from ddra.app import run_metrics
 from ddra.app.metrics_text import Metric, Sample, by_label, counter, gauge
 from ddra.app.ops_state import OpsState
 from ddra.core import version
@@ -104,24 +105,30 @@ def from_database(conn: Conn, state: OpsState) -> list[Metric]:
                 "Runs that reached an end state since this process took its instance lock.",
                 ended,
             ),
-            *_gate_findings(conn, state, since),
+            *_or_left_out(conn, "gate findings", lambda: _gate_findings(conn, state, since)),
         ]
+    out += _or_left_out(conn, "run reasons and times", lambda: run_metrics.read(conn))
     conn.commit()
     return out
 
 
-def _gate_findings(conn: Conn, state: OpsState, since: datetime) -> list[Metric]:
-    """The gate counts, left out when their read fails and the connection still works (a statement timeout, say). The
-    database answered every other read, so its numbers and ddra_database_up stay. Absent, not the old counts: those
-    would read as "nothing happened". The next refresh covers the same time. A lost connection is the caller's."""
+def _or_left_out(conn: Conn, what: str, read: Callable[[], list[Metric]]) -> list[Metric]:
+    """The metrics `read` gives, left out when it fails and the connection still works (a statement timeout, say). The
+    database answered every other read, so its numbers and ddra_database_up stay. Absent, not old numbers: those
+    would read as "nothing happened". A lost connection is the caller's."""
     try:
         with conn.transaction():  # a savepoint: the failed read does not spoil the rest of the refresh
-            state.gate_counts.update(conn, since)
+            return read()
     except psycopg.Error as exc:
         if conn.closed:
             raise
-        log.warning("gate findings left out of /metrics: %s", type(exc).__name__)
+        log.warning("%s left out of /metrics: %s", what, type(exc).__name__)
         return []
+
+
+def _gate_findings(conn: Conn, state: OpsState, since: datetime) -> list[Metric]:
+    """After a failed read the next refresh covers the same time."""
+    state.gate_counts.update(conn, since)
     return [state.gate_counts.metric()]
 
 

@@ -222,14 +222,18 @@ $c start ddra-remote
 ```
 
 `ddra-admin` reads the database URL from its secret file, so the password is not on the command line. Prune is
-safe while the service runs; migrate is not. Prune keeps DBOS workflows (the model turns), audit rows and evidence unless
+safe while the service runs; migrate is not. With `--apply` it also deletes the trace files of old runs in `ddra-state`.
+Prune keeps DBOS workflows (the model turns), audit rows and evidence unless
 `--export-audit FILE` is given; in the `admin` container, write that file to the `ddra-exports` volume
 (`--export-audit /exports/audit-<date>.jsonl`), then copy it off the host
 (`sudo docker run --rm -v ddra_ddra-exports:/e:ro ...`).
 
+`$c run --rm --no-deps admin ddra-admin purge-repo OWNER/NAME` counts what one repository's ended runs left, and
+deletes it with `--apply` ([OPERATIONS.md](../../docs/OPERATIONS.md#delete-one-repositorys-data)).
+
 A weekly `prune --apply` timer is shipped but off. Its unit starts a backup and waits for it, and does not prune
 if the backup fails. It passes no export, so it deletes only processed webhook_inbox rows the service did not
-sweep; no space is freed. Enable it after one dry run:
+sweep, and old trace files; no space is freed in the database. Enable it after one dry run:
 `sudo cp deploy/compose/systemd/ddra-compose-prune.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo
 systemctl enable --now ddra-compose-prune.timer` (it needs `ddra-compose-backup.service` installed, below).
 

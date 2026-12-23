@@ -11,7 +11,7 @@ that string goes in the file. A value JSON cannot hold is written as text: an ex
 bytes as base64, anything else as its repr. So building a record never fails on a value.
 
 DBOS's delete and our file cannot share one transaction. So the order is, per run: export, read again, delete
-(admin/prune_run.py). A write that fails leaves the run's workflows in DBOS; a run whose workflows changed during
+(admin/run_delete.py). A write that fails leaves the run's workflows in DBOS; a run whose workflows changed during
 the export is kept whole; a crash after the write but before the delete leaves them both in the file and in DBOS.
 The next prune writes them again: a duplicate with the same key. A workflow's DBOS notifications (empty wake
 messages) go with it by cascade and are not written.

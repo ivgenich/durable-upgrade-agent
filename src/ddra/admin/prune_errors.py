@@ -1,8 +1,8 @@
 """What `ddra-admin prune` says was and was not deleted when it stops on an error (admin/cli.py).
 
 `deletes` is true only with --apply and --export-audit: then DBOS workflows, audit and evidence rows go. With
---apply alone only processed webhook_inbox rows go, and a dry run deletes nothing. Order per batch
-(admin/prune_run.py): per run, its DBOS workflow trees are written one at a time, read again and deleted; then our
+--apply alone only processed webhook_inbox rows and trace files go, and a dry run deletes nothing. Order per batch
+(admin/run_delete.py): per run, its DBOS workflow trees are written one at a time, read again and deleted; then our
 rows go in one transaction that writes them to the file first.
 """
 
@@ -23,7 +23,7 @@ def after_dbos_error(*, apply: bool, deletes: bool) -> str:
     if not apply:
         return "dry run: nothing was deleted."
     if not deletes:
-        return "nothing was deleted. Run prune again."
+        return "nothing in the database was deleted; some trace files may be. Run prune again."
     return (
         "nothing of the run it was on was deleted, nor our rows of its batch. Runs before it in the batch, and"
         " earlier batches, are in the export file and their DBOS workflows are deleted (unless the run was held"
@@ -36,7 +36,7 @@ def after_database_error(*, apply: bool, deletes: bool) -> str:
     if not apply:
         return "dry run: nothing was deleted."
     if not deletes:
-        return "only processed webhook_inbox rows may have been deleted. Run prune again."
+        return "only processed webhook_inbox rows and trace files may have been deleted. Run prune again."
     return (
         "the transaction it was in rolled back. The DBOS workflows of its batch may already be deleted; they are"
         " in the export file. Rows of earlier batches are in the file and deleted. Rows still in the database are"

@@ -1,4 +1,5 @@
-"""DBOS's side of `ddra-admin prune`, through DBOS's own client API (DBOSClient.list_workflows, delete_workflows).
+"""DBOS's side of `ddra-admin prune` and `purge-repo`, through DBOS's own client API (DBOSClient.list_workflows,
+delete_workflows).
 
 A run's workflow id is its run id (app/engine.py); its repair rounds are child workflows. A run the drainer ended
 may also have notice workflows, `<run id>:notice:<n>` (workflows/notice_ids.py): they belong to the run, hold it back
@@ -10,7 +11,7 @@ by foreign-key cascade (tests/integration/test_prune.py pins that list). No DBOS
 recheck() reads the workflows again before the export, so one resumed by hand meanwhile is kept.
 delete() runs per run, only after admin/dbos_export.py has written the run's workflows to the export file, and
 only if unchanged() then finds every one of them still terminal and no workflow beyond those written (a child
-started during the export). Otherwise the run is kept whole (admin/prune_run.py). The export and the delete cannot
+started during the export). Otherwise the run is kept whole (admin/run_delete.py). The export and the delete cannot
 share one transaction: a crash between them leaves the workflows both in the file and in DBOS, and DBOS's delete
 does not filter by status, so a workflow resumed between the last read and the delete call still goes.
 """
@@ -29,7 +30,7 @@ class Plan:
     runs: list[str]  # runs whose DBOS rows (if any) may go, and so their ddra rows too
     held: list[str]  # runs kept: their workflow or a child is still active
     workflows: list[str]  # top-level workflow ids to delete (with their children), notice workflows included
-    descendants: dict[str, int]  # per workflow to delete: how many child workflows go with it
+    descendants: dict[str, frozenset[str]]  # per workflow to delete: the child workflows that go with it
 
 
 def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
@@ -44,16 +45,16 @@ def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
     found = {s.workflow_id: s.status for s in listed}
     owner = {w: notice_ids.run_of(w) for w in found}
     held = {owner[w] for w, status in found.items() if status not in TERMINAL}
-    descendants: dict[str, int] = {}
+    descendants: dict[str, frozenset[str]] = {}
     for root in sorted(w for w in found if owner[w] not in held):
-        statuses = _descendant_statuses(client, root)
-        if any(s not in TERMINAL for s in statuses):
+        below = _descendants(client, root)
+        if any(s not in TERMINAL for s in below.values()):
             held.add(owner[root])
         else:
-            descendants[root] = len(statuses)
+            descendants[root] = frozenset(below)
     runs = [r for r in run_ids if r not in held]
     workflows = sorted((w for w in found if owner[w] in set(runs)), key=lambda w: (owner[w], w != owner[w], w))
-    return Plan(runs, sorted(held), workflows, {w: descendants.get(w, 0) for w in workflows})
+    return Plan(runs, sorted(held), workflows, {w: descendants[w] for w in workflows})
 
 
 def recheck(client: DBOSClient, workflows: list[str]) -> list[str]:
@@ -63,7 +64,7 @@ def recheck(client: DBOSClient, workflows: list[str]) -> list[str]:
         return []
     listed = client.list_workflows(workflow_ids=workflows, status=sorted(TERMINAL), load_input=False, load_output=False)
     still = {s.workflow_id for s in listed}
-    return [w for w in workflows if w in still and all(x in TERMINAL for x in _descendant_statuses(client, w))]
+    return [w for w in workflows if w in still and all(x in TERMINAL for x in _descendants(client, w).values())]
 
 
 def unchanged(client: DBOSClient, roots: list[str], written: set[str]) -> bool:
@@ -78,10 +79,6 @@ def unchanged(client: DBOSClient, roots: list[str], written: set[str]) -> bool:
 def delete(client: DBOSClient, workflows: list[str]) -> None:
     if workflows:
         client.delete_workflows(workflows, delete_children=True)
-
-
-def _descendant_statuses(client: DBOSClient, root: str) -> list[str]:
-    return list(_descendants(client, root).values())
 
 
 def _descendants(client: DBOSClient, root: str) -> dict[str, str]:

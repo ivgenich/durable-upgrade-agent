@@ -14,7 +14,7 @@ service_heartbeat. A non-terminal run's rows are never selected.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from psycopg import sql
@@ -31,7 +31,7 @@ MIN_RETENTION_DAYS = 7.0
 # durable before it returns; an exception rolls the delete back.
 Export = Callable[[str, list[str]], None]
 
-RUN_BATCH = 500  # runs per transaction (and per DBOS delete call, admin/prune_run.py)
+RUN_BATCH = 500  # runs per transaction (admin/run_delete.py)
 ROW_BATCH = 5000  # run-less rows per transaction
 
 
@@ -65,6 +65,17 @@ def old_terminal_runs(conn: Conn, days: float) -> list[str]:
     return [str(r[0]) for r in rows]
 
 
+def newer_runs(conn: Conn, run_ids: list[str], days: float) -> list[str]:
+    """Those of `run_ids` that are runs the retention keeps: not terminal, or changed since."""
+    with conn.transaction():
+        rows = conn.execute(
+            "SELECT run_id FROM repair_runs WHERE run_id = ANY(%s)"
+            " AND NOT (terminal AND updated_at < now() - make_interval(secs => %s))",
+            (run_ids, _secs(days)),
+        ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
 def count_runs(conn: Conn, run_ids: list[str], days: float) -> Counts:
     with conn.transaction():
         audit, evidence = (
@@ -80,7 +91,7 @@ def delete_runs(conn: Conn, run_ids: list[str], days: float, export: Export | No
         return Counts()
     with conn.transaction():
         audit, evidence = (
-            _delete_exported(conn, _query("DELETE FROM", t, _OF_OLD_RUNS), t, (run_ids, _secs(days)), export)
+            delete_exported(conn, _query("DELETE FROM", t, _OF_OLD_RUNS), t, (run_ids, _secs(days)), export)
             for t in _RUN_TABLES
         )
     return Counts(audit_events=audit, evidence=evidence)
@@ -132,13 +143,15 @@ def _drain_exported(conn: Conn, secs: float, batch: int, export: Export) -> int:
     total = 0
     while True:
         with conn.transaction():
-            n = _delete_exported(conn, sql.SQL(_DELETE_LOOSE_AUDIT), "audit_events", (secs, batch), export)
+            n = delete_exported(conn, sql.SQL(_DELETE_LOOSE_AUDIT), "audit_events", (secs, batch), export)
         total += n
         if n < batch:
             return total
 
 
-def _delete_exported(conn: Conn, delete: sql.Composable, table: str, args: tuple[object, ...], export: Export) -> int:
+def delete_exported(
+    conn: Conn, delete: sql.Composable, table: str, args: Sequence[object] | Mapping[str, object], export: Export
+) -> int:
     """Delete, hand the deleted rows to the export, all inside the caller's transaction."""
     returning = sql.SQL(" RETURNING to_jsonb(") + sql.Identifier(table) + sql.SQL(")::text")
     rows = [str(r[0]) for r in conn.execute(sql.Composed([delete, returning]), args).fetchall()]

@@ -217,7 +217,10 @@ def create_app(
             await drainer.stop()
             eng.shutdown()
 
-    app = FastAPI(title="durable-upgrade-agent", lifespan=single_instance)
+    # No /docs, /redoc or /openapi.json: nobody needs them here, and behind a proxy they would tell anyone the routes.
+    app = FastAPI(
+        title="durable-upgrade-agent", lifespan=single_instance, docs_url=None, redoc_url=None, openapi_url=None
+    )
     app.add_middleware(PlainStartFailure)
     app.include_router(ops_routes.router)  # /healthz and /metrics, in both ingest modes
     if cfg.ingest == "webhook":  # poll mode serves no endpoint GitHub could reach
