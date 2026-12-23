@@ -32,7 +32,7 @@ def test_the_gate_has_the_caps_a_run_is_held_to() -> None:
         Cap("repo", 0.05, "acme/widget"),
     )
     assert gate.need_usd == opening_call_usd(_cfg(None).model, fallback=True)
-    assert gate.start_usd == start_room_usd(_cfg(None).model, fallback=True) == 2 * gate.need_usd
+    assert gate.start_usd == start_room_usd(_cfg(None).model, fallback=True) == 2.5 * gate.need_usd
 
 
 def test_no_cap_no_gate() -> None:
@@ -45,6 +45,14 @@ def test_a_cap_smaller_than_a_call_is_an_error_in_the_log(caplog: pytest.LogCapt
     assert len(caplog.records) == 1
     assert "repo acme/widget" in caplog.text
     assert "daily_cap" in caplog.text
+
+
+def test_a_cap_smaller_than_a_run_is_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        cap_gate.build(_cfg(0.5), RepoPolicy(repos={}))
+        cap_gate.build(_cfg(5.0), RepoPolicy(repos={}))
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "all runs" in caplog.text
 
 
 def test_the_room_a_start_needs_is_over_the_lower_bound_and_follows_the_fallback() -> None:

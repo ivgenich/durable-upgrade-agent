@@ -38,7 +38,7 @@ CAPPED = "waiting_capped"  # the latest of PARKING is this: held by a daily cap
 UNCAPPED = "waiting_uncapped"
 PARKING = ("admitted", *UNLISTED, "waiting_listed", CAPPED, UNCAPPED)
 SETTLE_S = 600.0  # a hold, a release or a change of cap is recorded only when the one before is this old
-SAME_WAIT_S = 3600.0  # a hold that returns this soon after a release is the same wait
+SAME_WAIT_S = 6 * 3600.0  # a hold that returns this soon after a release is the same wait
 LOCK = "ddra:admission"  # hashtext() of this: one admission pass at a time, across processes
 
 

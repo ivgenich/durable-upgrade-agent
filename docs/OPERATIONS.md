@@ -242,7 +242,7 @@ why each is needed.
   order. Its PR shows what any waiting run shows: nothing, or "Waiting to start" with `DDRA_STATUS_CHECK=true`. When it
   starts it reads the PR then, so a PR that was closed or moved on meanwhile ends or restarts the run as usual
   (`src/ddra/storage/cap_room.py`).
-  - The room a run waits for is twice what one model call reserves, or all of a smaller cap. Each run at work counts
+  - The room a run waits for is 2.5 times what one model call reserves, or all of a smaller cap. Each run at work counts
     for what it may still need. So runs started together do not count the same room, and near the cap fewer runs work
     at once than `DDRA_MAX_ACTIVE_RUNS` allows.
   - The room is a forecast; the check before each call is the real limit. A run that started and then meets a cap ends
@@ -835,7 +835,7 @@ It checks, for that one repo:
 - the model has a price. Without one `ddra-serve` does not start
   ([below](#the-model-its-price-and-the-fallback));
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
-  hours. A cap with less room left than a new run waits for (twice what one model call reserves) is a FAIL: new runs are held;
+  hours. A cap with less room left than a new run waits for (2.5 times what one model call reserves) is a FAIL: new runs are held;
 - waiting and parked runs, and refused reopens;
 - the open bump PRs the service would take, and the open PRs by other bots it ignores because of their author. A bot
   you want served goes in `extra_update_bots` ([SETTINGS.md](SETTINGS.md#update-bots)).

@@ -282,7 +282,7 @@ The caps are read again by every attempt of a paid call, a replay after a crash 
 the counted calls reach a cap. The round then ends over budget. See [ARCHITECTURE.md](ARCHITECTURE.md), the budget
 section.
 
-A new run waits while one of its daily caps has no room for a whole run (twice what one model call reserves), and starts by itself when there is room. A
+A new run waits while one of its daily caps has no room for a whole run (2.5 times what one model call reserves), and starts by itself when there is room. A
 cap smaller than one call can cost never has room: runs under it end `daily_cap`, and `ddra-serve` logs an error at its
 start. The least a cap can usefully be depends on the model; `ddra-admin doctor` prints the amount when a cap is too small
 ([OPERATIONS.md](OPERATIONS.md#load-limits)).

@@ -62,6 +62,14 @@ def caps(f: Facts) -> Line:
             "nothing to do: held runs start by themselves as the 24-hour window moves on. To start them sooner, raise"
             " the cap in the settings and restart",
         )
+    low = [c.label for c, _ in spent if too_small(c, start)]
+    if low:
+        return warn(
+            "caps",
+            f"the cap of {', '.join(low)} is smaller than a whole run may need (${start:.2f}): one run at a time, and"
+            f" it may end {DAILY_CAP}; {shown}",
+            "raise the cap in the settings and restart",
+        )
     tight = [c.label for c, usd in spent if c.usd - usd < s.budget_usd_per_run]
     if tight:
         return warn(

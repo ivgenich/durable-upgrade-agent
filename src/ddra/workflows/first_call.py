@@ -14,12 +14,14 @@ from ddra.pricing import load_prices
 from ddra.sandbox.docker_runner import OUTPUT_LIMIT
 from ddra.workflows.reserve_steps import local_estimate, worst_case_usd
 
+START_CALLS = 2.5  # the room a new run waits for, in reservations of its opening call
+
 
 def start_room_usd(model: str, *, fallback: bool) -> float:
     """What a whole run is expected to need: its last call's reservation, and before it the spend of the run's other
     calls, taken as one more reservation. No repair run recorded in results/ cost more than one reservation (the
-    dearest with claude-sonnet-5-5: $0.1896)."""
-    return 2 * opening_call_usd(model, fallback=fallback)
+    dearest with claude-sonnet-5-5: $0.1896). The half on top is for reservations that grow with the conversation."""
+    return START_CALLS * opening_call_usd(model, fallback=fallback)
 
 
 def opening_call_usd(model: str, *, fallback: bool) -> float:

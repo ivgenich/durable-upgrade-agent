@@ -126,6 +126,13 @@ def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "held until there is room" in line.why
 
 
+def test_a_cap_smaller_than_a_run_is_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    _spent(monkeypatch, {})
+    line = checks_spend.caps(facts(cfg=settings(budget_usd_per_day=0.5), db=DB))
+    assert line.status == "WARN"
+    assert "smaller than a whole run may need" in line.why
+
+
 def test_a_cap_smaller_than_a_call_fails_with_nothing_spent(monkeypatch: pytest.MonkeyPatch) -> None:
     _spent(monkeypatch, {})
     pol = policy_file({"Acme/Widget": {"daily_budget_usd": 0.05}})
