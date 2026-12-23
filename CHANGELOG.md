@@ -15,6 +15,11 @@ source.
 - `ddra-serve` and `ddra-live` refuse to start when the model has no price, and name the models that have one. Before,
   each run paid for one call and then stopped as `budget`. See
   [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+- A model call the API refuses because of the key, the credit, a spend limit or the model id ends the run
+  `FAILED model_refused`, at once. Before, it ended `internal_error:AuthenticationError` or a similar code, posted an
+  error comment on each PR, and `ddra-admin runs retry` skipped it. Now it gets no comment, `runs retry` restarts it, and
+  it does not count toward a head's 3 runs. A monthly spend cap (a 429) is no longer waited out for half an hour. A
+  request the API finds wrong in itself, such as a prompt that is too long, ends as before.
 
 ### Added
 
@@ -22,6 +27,9 @@ source.
   which another Anthropic model may answer. Then neither the beta nor the field is sent, and a call reserves one attempt.
 - `ddra-admin doctor` says whether the model has a price. With `--check-key` it also asks Anthropic, with one free token
   count, whether the API key and the model are accepted.
+- Two alerts, on the Mac and on Linux: one run ended `model_refused`, and the last 3 runs all ended `FAILED` with an
+  outage reason or an internal error. Each says what to check. See
+  [RUNBOOK](docs/RUNBOOK.md#the-alert-says-the-model-api-refused-a-call).
 
 ## [0.7.0] - 2026-12-23
 

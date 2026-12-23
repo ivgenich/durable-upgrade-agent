@@ -4,7 +4,8 @@ Only FAILED. A run that may have written to the PR's branch never ends FAILED: i
 (workflows/run_endings.py), and that stays a person's call. So a FAILED run left the branch as it was, and a new run
 for the PR is safe in the same way a new head's run is.
 
-Only outage reasons. Each is the end of a wait that ran out (workflows/durable_retry.py), a lost database connection
+Only outage reasons. Each is the end of a wait that ran out (workflows/durable_retry.py), a model API that refused the
+operator's key, account or model id (workflows/model_refusal.py), a lost database connection
 (workflows/pr_workflow.py), or a run whose workflow version was retired by an upgrade (app/drainer.py). None says
 anything about the PR itself, so the same PR may well pass once the outage is over.
 

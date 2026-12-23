@@ -103,6 +103,7 @@ NOT_IN_BENCHMARK = frozenset(
         Reason.CHECKOUT_REFUSED,
         Reason.GITHUB_REFUSED,
         Reason.REPO_MOVED,
+        Reason.MODEL_REFUSED,
         Reason.SANDBOX_FAILED,
     }
 )

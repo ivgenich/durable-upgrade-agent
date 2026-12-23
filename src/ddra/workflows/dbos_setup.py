@@ -172,6 +172,13 @@ from ddra.storage.lock_conn import connect_for_lock
 #         argument, so a call never bills more attempts than its recorded reservation covers when DDRA_MODEL_FALLBACK
 #         changes between the two. No step is added or moved. A reservation recorded before has no `attempts`: the
 #         fallback was always on then, so it covers both attempts, and None sets no limit. Older code ignores the key.
+#         Later within ddra-11 (no bump): a model call refused for the key, the credit or the model id raises
+#         ModelRefusedError inside model_turn_step (workflows/model_refusal.py), where the API's own error type was
+#         raised before. Neither is retried by durable_retry.model, so both end the round at the same step, and pr_run
+#         goes to fail_step: no hand-over comment for the new error. A step or a round that recorded the old type
+#         replays it and ends internal_error:<type>, with its hand-over, as before. A spend-cap 429 recorded as
+#         ModelUnavailableError replays its sleeps; the next attempt that is not recorded raises the new error. v0.7.0
+#         cannot read a recorded ModelRefusedError; only a run between that record and its end could meet it.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -280,7 +280,8 @@ bucket. Why the copy is encrypted and checked, and the bucket rights to give:
 
 ## Alerts
 
-`ddra-alert check` sends the Mac alert agent's alerts (a stuck run, spend over 80% of the daily cap, no heartbeat
+`ddra-alert check` sends the Mac alert agent's alerts (a stuck run, a model API that refuses the key or
+the account, the last 3 runs all failed, spend over 80% of the daily cap, no heartbeat
 for 30 minutes, the database not reachable or refusing our settings, a run waiting to start for over 6 hours) and
 more: `/healthz` not answering 200, no contact with GitHub for over 2 hours (`DDRA_ALERT_GITHUB_H` in `ddra.env`; the
 App key revoked, the App suspended, or GitHub down, while `/healthz` stays 200), no backup in 30 hours (`DDRA_BACKUP_MAX_AGE_H` in `ddra.env`), a configured
