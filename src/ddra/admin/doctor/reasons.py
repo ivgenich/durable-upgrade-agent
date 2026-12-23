@@ -69,6 +69,7 @@ REASONS: dict[str, Entry] = {
     # The drainer ends runs whose workflow cannot go on: the host's trouble, not the repo's.
     "workflow_error": _e(HOST, _DRAIN, "the run's workflow failed"),
     "workflow_cancelled": _e(HOST, _DRAIN, "the run's workflow was cancelled"),
+    # also set by the run itself when its repair round passed the limit (workflows/pr_workflow.py)
     "workflow_max_recovery_attempts_exceeded": _e(HOST, _DRAIN, "the workflow crashed too often"),
     "workflow_version_retired": _e(HOST, _DRAIN, "started by a retired version, nothing runs it"),
     "workflow_stalled": _e(HOST, _DRAIN, "no step for 8 days"),

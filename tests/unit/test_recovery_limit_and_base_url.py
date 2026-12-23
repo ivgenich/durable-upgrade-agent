@@ -7,17 +7,26 @@ from typing import Any
 import pytest
 from dbos._registrations import get_func_info
 
+from ddra.admin import retry_reasons
 from ddra.agent import anthropic_provider
+from ddra.workflows.notice_workflow import run_notice
 from ddra.workflows.pr_workflow import pr_run
-from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
+from ddra.workflows.recovery_limit import EXCEEDED_REASON, MAX_RECOVERY_ATTEMPTS, PR_RUN_MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.repair_round import repair_round
 
 
-@pytest.mark.parametrize("workflow", [pr_run, repair_round])
-def test_both_workflows_carry_the_lower_recovery_limit(workflow: Callable[..., Any]) -> None:
+@pytest.mark.parametrize(("workflow", "limit"), [(repair_round, 20), (run_notice, 20), (pr_run, 200)])
+def test_each_workflow_carries_its_recovery_limit(workflow: Callable[..., Any], limit: int) -> None:
+    """The round, which pays for model calls, keeps the low limit. The run can wait days for an approval, and every
+    restart of the service in that time counts, so its limit is higher (workflows/recovery_limit.py)."""
     info = get_func_info(workflow)
     assert info is not None
-    assert info.max_recovery_attempts == MAX_RECOVERY_ATTEMPTS == 20
+    assert info.max_recovery_attempts == limit
+    assert (MAX_RECOVERY_ATTEMPTS, PR_RUN_MAX_RECOVERY_ATTEMPTS) == (20, 200)
+
+
+def test_the_crash_reason_is_one_constant() -> None:
+    assert retry_reasons.CRASHED == EXCEEDED_REASON == "workflow_max_recovery_attempts_exceeded"
 
 
 def test_the_client_ignores_anthropic_base_url(

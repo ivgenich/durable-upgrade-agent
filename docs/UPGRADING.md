@@ -539,7 +539,9 @@ Upgrade to vX.Y.Z:
 4. In `/etc/ddra/compose.env`, set `DDRA_IMAGE=ghcr.io/ivgenich/durable-upgrade-agent@sha256:<the digest you checked>`.
    Add the release's new settings to `/etc/ddra/ddra.env`.
 5. Pull it while the old service still runs: `$c pull ddra-remote`. Stop here if it fails.
-6. Stop the service, then back up, so that the backup holds everything up to the stop. Postgres keeps running:
+6. Stop the service, then back up, so that the backup holds everything up to the stop. Postgres keeps running here. If
+   the release changed the Postgres service in `compose.yaml`, the `up` in step 7 makes that container again: a short
+   time without the database, and the data stays in its volume. The release's section above says so when it does:
 
    ```sh
    $c stop ddra-remote
@@ -572,7 +574,9 @@ The way back to the release before:
 1. `$c stop ddra-remote`.
 2. Check out the old tag, and set `DDRA_IMAGE` to the old image from step 1 above: its digest, or
    `ddra:before-upgrade`. Do not build it again. Take out of `ddra.env` and the repo
-   settings file what the old release does not know.
+   settings file what the old release does not know. An older `compose.yaml` can make the containers again at
+   step 4, as the upgrade did: back from v0.6.0 to v0.5.0 it makes both again, their logs are dropped, and the
+   v0.6.0 limits and log rotation no longer apply.
 3. If the upgrade applied a migration, restore the backup from step 6 above. The stack's backup job always dumps the
    database named `ddra`, so give the restored one that name:
 
@@ -590,8 +594,10 @@ The way back to the release before:
    when the old release has run for a day.
 4. `$c up -d --wait --no-build`, then check as in step 8 above.
 
-**Not run on a host:** neither the upgrade nor the way back, as written here. Tried on a Mac, 22 December 2026: the
-dump, the restore and the two renames, on a small database in one Postgres 19 container, without compose. CI starts the
+**Not run on a Linux host:** neither the upgrade nor the way back, as written here. Tried on a Mac with Docker
+Desktop, 23 December 2026, with the published arm64 images by digest and no real GitHub: an install of v0.5.0, the
+upgrade to v0.6.0, the way back, and the restore with the two renames. Not tried: the amd64 image, the `remote`
+profile, and a way back that needs the restore after a real migration (v0.6.0 has none). CI starts the
 amd64 image it builds on an empty database ([RELEASES.md](RELEASES.md#the-image-in-ci)); it does not upgrade with it,
 and it does not start the published image or the arm64 one.
 

@@ -122,7 +122,7 @@ sudo install -d -m 0755 /etc/ddra && sudo install -d -o root -g 10100 -m 0750 /e
 sudo install -m 0644 deploy/compose/env/compose.env.example /etc/ddra/compose.env
 sudo install -m 0644 deploy/compose/env/ddra.env.example /etc/ddra/ddra.env
 sudo install -m 0600 deploy/compose/env/alert.env.example /etc/ddra/alert.env
-put() { sudo install -o root -g 10100 -m 0640 /dev/stdin "/etc/ddra/credentials/$1"; }
+put() { sudo sh -c 'umask 077; f="/etc/ddra/credentials/$1"; cat > "$f" && chown root:10100 "$f" && chmod 0640 "$f"' put "$1"; }
 pw=$(openssl rand -hex 24)
 printf '%s' "$pw" | put postgres-password
 printf 'postgresql://ddra:%s@postgres:5432/ddra' "$pw" | put database-url
@@ -154,13 +154,18 @@ $c down                               # keeps the database; `down -v` deletes it
 ```
 
 `up --wait` returns when Postgres and the service report healthy. Both restart after a crash or a reboot
-(`restart: unless-stopped`). Run one profile at a time: both publish the same port and take the same instance
-lock.
+(`restart: unless-stopped`). A container you stopped yourself, with `$c stop`, `docker stop` or `docker kill`, is not
+started again by Docker: use `$c up -d`. Run one profile at a time: both publish the same port and take the same
+instance lock.
 
-**`down -v` deletes the database.** It removes the project's volumes, `ddra-pgdata` (the database) and
-`ddra-state` among them, and `ddra-exports`: copy any export file off the host before `down -v`, since it
-holds the only copy of what prune deleted. It does not remove `ddra-backups`, which is external (created once, above), so the
-backups survive it (tried: a dump was still there after `down -v`). Never use `-v` unless you mean to start from an empty database.
+`$c stop` ends the service within a few seconds. The runs in flight are not lost: the next start goes on with them
+from their recorded steps.
+
+**`down -v` deletes the database.** It removes `ddra-pgdata` (the database) and `ddra-state`. `ddra-exports`
+belongs to the `admin` profile: `down -v` with only the service's profile leaves it, and with `--profile admin` added
+removes it too. It holds the only copy of what prune deleted, so copy any export file off the host before that. `down -v`
+does not remove `ddra-backups`, which is external (created once, above), so the backups survive it (tried: a dump was
+still there after `down -v`). Never use `-v` unless you mean to start from an empty database.
 
 **`local`** mounts `/var/run/docker.sock` into the service container and adds the socket's group
 (`DOCKER_SOCKET_GID` in `compose.env`: `getent group docker | cut -d: -f3` on Linux, 0 on Docker Desktop). Set
@@ -351,7 +356,11 @@ On a Mac, 22 December 2026, the scrape above with Prometheus 3.17.0: three conta
 `ddra_gate_findings_total`; a second, unlisted name of the same container got 403, and so did `ddra` without the
 setting.
 
-Not tested: the restore with the two renames that the RUNBOOK has now, in this stack or on a host; webhook mode behind
+Tried on 23 December 2026, on a Mac with Docker Desktop, with the published arm64 images by digest and no real
+GitHub: an install of v0.5.0, the upgrade to v0.6.0, the way back, and the RUNBOOK's restore with the two renames.
+
+Not tested: all of that on a Linux host or with the amd64 image; a way back that needs the restore after a real
+migration; webhook mode behind
 Caddy (a smee relay was used), the backup and prune timers on a real host (the backup job ran by hand),
 `--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy unit on a real host (they ran
 in a local container only).

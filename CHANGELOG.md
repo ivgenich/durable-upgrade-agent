@@ -10,6 +10,31 @@ source.
 
 ## [Unreleased]
 
+### Fixed
+
+- A run that waited for approval was ended at the 22nd start of the service: `FAILED`,
+  `workflow_max_recovery_attempts_exceeded`. Every start counts once for each run in flight, and a run can wait 7 days.
+  A run now survives 200 starts in its at most about 22 days. Its repair round, which pays for the model calls, keeps the limit of 20. Tried: a run
+  with 21 starts counted was restarted once more, and its approval was pushed (#124).
+- The service in a container did not stop when asked. After `docker stop` it closed its port and stayed, still shown
+  as healthy, until Docker killed it. Measured on a Mac with a run waiting for approval: the published v0.6.0 image was
+  killed after the 200 s it was given, exit code 137; the image built from this change left in 0.3 s, exit code 0, and
+  the run was still waiting after it. A service outside a container was not affected (#124).
+- Two database messages pointed the wrong way. A space in the password said that a `%` must be written `%25`; it now
+  says the space must be written `%20`. A host name that cannot be resolved now also says to check that the Postgres
+  container is running: in the compose stack a stopped Postgres looks like that (#124).
+- Docs: `down -v` leaves the `ddra-exports` volume unless `--profile admin` is added; the `put` helper of the compose
+  guide works on a Mac too; the way back from v0.6.0 makes both containers again; `DDRA_WEBHOOK_CATCH_UP_S` is in the
+  compose settings example; the decisions table no longer says that a run past the limit gets no comment (#124).
+
+### Changed
+
+- When a repair round passes its limit of 20 restarts, the run itself ends `FAILED` with
+  `workflow_max_recovery_attempts_exceeded` and posts the hand-over comment. Before, the run's workflow passed the same
+  limit at the same start or earlier, and the drainer ended it (#124).
+- The command behind `ddra-serve` is now `ddra.app.serve:cli`. It leaves the process as soon as the service has
+  returned, without waiting for worker threads. `uv sync` installs it, as every upgrade does (#124).
+
 ## [0.6.0] - 2026-12-23
 
 ### Security

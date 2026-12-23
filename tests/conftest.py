@@ -1,10 +1,12 @@
 import os
 import uuid
 from collections.abc import Iterator
+from typing import NoReturn
 
 import psycopg
 import pytest
 
+from ddra.app import serve
 from ddra.sandbox import docker_host
 from ddra.storage.migrate import migrate
 
@@ -14,9 +16,17 @@ ADMIN_URL = os.environ.get("DDRA_TEST_DATABASE_URL")
 collect_ignore = ["fixtures"]
 
 
+def _no_hard_exit(code: int) -> NoReturn:
+    raise SystemExit(code)
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """DDRA_SANDBOX_RUNTIME=runsc runs the sandbox and e2e tests' check containers under gVisor, as the service
-    would (docs/LINUX.md). Unset: runc, Docker's default."""
+    would (docs/LINUX.md). Unset: runc, Docker's default.
+
+    The `ddra-serve` command ends with `os._exit` (app/serve.py). In a test that calls the command, that would end
+    pytest at once with exit code 0 and no summary, so here it is a SystemExit."""
+    serve._exit = _no_hard_exit
     runtime = os.environ.get("DDRA_SANDBOX_RUNTIME", "").strip()
     if runtime == "runsc":
         docker_host.configure(runtime="runsc")

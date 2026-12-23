@@ -5,15 +5,25 @@ Settings come from DDRA_* (and ANTHROPIC_API_KEY) in the environment, then `.env
 `--log-file` writes every log line to a file that rotates at 10 MB (5 kept), as the launchd agent does.
 `--crash-record` turns on the crash-loop guard (app/crash_guard.py) and `--launchd-log` rotates launchd's stderr
 file at start; the launchd agent passes both.
+
+The command is `cli`: it runs `main` and then leaves the process at once (`_leave`). After a stop signal uvicorn
+closes the port, the app's shutdown closes DBOS, and uvicorn sends itself the signal again, which ends an ordinary
+process. A process that is PID 1 in its container (the image, the compose stack) is not ended by that signal, so
+`main` returned there, and Python then waited for DBOS's worker threads: about a minute, or as long as a run's
+wait for an approval lasts, while the container still counted as healthy, until Docker killed it. Those threads
+can do nothing useful by then (DBOS is closed), and the runs they held are recovered at the next start either way.
 """
 
 import argparse
+import contextlib
 import logging
+import os
 import sys
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import uvicorn
 
@@ -63,6 +73,37 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     if failed and code == crash_guard.GAVE_UP:
         _say(crash_guard.gave_up_message(record))
     return code
+
+
+def cli() -> NoReturn:
+    """The `ddra-serve` command (pyproject.toml): `main`, then out without waiting for worker threads."""
+    try:
+        code: object = main()
+    except SystemExit as exc:  # argparse (--help, a bad flag), a start-up error explained in one line
+        code = exc.code
+    except KeyboardInterrupt:
+        code = 130
+    except BaseException:  # as Python itself would: the traceback, exit code 1; worker threads may be alive here too
+        traceback.print_exc()
+        code = 1
+    _leave(code)
+
+
+# The tests replace it (tests/conftest.py): the real one would end the test process, silently and with exit code 0.
+_exit: Callable[[int], NoReturn] = os._exit
+
+
+def _leave(code: object) -> NoReturn:
+    """Exit now with the code `sys.exit(code)` would give. `os._exit` skips Python's own shutdown, so the log
+    handlers and the two streams are flushed here, before it."""
+    if isinstance(code, str):  # what sys.exit does with a message
+        print(code, file=sys.stderr)
+    number = 0 if code is None else code if isinstance(code, int) else 1
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(OSError, ValueError):  # a closed pipe must not keep the process
+            stream.flush()
+    _exit(number)
 
 
 def _say(message: str) -> None:

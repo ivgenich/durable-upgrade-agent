@@ -18,10 +18,11 @@ it needs --include-crashed, and each such line says so.
 """
 
 from ddra.core.outage_reasons import OUTAGE_REASONS
+from ddra.workflows.recovery_limit import EXCEEDED_REASON
 
 RETRYABLE: frozenset[str] = OUTAGE_REASONS  # core/outage_reasons.py, shared with the per-head limit
 
-CRASHED = "workflow_max_recovery_attempts_exceeded"
+CRASHED = EXCEEDED_REASON
 
 
 def allowed(include_crashed: bool) -> frozenset[str]:

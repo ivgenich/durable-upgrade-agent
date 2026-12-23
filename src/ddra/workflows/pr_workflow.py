@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from dbos import DBOS, SetWorkflowID
+from dbos._error import DBOSAwaitedWorkflowMaxRecoveryAttemptsExceeded
 
 from ddra.approval import evidence_card
 from ddra.approval.decision import STALE_AUTHOR, STALE_COMMENTS, STALE_HEAD_MOVED, STALE_NOT_OPEN, STALE_PROPOSAL
@@ -31,7 +32,7 @@ from ddra.verification.verify import Decision, decide
 from ddra.workflows import auto_route, durable_retry, error_reasons, push_route, runtime
 from ddra.workflows import pr_steps as s
 from ddra.workflows.durable_retry import OutageError
-from ddra.workflows.recovery_limit import MAX_RECOVERY_ATTEMPTS
+from ddra.workflows.recovery_limit import EXCEEDED_REASON, PR_RUN_MAX_RECOVERY_ATTEMPTS
 from ddra.workflows.repair_round import repair_round
 from ddra.workflows.run_steps import ended_state
 from ddra.workflows.step_trace import bind_run
@@ -100,7 +101,7 @@ def _check(d: dict[str, Any]) -> CheckResult:
     return CheckResult(d["exit_code"], d["output_tail"], d["duration_s"], d["timed_out"], outcomes=d.get("outcomes"))
 
 
-@DBOS.workflow(max_recovery_attempts=MAX_RECOVERY_ATTEMPTS)
+@DBOS.workflow(max_recovery_attempts=PR_RUN_MAX_RECOVERY_ATTEMPTS)
 def pr_run(run_id: str) -> dict[str, Any]:
     """Any unexpected error ends the run, so one bug can never block its PR forever: FAILED before anything was
     written to the branch, NEEDS_HUMAN after (FAILED would free the PR for a second write). Whatever the ending, a
@@ -112,9 +113,14 @@ def pr_run(run_id: str) -> dict[str, Any]:
     try:
         result = _pr_run(run_id, posted, seen)
     except Exception as exc:
-        if type(exc).__module__.startswith("dbos"):  # cancellation, replay divergence: the drainer's reaper marks them
-            raise
-        reason, outage = _error_reason(exc)
+        if isinstance(exc, DBOSAwaitedWorkflowMaxRecoveryAttemptsExceeded):
+            # The repair round passed its recovery limit (recovery_limit.py). Only this run can say so: the drainer
+            # would see a workflow that ended on an error.
+            reason, outage = EXCEEDED_REASON, False
+        elif type(exc).__module__.startswith("dbos"):
+            raise  # cancellation, replay divergence: the drainer's reaper marks them
+        else:
+            reason, outage = _error_reason(exc)
         # The traceback names our code, not secrets (tokens and keys never go into exception messages).
         log.exception("run %s: %s; ending the run", run_id, reason)
         ended = s.fail_step(run_id, reason, str(exc)[:500])
