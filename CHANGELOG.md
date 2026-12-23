@@ -10,6 +10,14 @@ source.
 
 ## [Unreleased]
 
+### Security
+
+- The model no longer sees secrets it could read before. `.env`, private keys, key stores and credential files of the
+  repository are refused by `read_file` and left out of `search_code`. In all other text sent to the model, and in the
+  test output ddra records, secrets of a known form are replaced by `[secret removed by ddra]`: private key blocks,
+  tokens with a known prefix, JSON web tokens, npm registry credentials, random-looking passwords in URLs, and the
+  values found in the repository's own secret files. It does not catch everything; THREAT_MODEL T36 says what is left.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed

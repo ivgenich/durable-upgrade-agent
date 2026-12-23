@@ -7,6 +7,7 @@ so nothing a container does can change it. Agent edits are kept apart from the b
 
 import hashlib
 import os
+import posixpath
 import stat
 import threading
 from collections.abc import Callable, Iterator
@@ -14,12 +15,13 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from ddra.core import path_policy
+from ddra.core import path_policy, secret_paths, secret_text, secret_values
 from ddra.core.path_policy import PolicyError
 from ddra.ecosystems import dispatch
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
 MAX_EDIT_BYTES = 1_000_000
+MIN_ROW = 12  # characters: a shorter line of a hidden key is not looked for by itself
 MAX_REFUSALS = 16  # write allowlists kept, oldest dropped (at most a few thousand paths each, no file content)
 DEPS_TEXT_SUFFIXES = frozenset({".py", ".pyi", ".md", ".rst", ".txt"})
 
@@ -70,6 +72,7 @@ class CanonicalTree:
         self._base = dict(files)
         self._symlinks = dict(symlinks)
         self._edits: dict[str, bytes] = {}
+        self._known_masker: tuple[tuple[str, ...], secret_values.Masker] | None = None
         self.deps_snapshot = deps_snapshot
         # The ecosystem decides the write allowlist and which paths read from the install snapshot (dispatch).
         read = self._base_bytes
@@ -98,6 +101,43 @@ class CanonicalTree:
                     del _refusals[next(iter(_refusals))]
                 _refusals[key] = known
         return known
+
+    @cached_property
+    def _linked_secrets(self) -> frozenset[str]:
+        """What the links with a secret file's name point at: `.env -> conf/prod` makes `conf/prod` one too."""
+        links = [(p, t) for p, t in self._symlinks.items() if secret_paths.read_refusal(p) is not None]
+        return frozenset(posixpath.normpath(posixpath.join(posixpath.dirname(p), t)) for p, t in links)
+
+    def read_refusal(self, rel: str) -> str | None:
+        """Why the model may not read this normalised path, or None (core/secret_paths.py)."""
+        if rel in self._linked_secrets:
+            return secret_paths.refusal_text(rel)
+        return secret_paths.read_refusal(rel)
+
+    @cached_property
+    def _own_values(self) -> frozenset[str]:
+        held = [f.content for p, f in self._base.items() if self.read_refusal(p) is not None]
+        return frozenset(value for content in held for value in secret_values.values_in(content))
+
+    def _masker(self) -> secret_values.Masker:
+        """The repository's own values, and the secrets that stood in a file before it was edited: an edit next to a
+        token must not make it look like something else."""
+        edited = tuple(sorted(p for p in self._edits if p in self._base))
+        if self._known_masker is None or self._known_masker[0] != edited:
+            was = [self._base[p].content.decode(errors="replace") for p in edited]
+            before = {text[a:b] for text in was for a, b in secret_text.spans(text)}
+            rows = {row.strip() for value in before for row in value.splitlines()}
+            masker = secret_values.Masker(self._own_values | {r for r in rows if len(r) >= MIN_ROW})
+            self._known_masker = (edited, masker)
+        return self._known_masker[1]
+
+    def masked(self, text: str) -> str:
+        """`text` without secrets (core/secret_text.py), this repository's own values included."""
+        return secret_text.mask(self._masker().mask(text))
+
+    def masked_output(self, tail: str) -> str:
+        """The same for the tail of a command's output, whose first word may be half a token."""
+        return self.masked(secret_text.without_cut_word(tail))
 
     def _base_bytes(self, rel: str) -> bytes | None:
         found = self._base.get(rel)

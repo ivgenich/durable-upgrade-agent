@@ -10,6 +10,8 @@ import hashlib
 import re
 import secrets
 
+from ddra.core import secret_text
+
 SYSTEM = """You repair a JavaScript/TypeScript project after a dependency upgrade broke its tests.
 
 Rules:
@@ -41,7 +43,8 @@ def escape(text: str) -> str:
 
 
 def wrap(kind: str, nonce: str, text: str) -> str:
-    """`text` as data inside `<untrusted-{kind}-{nonce}>`; nothing in `text` can end the tag.
+    """`text` as data inside `<untrusted-{kind}-{nonce}>`; nothing in `text` can end the tag. The secrets of a
+    known form are masked here too; the tools mask the repository's own values before (CanonicalTree.masked).
 
     A nonce that is not a plain token (e.g. part of a run id with `:` or `/`) is replaced by a stable hash of it.
     """
@@ -50,7 +53,7 @@ def wrap(kind: str, nonce: str, text: str) -> str:
     if not _NONCE.fullmatch(nonce):
         nonce = hashlib.sha256(nonce.encode()).hexdigest()[:16]
     tag = f"untrusted-{kind}-{nonce}"
-    return f"<{tag}>\n{escape(text)}\n</{tag}>"
+    return f"<{tag}>\n{escape(secret_text.mask(text))}\n</{tag}>"
 
 
 def task_message(*, package: str, old: str, new: str, test_cmd: str, failure: str, nonce: str | None = None) -> str:
@@ -59,6 +62,6 @@ def task_message(*, package: str, old: str, new: str, test_cmd: str, failure: st
     upgrade = f"package: {package}\nfrom: {old}\nto: {new}"
     return (
         f"A dependency upgrade (from the pull request):\n{wrap('pr', tag_nonce, upgrade)}\n\n"
-        f"Test command (run with run_tests): `{test_cmd}`\n\n"
+        f"Test command (run with run_tests): `{secret_text.mask(test_cmd)}`\n\n"
         f"Current test output:\n{wrap('ci', tag_nonce, failure)}"
     )

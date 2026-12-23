@@ -55,4 +55,4 @@ def ensure_snapshot(
         sleep=sleep,
     )
     if not redone.passed or tree.deps_snapshot is None:
-        raise RebuildError(f"re-install after a wiped snapshot failed: {redone.output_tail[-500:]}")
+        raise RebuildError(f"re-install after a wiped snapshot failed: {tree.masked_output(redone.output_tail)[-500:]}")

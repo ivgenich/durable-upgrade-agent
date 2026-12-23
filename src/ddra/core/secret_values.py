@@ -1,0 +1,88 @@
+"""The values inside a repository's own secret files (core/secret_paths.py), to mask wherever else they appear: a test
+that prints `process.env` shows them in no form core/secret_text.py could know.
+
+A value counts when it stands under a name such as `API_KEY` or `password` and mixes letters and digits, or when it
+looks random whatever its name. Others are left alone: masking a host, a file name or a model's name everywhere would
+hide ordinary text and break the repair.
+"""
+
+import re
+from collections.abc import Iterable
+from typing import Any
+
+import re2
+
+from ddra.core import secret_text
+
+MAX_BYTES = 2_000_000  # of one secret file
+MAX_VALUES = 2_000  # of one repository
+MIN_NAMED = 12
+MIN_ANY = 20
+_MEMORY = 64 << 20  # bytes RE2 may use
+
+_SECRET_NAME = re.compile(
+    r"key|secret|token|pass|pwd|auth|cred|private|salt|dsn|session|cookie|signature|webhook", re.IGNORECASE
+)
+# `NAME=value`, `name: value`, `"name": "value"`, `.netrc`'s `password value`.
+_PAIR = re.compile(
+    r"""(?<![\w.-])(?:([\w.-]{1,100}+)["']?[ \t]{0,20}+[=:][ \t]{0,20}+|(password|account)[ \t]{1,20}+)"""
+    r"""(?:"([^"\n]{1,4000}+)"|'([^'\n]{1,4000}+)'|([^\s"',;#}]{1,4000}+))"""
+)
+_PUBLIC = re.compile(r"-----BEGIN (?:TRUSTED )?(?:CERTIFICATE|PUBLIC KEY)-----[^-]{0,20000}+")
+_WORDS = re.compile(r"""[^\s"',;:@(){}\[\]]{20,4000}+""")
+_PLAIN = re.compile(r"[A-Za-z0-9+/_-]++={0,2}")  # base64 padding at the end; `--size=4096` is no value
+
+
+def _decode(data: bytes) -> str:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def _random(word: str) -> bool:
+    """Long, no dots or spaces, and as mixed as a generated value: three digits or more, with capitals and small
+    letters both or enough letters and digits to be a hex or base-36 value."""
+    if len(word) < MIN_ANY or not _PLAIN.fullmatch(word):
+        return False
+    digits = len(re.findall(r"[0-9]", word))
+    both = re.search(r"[A-Z]", word) is not None and re.search(r"[a-z]", word) is not None
+    return digits >= 3 and secret_text.random_looking(word) and (both or digits * 5 >= len(word))
+
+
+def values_in(data: bytes) -> frozenset[str]:
+    """The values of one secret file."""
+    if len(data) > MAX_BYTES:
+        return frozenset()
+    text = _PUBLIC.sub("", _decode(data))
+    found = {text[start:end] for start, end in secret_text.spans(text)}
+    for name, word, *shapes in _PAIR.findall(text):
+        value = next((s for s in shapes if s), "").strip()
+        named = bool(word) or _SECRET_NAME.search(name) is not None
+        usable = len(value) >= MIN_NAMED and not re.search(r"\s", value) and "://" not in value
+        if named and usable and secret_text.random_looking(value):
+            found.add(value)
+    for word in _WORDS.findall(text):
+        found |= {w for w in (word, word.partition("=")[2]) if _random(w)}
+    # A key block is known by its rows: elsewhere they may stand in another dress.
+    rows = {row.strip() for value in found if "\n" in value for row in value.splitlines()}
+    return frozenset(v for v in found | {r for r in rows if _random(r)} if "\n" not in v)
+
+
+class Masker:
+    """Masks a fixed set of values, all in one pass over the text."""
+
+    def __init__(self, values: Iterable[str]) -> None:
+        longest_first = sorted(set(values), key=lambda v: (-len(v), v))[:MAX_VALUES]
+        self.values = tuple(longest_first)
+        self._pattern: Any = None
+        if longest_first:
+            options = re2.Options()
+            options.log_errors = False
+            options.max_mem = _MEMORY
+            self._pattern = re2.compile("|".join(re2.escape(v) for v in longest_first), options)
+
+    def mask(self, text: str) -> str:
+        if self._pattern is None:
+            return text
+        clean = text.encode(errors="replace").decode()  # RE2 takes no lone surrogate
+        return str(self._pattern.sub(lambda _m: secret_text.MASK, clean))

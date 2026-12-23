@@ -9,6 +9,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
+from ddra.core import secret_text
 from ddra.sandbox.bounded_capture import OnOverflow, capture
 
 SANDBOX_USER = "10001:10001"
@@ -66,6 +67,9 @@ class RunSpec:
 
 class SandboxInfraError(RuntimeError):
     """Docker could not run the container (exit 125): an infrastructure failure, never a test result."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(secret_text.mask(message))  # it quotes the container's output, and is kept with the run
 
 
 @dataclass(frozen=True)

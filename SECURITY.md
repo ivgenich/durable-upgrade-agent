@@ -29,6 +29,8 @@ In scope:
 - Ways to make the proposal comment show something other than the exact bytes that would be pushed, or to get a
   patch past the diff limits in `src/ddra/security/diff_limits.py` (hidden characters, look-alike letters in code,
   long lines).
+- Ways to make a secret of a form listed in T36 of [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) reach the model
+  provider unmasked. Forms that T36 names as not covered are known.
 - Ways to hang or crash the service from repo content or model output (for example through `search_code`).
 - Ways to forge a webhook, or to replay one so that it starts a run or approves a patch. (A signed body sent again
   under a new delivery id is stored again by design and starts nothing new; see T2 in

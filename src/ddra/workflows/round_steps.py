@@ -78,7 +78,7 @@ def install_step(
     annotate(exit_code=result.exit_code, timed_out=result.timed_out, duration_s=result.duration_s)
     return {
         "exit_code": result.exit_code,
-        "output_tail": result.output_tail,
+        "output_tail": tree.masked_output(result.output_tail),
         "snapshot": str(tree.deps_snapshot) if tree.deps_snapshot else None,
     }
 
@@ -202,7 +202,7 @@ def check_step(tree: CanonicalTree, run_id: str, check_no: int, image: str, comm
     annotate(check_no=check_no, exit_code=result.exit_code, timed_out=result.timed_out, duration_s=result.duration_s)
     return {
         "exit_code": result.exit_code,
-        "output_tail": result.output_tail,
+        "output_tail": tree.masked_output(result.output_tail),
         "duration_s": result.duration_s,
         "timed_out": result.timed_out,
     }
