@@ -10,28 +10,31 @@ source.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Security
 
 - The model no longer sees secrets it could read before. `.env`, private keys, key stores and credential files of the
   repository are refused by `read_file` and left out of `search_code`. In all other text sent to the model, and in the
   test output ddra records, secrets of a known form are replaced by `[secret removed by ddra]`: private key blocks,
   tokens with a known prefix, JSON web tokens, npm registry credentials, random-looking passwords in URLs, and the
-  values found in the repository's own secret files. It does not catch everything; THREAT_MODEL T36 says what is left.
+  values found in the repository's own secret files. It does not catch everything; THREAT_MODEL T36 says what is left
+  (#127).
 
 ### Changed
 
 - `ddra-serve` and `ddra-live` refuse to start when a `DDRA_*` name is unknown, in the environment or in a settings
   file, and name the closest known one. Before, a misspelled setting was ignored without a word, so a wrong
   `DDRA_REQUIRE_SANDBOX_RUNTIME` left the weaker sandbox in place. `DDRA_ENV_FILES` with a value other than `none` is
-  refused too. See [UPGRADING](docs/UPGRADING.md#from-v061-to-v070).
+  refused too. See [UPGRADING](docs/UPGRADING.md#from-v061-to-v070) (#126).
 
 ### Added
 
 - [docs/DATA.md](docs/DATA.md): what data goes to Anthropic and GitHub, what stays on the host, for how long, and how to
-  delete it.
+  delete it (#128).
 - The audit trail says who approved a push: the `PUBLISHING` row holds the approver's login and GitHub user id, the id
   of the approving comment and the hash of the patch. Before, only the comment on GitHub told it, and a comment can be
-  deleted.
+  deleted (#126).
 
 ## [0.6.1] - 2026-12-23
 
@@ -661,7 +664,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...v0.5.0

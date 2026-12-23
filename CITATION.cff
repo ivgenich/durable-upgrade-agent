@@ -13,7 +13,7 @@ authors:
 repository-code: "https://github.com/ivgenich/durable-upgrade-agent"
 url: "https://ivgenich.github.io/durable-upgrade-agent/"
 license: MIT
-version: 0.6.1
+version: 0.7.0
 date-released: "2026-12-23"
 keywords:
   - dependency updates

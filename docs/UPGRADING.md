@@ -557,8 +557,8 @@ from reading the code; that way back was not run.
 
 ## From v0.6.1 to v0.7.0
 
-Not released yet: this section grows with the changes on `main`. Runs in flight go on: the workflow version is still
-`ddra-11`. No migration, no setting to add. This upgrade has not been run on a real host; CI runs it with a fake GitHub
+Runs in flight go on: the workflow version is still `ddra-11`. No migration, no setting to add, and `compose.yaml` is
+the same. This upgrade has not been run on a real host; CI runs it with a fake GitHub
 and a scripted model.
 
 ### What changes
@@ -619,7 +619,7 @@ Upgrade to vX.Y.Z:
    `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
    digest in that line.
 2. Find the digest of the new image and check its signature, with the two commands in
-   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.6.1. Stop
+   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.7.0. Stop
    here if `cosign verify` fails.
 3. Get the release's compose files: `sudo git fetch --tags && sudo git checkout vX.Y.Z`. `compose.yaml` comes from the
    checkout and the service from the image, so keep both at the same release.
@@ -710,7 +710,7 @@ If a migration stopped with an error, that one changed nothing, but each migrati
 the upgrade's migrations is in the table `schema_migrations`, step 2 and a start are enough. When an earlier one of the
 same upgrade is there, restore the backup.
 
-What to undo besides that is in the section of each release: for v0.6.1, "Going back to v0.6.0" above; for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
+What to undo besides that is in the section of each release: for v0.7.0, "Going back to v0.6.1" above; for v0.6.1, "Going back to v0.6.0" above; for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
 next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by
 v0.3.0 and runs v0.3.0 on it again. No rollback has been run on a real host.
 

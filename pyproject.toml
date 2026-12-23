@@ -1,6 +1,6 @@
 [project]
 name = "durable-upgrade-agent"
-version = "0.6.1"
+version = "0.7.0"
 description = "Repairs failing dependency-upgrade pull requests in a sandbox and pushes at most one commit, only after a person approves the patch hash (the auto policy is turned off for now). Never merges."
 readme = "README.md"
 license = "MIT"

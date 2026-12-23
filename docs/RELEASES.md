@@ -16,6 +16,7 @@ record for every claim.
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Out, 22 Dec 2026 |
 | [v0.6.0](#v060-fixes-from-a-review-of-the-whole-project) | Fixes from a review of the whole project | Out, 23 Dec 2026 |
 | [v0.6.1](#v061-restarts-and-a-clean-stop) | Restarts and a clean stop | Out, 23 Dec 2026 |
+| [v0.7.0](#v070-secrets-kept-from-the-model) | Secrets kept from the model | Out, 23 Dec 2026 |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
@@ -249,6 +250,13 @@ migration, no setting. Notes: [release-notes/v0.6.1.md](release-notes/v0.6.1.md)
 
 Tested with a fake GitHub and a scripted model only. The container stop was measured on a Mac with Docker Desktop.
 
+## v0.7.0: secrets kept from the model
+
+Out, 23 Dec 2026. The model cannot read a repository's secret files, and secrets of a known form are masked in the text
+it gets (#127). An unknown `DDRA_*` setting stops the start, and the audit trail says who approved a push (#126). A page
+on what data goes where (#128). Still `ddra-11`, no migration, no setting to add. Notes:
+[release-notes/v0.7.0.md](release-notes/v0.7.0.md).
+
 ## Later or research
 
 Not planned for a release. Each is assessed on its own before any work starts.
@@ -462,7 +470,7 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
    [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
-   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.6.1.
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.7.0.
 7. Publish the release, last of all, from a checkout of the tag:
    `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
    stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.
