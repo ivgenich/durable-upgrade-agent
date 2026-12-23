@@ -35,6 +35,16 @@ def test_the_status_check_is_on_only_when_the_matrix_is_asked(tmp_path: Path, mo
     assert _env(tmp_path)["DDRA_STATUS_CHECK"] == "true"
 
 
+def test_records_are_signed_only_with_a_key_given_to_the_matrix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DDRA_ATTEST_KEY_PATH", "/an/operators.key")
+    monkeypatch.delenv("DDRA_E2E_ATTEST_KEY", raising=False)
+    assert "DDRA_ATTEST_KEY_PATH" not in _env(tmp_path)
+    monkeypatch.setenv("DDRA_E2E_ATTEST_KEY", "/a/throwaway.key")
+    assert _env(tmp_path)["DDRA_ATTEST_KEY_PATH"] == "/a/throwaway.key"
+
+
 @pytest.mark.parametrize(("has", "problems"), [("read", 0), ("write", 0), (None, 1)])
 def test_preflight_accepts_write_access_to_checks(has: str | None, problems: int, monkeypatch: Any) -> None:
     perms = {k: v for k, v in (GOOD | {"checks": has}).items() if v}

@@ -94,8 +94,11 @@ def service_env(
         DDRA_WORK_DIR=str(work_dir),
         DDRA_BC_PHASE=phase,  # scripts/live_bc/reqlog: names each request-log and model-log line
     )
-    if os.environ.get("DDRA_E2E_STATUS_CHECK") == "true":  # the one setting taken from the shell: off unless asked
+    # The two settings taken from the shell: off unless asked.
+    if os.environ.get("DDRA_E2E_STATUS_CHECK") == "true":
         env["DDRA_STATUS_CHECK"] = "true"
+    if key := os.environ.get("DDRA_E2E_ATTEST_KEY"):  # a throwaway key's file: approved pushes get a signed record
+        env["DDRA_ATTEST_KEY_PATH"] = key
     if failpoint:
         env["DDRA_FAILPOINT"] = failpoint
     if scenario.real and api_key:
