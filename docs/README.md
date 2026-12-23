@@ -21,7 +21,7 @@ Start with the [README](../README.md). Each file here, in one line:
 - [RELEASES.md](RELEASES.md): what each coming release holds, what 1.0 means, and the release rules and checklist
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each release, with PR numbers
 - [UPGRADING.md](UPGRADING.md): how to move from one release to the next, on a Mac and on Linux
-- [release-notes/](release-notes/v0.5.0.md): the GitHub release text, drafted in the repository (from v0.3.0 on)
+- [release-notes/](release-notes/v0.6.0.md): the GitHub release text, drafted in the repository (from v0.3.0 on)
 
 ## Running it
 

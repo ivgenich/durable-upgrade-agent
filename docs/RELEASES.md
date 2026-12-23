@@ -14,6 +14,7 @@ record for every claim.
 | [v0.3.0](#v030) | Packaged deployment, isolation between repositories, load limits, off-host backups, tested on two hosts | Out, 20 Dec 2026 |
 | [v0.4.0](#v040-trust-the-numbers-and-try-it) | Trust the numbers and try it | Out, 22 Dec 2026 |
 | [v0.5.0](#v050-measure-the-claim) | Measure the claim | Out, 22 Dec 2026 |
+| [v0.6.0](#v060-fixes-from-a-review-of-the-whole-project) | Fixes from a review of the whole project | Out, 23 Dec 2026 |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
@@ -213,6 +214,27 @@ does measure is the model side: larger budgets, a second model, and real Python 
 - **An upgrade test from the last release (idea 17). Done (#91).** CI upgrades a database that the last release made with
   its own code, and v0.3.0 to v0.4.0 with the refusal of `0004_repo_case`
   ([The upgrade test in CI](#the-upgrade-test-in-ci)). No upgrade has been run on a real host yet.
+
+## v0.6.0: fixes from a review of the whole project
+
+Out, 23 Dec 2026. Mostly fixes. The number is a minor one because of the new optional setting, the new metrics and
+`--version` ([What the version number means](#what-the-version-number-means)). Still `ddra-11`, no migration. Notes:
+[release-notes/v0.6.0.md](release-notes/v0.6.0.md).
+
+- **No database password in an error. Done (#120, #123).** `ddra-serve`, `ddra-admin` and `ddra-live` could print it when
+  the database URL was malformed, and `ddra-mac backup` for a few rare characters.
+- **Safety rules that no test guarded now have tests, and runs end with a clear reason. Done (#119).** The PR is read
+  again right before every write. A branch deleted during the push ends the run as closed, not as an internal error. A PR
+  with 5,000 comments or more, and endings that the repo or the setup causes, have their own reason codes.
+- **The operator sees more. Done (#120).** Errors of GitHub and of the model in `/metrics`, an alert when the service
+  has no contact with GitHub, one-line errors, limits in the compose file, and an hourly retry of a status check that
+  GitHub refused to let us close.
+- **Corrections to v0.5.0's claims. Done (#118, #121).** The numbers, the evidence for the status check, and where the
+  wrong patches of the headline come from.
+
+Tested against a fake GitHub only: the contact alert, a revoked App, a branch deleted during the push, and the hourly
+retry. Scenarios 09 and 10 ran on real GitHub with the service code of #120 (`git:v0.5.0-38-g87590c2`, scripted model, $0:
+`results/live/e2e-matrix-20261222T212932Z.json`).
 
 ## Later or research
 
@@ -427,7 +449,7 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
    [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
-   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.5.0.
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.6.0.
 7. Publish the release, last of all, from a checkout of the tag:
    `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
    stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.
