@@ -56,12 +56,13 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 
 ## In progress
 
-- v0.5.0 and v0.4.0 came out on 22 Dec 2026, v0.3.0 on 20 Dec 2026. What each holds: [RELEASES.md](RELEASES.md). Still
+- v0.6.0 came out on 23 Dec 2026, v0.5.0 and v0.4.0 on 22 Dec 2026, v0.3.0 on 20 Dec 2026. What each holds: [RELEASES.md](RELEASES.md). Still
   `ddra-11`.
 - Waits for people: the blind test of the human approver (idea 7).
 - Waits for the owner's decision: the npm write rule
   ([the options](EVALUATION.md#what-the-npm-write-rule-blocks)) and Poetry (idea 12).
-- Not shown live yet: any upgrade between releases on a real host, a real PR by a listed bot (idea 6), the status check
+- Not shown live yet: a revoked App key and the GitHub contact alert, a PR branch deleted during our push, the hourly
+  retry of a refused status check, any upgrade between releases on a real host, a real PR by a listed bot (idea 6), the status check
   after green CI (idea 15), a case-only repo rename on GitHub, an App-token request on a renamed repo, and the Linux and
   compose forms of `runs retry`.
 
@@ -263,6 +264,7 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
   Also done: the `audit_events` indexes and a `lower(repo)` one-run-per-PR index (migration
   `0004_repo_case`, #81), the poller on a 301 for a renamed repo and a faster `report.stuck_runs` (#82).
 - v0.5.0: ideas 6 (#92), 8 in part (#113), 12 (#98, #99, #113), 15 (#95), 16 (#94) and the upgrade test of idea 17 (#91).
+- v0.6.0: none of the ideas; fixes and operator tools from a review of the whole project (#118, #119, #120).
 - Later or research: ideas 7 (moved from v0.5.0: no participants yet), 9, 10, 11, 18.
 
 Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.

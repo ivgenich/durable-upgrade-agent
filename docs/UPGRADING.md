@@ -20,7 +20,7 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
-v0.5.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+v0.5.0, then v0.5.0 to v0.6.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -33,6 +33,7 @@ at one start.
 | v0.2.0 → v0.3.0 | `ddra-10` → `ddra-11` | `0002_isolation`, `0003_admission` | `DDRA_BUDGET_USD_PER_DAY`; in webhook mode, and for `ddra-live`, also a repo list (`DDRA_REPOS` or `DDRA_REPO_SETTINGS`) | new Linux units and `/etc/ddra/alert.env`; compose stack, remote sandbox and off-host copies are new and optional |
 | v0.3.0 → v0.4.0 | `ddra-11`, unchanged | `0004_repo_case` | none | none |
 | v0.4.0 → v0.5.0 | `ddra-11`, unchanged | none; DBOS changes its own tables at the start | none | a newer build of Postgres 19 in the compose files |
+| v0.5.0 → v0.6.0 | `ddra-11`, unchanged | none | none | compose: a memory and a process limit for the service, and log rotation |
 
 ## From v0.1.0 to v0.2.0
 
@@ -455,6 +456,57 @@ build. Do it between steps 3 and 4.
 **Compose:** [With the published image](#with-the-published-image-compose). If you use the prune timer, stop it before
 step 3 there (`sudo systemctl stop ddra-compose-prune.timer`) and start it again after the last step.
 
+## From v0.5.0 to v0.6.0
+
+Runs in flight go on: the workflow version is still `ddra-11`. No migration and no setting you must add. DBOS stays at
+3.9.0. This upgrade has not been run on a real host; CI runs it with a fake GitHub and a scripted model.
+
+### What changes
+
+- **The database password could be in your log.** Up to v0.5.0, `ddra-serve` and `ddra-admin` could print it when
+  `DDRA_DATABASE_URL` was malformed, for example with a `%` in the password that is not written `%25`. If a start or a
+  command ever failed with `invalid percent-encoded token`, look in the log of that time, and change the password if it is
+  there. v0.6.0 does not print it, but it does not clean old logs.
+- **A new alert, on by default:** `ddra-alert` reports no contact with GitHub for over 2 hours. `DDRA_ALERT_GITHUB_H`
+  changes the time (at least 1.5). An idle service now reads one listed repo after 15 minutes without contact. The Mac
+  alert agent does not have this alert ([OPERATIONS.md](OPERATIONS.md#contact-with-github)).
+- **Compose: limits for the service container**, 8 GB of memory and 1024 processes. If you raised
+  `DDRA_MAX_ACTIVE_RUNS` or `DDRA_MAX_CONCURRENT_CHECKS` and serve large repositories, set `DDRA_SERVICE_MEMORY` in
+  `compose.env` first ([Limits](../deploy/compose/README.md#limits)). The logs of the service and of Postgres rotate, so
+  the next `up` makes both containers again. The data stays in its volume. Docker drops a container's old log with the
+  container: save it first if you need it.
+- **New reason codes.** Some runs that ended `internal_error:<type>` now end `checkout_refused`, `github_refused`,
+  `repo_moved` or `sandbox_failed`. Change a dashboard or a script of your own that looks for the old codes.
+- **A PR with 5,000 comments or more cannot be approved.** The run ends `too_many_comments`.
+- **Errors of the operator commands are one line**, not a traceback. The exit codes are the same.
+- **Going back to v0.5.0:** the old code is enough, with no restore, and runs in flight go on. Take the backup anyway. A
+  webhook delivery whose wake failed just before you go back can start a new run on v0.5.0. This comes from reading the
+  code; that way back was not run.
+
+### Mac
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Back up: `uv run ddra-mac backup`.
+3. Get the release: `git fetch --tags && git checkout v0.6.0 && uv sync`.
+4. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+5. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat, and `uv run ddra-serve --version` shows 0.6.0.
+
+### Linux (systemd)
+
+1. Stop the service: `sudo systemctl stop ddra-serve`.
+2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+3. Get the release:
+
+   ```sh
+   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.6.0
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   ```
+
+4. Start: `sudo systemctl start ddra-serve`.
+5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
+
+**Compose:** [With the published image](#with-the-published-image-compose).
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general
@@ -475,7 +527,7 @@ Upgrade to vX.Y.Z:
    `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
    digest in that line.
 2. Find the digest of the new image and check its signature, with the two commands in
-   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.5.0. Stop
+   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.6.0. Stop
    here if `cosign verify` fails.
 3. Get the release's compose files: `sudo git fetch --tags && sudo git checkout vX.Y.Z`. `compose.yaml` comes from the
    checkout and the service from the image, so keep both at the same release.
@@ -560,7 +612,7 @@ If a migration stopped with an error, that one changed nothing, but each migrati
 the upgrade's migrations is in the table `schema_migrations`, step 2 and a start are enough. When an earlier one of the
 same upgrade is there, restore the backup.
 
-What to undo besides that is in the section of each release: for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
+What to undo besides that is in the section of each release: for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
 next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by
 v0.3.0 and runs v0.3.0 on it again. No rollback has been run on a real host.
 

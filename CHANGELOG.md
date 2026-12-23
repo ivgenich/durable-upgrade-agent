@@ -10,63 +10,77 @@ source.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Security
+
+- `ddra-serve` and `ddra-admin` could print the database password when `DDRA_DATABASE_URL` was malformed, for example
+  with a `%` in the password that is not written `%25`. They no longer do. Run with a made-up password: `ddra-serve` of
+  every release from v0.1.0 to v0.5.0 printed it, and `ddra-admin migrate` from v0.2.0 on (#120).
+
 ### Added
 
-- `--version` on every command, and `ddra_build_info{version=...}` in `/metrics`.
+- `--version` on every command, and `ddra_build_info{version=...}` in `/metrics` (#120).
 - Failed GitHub requests and failed model calls are counted in `/metrics` by kind (`ddra_github_errors_total`,
   `ddra_model_errors_total`), with the age of the last contact with GitHub (`ddra_github_last_contact_age_seconds`,
   also in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default
-  2). An idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200.
+  2). An idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200 (#120).
 - Compose: the service container has a memory limit (8 GB, `DDRA_SERVICE_MEMORY`) and a process limit (1024,
-  `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate.
+  `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate (#120).
 - Reason codes for endings that a repo or the setup causes, each with its next step on the PR where a comment is
   posted: `checkout_refused`, `github_refused`, `repo_moved` and `sandbox_failed` instead of `internal_error:<type>`, and
   `too_many_comments`. The state stays `FAILED` for the four, and `ddra-admin runs retry` does not restart them. No
-  migration; still workflow version `ddra-11`.
+  migration; still workflow version `ddra-11` (#119).
 - Tests for eight safety rules that worked but that no test guarded: an approval is the whole comment and names the start
   of the hash, a closed PR cannot be approved, a refused permission lookup is no write access, a refused or handed-over
-  commit is final, and a retried push reads the approval again with the last command winning.
+  commit is final, and a retried push reads the approval again with the last command winning (#119).
+
+### Changed
+
+- `ddra-alert` has one more alert, on by default: no contact with GitHub for over 2 hours (#120).
+- Development tools: mypy 2.5.0 and ruff 0.17.8, and langgraph 1.3.5 in its optional group. What the service installs
+  has the same versions as v0.5.0 (#115).
 
 ### Fixed
 
 - The PR is read again right before every write of the commit, retries included: a PR that closed, or whose author is no
-  longer an update bot of the repo, gets no commit. Under a recorded `auto` a retry did not read it.
+  longer an update bot of the repo, gets no commit. Under a recorded `auto` a retry did not read it (#119).
 - A PR branch deleted during the push ends the run `pr_closed`, or goes on as pushed when the activity log shows our
-  commit had landed. It ended `internal_error_during_publish`.
+  commit had landed. It ended `internal_error_during_publish` (#119).
 - A PR with 5,000 comments or more cannot be approved: the newest ones are not read, and one may be a reject. The run
-  ends `too_many_comments`.
+  ends `too_many_comments` (#119).
 - A model's `read_file` or `edit_file` path that uses a file as a folder, or has a name over the file system's limit, is a
-  tool error, not the end of the run. File errors shown to the model name the path it gave, never the host's path.
+  tool error, not the end of the run. File errors shown to the model name the path it gave, never the host's path
+  (#119).
 - One repo file with a name the path policy refuses no longer makes every `search_code` call fail: it is skipped, and the
-  answer says how many files were.
+  answer says how many files were (#119).
 - A Python file with a bare carriage return the tokenizer cannot read is refused as `python_unreadable`, in the base or
-  the patched version. It ended the run with an internal error, or was compared as raw text.
+  the patched version. It ended the run with an internal error, or was compared as raw text (#119).
 - Corrections to v0.5.0's release notes as published. The three paid runs cost $2.6099, not $2.6100. The
   "eleven dependency updates" were eleven Dependabot PRs with nine different updates (three PRs were for Postgres). The
   live runs of the status check used DBOS 3.7.0, not the release's 3.9.0, and scenario 09 (CI fails after our push) ran
   from a tree with local changes in two test-tool files. Scenario 09 passed again after the release on clean code and
-  DBOS 3.9.0, with a scripted model, $0 (`results/live/e2e-matrix-20261222T192224Z.json`).
+  DBOS 3.9.0, with a scripted model, $0 (`results/live/e2e-matrix-20261222T192224Z.json`) (#118).
 - The headline names where the wrong patches come from: 6 of the 8 are from one repository, and with the repository as
   the unit the interval is 0.00 to 0.68. The results page gives no false-accept interval for a run that has cases without
-  hidden tests.
+  hidden tests (#118).
 - Docs: the settings `ddra-serve` requires, the variables no list named (a test now checks this), Python 3.14 as a supported
   version, and what to do in the v0.5.0 upgrade when the database user does not own DBOS's tables.
-  `ddra-bench ablate --check` says that it does not check `today-gates.json`.
+  `ddra-bench ablate --check` says that it does not check `today-gates.json` (#118).
 - A status check that GitHub refused to let us close 5 times stayed open for good. Closing it is now tried again every
   hour, up to 7 days after the run's last state change. The check of an ended run that v0.5.0 already gave up on stays
-  as it is.
-- The status check looks for a proposal once per run state, not every 15 seconds, on a run that has none.
+  as it is (#120).
+- The status check looks for a proposal once per run state, not every 15 seconds, on a run that has none (#120).
 - `ddra_gate_findings_total` also counts a transition whose transaction was open for more than 10 minutes, up to a
-  day.
+  day (#120).
 - The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It
-  refuses a run id that names no folder of its own, and follows no link.
+  refuses a run id that names no folder of its own, and follows no link (#120).
 - A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
-  minute, at most 5 times. Such a retry only wakes; it never starts a run.
+  minute, at most 5 times. Such a retry only wakes; it never starts a run (#120).
 - A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
   `ddra-live`, `ddra-admin` and `ddra-mac` with one line that names the setting, not a traceback. Exit codes are the
-  same. `ddra-admin` and `ddra-serve` could print the database URL, password included, when a part of it was malformed;
-  they no longer do.
-- The service image's Dockerfile has no `# syntax=` line any more. It was the one input not pinned by digest.
+  same (#120).
+- The service image's Dockerfile has no `# syntax=` line any more. It was the one input not pinned by digest (#120).
 
 ## [0.5.0] - 2026-12-22
 
@@ -590,7 +604,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.2.0...v0.3.0
