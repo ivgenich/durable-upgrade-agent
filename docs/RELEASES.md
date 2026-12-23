@@ -17,6 +17,7 @@ record for every claim.
 | [v0.6.0](#v060-fixes-from-a-review-of-the-whole-project) | Fixes from a review of the whole project | Out, 23 Dec 2026 |
 | [v0.6.1](#v061-restarts-and-a-clean-stop) | Restarts and a clean stop | Out, 23 Dec 2026 |
 | [v0.7.0](#v070-secrets-kept-from-the-model) | Secrets kept from the model | Out, 23 Dec 2026 |
+| [v0.8.0](#v080-outages-budgets-and-a-signed-approval-record) | Outages, budgets and a signed approval record | Out, 23 Dec 2026 |
 | [Later](#later-or-research) | Research items | Not planned |
 | [Ongoing](#ongoing-not-tied-to-a-release) | Open items from the ROADMAP that ship when ready | Open |
 
@@ -257,6 +258,14 @@ it gets (#127). An unknown `DDRA_*` setting stops the start, and the audit trail
 on what data goes where (#128). Still `ddra-11`, no migration, no setting to add. Notes:
 [release-notes/v0.7.0.md](release-notes/v0.7.0.md).
 
+## v0.8.0: outages, budgets and a signed approval record
+
+Out, 23 Dec 2026. A call the model API refuses for the key, the credit or the model ends the run at once, can be retried and
+sends an alert; new runs wait while a daily cap is full; a model with no price stops the start; `purge-repo` deletes one
+repository's data; metrics say why runs end and how long they take; a vulnerability scan in CI (#130). A signed record of
+each approved push, off by default (idea 9, #131, #132). Still `ddra-11`, no migration, no setting to add. Notes:
+[release-notes/v0.8.0.md](release-notes/v0.8.0.md).
+
 ## Later or research
 
 Not planned for a release. Each is assessed on its own before any work starts.
@@ -267,8 +276,6 @@ Not planned for a release. Each is assessed on its own before any work starts.
   patches come from idea 1's clean-tag records (done), not the `-dirty` runs. Until then nobody has measured how well a
   person tells these patches apart.
 
-- **A signed approval attestation (idea 9).** Built, in the CHANGELOG under Unreleased: a signed record that a named
-  person approved a given patch hash ([ATTESTATION.md](ATTESTATION.md)).
 - **Bring your own agent (idea 10).** Let another repair agent propose the patch, with the same gates, sandbox
   and approval.
 - **`ddra-verify`, report-only (idea 11).** The gates as a standalone check on any dependency PR, with no model
@@ -471,7 +478,7 @@ That is why the release comes last: until it exists, a wrong tag can still be ta
    merge commit, not the head of the pull request) on which `check` succeeded. If the run fails:
    [When the image run fails](#when-the-image-run-fails).
 6. Verify the signature of the pushed digest with the `cosign verify` command in
-   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.7.0.
+   [deploy/compose/README.md](../deploy/compose/README.md#the-published-image), with X.Y.Z in place of 0.8.0.
 7. Publish the release, last of all, from a checkout of the tag:
    `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`. `--verify-tag`
    stops if the tag is not on GitHub, instead of making one. From here on the tag is locked.
