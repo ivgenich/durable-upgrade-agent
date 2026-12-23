@@ -14,7 +14,7 @@ source.
 
 - A run that waited for approval was ended at the 22nd start of the service: `FAILED`,
   `workflow_max_recovery_attempts_exceeded`. Every start counts once for each run in flight, and a run can wait 7 days.
-  A run now survives 200 starts. Its repair round, which pays for the model calls, keeps the limit of 20. Tried: a run
+  A run now survives 200 starts in its at most about 22 days. Its repair round, which pays for the model calls, keeps the limit of 20. Tried: a run
   with 21 starts counted was restarted once more, and its approval was pushed (#124).
 - The service in a container did not stop when asked. After `docker stop` it closed its port and stayed, still shown
   as healthy, until Docker killed it. Measured on a Mac with a run waiting for approval: the published v0.6.0 image was
@@ -31,7 +31,7 @@ source.
 
 - When a repair round passes its limit of 20 restarts, the run itself ends `FAILED` with
   `workflow_max_recovery_attempts_exceeded` and posts the hand-over comment. Before, the run's workflow passed the same
-  limit at the same start, and the drainer ended it (#124).
+  limit at the same start or earlier, and the drainer ended it (#124).
 - The command behind `ddra-serve` is now `ddra.app.serve:cli`. It leaves the process as soon as the service has
   returned, without waiting for worker threads. `uv sync` installs it, as every upgrade does (#124).
 

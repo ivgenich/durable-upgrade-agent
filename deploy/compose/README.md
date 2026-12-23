@@ -163,7 +163,7 @@ from their recorded steps.
 
 **`down -v` deletes the database.** It removes `ddra-pgdata` (the database) and `ddra-state`. `ddra-exports`
 belongs to the `admin` profile: `down -v` with only the service's profile leaves it, and with `--profile admin` added
-removes it too. It holds the only copy of what prune deleted, so copy any export file off the host first. `down -v`
+removes it too. It holds the only copy of what prune deleted, so copy any export file off the host before that. `down -v`
 does not remove `ddra-backups`, which is external (created once, above), so the backups survive it (tried: a dump was
 still there after `down -v`). Never use `-v` unless you mean to start from an empty database.
 

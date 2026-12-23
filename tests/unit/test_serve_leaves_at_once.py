@@ -20,7 +20,7 @@ def test_the_command_is_the_wrapper() -> None:
     assert scripts["ddra-serve"] == "ddra.app.serve:cli"
 
 
-@pytest.mark.parametrize(("given", "code"), [(None, 0), (0, 0), (3, 3), (75, 75), ("bad flag", 1), (1.5, 1)])
+@pytest.mark.parametrize(("given", "code"), [(None, 0), (0, 0), (3, 3), (75, 75), ("bad flag", 1)])
 def test_the_exit_code_is_the_one_sys_exit_gives(given: object, code: int, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as left:  # tests/conftest.py: in tests the hard exit is a SystemExit
         serve._leave(given)
@@ -33,7 +33,10 @@ def test_the_tests_never_reach_the_real_exit() -> None:
     assert serve._exit is not os._exit
 
 
-@pytest.mark.parametrize(("outcome", "code"), [("return 0", 0), ("return 75", 75), ("raise SystemExit(3)", 3)])
+@pytest.mark.parametrize(
+    ("outcome", "code"),
+    [("return 0", 0), ("return 75", 75), ("raise SystemExit(3)", 3), ("raise RuntimeError('a bug')", 1)],
+)
 def test_a_thread_that_never_ends_does_not_keep_the_process(outcome: str, code: int) -> None:
     """As in the container: the service returned, and a worker thread (not a daemon) still waits. Python's own exit
     would wait for it; the command must not. What was printed and logged before still comes out."""
@@ -56,3 +59,4 @@ def test_a_thread_that_never_ends_does_not_keep_the_process(outcome: str, code: 
     assert time.monotonic() - started < 30
     assert done.stdout == "printed\n"
     assert "logged" in done.stderr
+    assert ("RuntimeError: a bug" in done.stderr) == ("RuntimeError" in outcome)

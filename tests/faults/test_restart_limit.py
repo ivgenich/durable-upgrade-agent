@@ -136,4 +136,7 @@ def test_a_round_past_its_limit_ends_the_run_with_a_hand_over(conn: Conn, fake_u
     assert flows["repair_round"] == ("MAX_RECOVERY_ATTEMPTS_EXCEEDED", MAX_RECOVERY_ATTEMPTS + 2)
     assert flows["pr_run"] == ("SUCCESS", 2)
     writes = httpx.get(f"{fake_url}/_fake/journal", timeout=5).json()["writes"]
-    assert [w["kind"] for w in writes] == ["comment"], writes  # the hand-over; no proposal, no commit
+    assert [w["kind"] for w in writes] == ["comment"], writes  # no proposal, no commit
+    posted = conn.execute("SELECT op_key, status FROM action_ledger WHERE run_id = %s", (run.run_id,)).fetchall()
+    conn.commit()
+    assert posted == [(f"{run.run_id}:handover", "CONFIRMED")]  # that comment is the hand-over

@@ -154,6 +154,10 @@ from ddra.storage.lock_conn import connect_for_lock
 #         recorded as an error replays that error. decision_step has one more `stale` reason (too many comments),
 #         with its ending in _stale; older code that replays it ends the run SUPERSEDED, with no push. Some errors
 #         end a run with a reason of their own (workflows/error_reasons.py), through the steps internal_error takes.
+#         Later within ddra-11 (no bump): pr_run's recovery limit is 200, not the round's 20 (recovery_limit.py).
+#         DBOS reads the limit from the decorator at each start, so a recorded run takes the new one. When the
+#         awaited round is past its limit, pr_run ends the run through fail_step where it re-raised before: a
+#         workflow that re-raised there ended ERROR and is never replayed, so no recorded run reaches the new call.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

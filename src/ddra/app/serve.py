@@ -20,6 +20,7 @@ import logging
 import os
 import sys
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
@@ -80,6 +81,11 @@ def cli() -> NoReturn:
         code: object = main()
     except SystemExit as exc:  # argparse (--help, a bad flag), a start-up error explained in one line
         code = exc.code
+    except KeyboardInterrupt:
+        code = 130
+    except BaseException:  # as Python itself would: the traceback, exit code 1; worker threads may be alive here too
+        traceback.print_exc()
+        code = 1
     _leave(code)
 
 
@@ -89,7 +95,7 @@ _exit: Callable[[int], NoReturn] = os._exit
 
 def _leave(code: object) -> NoReturn:
     """Exit now with the code `sys.exit(code)` would give. `os._exit` skips Python's own shutdown, so the log
-    handlers and the two streams are flushed here first."""
+    handlers and the two streams are flushed here, before it."""
     if isinstance(code, str):  # what sys.exit does with a message
         print(code, file=sys.stderr)
     number = 0 if code is None else code if isinstance(code, int) else 1

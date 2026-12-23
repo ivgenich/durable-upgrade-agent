@@ -11,14 +11,15 @@ two minutes of the start, and too slow for systemd's start limit) could pay for 
 MAX_RECOVERY_ATTEMPTS (20) bounds that at 21. It is the limit of `repair_round`, the only workflow that calls the
 model, and of the short `run_notice`. A round lasts minutes, so a healthy one never sees 21 starts of the service.
 
-`pr_run` has its own, higher limit, PR_RUN_MAX_RECOVERY_ATTEMPTS (200). It calls no model itself, and it can wait up
-to 7 days for a person's approval: every ordinary restart, upgrade or reboot in that time counts once. With 20, a
-run that only waited was ended at the 22nd start of the service. A run lives at most about 8 days, so 200 allows
-25 restarts a day.
+`pr_run` has its own, higher limit, PR_RUN_MAX_RECOVERY_ATTEMPTS (200). It calls no model itself, and it waits: up
+to 7 days for a person's approval, and after a push up to 14 days for a review (pr_workflow.py, the *_DEADLINE_S
+values). Every ordinary restart, upgrade or reboot in that time counts once. With 20, a run that only waited was
+ended at the 22nd start of the service. A run lives at most about 22 days, so 200 allows about 9 restarts a day.
 
 When a round passes its limit, `pr_run` (which waits for it) ends the run FAILED with EXCEEDED_REASON and posts the
-hand-over comment. When `pr_run` passes its own limit, the drainer ends the run with the same reason
-(app/drainer.py, DEAD_WORKFLOW), as it ends any dead workflow, and cancels its repair round with it.
+hand-over comment. When `pr_run` passes its own limit, the drainer ends the run (app/drainer.py,
+DEAD_WORKFLOW) as it ends any dead workflow, and cancels its repair round with it: FAILED with the same reason, or
+NEEDS_HUMAN once a push started (run_endings.end_after_error).
 """
 
 MAX_RECOVERY_ATTEMPTS = 20

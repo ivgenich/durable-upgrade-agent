@@ -61,7 +61,7 @@ REFUSED = {
     "connection info string": f"{URL} cannot be read: it must look like postgresql://user:password@host:5432/name",
     "connection option": f"{URL} has an option or a port that cannot be used",
     "invalid uri": f"{URL} cannot be read: it must look like postgresql://user:password@host:5432/name",
-    # libpq's text for a space also says "percent-encoded", so it is matched first
+    # libpq's text for a space also says "percent-encoded", so it is matched before that one
     "unexpected spaces": f"{URL} cannot be read: a space in the password must be written %20",
     "percent-encoded": f"{URL} cannot be read: a % in the password must be written %25",
 }
