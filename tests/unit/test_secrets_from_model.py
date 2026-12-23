@@ -12,7 +12,6 @@ from ddra.approval.proposal import render
 from ddra.core.secret_text import MASK
 from ddra.sandbox.canonical_tree import BaseFile, CanonicalTree, sha256
 from ddra.sandbox.checks import CheckResult
-from ddra.sandbox.docker_runner import SandboxInfraError
 
 TOKEN = "ghp_" + "a1B2" * 9
 OWN = "q7" * 12  # no known form: known only from the repository's own .env
@@ -105,12 +104,16 @@ def test_an_edit_beside_a_token_does_not_show_it(tree: CanonicalTree, old: str) 
         assert TOKEN[4:] not in out.content
 
 
-def test_an_edit_that_takes_a_part_of_a_token_is_refused(tree: CanonicalTree) -> None:
-    res = _run(tree, "edit_file", path="src/a.js", old_string="ghp_", new_string="")
-    assert res.is_error
-    assert "a part of a value that is hidden" in res.content
-    whole = _run(tree, "edit_file", path="src/a.js", old_string=TOKEN, new_string="t")
-    assert not whole.is_error  # taken whole: nothing of it stays
+@pytest.mark.parametrize("secret", [TOKEN, OWN])
+def test_no_edit_can_be_used_to_guess_a_hidden_value(tree: CanonicalTree, secret: str) -> None:
+    """A right guess gets the same answer as a wrong one, so characters cannot be tried one by one."""
+    name = "token" if secret == TOKEN else "own"
+    for guess in (secret[0], secret[:4], secret):
+        right = _run(tree, "edit_file", path="src/a.js", old_string=f'{name} = "{guess}', new_string="x")
+        wrong = _run(tree, "edit_file", path="src/a.js", old_string=f'{name} = "~', new_string="x")
+        assert right.is_error
+        assert right.content == wrong.content
+    assert not tree.patch().files
 
 
 def test_a_password_in_a_url_stays_hidden_after_an_edit_of_the_url() -> None:
@@ -133,5 +136,15 @@ def test_the_test_command_is_masked() -> None:
     assert TOKEN not in msg
 
 
-def test_a_sandbox_error_is_masked() -> None:
-    assert TOKEN not in str(SandboxInfraError(f"docker said {TOKEN}"))
+def test_a_chain_of_links_is_followed() -> None:
+    data = f"APP_KEY={OWN}\n".encode()
+    links = {".env": "cur", "cur": "live/prod", "live": "conf", "loop.env": "loop.env"}
+    linked = CanonicalTree({"conf/prod": BaseFile(data, sha256(data), False)}, links)
+    assert _run(linked, "read_file", path="conf/prod").is_error
+
+
+def test_a_printed_key_of_the_repository_is_hidden_to_its_last_row() -> None:
+    rows = [f"{i}aB{i}" * 16 for i in range(4)] + ["Zz9Yy8Xx7Ww6Vv5U=="]
+    key = "\n".join(["-----BEGIN PRIVATE KEY-----", *rows, "-----END PRIVATE KEY-----"])
+    tree = CanonicalTree({"k.pem": BaseFile(key.encode(), sha256(key.encode()), False)}, {})
+    assert tree.masked(f"got {key}\nend") == f"got {MASK}" + "\n" * 7 + "end"

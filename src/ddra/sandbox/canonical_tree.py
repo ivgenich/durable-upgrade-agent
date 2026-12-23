@@ -21,6 +21,7 @@ from ddra.ecosystems import dispatch
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
 MAX_EDIT_BYTES = 1_000_000
+MAX_LINKS = 20
 MIN_ROW = 12  # characters: a shorter line of a hidden key is not looked for by itself
 MAX_REFUSALS = 16  # write allowlists kept, oldest dropped (at most a few thousand paths each, no file content)
 DEPS_TEXT_SUFFIXES = frozenset({".py", ".pyi", ".md", ".rst", ".txt"})
@@ -105,8 +106,19 @@ class CanonicalTree:
     @cached_property
     def _linked_secrets(self) -> frozenset[str]:
         """What the links with a secret file's name point at: `.env -> conf/prod` makes `conf/prod` one too."""
-        links = [(p, t) for p, t in self._symlinks.items() if secret_paths.read_refusal(p) is not None]
-        return frozenset(posixpath.normpath(posixpath.join(posixpath.dirname(p), t)) for p, t in links)
+        found: set[str] = set()
+        for path in self._symlinks:
+            here = path if secret_paths.read_refusal(path) is not None else ""
+            for _ in range(MAX_LINKS if here else 0):  # a link may point at a link, or through a linked folder
+                parts = here.split("/")
+                heads = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+                link = next((h for h in heads if h in self._symlinks), None)
+                if link is None:
+                    found.add(here)
+                    break
+                target = posixpath.join(posixpath.dirname(link), self._symlinks[link], here[len(link) + 1 :])
+                here = posixpath.normpath(target)
+        return frozenset(found)
 
     def read_refusal(self, rel: str) -> str | None:
         """Why the model may not read this normalised path, or None (core/secret_paths.py)."""
@@ -133,7 +145,10 @@ class CanonicalTree:
 
     def masked(self, text: str) -> str:
         """`text` without secrets (core/secret_text.py), this repository's own values included."""
-        return secret_text.mask(self._masker().mask(text))
+        return secret_text.mask(text, self.secret_spans(text))
+
+    def secret_spans(self, text: str) -> secret_text.Spans:
+        return secret_text.joined([*secret_text.spans(text), *self._masker().spans(text)])
 
     def masked_output(self, tail: str) -> str:
         """The same for the tail of a command's output, whose first word may be half a token."""

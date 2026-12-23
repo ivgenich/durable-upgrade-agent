@@ -5,12 +5,13 @@ import base64
 import hashlib
 import json
 import time
+from collections.abc import Iterable
 
 import pytest
 
 from ddra.core.path_policy import WRITABLE_SUFFIXES
 from ddra.core.secret_paths import read_refusal
-from ddra.core.secret_text import MASK, mask, without_cut_word
+from ddra.core.secret_text import MASK, mask, places, spans, without_cut_word
 from ddra.core.secret_values import Masker, values_in
 
 
@@ -51,7 +52,8 @@ TOKENS = [
 @pytest.mark.parametrize("token", TOKENS, ids=lambda t: t[:7])
 @pytest.mark.parametrize("around", ['const t = "{}";', "KEY={}", "Authorization: Bearer {} failed", '{{"a":"{}"}}',
                                     "a\\n{}", "a%20{}", "\\u0022{} ",
-                                    "\x1b[31m{} ", "TOKEN_{}"])  # fmt: skip
+                                    "\x1b[31m{} ", "\x1b[1;31m{} ", "\x1b[m{} ", "\x1b[38;5;9m{} ",
+                                    "TOKEN_{}"])  # fmt: skip
 def test_a_token_of_a_known_form_is_masked(token: str, around: str) -> None:
     out = mask(around.format(token))
     assert token not in out
@@ -138,6 +140,13 @@ def test_a_key_in_another_dress_is_masked(shown: object) -> None:
         "'-----BEGIN PRIVATE KEY-----' + base64EncodedKeyBody + '-----END PRIVATE KEY-----'",
         "x = '-----BEGIN PRIVATE KEY-----',\n  someLongVariableNameThatGoesOnAndOnForever = 1",
         'class="sk-or-something-long-enough-here"',
+        "highs_and_lows_by_month_and_region_2024",
+        "x.y:_auth = computeAuthHeader(user)",
+        "const B = '-----BEGIN PRIVATE KEY-----'\n"
+        + "function f() { return 1; }\n" * 100
+        + "'sha512-"
+        + "aB3d" * 22
+        + "'\nconst E = '-----END PRIVATE KEY-----'",
         "ask-" + _chars(48),
         "npm_config_registry npm_package_version_of_something_long_enough",
     ],
@@ -154,6 +163,10 @@ def test_registry_credentials_and_url_passwords() -> None:
 
 
 S = "Zq7" + _chars(29, "s")  # a random value
+
+
+def _own(values: Iterable[str], text: str) -> str:
+    return mask(text, Masker(values).spans(text))
 
 
 @pytest.mark.parametrize(
@@ -176,7 +189,7 @@ S = "Zq7" + _chars(29, "s")  # a random value
 )
 def test_the_value_of_a_secret_file_is_found_in_every_format(file: str) -> None:
     for data in (file.encode(), file.encode("utf-16")):
-        assert Masker(values_in(data)).mask(f"printed: {S}.") == f"printed: {MASK}."
+        assert _own(values_in(data), f"printed: {S}.") == f"printed: {MASK}."
 
 
 def test_ordinary_settings_in_a_secret_file_are_not_hidden_elsewhere() -> None:
@@ -188,8 +201,18 @@ URL=http://localhost:3000/a/path
 NODE_ENV=development
 SECRET_KEY=changeme
 NAME=a sentence with 1 digit in it
+AUTHOR_EMAIL=joe1@example.com
+KEYCLOAK_HOST=keycloak1.example.com
+AUTH_HOST=keycloak1.example.com
+PASS_THROUGH_PATH=src/api/v2/index.js
+CACHE_KEY=myapp-cache-v2
+SESSION_STORE=@keyv/redis-v4
+OUT=dist/Report2024/coverageHtml
 """
     assert values_in(text.encode()) == frozenset()
+    odd = "aB3$xY9!kLm2#pQ7"
+    assert odd in values_in(f'DB_PASSWORD="{odd}"\n'.encode())
+    assert odd in values_in(f"h:5432:db:me:{odd}\n".encode())
     assert values_in(b"DB_PASSWORD=summer2024rain\n") == {"summer2024rain"}  # the name says it
 
 
@@ -201,11 +224,11 @@ def test_a_public_certificate_gives_no_values() -> None:
 
 def test_a_longer_value_is_masked_whole_and_in_one_pass() -> None:
     short = _chars(20)
-    assert Masker([short, f"{short}tail9"]).mask(f"{short}tail9") == MASK
+    assert _own([short, f"{short}tail9"], f"{short}tail9") == MASK
     many = Masker(f"{_chars(30, str(i))}" for i in range(2_000))
     started = time.monotonic()
     for _ in range(3_000):
-        many.mask("const a = require('a');\n" * 40)
+        many.spans("const a = require('a');\n" * 40)
     assert time.monotonic() - started < 5
 
 
@@ -213,7 +236,20 @@ def test_the_cut_word_at_the_start_of_a_long_tail_goes() -> None:
     tail = _chars(30) + " failed\n" + "x\n" * 1_000
     assert without_cut_word(tail) == tail[30:]
     assert without_cut_word("short " + _chars(30)) == "short " + _chars(30)
-    assert without_cut_word("y" * 3_000) == "y" * 2_000
+    assert without_cut_word("y" * 3_000) == ""
+    packed = '{"a":"' + "y," * 480 + TOKENS[0] + '","b":' + "1," * 900
+    assert TOKENS[0][6:] not in without_cut_word(packed)
+
+
+def test_a_value_is_looked_for_in_the_masked_text_only() -> None:
+    text = f'a = "{S}"\nb = "{S}"\nc = 1\n'
+    where = Masker([S]).spans(text)
+    assert places(text, where, "c = 1") == [text.index("c = 1")]
+    assert places(text, where, "b = ") == [text.index("b = ")]
+    assert len(places(text, where, ' = "')) == 2
+    for guess in (S, S[:1], f'a = "{S[0]}', "[secret", MASK, '"\nb = "' + S[0]):
+        assert places(text, where, guess) == []
+    assert places("x" * 5, [], "xx") == [0, 2]  # counted like str.count
 
 
 def test_large_inputs_take_no_long_time() -> None:
@@ -248,6 +284,8 @@ def test_large_inputs_take_no_long_time() -> None:
     for blob in blobs:
         started = time.monotonic()
         mask(blob)
+        places(blob, spans(blob), "a")
+        without_cut_word(blob)
         values_in(blob.encode())
         assert time.monotonic() - started < 3, blob[:40]
 
@@ -257,7 +295,9 @@ def test_large_inputs_take_no_long_time() -> None:
     [
         ".env", ".env.local", ".env.production", "apps/api/.env", "prod.env", ".ENV", "certs/server.pem", "server.key",
         "id_rsa", ".ssh/id_ed25519", ".ssh/config", "app.p12", "release.keystore", ".netrc", ".pypirc",
-        ".env~", ".env-prod", "server.pem.bak", "id_rsa.bak", "credentials.toml", "client_secret_123.json",
+        ".env~", "secrets.dev.yaml",
+        "id_rsa_prod", "config/env.production", ".env-prod", "server.pem.bak", "id_rsa.bak",
+        "credentials.toml", "client_secret_123.json",
         "prod.tfvars.json", ".dev.vars",
         ".aws/credentials", ".docker/config.json", "service-account-prod.json", "secrets.yml", "terraform.tfstate",
         "prod.tfvars", "credentials.json", "AuthKey_X.p8",

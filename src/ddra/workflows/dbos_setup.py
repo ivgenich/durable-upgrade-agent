@@ -162,7 +162,7 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Tool results are worked out again on a replay, but only the next, not yet recorded model call reads them:
 #         recorded turns replay as they were. No file the model may edit is among the files it may no longer read
 #         (tests/unit/test_secret_text.py), and an edit is applied to the unmasked text, so replayed edits give the
-#         same patch. One exception: a recorded edit that took only a part of a token is refused now. The round's own
+#         same patch. One exception: a recorded edit whose old text held a token is refused now. The round's own
 #         answer is recorded once it ends, so this meets only a round in flight, whose patch is then checked again.
 #         Check outputs recorded from now on are masked inside their step; their shape is the same.
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition

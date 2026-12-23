@@ -39,8 +39,9 @@ NAMES = frozenset(
     }
 )
 _NAMED = re.compile(
-    r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$"
-    r"|^(?:secrets?|credentials?)\.(?:json|ya?ml|toml|ini|env|txt|csv|xml|properties)$"
+    r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:[_-][\w-]+)?$"
+    r"|^env\.(?:local|prod|production|dev|development|staging|test)$"
+    r"|^(?:secrets?|credentials?)(?:\.[\w-]+)?\.(?:json|ya?ml|toml|ini|env|txt|csv|xml|properties)$"
     r"|\.tfvars\.json$|_credentials\.json$"
     r"|^(?:service[-_]?account|firebase-adminsdk|gcp[-_]?key|client[-_]?secret)[\w.-]*\.json$"
 )

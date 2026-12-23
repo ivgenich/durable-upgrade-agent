@@ -71,12 +71,14 @@ def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
         )
     current = tree.read(_readable(tree, path))
     text = current.content.decode()
-    count = text.count(old)
-    if count != 1:
-        raise PolicyError(f"old_string must occur exactly once in {current.path}; found {count}")
-    if secret_text.cuts(text, text.index(old), len(old)):
-        raise PolicyError("old_string covers a part of a value that is hidden from you; choose one next to it")
-    tree.edit(current.path, text.replace(old, new, 1).encode(), before_sha256=current.sha256)
+    if not old:
+        raise PolicyError("old_string is empty")
+    found = secret_text.places(text, tree.secret_spans(text), old)
+    if len(found) != 1:
+        raise PolicyError(f"old_string must occur exactly once in {current.path}; found {len(found)}")
+    at = found[0]
+    edited = text[:at] + new + text[at + len(old) :]
+    tree.edit(current.path, edited.encode(), before_sha256=current.sha256)
     return f"edited {current.path}"
 
 

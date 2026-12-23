@@ -20,14 +20,28 @@ _RUN = re.compile(r"[A-Za-z0-9+/=]{40,}+")
 _ROW_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\\\"'`, \t\r"
 MAX_KEY_CHARS = 40_000  # between a key's two marks; further apart they are not one key
 MAX_ROW_CHARS = 400  # a line of a key, with whatever stands before it (`// `, `[err] `, `  12 | `)
+MAX_LAST_ROW = 100
 MAX_HEADERS = 6  # lines between the first mark and the key's rows (`Proc-Type`, `Hash`, a blank line)
 
 
+def _runs(text: str) -> list[str]:
+    """Base64 of a key: long runs with capitals, small letters and digits. A long name in code has no digits, and a
+    long path has more slashes."""
+    return [
+        run
+        for run in _RUN.findall(text)
+        if re.search(r"[A-Z]", run) and re.search(r"[a-z]", run) and re.search(r"[0-9]", run)
+        if run.count("/") * 10 <= len(run)
+    ]
+
+
 def _material(text: str) -> bool:
-    """Base64 of a key: a long run with capitals, small letters and digits. A long name in code has no digits."""
-    return any(
-        re.search(r"[A-Z]", run) and re.search(r"[a-z]", run) and re.search(r"[0-9]", run) for run in _RUN.findall(text)
-    )
+    return bool(_runs(text))
+
+
+def _is_key(between: str) -> bool:
+    """Mostly key text, not code that stands between two constants naming the marks."""
+    return len(between) <= MAX_KEY_CHARS and sum(map(len, _runs(between))) * 3 >= len(between) > 0
 
 
 def _row(line: str) -> bool:
@@ -52,7 +66,7 @@ def _end_of_open(text: str, at: int, stop: int) -> int:
             end = nxt
         elif end > at:
             # The last, shorter row, when the text was cut there.
-            return nxt if nxt == len(text) and not line.strip(_ROW_CHARS) else end
+            return nxt if nxt == len(text) and len(line) <= MAX_LAST_ROW else end
         elif headers == MAX_HEADERS:
             break
         else:
@@ -95,14 +109,15 @@ def _key_spans(text: str) -> list[tuple[int, int]]:
             if start < m.start():
                 spans.append((start, m.end()))
             done = m.end()
-        elif after is not None and after.group(1) == "END" and after.start() - m.end() <= MAX_KEY_CHARS:
-            if _material(text[m.end() : after.start()]):
-                spans.append((m.start(), after.end()))
+        elif after is not None and after.group(1) == "END" and _is_key(text[m.end() : after.start()]):
+            spans.append((m.start(), after.end()))
             done = after.end()
         else:
             end = _end_of_open(text, m.end(), after.start() if after is not None else len(text))
             if end > m.end():
                 spans.append((m.start(), end))
+            elif after is not None and after.group(1) == "END":
+                end = after.end()  # two constants that name the marks: the second ends no cut-off key
             done = end
     return spans
 
@@ -110,13 +125,15 @@ def _key_spans(text: str) -> list[tuple[int, int]]:
 # --- tokens ---------------------------------------------------------------------------------------------------------
 # The prefix of most tokens says enough, whatever stands before it (`\n` in a JSON string, `%20`, a colour code). A
 # common one must begin a word, or follow an escape.
-_START = (
-    r"(?:(?<![A-Za-z0-9-])|(?<=\\[nrt])|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=\[[0-9]m)|(?<=\[[0-9]{2}m))"
-)
+_COLOUR = "|".join(rf"(?<=\x1b\[[0-9;]{{{n}}}m)" for n in range(12))  # Python wants a fixed width in each
+_START = rf"(?:(?<![A-Za-z0-9-])|(?<=\\[nrt])|(?<=%[0-9A-Fa-f]{{2}})|(?<=\\u[0-9A-Fa-f]{{4}})|{_COLOUR})"
 _JWT_PART = r"[A-Za-z0-9_-]{10,8000}+"
 # (literals one of which must be in the text, pattern). The literals keep the search over thousands of files fast.
 _TOKENS: tuple[tuple[tuple[str, ...], re.Pattern[str]], ...] = (
-    (("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), re.compile(r"gh[pousr]_[A-Za-z0-9_.-]{30,}+")),
+    (
+        ("ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
+        re.compile(r"gh[pousr]_(?:[A-Za-z0-9]{30}|[0-9]{1,20}_eyJ)[A-Za-z0-9_.-]*+"),
+    ),
     (("github_pat_",), re.compile(r"github_pat_[A-Za-z0-9_]{30,}+")),
     (("glpat-",), re.compile(r"glpat-[A-Za-z0-9_-]{20,}+")),
     (("npm_",), re.compile(r"npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])")),
@@ -135,7 +152,7 @@ _TOKENS: tuple[tuple[tuple[str, ...], re.Pattern[str]], ...] = (
 )
 # In `.npmrc`: `//registry.example.com/:_authToken=...`, or `_auth=...` alone. Not `self._password = value` in code.
 _NPM = re.compile(
-    r"""(?::_(?:authToken|password|auth)|^_auth(?:Token)?)[ \t]{0,9}=[ \t]{0,9}["']?([^\s"'$\\][^\s"']{7,}+)""",
+    r"""(?::_(?:authToken|password|auth)|^_auth(?:Token)?)[ \t]{0,9}=[ \t]{0,9}["']?([^\s"'$\\(][^\s"'(]{7,}+)(?!\()""",
     re.MULTILINE,
 )
 _URL = re.compile(r"""(?<=://)[^\s/:@"'<>`]{0,200}+:([^\s/@"'<>`]{12,1000}+)(?=@)""")
@@ -149,18 +166,30 @@ def random_looking(value: str) -> bool:
     return letters is not None and digits is not None and not re.search(r"[${}<>]", value)
 
 
-def spans(text: str) -> list[tuple[int, int]]:
+def _generated(token: str) -> bool:
+    """A digit, or capitals and small letters both: `sk-or-something-long` in code has neither."""
+    both = token.lower() != token and re.search(r"[a-z]{2}", token) is not None
+    return both or re.search(r"[0-9]", token) is not None
+
+
+Spans = list[tuple[int, int]]
+
+
+def spans(text: str) -> Spans:
     """Where the secrets of a known form stand: (start, end), in order, not overlapping."""
     found: list[tuple[int, int]] = _key_spans(text) if "PRIVATE KEY" in text else []
     for literals, pattern in _TOKENS:
         if any(x in text for x in literals):
-            hits = pattern.finditer(text)
-            found += [m.span() for m in hits if re.search(r"[0-9]", m.group()) is not None]
+            found += [m.span() for m in pattern.finditer(text) if _generated(m.group())]
     if "_auth" in text or "_password" in text:
-        found += [m.span(1) for m in _NPM.finditer(text)]
+        found += [m.span(1) for m in _NPM.finditer(text) if _generated(m.group(1))]
     if "://" in text and "@" in text:
         found += [m.span(1) for m in _URL.finditer(text) if random_looking(m.group(1))]
-    joined: list[tuple[int, int]] = []
+    return joined(found)
+
+
+def joined(found: Spans) -> Spans:
+    joined: Spans = []
     for start, end in sorted(found):
         if joined and start < joined[-1][1]:
             joined[-1] = (joined[-1][0], max(end, joined[-1][1]))
@@ -169,20 +198,41 @@ def spans(text: str) -> list[tuple[int, int]]:
     return joined
 
 
-def cuts(text: str, at: int, length: int) -> bool:
-    """Whether a change of `length` characters at `at` would take only a part of a secret, and so leave the rest of it
-    in a form nothing here knows. A change that takes it whole is fine: whoever names it whole has seen it."""
-    end = at + length
-    return any(at < b and a < end and not (at <= a and b <= end) for a, b in spans(text))
-
-
-def mask(text: str) -> str:
+def mask(text: str, where: Spans | None = None) -> str:
+    """`text` with every span (default: spans(text)) replaced; the line count stays."""
     out: list[str] = []
     at = 0
-    for start, end in spans(text):
-        out += [text[at:start], MASK, "\n" * text.count("\n", start, end)]
+    for start, end in spans(text) if where is None else where:
+        out += [text[at:start], _in_place_of(text, start, end)]
         at = end
     return "".join(out) + text[at:] if out else text
+
+
+def _in_place_of(text: str, start: int, end: int) -> str:
+    return MASK + "\n" * text.count("\n", start, end)
+
+
+def places(text: str, where: Spans, wanted: str) -> list[int]:
+    """Where `wanted` stands in `text`, looked for in the masked text only: a guess at a hidden value finds nothing,
+    as any other wrong text does, so the answer tells nothing about it. A match that touches a mask is left out."""
+    found: list[int] = []
+    masked = mask(text, where)
+    shown: list[tuple[int, int, int]] = []  # a visible stretch: its start and end in the masked text, and its shift
+    at = here = 0
+    for start, end in [*where, (len(text), len(text))]:
+        shown.append((here, here + start - at, at - here))
+        here += start - at + (len(_in_place_of(text, start, end)) if end > start else 0)
+        at = end
+    stretch = iter(shown)
+    begin, stop, shift = next(stretch)
+    pos = masked.find(wanted)
+    while pos >= 0:
+        while pos >= stop and stop < len(masked):
+            begin, stop, shift = next(stretch, (len(masked), len(masked), 0))
+        if begin <= pos and pos + len(wanted) <= stop:
+            found.append(pos + shift)
+        pos = masked.find(wanted, pos + len(wanted))
+    return found
 
 
 CUT_BYTES = 1_900  # the shortest tail the sandbox keeps is 2,000 bytes; a text this long may have been cut
@@ -195,4 +245,7 @@ def without_cut_word(text: str) -> str:
     if len(text.encode(errors="replace")) < CUT_BYTES or text[0].isspace():
         return text
     first = re.search(r"\s", text[:MAX_CUT_WORD])
-    return text[first.start() if first else MAX_CUT_WORD :]
+    if first is not None:
+        return text[first.start() :]
+    end = re.compile(r"[^A-Za-z0-9_./+=-]").search(text, MAX_CUT_WORD)  # not in the middle of another token
+    return text[end.start() :] if end is not None else ""
