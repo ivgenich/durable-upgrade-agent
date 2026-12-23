@@ -17,6 +17,7 @@ from ddra.attest.statement import Statement
 from ddra.attest.strict_json import shown
 from ddra.core.patch_hash import patch_sha256
 
+# GitHub's createCommitOnBranch keeps the mode of a file it changes (tried on 2026-12-23: a 100755 file stayed 100755).
 FILE, EXECUTABLE, LINK, FOLDER, MODULE = b"100644", b"100755", b"120000", b"40000", b"160000"
 KINDS = {LINK: "a symlink", MODULE: "a submodule"}
 MAX_DEPTH = 200
