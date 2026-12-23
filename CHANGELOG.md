@@ -14,9 +14,12 @@ source.
 
 ### Security
 
-- `ddra-serve` and `ddra-admin` could print the database password when `DDRA_DATABASE_URL` was malformed, for example
-  with a `%` in the password that is not written `%25`. They no longer do. Run with a made-up password: `ddra-serve` of
-  every release from v0.1.0 to v0.5.0 printed it, and `ddra-admin migrate` from v0.2.0 on (#120).
+- `ddra-serve`, `ddra-admin` and `ddra-live` could print the database password, or a part of it, when
+  `DDRA_DATABASE_URL` was malformed, for example with a `%` in the password that is not written `%25`. They no longer do.
+  Run with a made-up password: `ddra-serve` and `ddra-live` of every release from v0.1.0 to v0.5.0 printed it, and
+  `ddra-admin migrate` from v0.2.0 on (#120).
+- `ddra-mac backup` printed the database URL, password included, when the password held one of a few rare characters
+  that Python's URL parser refuses, such as U+2100. It now says that the URL cannot be read (#123).
 
 ### Added
 
@@ -26,7 +29,8 @@ source.
   also in the `/healthz` body). `ddra-alert` sends an alert when that age is over `DDRA_ALERT_GITHUB_H` hours (default
   2). An idle service reads one listed repo after 15 minutes without contact. `/healthz` stays 200 (#120).
 - Compose: the service container has a memory limit (8 GB, `DDRA_SERVICE_MEMORY`) and a process limit (1024,
-  `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate (#120).
+  `DDRA_SERVICE_PIDS`), and the logs of the service and of Postgres rotate, always with Docker's `json-file`
+  driver (#120).
 - Reason codes for endings that a repo or the setup causes, each with its next step on the PR where a comment is
   posted: `checkout_refused`, `github_refused`, `repo_moved` and `sandbox_failed` instead of `internal_error:<type>`, and
   `too_many_comments`. The state stays `FAILED` for the four, and `ddra-admin runs retry` does not restart them. No
@@ -61,6 +65,8 @@ source.
   live runs of the status check used DBOS 3.7.0, not the release's 3.9.0, and scenario 09 (CI fails after our push) ran
   from a tree with local changes in two test-tool files. Scenario 09 passed again after the release on clean code and
   DBOS 3.9.0, with a scripted model, $0 (`results/live/e2e-matrix-20261222T192224Z.json`) (#118).
+  Scenarios 09 and 10 (the service killed and restarted) then passed in one run on clean code after #120
+  (`results/live/e2e-matrix-20261222T212932Z.json`) (#121).
 - The headline names where the wrong patches come from: 6 of the 8 are from one repository, and with the repository as
   the unit the interval is 0.00 to 0.68. The results page gives no false-accept interval for a run that has cases without
   hidden tests (#118).
@@ -76,10 +82,11 @@ source.
 - The reaper cleans the run folders under the configured `DDRA_WORK_DIR` also when only an env file sets it. It
   refuses a run id that names no folder of its own, and follows no link (#120).
 - A wake that fails no longer stops the rest of the inbox pass. It is logged, and the delivery is tried again after a
-  minute, at most 5 times. Such a retry only wakes; it never starts a run (#120).
-- A bad or missing setting, a database that refuses the connection and a GitHub that does not answer end `ddra-serve`,
+  minute, up to 5 tries in all. Such a retry only wakes; it never starts a run (#120).
+- A bad or missing setting, a database that refuses the login and a GitHub that does not answer end `ddra-serve`,
   `ddra-live`, `ddra-admin` and `ddra-mac` with one line that names the setting, not a traceback. Exit codes are the
   same (#120).
+- A failed `pg_dump` in `ddra-mac backup` is one line too, not a traceback (#123).
 - The service image's Dockerfile has no `# syntax=` line any more. It was the one input not pinned by digest (#120).
 
 ## [0.5.0] - 2026-12-22

@@ -30,7 +30,7 @@ SUFFIX = ".dump"
 
 
 class BackupError(RuntimeError):
-    """pg_dump or pg_restore failed. The message never contains the password."""
+    """pg_dump or pg_restore failed, or the URL cannot be read. The message never contains the password."""
 
 
 Run = Callable[..., tuple[int, str]]  # (argv, *, env, stdin, stdout) -> (exit code, stderr text)
@@ -79,7 +79,13 @@ class DbUrl:
 
 
 def parse(url: str) -> DbUrl:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # its text can quote the user, password and host
+        raise BackupError(
+            "the database URL (DDRA_DATABASE_URL, or the one on the command line) cannot be read:"
+            " percent-encode special characters in the password"
+        ) from None
     password = parts.password
     netloc = parts.netloc
     if password is not None:
@@ -121,7 +127,7 @@ def backup(
         with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
             rc, err = run(argv, env=_env(db), stdin=None, stdout=out)
         if rc != 0 or partial.stat().st_size == 0:
-            raise BackupError(f"pg_dump failed (exit {rc}): {mask(err, db).strip()[-500:]}")
+            raise BackupError(f"pg_dump failed (exit {rc}): {mask(err, db).strip()[-400:]}")
         partial.rename(target)
     except BaseException:  # a missing pg_dump (FileNotFoundError) or Ctrl-C included: no half dump stays behind
         partial.unlink(missing_ok=True)
@@ -167,7 +173,7 @@ def restore(dump: Path, to_url: str, *, tools: Tools = LOCAL, run: Run = run_too
     with dump.open("rb") as src:
         rc, err = run(argv, env=_env(target), stdin=src, stdout=None)
     if rc != 0:
-        raise BackupError(f"pg_restore failed (exit {rc}): {mask(err, target).strip()[-500:]}")
+        raise BackupError(f"pg_restore failed (exit {rc}): {mask(err, target).strip()[-400:]}")
 
 
 def row_counts(url: str) -> dict[str, int]:

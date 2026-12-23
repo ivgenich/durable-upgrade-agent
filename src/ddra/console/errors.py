@@ -22,6 +22,7 @@ from ddra.core.keychain import KeychainError
 from ddra.core.repo_settings_file import RepoSettingsError
 from ddra.core.secret_files import SecretFileError
 from ddra.github.errors import GitHubError, RateLimitedError, UnclearResponseError
+from ddra.mac.backup import BackupError
 from ddra.sandbox.docker_endpoint import DockerEndpointError
 from ddra.sandbox.runtime_check import SandboxRuntimeError
 from ddra.storage.db_errors import is_connection_loss
@@ -41,6 +42,7 @@ OWN_WORDS = (
     InstanceLockHeldError,
     MigrationError,
     AdoptionError,
+    BackupError,
 )
 URL = "the database URL (DDRA_DATABASE_URL)"
 # What Postgres or psycopg says while connecting, lower case -> what we say. Matched in this order.

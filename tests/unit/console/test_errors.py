@@ -16,8 +16,10 @@ from ddra.console.errors import explain, plain_errors
 from ddra.core.config import Settings
 from ddra.github.errors import RateLimitedError, RequestRejectedError, UnclearResponseError
 from ddra.live import run_pr
+from ddra.mac import cli as mac_cli
 
 SECRET = "s3cr3tpw"  # must never be printed
+UNSPLITTABLE = f"postgresql://ddra:{SECRET}\u2100x@127.0.0.1:1/x"  # urlsplit refuses U+2100 in it
 
 
 @pytest.fixture(autouse=True)
@@ -126,3 +128,19 @@ def test_missing_settings_are_named(capsys: pytest.CaptureFixture[str]) -> None:
     err = capsys.readouterr().err
     assert err.startswith("ddra-serve: missing settings: DDRA_GITHUB_APP_ID, ")
     assert err.count("\n") == 1
+
+
+@pytest.mark.parametrize("command", [["backup"], ["restore", "x.dump", "--to", UNSPLITTABLE]])
+def test_a_url_python_cannot_split_is_not_quoted_back(
+    command: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """U+2100 in the password: urlsplit's own error holds the user, the password and the host."""
+    monkeypatch.setenv("DDRA_DATABASE_URL", UNSPLITTABLE)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "x.dump").write_bytes(b"x")
+    with pytest.raises(SystemExit) as exit_:
+        mac_cli.main(command)
+    assert exit_.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("ddra-mac: the database URL (DDRA_DATABASE_URL, or the one on the command line) cannot")
+    assert SECRET not in err

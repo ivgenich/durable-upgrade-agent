@@ -221,11 +221,11 @@ Out, 23 Dec 2026. Mostly fixes. The number is a minor one because of the new opt
 `--version` ([What the version number means](#what-the-version-number-means)). Still `ddra-11`, no migration. Notes:
 [release-notes/v0.6.0.md](release-notes/v0.6.0.md).
 
-- **No database password in an error. Done (#120).** `ddra-serve` and `ddra-admin` could print it when the database URL
-  was malformed.
+- **No database password in an error. Done (#120, #123).** `ddra-serve`, `ddra-admin` and `ddra-live` could print it when
+  the database URL was malformed, and `ddra-mac backup` for a few rare characters.
 - **Safety rules that no test guarded now have tests, and runs end with a clear reason. Done (#119).** The PR is read
-  again right before every write. A deleted branch, a PR with 5,000 comments or more, and endings that the repo or the
-  setup causes have their own reason codes.
+  again right before every write. A branch deleted during the push ends the run as closed, not as an internal error. A PR
+  with 5,000 comments or more, and endings that the repo or the setup causes, have their own reason codes.
 - **The operator sees more. Done (#120).** Errors of GitHub and of the model in `/metrics`, an alert when the service
   has no contact with GitHub, one-line errors, limits in the compose file, and an hourly retry of a status check that
   GitHub refused to let us close.
@@ -233,7 +233,7 @@ Out, 23 Dec 2026. Mostly fixes. The number is a minor one because of the new opt
   wrong patches of the headline come from.
 
 Tested against a fake GitHub only: the contact alert, a revoked App, a branch deleted during the push, and the hourly
-retry. Scenarios 09 and 10 ran on real GitHub with this service code (`git:v0.5.0-38-g87590c2`, scripted model, $0:
+retry. Scenarios 09 and 10 ran on real GitHub with the service code of #120 (`git:v0.5.0-38-g87590c2`, scripted model, $0:
 `results/live/e2e-matrix-20261222T212932Z.json`).
 
 ## Later or research

@@ -463,10 +463,12 @@ Runs in flight go on: the workflow version is still `ddra-11`. No migration and 
 
 ### What changes
 
-- **The database password could be in your log.** Up to v0.5.0, `ddra-serve` and `ddra-admin` could print it when
-  `DDRA_DATABASE_URL` was malformed, for example with a `%` in the password that is not written `%25`. If a start or a
-  command ever failed with `invalid percent-encoded token`, look in the log of that time, and change the password if it is
-  there. v0.6.0 does not print it, but it does not clean old logs.
+- **The database password could be in your log.** Up to v0.5.0, `ddra-serve`, `ddra-admin` and `ddra-live` could
+  print it, or a part of it, when `DDRA_DATABASE_URL` was malformed, for example with a `%` in the password that is not
+  written `%25`; `ddra-mac backup` did for a few rare characters. If a start or a command ever failed on the database URL,
+  look in the log of that time for `invalid percent-encoded token`, `in connection info string`, `unexpected spaces
+  found`, `failed to resolve host` or `invalid characters under NFKC`. Change the password if any part of it is there.
+  v0.6.0 does not clean old logs.
 - **A new alert, on by default:** `ddra-alert` reports no contact with GitHub for over 2 hours. `DDRA_ALERT_GITHUB_H`
   changes the time (at least 1.5). An idle service now reads one listed repo after 15 minutes without contact. The Mac
   alert agent does not have this alert ([OPERATIONS.md](OPERATIONS.md#contact-with-github)).
@@ -474,11 +476,14 @@ Runs in flight go on: the workflow version is still `ddra-11`. No migration and 
   `DDRA_MAX_ACTIVE_RUNS` or `DDRA_MAX_CONCURRENT_CHECKS` and serve large repositories, set `DDRA_SERVICE_MEMORY` in
   `compose.env` first ([Limits](../deploy/compose/README.md#limits)). The logs of the service and of Postgres rotate, so
   the next `up` makes both containers again. The data stays in its volume. Docker drops a container's old log with the
-  container: save it first if you need it.
+  container: save it first if you need it. Both now always use Docker's `json-file` driver. If your Docker sends logs
+  elsewhere by default, such as to journald, change `x-logging` in `compose.yaml` before the `up`.
 - **New reason codes.** Some runs that ended `internal_error:<type>` now end `checkout_refused`, `github_refused`,
   `repo_moved` or `sandbox_failed`. Change a dashboard or a script of your own that looks for the old codes.
 - **A PR with 5,000 comments or more cannot be approved.** The run ends `too_many_comments`.
-- **Errors of the operator commands are one line**, not a traceback. The exit codes are the same.
+- **Common setup errors are one line**, not a traceback: a bad setting, a database that refuses the login, a GitHub that
+  does not answer. The exit codes are the same.
+- **A status check that v0.5.0 gave up closing stays open.** Only refusals from v0.6.0 on are tried again every hour.
 - **Going back to v0.5.0:** the old code is enough, with no restore, and runs in flight go on. Take the backup anyway. A
   webhook delivery whose wake failed just before you go back can start a new run on v0.5.0. This comes from reading the
   code; that way back was not run.
