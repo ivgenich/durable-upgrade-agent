@@ -16,6 +16,7 @@ from jwt.exceptions import InvalidKeyError
 from pydantic import ValidationError
 
 from ddra.app.instance_lock import InstanceLockHeldError
+from ddra.attest.keys import AttestKeyError
 from ddra.core import settings_error
 from ddra.core.config import MissingSettingsError, Settings
 from ddra.core.keychain import KeychainError
@@ -40,6 +41,7 @@ OWN_WORDS = (
     ModelNotPricedError,
     RepoSettingsError,
     SecretFileError,
+    AttestKeyError,
     KeychainError,
     DockerEndpointError,
     SandboxRuntimeError,

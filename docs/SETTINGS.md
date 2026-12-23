@@ -65,6 +65,13 @@ setting, not a key of this file. It needs an extra App permission and is off by 
 ([OPERATIONS.md](OPERATIONS.md#the-status-check)). When a repo leaves the list, the open checks of its runs are closed
 as `neutral`, and its runs get no new one.
 
+## Signed approval records are one setting for the service
+
+`DDRA_ATTEST_KEY_PATH` names the private key file that signs a record of each approved push, for every listed repo. It is an
+environment setting, not a key of this file. Blank is off. The file must be an Ed25519 key that only the service's user can
+read; a bad one stops the start. In the compose stack, `DDRA_ATTEST_KEY_FILE` in `compose.env` says which file of the host is
+mounted; alone it turns nothing on. See [ATTESTATION.md](ATTESTATION.md).
+
 ## The file
 
 ```toml
