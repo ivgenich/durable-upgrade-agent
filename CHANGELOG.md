@@ -50,6 +50,12 @@ source.
   [OPERATIONS](docs/OPERATIONS.md#delete-one-repositorys-data).
 - `/metrics`: `ddra_runs_ended_by_reason_24h{reason}`, from a fixed set of reasons, and how long runs took to their
   proposal and to their end: `ddra_run_duration_seconds_24h{until,quantile}` and `ddra_run_duration_runs_24h{until}`.
+- Signed approval records, off by default. With `DDRA_ATTEST_KEY_PATH` set, `ddra-serve` signs a record of each push a person
+  approved: the patch hash and each file's hash, the approver, the evidence hashes and the pushed commit (in-toto Statement
+  v1 in a DSSE envelope, Ed25519). `ddra-admin attest keygen`, `sign`, `export` and `verify`; `verify` needs the public key only,
+  and with `--repo-dir` also compares the commit itself. The service signs, not the approver: what a record does not prove is in
+  [ATTESTATION](docs/ATTESTATION.md#what-it-does-not-prove).
+- The evidence row of each check names the container image it ran in.
 - A vulnerability scan in CI (`.github/workflows/vulnerability-scan.yml`): pip-audit on the locked Python packages and
   Grype on the service image, weekly and on a pull request that changes either. It is not a required check.
 

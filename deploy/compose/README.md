@@ -108,6 +108,7 @@ not values.
 | `credentials/database-url` | root, group 10100, 0640 | `postgresql://ddra:<password>@postgres:5432/ddra` | |
 | `credentials/postgres-password` | root, group 10100, 0640 | the same password, for Postgres and the backup job | |
 | `credentials/webhook-secret` | root, group 10100, 0640 | the webhook secret; empty in poll mode | |
+| `credentials/attest.key` (optional) | 10100, 0400 | the key that signs approval records (below) | |
 | `docker-tls/` (`remote` only) | root, group 10100, 0640 | the client certificate for the sandbox engine | `make-certs.sh` |
 | `alert.env` | root 0600 | the alert channel and dead-man URL | [env/alert.env.example](env/alert.env.example) |
 | a repo settings file (optional) | root, group 10100, 0640 | step 5's per-repository settings (below) | |
@@ -140,6 +141,22 @@ sudo -e /etc/ddra/ddra.env /etc/ddra/compose.env
 example `/etc/ddra/repos.toml`), set `DDRA_REPO_SETTINGS_FILE` to that path in `compose.env`, set
 `DDRA_REPO_SETTINGS=/etc/ddra/repos.toml` in `ddra.env`, and leave `DDRA_REPOS` out. Compose mounts it read-only
 at `/etc/ddra/repos.toml` in the service container. Unset, `/dev/null` is mounted there and nothing reads it.
+
+**Signed approval records** (optional, [ATTESTATION.md](../../docs/ATTESTATION.md)). The service refuses a key that a group can
+read, so this file is owned by uid 10100 itself, unlike the others. Make it with OpenSSL (3.x was used to test this), as root:
+
+```sh
+sudo sh -c 'umask 077; cd /etc/ddra/credentials && set -C && openssl genpkey -algorithm ed25519 > attest.key && chown 10100:10100 attest.key && chmod 0400 attest.key'
+sudo openssl pkey -in /etc/ddra/credentials/attest.key -pubout > attest.pub      # the public key, to give out
+sudo -e /etc/ddra/compose.env      # DDRA_ATTEST_KEY_FILE=/etc/ddra/credentials/attest.key
+sudo -e /etc/ddra/ddra.env         # DDRA_ATTEST_KEY_PATH=/run/attest.key
+$c up -d --wait --force-recreate ddra-remote
+$c exec -T ddra-remote ddra-admin attest export --repo you/repo-one > records.jsonl
+```
+
+`set -C` stops the command when the file is there already. With only one of the two settings, either the service does not
+start (it finds no key) or it runs and signs nothing. `attest sign` runs with `exec` in the service's container too: the
+`admin` job has no key. The image has no git, so run `attest verify --repo-dir` on another machine.
 
 ## Start, check, stop
 

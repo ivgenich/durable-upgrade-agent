@@ -60,6 +60,7 @@ Terms used below:
 | Publisher + ledger | Write one commit with `createCommitOnBranch`; reconcile before any retry. | `src/ddra/publish/publisher.py`, `ledger.py`, `src/ddra/github/commits.py` |
 | Observe | Read CI status and review state for our commit. Our own App's check is left out, by the App's id. | `src/ddra/github/observe.py`, `own_checks.py` |
 | Status check | Off by default: show each run's state as a check on its PR. | `src/ddra/status_check/`, `src/ddra/app/status_check_loop.py` |
+| Approval records | Off by default: sign who approved which patch and which commit carries it; check a record offline. | `src/ddra/attest/`, `src/ddra/app/attest_loop.py`, `src/ddra/admin/attest_cli.py` |
 | Live runner | Run one real PR by polling, no webhook needed (the scratch-repo demo). | `src/ddra/live/run_pr.py`, `github_app.py`, `setup_app.py` |
 | Tracing | One JSONL span file per run, `<work_dir>/traces/<run>.spans.jsonl`: a span per executed step (name, run, workflow and step id, attempt, start, end, outcome, and small attributes such as a model call's tokens and cost; never prompts or file contents). Written when a step body runs, so a replay does not trace completed steps again. Optional OTLP export: `DDRA_OTLP_ENDPOINT=http://collector:4318 python -m ddra.core.trace_export <files>` (OTLP/HTTP JSON, no extra dependency). | `src/ddra/core/tracing.py`, `src/ddra/workflows/step_trace.py`, `src/ddra/core/trace_export.py` |
 

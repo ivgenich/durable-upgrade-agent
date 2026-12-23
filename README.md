@@ -261,6 +261,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - [docs/COMPARISON.md](docs/COMPARISON.md): the full comparison with other tools, with sources
 - [docs/DATA.md](docs/DATA.md): what data goes where, how long it is kept, and how to delete it
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
+- [docs/ATTESTATION.md](docs/ATTESTATION.md): optional signed records of who approved which patch, checked offline
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/RUNBOOK.md](docs/RUNBOOK.md): running it, and fixing it
 - [docs/LINUX.md](docs/LINUX.md): running it on a Linux server with systemd and gVisor (one real repair ran on two EC2 hosts with the compose stack, 20 Dec 2026)
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, in progress and next, and how each step is measured

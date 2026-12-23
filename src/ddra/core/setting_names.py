@@ -38,6 +38,7 @@ NOT_SETTINGS = frozenset(
         "DDRA_BACKUP_MAX_AGE_H",
         "DDRA_HEALTHZ_URL",
         # compose.env: read by docker compose, not by the service
+        "DDRA_ATTEST_KEY_FILE",
         "DDRA_BACKUP_COPY_KEY",
         "DDRA_BACKUP_S3_SECRET",
         "DDRA_ETC",

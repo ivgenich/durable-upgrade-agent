@@ -40,6 +40,7 @@ def verify_check_step(
     """Install and test from scratch, independent of anything the agent ran or reported. With a run id, the result
     is also kept as the run's `check_output` evidence under `label` (base, head, patched)."""
     result = verify_check(key, repo_dir, patch_b64, test_cmd, sdists or [])
+    image = result.pop("image", None)  # for the evidence only: the step's recorded output keeps its shape
     annotate(
         label=label,
         exit_code=result["exit_code"],
@@ -51,6 +52,7 @@ def verify_check_step(
         tail = str(result["output_tail"])
         content = {k: v for k, v in result.items() if k != "output_tail"}
         content |= {"output_tail_sha256": hashlib.sha256(tail.encode()).hexdigest(), "output_tail_chars": len(tail)}
+        content |= {"image": image} if image else {}
         record_evidence(run_id, "check_output", label or key, content)
     return result
 
@@ -59,7 +61,8 @@ def verify_check(
     key: str, repo_dir: str, patch_b64: dict[str, str], test_cmd: str, sdists: list[list[object]]
 ) -> dict[str, Any]:
     """One check from scratch on `repo_dir` + `patch_b64`, not recorded (verify_check_step and
-    pristine_steps.deciding_check_step record it)."""
+    pristine_steps.deciding_check_step record it). `image` names the check's container image; the callers take it out
+    of what they record as their output."""
     rt = runtime.current()
     tree = CanonicalTree.from_dir(Path(repo_dir))
     for path, data in patch_b64.items():
@@ -86,6 +89,7 @@ def verify_check(
             "duration_s": r.duration_s,
             "timed_out": r.timed_out,
             "install_failed": False,
+            "image": checks.image_name(tree, rt.image),
             **found,
         }
     finally:

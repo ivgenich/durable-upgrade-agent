@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ddra.app import cap_gate, instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
+from ddra.app import attest_loop, cap_gate, instance_lock, ops_routes, sandbox_start, status_check_loop, webhooks
 from ddra.app.db_wait import wait_for_postgres
 from ddra.app.drainer import Drainer
 from ddra.app.engine import DBOSEngine, Engine
@@ -110,6 +110,7 @@ def create_app(
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
         start_check.check(cfg.model)  # reads the price file only, never the API: an outage must not stop a start
+    attest = attest_loop.build(cfg)  # None unless DDRA_ATTEST_KEY_PATH is set; a bad key file stops the start here
     # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
     policy = repo_settings_file.from_settings(cfg)
     log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)
@@ -203,6 +204,8 @@ def create_app(
                 poller.start()
             if checks is not None:
                 checks.start()
+            if attest is not None:
+                attest.start()
             if probe is not None:
                 probe.start()
             yield
@@ -210,6 +213,8 @@ def create_app(
             await beats.stop()
             if probe is not None:
                 await probe.stop()
+            if attest is not None:
+                await attest.stop()
             if checks is not None:
                 await checks.stop()
             if poller is not None:

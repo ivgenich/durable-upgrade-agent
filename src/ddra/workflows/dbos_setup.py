@@ -168,6 +168,8 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
 #         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
 #         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
+#         Later within ddra-11 (no bump): the read before a retry of the push also writes an audit row (one
+#         more argument, the same answer), and the PUBLISHING transition's audit row says so. No step is added or moved.
 #         Later within ddra-11 (no bump): a daily cap's refusal ends the run `daily_cap`, not `agent_budget`.
 #         reserve_call_step's refusal and model_turn_step's refusal gain a `daily_cap` mark, and the round's output then
 #         has `reason`, which pr_run already ends a run with. No step is added or moved. A refusal or a round recorded
@@ -184,6 +186,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         replays it and ends internal_error:<type>, with its hand-over, as before. A spend-cap 429 recorded as
 #         ModelUnavailableError replays its sleeps; the next attempt that is not recorded raises the new error. v0.7.0
 #         cannot read a recorded ModelRefusedError; only a run between that record and its end could meet it.
+#         Later within ddra-11 (no bump): verify_check_step adds the check's image to its evidence row, for the signed
+#         approval record (attest/). Its recorded output is as before, and no step is added or moved. A replayed step
+#         writes no row, so a check recorded before has no image, and the record then says so. Older code ignores it.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

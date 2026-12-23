@@ -82,6 +82,10 @@ x-env: &env
 # group 10100, mode 0640, and DDRA_REPO_SETTINGS=/etc/ddra/repos.toml in ddra.env (README, Repo settings).
 x-repo-settings: &repo-settings ${DDRA_REPO_SETTINGS_FILE:-/dev/null}:/etc/ddra/repos.toml:ro
 
+# The private key that signs approval records (docs/ATTESTATION.md). Optional: unset, /dev/null is mounted and nothing reads
+# it. Not under `secrets:` above: only the service may read this one, so uid 10100 owns it, mode 0400.
+x-attest-key: &attest-key ${DDRA_ATTEST_KEY_FILE:-/dev/null}:/run/attest.key:ro
+
 services:
   postgres:
     image: mirror.gcr.io/library/postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
@@ -121,6 +125,7 @@ services:
       - ddra-state:/var/lib/ddra
       - ddra-backups:/backups:ro  # the dumps are root 0600: uid 10100 reads only offhost-copy.json
       - *repo-settings
+      - *attest-key
 
   ddra-remote:
     <<: *ddra
@@ -136,6 +141,7 @@ services:
       - ddra-state:/var/lib/ddra
       - ddra-backups:/backups:ro
       - *repo-settings
+      - *attest-key
 
   # One alert pass: `docker compose ... run --rm --no-deps alert-<profile>` (systemd/ddra-compose-alert.timer,
   # every 5 minutes). alert-remote also warns 21 days before the sandbox TLS certificates expire.

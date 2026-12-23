@@ -14,6 +14,8 @@ Start with the [README](../README.md). Each file here, in one line:
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the service works, module by module
 - [DECISIONS.md](DECISIONS.md): design decisions and why
 - [DATA.md](DATA.md): what data goes to Anthropic and GitHub, what stays on the host, for how long, and how to delete it
+- [ATTESTATION.md](ATTESTATION.md): signed approval records: what they prove, what they do not, and how to check one; the
+  format is in [attestation/repair-approval-v1.md](attestation/repair-approval-v1.md)
 - [THREAT_MODEL.md](THREAT_MODEL.md): assets, trust boundaries, controls, and what stays exposed
 - [ROADMAP.md](ROADMAP.md): what is done, in progress and next, and how each step is measured
 

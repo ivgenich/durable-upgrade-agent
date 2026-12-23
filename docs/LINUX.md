@@ -167,6 +167,20 @@ where the value rests on disk, not what `/proc` shows while it runs.
 Do not set `DDRA_GITHUB_PRIVATE_KEY_PATH` in an env file: in systemd an `EnvironmentFile` value wins over the
 unit's `Environment=` line. `DDRA_SECRETS` stays `env`; the Keychain is macOS only.
 
+**Signed approval records** (optional, [ATTESTATION.md](ATTESTATION.md)). The service reads this key itself, so the `ddra` user
+owns the file:
+
+```sh
+sudo install -d -o root -g root -m 0755 /etc/ddra/credentials
+sudo sh -c 'umask 077; /opt/ddra/.venv/bin/ddra-admin attest keygen /etc/ddra/credentials/attest.key' > attest.pub
+sudo chown ddra:ddra /etc/ddra/credentials/attest.key       # mode stays 0600
+sudo -e /etc/ddra/ddra.env      # DDRA_ATTEST_KEY_PATH=/etc/ddra/credentials/attest.key
+sudo systemctl restart ddra-serve && journalctl -u ddra-serve -n 50 | grep 'approval records'
+```
+
+`LoadCredential` is not used for it: systemd may show such a file as readable by a group, and the service refuses that.
+`attest sign` and `attest export` run like `prune` ([Database upkeep](#database-upkeep-ddra-admin)). Not tested on a VM.
+
 **The GitHub App.** Two ways:
 
 - Reuse an App you have. On its GitHub settings page, "Generate a private key", copy the `.pem` to the VM with

@@ -21,6 +21,13 @@
       merged PR, or a cap without room for a first call gets none. Lists them unless --yes. The new runs wait;
       ddra-serve starts them in its turn. Never retries internal_error:* (a bug); a crash loop only with
       --include-crashed. Needs the service's settings and App key.
+  ddra-admin attest keygen FILE
+  ddra-admin [--database-url URL] attest sign RUN_ID | --repo OWNER/NAME
+  ddra-admin [--database-url URL] attest export RUN_ID | --repo OWNER/NAME [--out FILE]
+  ddra-admin attest verify FILE --key PUB [--key PUB2] [--repo-dir CHECKOUT] [--commit SHA]
+      Signed approval records: who approved which patch, and which commit carries it (docs/ATTESTATION.md). ddra-serve
+      signs them itself with DDRA_ATTEST_KEY_PATH set; `sign` is for an older push or after a change of the key.
+      `verify` needs the public key only, no database, settings or network. Exit 0 good, 1 not good, 2 a wrong call.
   ddra-admin doctor owner/repo [--check-key] [--json]
       Why a repo gets no run. Read-only: GitHub reads with the App's token scoped to the repo, a read-only
       database session, no call to Anthropic unless --check-key is given. One line per check, OK/WARN/FAIL, why,
@@ -50,7 +57,7 @@ import psycopg
 import sqlalchemy.exc
 from dbos._error import DBOSException  # not exported by dbos itself (as in app/engine.py)
 
-from ddra.admin import prune_errors, prune_run, purge_errors, purge_run, run_delete, runs_cli, trace_files
+from ddra.admin import attest_cli, prune_errors, prune_run, purge_errors, purge_run, run_delete, runs_cli, trace_files
 from ddra.admin.audit_export import AuditExport, ExportFileError, ExportWriteError
 from ddra.admin.doctor.run import main as doctor
 from ddra.console.errors import explain, plain_errors
@@ -98,6 +105,7 @@ def _parser() -> argparse.ArgumentParser:
         help="append the DBOS workflows, audit and evidence rows to FILE before they go (without this: no copy)",
     )
     runs_cli.add_parser(sub)
+    attest_cli.add_parser(sub)
     dr = sub.add_parser(
         "doctor",
         help="why a repo gets no run (read-only)",
@@ -125,12 +133,17 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     write = (out or sys.stdout).write
+    if args.command == "attest" and args.attest_command in attest_cli.OFFLINE:
+        return attest_cli.offline(args, write)
     secret_files.load()  # DDRA_DATABASE_URL_FILE (the compose stack)
-    if args.command == "runs":
+    if args.command in ("runs", "attest"):
         try:
+            if args.command == "attest":
+                return attest_cli.command(args, settings, write)
             return runs_cli.command(args, settings, write, args.database_url)
         except psycopg.Error as exc:
-            write(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
+            say = sys.stderr.write if args.command == "attest" else write  # `attest export` is redirected to a file
+            say(f"ddra-admin: database error: {type(exc).__name__}: {explain(exc) or _one_line(exc)}\n")
             return 1
         except (MigrationError, AdoptionError) as exc:  # a database this code cannot use, as for prune
             write(f"ddra-admin: {exc}\n")

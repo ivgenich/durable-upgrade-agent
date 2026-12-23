@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # Show each run's state as a check run on its PR (status_check/). Off: no GitHub call is made for it. On: the App
     # needs the permission `checks: write`, which each installation must accept (docs/OPERATIONS.md, "Status check").
     status_check: bool = False
+    # The Ed25519 private key that signs a record of each approved push (attest/). Unset: no record is made. A file only
+    # its owner may read, made by `ddra-admin attest keygen` (docs/ATTESTATION.md).
+    attest_key_path: Path | None = None
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "medium"
     # The API's server-side refusal fallback, a beta: another Anthropic model may answer a call the model declines. Off:
@@ -195,6 +198,7 @@ class Settings(BaseSettings):
         "webhook_secret",
         "anthropic_api_key",
         "github_private_key",
+        "attest_key_path",
         "repo_settings",
         "repo_settings_owner",
         "backup_copy_to",

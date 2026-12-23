@@ -3,6 +3,7 @@
 The test plays the humans: it approves the patch hash in a comment, turns CI green and approves the review.
 """
 
+import base64
 import hashlib
 import json
 import re
@@ -13,12 +14,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.mock_provider import MockProvider, final_turn, tool_turn
 from ddra.agent.provider import Turn
 from ddra.app.gate_counts import GateCounts
 from ddra.approval import handover, proposal
+from ddra.attest import keys, records, signer, verify
+from ddra.core.images import NODE_IMAGE
 from ddra.github.client import GitHubClient
 from ddra.pricing import load_prices
 from ddra.storage import gate_events, runs
@@ -96,7 +100,9 @@ def _until(what: str, cond: Callable[[], bool], timeout: float = 240) -> None:
         time.sleep(0.5)
 
 
-def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(world: tuple[FakeGitHub, Conn]) -> None:
+def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(
+    world: tuple[FakeGitHub, Conn], tmp_path: Path
+) -> None:
     fake, conn = world
     pr = fake.repo(REPO).pulls[7]
     run = runs.create(conn, repo=REPO, pr_number=7, head_sha=pr.head_sha, base_sha=fake.repo(REPO).branches["main"])
@@ -138,6 +144,7 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     assert closed.startswith("<!-- ddra:outcome")
     assert "APPROVED_AWAITING_HUMAN_MERGE" in closed
     assert "no longer read" in closed
+    _signed_record_of(conn, run.run_id, ours, tmp_path)
     assert closed.index("no longer read") < closed.index("/ddra approve ")
     assert "fmt.format(" in closed
     # npm per-test evidence (`node --test`): the run was checked per test, and each verify check kept its report.
@@ -164,6 +171,23 @@ def test_failing_bump_pr_is_repaired_approved_published_and_handed_to_a_human(wo
     )
     ours_left = [line for line in listed.stdout.splitlines() if f" {run.run_id}" in line]
     assert ours_left == []
+
+
+def _signed_record_of(conn: Conn, run_id: str, commit: str, tmp_path: Path) -> None:
+    """What the real workflow recorded is enough for a signed approval record (attest/facts.py)."""
+    key = keys.generate(tmp_path / "attest.pem")
+    (outcome,) = signer.sign_now(db_url(conn), key, [run_id])
+    assert outcome.made, outcome.why
+    (envelope,) = records.envelopes(conn, run_id)
+    public: Any = load_pem_public_key(key.public_pem().encode())
+    found = verify.check(json.dumps(envelope).encode(), {key.key_id: public})
+    assert found.good, found.problems
+    assert found.statement is not None
+    assert (found.statement.commit, found.statement.approver) == (commit, "maintainer")
+    said = json.loads(base64.b64decode(envelope["payload"]))["predicate"]
+    assert said["checkImage"] == NODE_IMAGE
+    facts = {(e["kind"], e["label"]): e["facts"] for e in said["evidence"]}
+    assert facts[("check_output", "patched")] == {"exitCode": 0, "timedOut": False, "installFailed": False}
 
 
 def _scripted_patch_sha() -> str:

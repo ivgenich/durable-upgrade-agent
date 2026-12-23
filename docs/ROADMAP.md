@@ -412,6 +412,9 @@ security.
 - Tests: tamper with each field and the check fails.
 - Security: a self-hosted service has no ambient identity for keyless signing, so a key must be held and rotated;
   that key becomes a new secret to protect.
+- Status: built, off by default (`DDRA_ATTEST_KEY_PATH`, [ATTESTATION.md](ATTESTATION.md)). Not published anywhere by ddra: the
+  operator gives out the records. A push that lacks what a record needs gets none, and the reason is said. securesystemslib
+  1.6.0 verified the signature of one record made with test data. Not yet made for a live push on GitHub.
 
 **Idea 10. "Bring your own agent" (`--agent cmd:<path>`) (days).**
 - Problem: `--agent` takes the two scripted agents and named Claude models only (`src/ddra/bench/run_cli.py`).

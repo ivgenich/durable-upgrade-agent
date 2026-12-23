@@ -45,6 +45,7 @@ sandbox or to the model.
 |---|---|---|
 | Postgres, DBOS tables | Every model reply, the patch (whole changed files), the end of each test output, and what was read from GitHub. This holds repository code. | For good, unless you run `ddra-admin prune --apply --export-audit FILE`, or `purge-repo` for one repository |
 | Postgres, `audit_events` and `evidence` | State changes, who approved (login and GitHub user id), hashes, the gates' findings with file names and lines | The same |
+| Postgres, `audit_events`, signed approval records (only with `DDRA_ATTEST_KEY_PATH`) | The approver's login and user id, the names of the changed files, hashes, exit codes. No code. | The same. Export them before if you want to keep them ([ATTESTATION.md](ATTESTATION.md)) |
 | Postgres, `webhook_inbox` | GitHub's webhook bodies: PR text, comments, logins (webhook mode) | 14 days after they were processed |
 | Postgres, `repair_runs`, `action_ledger`, `usage_records`, `call_intents` | Repository names, PR numbers, commit hashes, states, costs. No code. | For good. Neither prune nor `purge-repo` touches them: they stop a second run or a second push, and hold the spend |
 | `DDRA_WORK_DIR`, run folders and Docker volumes | A copy of the repository and its packages | Until the run ends |
@@ -53,6 +54,10 @@ sandbox or to the model.
 | Off-host copies | The same, encrypted with your key | Until your bucket's own rule deletes them |
 | The export file of prune or `purge-repo` | What the command deleted, repository code included | Until you delete it |
 | Service log | Run ids, repository names, errors. No model text on purpose; an error's text may quote a little of what failed. | 6 files of 10 MB on a Mac; 20 MB a file in compose; the journal's own rule under systemd |
+
+**Signed approval records** leave the host only when you give them to someone. ddra sends them nowhere. A record you gave out
+cannot be taken back: neither prune nor `purge-repo` reaches it, and it names the approver. The private key is a file on the
+host. It is not in the database or in the dumps.
 
 **Personal data** is what GitHub sends with a PR: logins, user ids, and the text people write in comments.
 
