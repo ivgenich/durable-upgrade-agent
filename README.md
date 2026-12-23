@@ -259,6 +259,7 @@ Test and benchmark settings (Docker required or not, where records go, the real 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, module by module
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and why
 - [docs/COMPARISON.md](docs/COMPARISON.md): the full comparison with other tools, with sources
+- [docs/DATA.md](docs/DATA.md): what data goes where, how long it is kept, and how to delete it
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, trust boundaries, controls, what stays exposed
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/RUNBOOK.md](docs/RUNBOOK.md): running it, and fixing it
 - [docs/LINUX.md](docs/LINUX.md): running it on a Linux server with systemd and gVisor (one real repair ran on two EC2 hosts with the compose stack, 20 Dec 2026)

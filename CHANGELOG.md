@@ -27,6 +27,8 @@ source.
 
 ### Added
 
+- [docs/DATA.md](docs/DATA.md): what data goes to Anthropic and GitHub, what stays on the host, for how long, and how to
+  delete it.
 - The audit trail says who approved a push: the `PUBLISHING` row holds the approver's login and GitHub user id, the id
   of the approving comment and the hash of the patch. Before, only the comment on GitHub told it, and a comment can be
   deleted.

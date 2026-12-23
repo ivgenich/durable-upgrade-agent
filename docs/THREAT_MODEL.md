@@ -8,6 +8,8 @@ approval after a writer approves its hash (the `auto` setting, push without an a
 Measurements cited here are from [`spike/RESULTS.md`](../spike/RESULTS.md) and the live record
 [`results/live/ddra-scratch-pr1.json`](../results/live/ddra-scratch-pr1.json).
 
+What data leaves the host, and how long the rest is kept, is in [DATA.md](DATA.md).
+
 ## Assets
 
 | Asset | Where it lives | Why it matters |
