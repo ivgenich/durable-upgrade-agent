@@ -15,7 +15,7 @@ when admit() first finds its repo unlisted (or `waiting_again` from wait_again),
 listed again. The alert jobs read them (mac/report.py) to tell a parked run from a stalled one, and to count a wait
 from when the run could start. admit() reads the audit table only when a waiting run is left over.
 
-A waiting run whose daily cap has no room for a model call is held (storage/cap_room.py says which cap). It takes no
+A waiting run whose daily cap has no room for a whole run is held (storage/cap_room.py says which cap). It takes no
 place, so runs behind it whose caps have room start before it, and it keeps its own place in the order. It is a waiting
 run like any other: nothing but the admission starts it, and when it starts, its workflow reads the PR then (closed,
 head moved). Its audit events are `waiting_capped` (which cap, and since when a cap has held it) and `waiting_uncapped`
@@ -37,6 +37,8 @@ UNLISTED = ("waiting_again", "waiting_unlisted")  # the latest of PARKING is one
 CAPPED = "waiting_capped"  # the latest of PARKING is this: held by a daily cap
 UNCAPPED = "waiting_uncapped"
 PARKING = ("admitted", *UNLISTED, "waiting_listed", CAPPED, UNCAPPED)
+SETTLE_S = 600.0  # a hold, a release or a change of cap is recorded only when the one before is this old
+SAME_WAIT_S = 3600.0  # a hold that returns this soon after a release is the same wait
 LOCK = "ddra:admission"  # hashtext() of this: one admission pass at a time, across processes
 
 
@@ -119,31 +121,36 @@ def take(conn: Conn, run_id: str) -> bool:
 
 def _mark_parked(conn: Conn, left: list[tuple[str, bool, Cap | None]]) -> None:
     """Record when what keeps a run waiting changes: its repo left or rejoined the allowlist, or a daily cap holds it
-    or has room again (module docstring). One read for all runs, and a write only on a change."""
+    or has room again (module docstring). One read for all runs, and a write only on a change. Spend moves with every
+    call, so near a full cap a hold can come and go from pass to pass: a change is recorded only when the
+    one before is SETTLE_S old, and a hold that returns within SAME_WAIT_S keeps the time it began."""
     if not left:
         return
     rows = conn.execute(
-        "SELECT DISTINCT ON (run_id) run_id, kind, data->>'cap', coalesce(data->>'since', created_at::text)"
+        "SELECT DISTINCT ON (run_id) run_id, kind, data->>'cap', coalesce(data->>'since', created_at::text),"
+        " extract(epoch FROM now() - created_at)"
         " FROM audit_events WHERE run_id = ANY(%s) AND kind = ANY(%s) ORDER BY run_id, id DESC",
         ([r for r, _, _ in left], list(PARKING)),
     ).fetchall()
-    last = {str(run_id): (str(kind), cap, since) for run_id, kind, cap, since in rows}
+    last = {str(r): (str(kind), cap, str(since), float(str(age))) for r, kind, cap, since, age in rows}
     for run_id, listed, cap in left:
-        kind, label, since = last.get(run_id, ("", None, None))
+        kind, label, since, age = last.get(run_id, ("", None, "", 0.0))
         if not listed:
             if kind not in UNLISTED:
                 _event(conn, run_id, "waiting_unlisted")
         elif cap is not None:
+            if kind in (CAPPED, UNCAPPED) and age < SETTLE_S:
+                continue
             if kind != CAPPED or label != cap.label:
                 data = {"cap": cap.label, "kind": cap.kind}
-                if kind == CAPPED:  # another cap holds it now: the wait goes on
-                    data["since"] = str(since)
+                if kind == CAPPED or (kind == UNCAPPED and age < SAME_WAIT_S):  # the same wait goes on
+                    data["since"] = since
                 _event(conn, run_id, CAPPED, data)
                 log.info("run %s: waits for the daily cap of %s ($%.2f)", run_id, cap.label, cap.usd)
         elif kind in UNLISTED:
             _event(conn, run_id, "waiting_listed")
-        elif kind == CAPPED:
-            _event(conn, run_id, UNCAPPED)
+        elif kind == CAPPED and age >= SETTLE_S:
+            _event(conn, run_id, UNCAPPED, {"since": since})
 
 
 def _event(conn: Conn, run_id: str, kind: str, data: dict[str, str] | None = None) -> None:

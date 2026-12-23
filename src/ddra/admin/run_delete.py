@@ -23,6 +23,7 @@ from ddra.storage import prune
 from ddra.storage.db import Conn
 from ddra.workflows.notice_ids import run_of
 
+HELD_SHOWN = 5
 ClientFactory = Callable[[str], AbstractContextManager[DBOSClient]]
 
 
@@ -53,11 +54,25 @@ class Rows(Protocol):
 
 @dataclass
 class Totals:
-    held: int = 0  # a DBOS workflow still active, or changed during the export
+    held_runs: set[str] = field(default_factory=set)  # a DBOS workflow still active, or changed or gone meanwhile
     held_later: int = 0  # a later run of the same PR may not go yet
     roots: set[str] = field(default_factory=set)  # the runs' own workflows and their notices
     workflows: set[str] = field(default_factory=set)  # those deleted (or to delete), with every child
     counts: prune.Counts = field(default_factory=prune.Counts)
+
+    @property
+    def held(self) -> int:
+        return len(self.held_runs)
+
+    def held_lines(self) -> list[str]:
+        """Which runs an active workflow holds: a few ids, and what to do about one that never ends."""
+        if not self.held_runs:
+            return []
+        shown = ", ".join(sorted(self.held_runs)[:HELD_SHOWN]) + (", ..." if self.held > HELD_SHOWN else "")
+        return [
+            f"with a workflow still active, or changed or deleted meanwhile: {shown}. Still listed days after the run"
+            " ended: see docs/OPERATIONS.md, A run that is always held back"
+        ]
 
     def dbos_text(self) -> str:
         children = len(self.workflows - self.roots)
@@ -78,7 +93,7 @@ def batch(
     """Count or delete one batch of runs. Returns the runs not held back. Without an export nothing in the database
     goes, with `apply` too: the workflows and rows are only counted, and the trace files go."""
     p = dbos_prune.plan(client, runs) if client is not None else dbos_prune.Plan(runs, [], [], {})
-    t.held += len(p.held)
+    t.held_runs.update(p.held)
     later = _with_a_later_run(conn, p, rows)
     t.held_later += len(later)
     keep = [r for r in p.runs if r not in later]
@@ -88,7 +103,7 @@ def batch(
         if client is not None:
             still = dbos_prune.recheck(client, workflows)
             dropped = {run_of(w) for w in set(workflows) - set(still)}  # runs, not workflow ids
-            t.held += len(dropped)
+            t.held_runs |= dropped
             changed = _export_and_delete(client, [w for w in still if run_of(w) not in dropped], export, t)
             keep = [r for r in keep if r not in dropped | changed]
         t.counts += rows.delete(conn, keep, export)
@@ -125,5 +140,5 @@ def _export_and_delete(client: DBOSClient, workflows: list[str], export: prune.E
             continue
         dbos_prune.delete(client, roots)
         t.workflows.update(written)
-    t.held += len(changed)
+    t.held_runs |= changed
     return changed

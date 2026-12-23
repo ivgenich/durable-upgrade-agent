@@ -236,20 +236,25 @@ why each is needed.
   50 PRs at once fills the queue ahead of a later PR of another repo. That later PR waits about as long as it
   would have without a limit (then all 51 shared the slot and ended together). There is no per-repo share.
 - **A daily cap with no room holds new runs.** The same pass leaves a run waiting while a daily cap that applies to it
-  (all runs, its account, its repo) has less room than a run's opening model call is expected to reserve. The run
+  (all runs, its account, its repo) has less room than a whole run is expected to need. The run
   starts by itself in the pass that finds room, as spend leaves the 24-hour window or after you raise the cap and
   restart. It takes no place, so runs behind it whose caps have room start before it; it keeps its own place in the
   order. Its PR shows what any waiting run shows: nothing, or "Waiting to start" with `DDRA_STATUS_CHECK=true`. When it
   starts it reads the PR then, so a PR that was closed or moved on meanwhile ends or restarts the run as usual
   (`src/ddra/storage/cap_room.py`).
-  - Each run already at work and without a reservation counts one call against the room. So runs started together do
-    not count the same room, and near the cap fewer runs work at once than `DDRA_MAX_ACTIVE_RUNS` allows.
+  - The room a run waits for is twice what one model call reserves, or all of a smaller cap. Each run at work counts
+    for what it may still need. So runs started together do not count the same room, and near the cap fewer runs work
+    at once than `DDRA_MAX_ACTIVE_RUNS` allows.
   - The room is a forecast; the check before each call is the real limit. A run that started and then meets a cap ends
     `NEEDS_HUMAN daily_cap` with a hand-over comment. `ddra-admin runs retry` can restart it.
   - A cap smaller than one call holds nothing, because waiting would never end. Runs under it start and end
     `daily_cap`. `ddra-serve` logs an error for such a cap at its start, and `ddra-admin doctor` fails on it.
   - An account cap holds a run only when a run of the same repo or owner spent something in the last 24 hours: a run
     that has not started has no account recorded. Otherwise the check before its call applies.
+  - Every waiting run is held, also one that would need no model call: whether it does is known only after its tests.
+    Its PR gets its answer when the run starts.
+  - A small cap can be filled by one run at work that does not get on, for example during a GitHub outage: the others
+    wait until it moves or ends.
   - Not held: successor runs and `ddra-live` runs (next point).
   - To see them: `ddra-mac report` ("held by a daily cap"), `ddra-admin doctor owner/repo`, `ddra_runs_held_by_cap` on
     `/metrics`, and one log line for each run when a cap begins to hold it.
@@ -671,6 +676,19 @@ What goes, with `--apply`:
 A run that was superseded started the PR's next run from its own workflow, and DBOS deletes such a child with its
 parent. So it is held back until the next run is old enough too, and the output says how many wait for that.
 
+<a id="a-run-that-is-always-held-back"></a>**A run that is always held back.** The output of prune and `purge-repo` names a few of the runs that an active workflow
+holds. A run that ended days ago and is still listed was most likely left behind by a kill just before its workflow
+returned, followed by an upgrade: no process of the new version takes that workflow up, so it never ends. Check that the
+run has ended (`ddra-mac report` does not list it as in flight), then cancel its workflow and any `<run id>:notice:<n>`
+with DBOS's own command, and run prune or `purge-repo` again:
+
+```sh
+uv run dbos workflow cancel '<run id>' --sys-db-url "$DDRA_DATABASE_URL"
+```
+
+Cancel only a run that has ended. Always give `--sys-db-url`: without it the command uses another database. The URL, with
+its password, is visible in the process list while the command runs.
+
 The export file. One JSON object per line, written as `{"table":"<table>","row":{...}}`; split lines on `\n` only,
 because row text can hold other line-break characters. DBOS workflows are lines that start with
 `{"table":"dbos_workflows","row":`: one per workflow, the run's own, its notices and each descendant. The row holds
@@ -817,7 +835,7 @@ It checks, for that one repo:
 - the model has a price. Without one `ddra-serve` does not start
   ([below](#the-model-its-price-and-the-fallback));
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
-  hours. A cap with less room left than a first model call reserves is a FAIL: the service refuses that call;
+  hours. A cap with less room left than a new run waits for (twice what one model call reserves) is a FAIL: new runs are held;
 - waiting and parked runs, and refused reopens;
 - the open bump PRs the service would take, and the open PRs by other bots it ignores because of their author. A bot
   you want served goes in `extra_update_bots` ([SETTINGS.md](SETTINGS.md#update-bots)).

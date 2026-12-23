@@ -45,10 +45,12 @@ _PAID = (
     "  OR (%(kind)s = 'repo' AND lower(r.repo) = %(key)s)"
     "  OR (%(kind)s = 'account' AND r.account_id::text = %(key)s))"
 )
-# What one intent (alias i) holds; also read by storage/cap_room.py.
+# What one intent (alias i) of a run (alias r) holds; also read by storage/cap_room.py. An ended run makes no
+# more calls, so its open intent holds nothing; a call in flight or killed counts whatever the run's state.
 INTENT_HOLDS_USD = (
     "i.orphaned_usd + CASE WHEN i.state = 'calling' THEN i.usd"
-    " WHEN i.state = 'open' AND i.updated_at > now() - make_interval(secs => %(open_ttl)s) THEN i.usd ELSE 0 END"
+    " WHEN i.state = 'open' AND NOT r.terminal"
+    " AND i.updated_at > now() - make_interval(secs => %(open_ttl)s) THEN i.usd ELSE 0 END"
 )
 _HELD = (
     f"SELECT coalesce(sum({INTENT_HOLDS_USD}), 0) FROM call_intents i JOIN repair_runs r ON r.run_id = i.run_id"  # noqa: S608 (fixed text)
@@ -59,7 +61,7 @@ _HELD = (
 )
 _RESERVED = (
     "SELECT coalesce(sum(s.usd), 0) FROM spend_reservations s JOIN repair_runs r ON r.run_id = s.run_id"
-    " WHERE s.call_key <> %(other)s AND s.created_at > now() - make_interval(secs => %(ttl)s)"
+    " WHERE s.call_key <> %(other)s AND NOT r.terminal AND s.created_at > now() - make_interval(secs => %(ttl)s)"
     " AND (%(kind)s = 'all'"
     "  OR (%(kind)s = 'repo' AND lower(r.repo) = %(key)s)"
     "  OR (%(kind)s = 'account' AND r.account_id::text = %(key)s))"

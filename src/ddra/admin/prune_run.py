@@ -65,6 +65,7 @@ def run(
     lines = [
         f"retention: {days:g} days",
         f"runs ended before the retention: {len(old)}; held back, a DBOS workflow still active: {t.held}{later}",
+        *t.held_lines(),
     ]
     if export is not None:
         lines.append(

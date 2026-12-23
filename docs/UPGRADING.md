@@ -632,6 +632,8 @@ and a scripted model.
   `DDRA_WORK_DIR`. Now those of runs older than the retention (90 days by default) go, also without `--export-audit`, and
   so also from the shipped prune timers. If you use one and want to keep old trace files, copy them away before you
   upgrade. `ddra-admin prune` shows how many would go.
+- **`ddra-admin prune --database-url URL`** now also reads the service's settings, to find the trace files, and stops at an
+  invalid one.
 - **Compose:** the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
   and says so.
 

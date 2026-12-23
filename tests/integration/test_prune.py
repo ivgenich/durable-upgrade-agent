@@ -75,9 +75,13 @@ def staged(conn: Conn, url: str, tmp_path: Path) -> Conn:
     _run(conn, "old-no-workflow", 4, terminal=True)
     _run(conn, "live", 5, terminal=False)
     _run(conn, "recent", 6, terminal=True, age=None)
-    conn.execute("UPDATE dbos.workflow_status SET parent_workflow_id = 'old-done' WHERE workflow_uuid = 'child-done'")
     conn.execute(
-        "UPDATE dbos.workflow_status SET parent_workflow_id = 'old-child-active', status = 'PENDING'"
+        "UPDATE dbos.workflow_status SET name = 'repair_round', parent_workflow_id = 'old-done'"
+        " WHERE workflow_uuid = 'child-done'"
+    )
+    conn.execute(
+        "UPDATE dbos.workflow_status SET name = 'repair_round', parent_workflow_id = 'old-child-active',"
+        " status = 'PENDING'"
         " WHERE workflow_uuid = 'child-active'"
     )
     conn.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid IN ('old-wf-active', 'live')")

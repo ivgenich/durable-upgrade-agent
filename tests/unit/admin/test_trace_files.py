@@ -39,7 +39,9 @@ def test_a_link_or_a_folder_with_a_runs_name_stays(folder: Path, tmp_path: Path)
     target.write_text("keep")
     span_file(folder, "a").symlink_to(target)
     span_file(folder, "b").mkdir()
-    assert _go(folder, "a", "b")[:2] == (0, 0)
+    found, failed, lines = _go(folder, "a", "b")
+    assert (found, failed) == (0, 0)
+    assert "left alone, a link or a folder with the name of a trace file: 2" in lines
     assert target.read_text() == "keep"
     assert len(list(folder.iterdir())) == 2
 

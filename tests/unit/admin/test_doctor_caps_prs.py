@@ -122,7 +122,7 @@ def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> Non
     line = checks_spend.caps(facts(db=DB))
     assert line.status == "FAIL"
     assert "all runs" in line.why
-    assert "first model call" in line.why
+    assert "a new run waits for" in line.why
     assert "held until there is room" in line.why
 
 

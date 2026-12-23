@@ -32,6 +32,7 @@ class TraceFiles:
         self._open: dict[Path, tuple[int, set[str]]] = {}
         self.not_read: list[str] = []  # folders this process could not look into, with the reason
         self.found = 0
+        self.skipped = 0  # a link or a folder with a trace file's name
         self.failed = 0
         for path in paths:
             try:
@@ -60,6 +61,7 @@ class TraceFiles:
     def _one(self, fd: int, name: str, apply: bool) -> None:
         try:
             if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                self.skipped += 1
                 return
             if apply:
                 os.unlink(name, dir_fd=fd)  # a link put there meanwhile would go itself, never its target
@@ -74,6 +76,8 @@ class TraceFiles:
         out = [f"{verb}: trace files {self.found}" + (f", in {where}" if where else "")]
         if self.not_read:
             out.append("no trace files read in: " + ", ".join(self.not_read))
+        if self.skipped:
+            out.append(f"left alone, a link or a folder with the name of a trace file: {self.skipped}")
         if self.failed:
             out.append(f"trace files that could not be deleted: {self.failed}. Run this as the service's own user.")
         return out

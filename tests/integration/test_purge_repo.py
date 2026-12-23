@@ -128,7 +128,7 @@ COUNTS = "DBOS workflows 3 (and 1 child workflows), audit_events 2, evidence 2, 
 def test_a_dry_run_counts_what_apply_deletes_and_deletes_nothing(staged: Conn, url: str, trace_dir: Path) -> None:
     before = _everything(staged, trace_dir)
     text = _purge(url)
-    assert "Runs recorded: 5; free to delete: 2" in text
+    assert "Runs recorded: 5; may go: 2" in text
     assert "not ended 1, ended in the last 24 hours 1," in text
     assert "a DBOS workflow still active 1," in text
     assert f"would delete: {COUNTS} (no copy is made), processed webhook_inbox 2" in text
@@ -181,7 +181,7 @@ def test_a_superseded_run_that_just_ended_keeps_its_successor_row(conn: Conn, ur
     conn.execute("UPDATE repair_runs SET state = 'SUPERSEDED' WHERE run_id = 'sup'")
     runs.record_successor(conn, "sup", None)
     conn.commit()
-    assert "free to delete: 0" in _purge(url, "--apply")
+    assert "may go: 0" in _purge(url, "--apply")
     assert runs.unsettled_superseded(conn, min_age_s=0, max_age_s=24 * 3600) == []
 
 
@@ -192,7 +192,7 @@ def test_a_run_waits_for_its_notice(conn: Conn, url: str, trace_dir: Path, statu
     conn.execute("UPDATE action_ledger SET status = %s WHERE op_key = %s", (status, op_key("r")))
     conn.commit()
     text = _purge(url, "--apply")
-    assert f"free to delete: {free}" in text
+    assert f"may go: {free}" in text
     assert f"a notice or status check on GitHub not finished {1 - free}" in text
 
 
@@ -208,7 +208,7 @@ def test_a_run_waits_for_the_last_write_of_its_status_check(
             "INSERT INTO audit_events (run_id, kind, data) VALUES ('r', 'status_check', %s)", (f'{{"final": {final}}}',)
         )
     conn.commit()
-    assert f"free to delete: {free}" in _purge(url, "--apply")
+    assert f"may go: {free}" in _purge(url, "--apply")
     assert (_per_run(conn, "evidence") == {}) == bool(free)
 
 
@@ -264,3 +264,27 @@ def test_an_unknown_repo_and_a_bad_name_are_refused(staged: Conn, url: str) -> N
 
 def test_pending_migrations_are_refused(blank_db: str, trace_dir: Path) -> None:
     assert "migrations pending" in _purge(blank_db, "--apply", code=1)
+
+
+def test_a_run_waits_for_the_next_run_whose_notice_is_still_active(staged: Conn, url: str) -> None:
+    """The next run is a child of `done`, and its notice is not. Held back whole means its workflow stays too."""
+    _run(staged, "child", 6)
+    _clone(staged, "child", notice_id("child"), None)
+    staged.execute("UPDATE dbos.workflow_status SET status = 'PENDING' WHERE workflow_uuid = %s", (notice_id("child"),))
+    staged.commit()
+    text = _purge(url, "--apply")
+    assert {"done", "child", notice_id("child")} <= _workflows(staged)
+    assert "may go: 1" in text  # other-case
+    assert "child, done, wf-active. Still listed days after the run ended" in text
+
+
+def test_the_export_names_the_run_of_each_workflow(staged: Conn, url: str, tmp_path: Path) -> None:
+    _run(staged, "child", 6)
+    staged.commit()
+    file = tmp_path / "out.jsonl"
+    _purge(url, "--apply", "--export-audit", str(file))
+    rows = [json.loads(line)["row"] for line in file.read_text().splitlines() if '"dbos_workflows"' in line]
+    assert {r["workflow_id"]: r["run_id"] for r in rows if r["workflow_id"] in ("done", "child")} == {
+        "done": "done",
+        "child": "child",
+    }

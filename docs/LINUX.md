@@ -386,7 +386,8 @@ is in `/etc/ddra/db.env`, which only root can read. Let systemd read the files a
 Any ddra tool run by hand as the `ddra` user needs `DDRA_ENV_FILES=none`, set in its environment or passed with
 `systemd-run` as below. `ddra-admin` without `--database-url` builds the same settings as the service to find
 `DDRA_DATABASE_URL`, so without it the tool reads `/var/lib/ddra/.env` and `~/.config/ddra/ddra.env`, which the
-`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)).
+`ddra` user owns, and one of them could point it at another database ([SETTINGS.md](SETTINGS.md)). `prune` and
+`purge-repo` read the settings with `--database-url` too, to find the trace files, and stop at an invalid one.
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \

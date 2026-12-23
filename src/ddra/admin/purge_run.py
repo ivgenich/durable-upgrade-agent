@@ -71,10 +71,11 @@ def _lines(
     n = Counter(why.values())
     copy = "all in the export file" if exported else "no copy is made"
     lines = [
-        f"repository: {repo}, in any letter case. Runs recorded: {len(why)}; free to delete: {gone}",
+        f"repository: {repo}, in any letter case. Runs recorded: {len(why)}; may go: {gone}",
         f"held back whole: not ended {n[NOT_ENDED]}, ended in the last 24 hours {n[RECENT]}, a notice or status check"
         f" on GitHub not finished {n[IN_USE]}, a DBOS workflow still active {t.held}, a later run of the same PR"
         f" held back {t.held_later}",
+        *t.held_lines(),
         f"{verb}: {t.dbos_text()}, audit_events {t.counts.audit_events}, evidence {t.counts.evidence},"
         f" audit_events with no run {t.counts.audit_events_no_run} ({copy}),"
         f" processed webhook_inbox {t.counts.webhook_inbox}",

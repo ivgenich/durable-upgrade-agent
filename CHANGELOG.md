@@ -12,7 +12,7 @@ source.
 
 ### Changed
 
-- A new run waits while a daily cap that applies to it (all runs, its account, its repo) has no room for a model call,
+- A new run waits while a daily cap that applies to it (all runs, its account, its repo) has no room for a whole run,
   and starts by itself when the 24-hour window has room. Before, it started, installed, tested, ended
   `NEEDS_HUMAN agent_budget` with a comment on the PR, and was never tried again. Runs of a repo or an account that has
   room are not held up by one that has not. `ddra-mac report`, `ddra-admin doctor`, the waiting alert and

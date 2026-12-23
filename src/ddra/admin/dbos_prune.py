@@ -16,6 +16,7 @@ share one transaction: a crash between them leaves the workflows both in the fil
 does not filter by status, so a workflow resumed between the last read and the delete call still goes.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from dbos import DBOSClient
@@ -48,7 +49,7 @@ def plan(client: DBOSClient, run_ids: list[str]) -> Plan:
     descendants: dict[str, frozenset[str]] = {}
     for root in sorted(w for w in found if owner[w] not in held):
         below = _descendants(client, root)
-        if any(s not in TERMINAL for s in below.values()):
+        if any(s not in TERMINAL for s in below.values()) or _notice_active(client, below):
             held.add(owner[root])
         else:
             descendants[root] = frozenset(below)
@@ -64,7 +65,12 @@ def recheck(client: DBOSClient, workflows: list[str]) -> list[str]:
         return []
     listed = client.list_workflows(workflow_ids=workflows, status=sorted(TERMINAL), load_input=False, load_output=False)
     still = {s.workflow_id for s in listed}
-    return [w for w in workflows if w in still and all(x in TERMINAL for x in _descendants(client, w).values())]
+    out: list[str] = []
+    for w in workflows:
+        below = _descendants(client, w) if w in still else {}
+        if w in still and all(x in TERMINAL for x in below.values()) and not _notice_active(client, below):
+            out.append(w)
+    return out
 
 
 def unchanged(client: DBOSClient, roots: list[str], written: set[str]) -> bool:
@@ -73,12 +79,25 @@ def unchanged(client: DBOSClient, roots: list[str], written: set[str]) -> bool:
     found: dict[str, str] = {s.workflow_id: s.status for s in listed}
     for root in roots:
         found.update(_descendants(client, root))
-    return set(found) == written and set(roots) <= written and all(s in TERMINAL for s in found.values())
+    if set(found) != written or not set(roots) <= written or any(s not in TERMINAL for s in found.values()):
+        return False
+    return not _notice_active(client, set(found) - set(roots))
 
 
 def delete(client: DBOSClient, workflows: list[str]) -> None:
     if workflows:
         client.delete_workflows(workflows, delete_children=True)
+
+
+def _notice_active(client: DBOSClient, below: Collection[str]) -> bool:
+    """Is a notice of a run among these descendants still active? A descendant may be the PR's next run. Its notices
+    are not descendants, but they hold that run back, so its workflow must not go with the run that started it."""
+    if not below:
+        return False
+    listed = client.list_workflows(
+        workflow_id_prefix=[notice_ids.prefix(w) for w in sorted(below)], load_input=False, load_output=False
+    )
+    return any(s.status not in TERMINAL for s in listed)
 
 
 def _descendants(client: DBOSClient, root: str) -> dict[str, str]:

@@ -99,7 +99,7 @@ def test_queue_line_names_the_cap_that_holds_the_repos_runs(db: tuple[Conn, Conn
     for pr, repo in ((2, "Acme/Widget"), (3, "Acme/Widget"), (4, "acme/other")):
         assert runs.create(rw, repo=repo, pr_number=pr, head_sha="h", base_sha="b", waiting=True) is not None
     rw.commit()
-    admission.admit(rw, 5, None, CapGate(lambda repo, _a: (Cap("all", 3.0),), 0.4))
+    admission.admit(rw, 5, None, CapGate(lambda repo, _a: (Cap("all", 3.0),), 0.4, 0.8))
     line = checks_queue.queue(facts(db=ro))
     assert line.status == "WARN"
     assert "2 run(s) held by a daily cap (all runs 2)" in line.why

@@ -6,9 +6,9 @@ import psycopg
 from ddra.admin.doctor.db_read import MIGRATE, one_line
 from ddra.admin.doctor.facts import Facts
 from ddra.admin.doctor.result import Line, fail, ok, warn
-from ddra.storage.cap_room import too_small
+from ddra.storage.cap_room import room_needed, too_small
 from ddra.storage.spend_scope import DAILY_CAP, EPS_USD, Cap, committed
-from ddra.workflows.first_call import start_room_usd
+from ddra.workflows.first_call import opening_call_usd, start_room_usd
 from ddra.workflows.runtime import spend_caps
 
 
@@ -42,7 +42,8 @@ def caps(f: Facts) -> Line:
         return warn("caps", f"{listed}; spend not read: {why}", "check the database and its migrations")
     shown = per_run + "; last 24 h: " + ", ".join(f"{c.label} ${usd:.2f} of ${c.usd:.2f}" for c, usd in spent)
     # The service holds a new run while a cap has less room than this (storage/cap_room.py).
-    need = start_room_usd(s.model, fallback=s.model_fallback)
+    need = opening_call_usd(s.model, fallback=s.model_fallback)
+    start = start_room_usd(s.model, fallback=s.model_fallback)
     small = [c.label for c, _ in spent if too_small(c, need)]
     if small:
         return fail(
@@ -51,12 +52,13 @@ def caps(f: Facts) -> Line:
             f" NEEDS_HUMAN {DAILY_CAP} without a repair; {shown}",
             "raise the cap in the settings and restart",
         )
-    full = [c.label for c, usd in spent if c.usd - usd < need - EPS_USD]
+    full = [c.label for c, usd in spent if c.usd - usd < room_needed(c, start) - EPS_USD]
     if full:
         return fail(
             "caps",
-            f"capped now ({', '.join(full)}): less room than a first model call reserves (${need:.2f}); {shown}."
-            f" New runs are held until there is room; a run at work stops at its next model call ({DAILY_CAP})",
+            f"capped now ({', '.join(full)}): less room than a new run waits for (${start:.2f}, or the whole"
+            f" of a smaller cap); {shown}. New runs are held until there is room; a run at work may stop at its next"
+            f" model call ({DAILY_CAP})",
             "nothing to do: held runs start by themselves as the 24-hour window moves on. To start them sooner, raise"
             " the cap in the settings and restart",
         )

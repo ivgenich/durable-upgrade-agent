@@ -256,7 +256,7 @@ You get the alert "Spend ... of the daily cap".
 ## Runs held by a daily cap
 
 You get the alert "... run(s) held by a daily cap", or `uv run ddra-mac report` shows "held by a daily cap". New runs
-wait because the last 24 hours' spend leaves no room for a model call under the cap it names. Raising
+wait because the last 24 hours' spend leaves no room for a whole run under the cap it names. Raising
 `DDRA_MAX_ACTIVE_RUNS` does not help.
 
 1. Nothing to do if the wait is fine: the runs start by themselves as spend leaves the 24-hour window.

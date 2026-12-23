@@ -11,7 +11,7 @@ from ddra.core.repo_settings import AccountEntry, RepoEntry, RepoPolicy
 from ddra.mac import held_runs
 from ddra.mac.held_runs import HeldRun
 from ddra.storage.spend_scope import Cap
-from ddra.workflows.first_call import start_room_usd
+from ddra.workflows.first_call import opening_call_usd, start_room_usd
 
 POLICY = RepoPolicy(
     repos={"acme/widget": RepoEntry(daily_budget_usd=0.05), "acme/docs": RepoEntry()},
@@ -31,7 +31,8 @@ def test_the_gate_has_the_caps_a_run_is_held_to() -> None:
         Cap("account", 3.0, "7"),
         Cap("repo", 0.05, "acme/widget"),
     )
-    assert gate.need_usd == start_room_usd(_cfg(None).model, fallback=True)
+    assert gate.need_usd == opening_call_usd(_cfg(None).model, fallback=True)
+    assert gate.start_usd == start_room_usd(_cfg(None).model, fallback=True) == 2 * gate.need_usd
 
 
 def test_no_cap_no_gate() -> None:
@@ -48,7 +49,7 @@ def test_a_cap_smaller_than_a_call_is_an_error_in_the_log(caplog: pytest.LogCapt
 
 def test_the_room_a_start_needs_is_over_the_lower_bound_and_follows_the_fallback() -> None:
     model = _cfg(None).model
-    assert start_room_usd(model, fallback=True) > first_call_usd(model, fallback=True)
+    assert opening_call_usd(model, fallback=True) > first_call_usd(model, fallback=True)
     assert start_room_usd(model, fallback=False) < start_room_usd(model, fallback=True)
     assert start_room_usd("mock", fallback=True) == 0.0
 

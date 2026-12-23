@@ -24,8 +24,10 @@ NEED = 0.40
 ACME, OTHER = 7, 9
 
 
-def _gate(day: float | None = None, policy: RepoPolicy | None = None, need: float = NEED) -> CapGate:
-    return CapGate(lambda repo, account: spend_caps(day, policy, repo, account), need)
+def _gate(
+    day: float | None = None, policy: RepoPolicy | None = None, need: float = NEED, start: float | None = None
+) -> CapGate:
+    return CapGate(lambda repo, account: spend_caps(day, policy, repo, account), need, need if start is None else start)
 
 
 def _waiting(conn: Conn, pr: int, repo: str = "acme/widget") -> str:
@@ -57,6 +59,14 @@ def _events(conn: Conn, run_id: str) -> list[tuple[str, str | None]]:
     ).fetchall()
     conn.commit()
     return [(str(k), None if c is None else str(c)) for k, c in rows]
+
+
+def _age_events(conn: Conn, run_id: str, minutes: float) -> None:
+    conn.execute(
+        "UPDATE audit_events SET created_at = created_at - make_interval(mins => %s) WHERE run_id = %s",
+        (minutes, run_id),
+    )
+    conn.commit()
 
 
 def _move_window(conn: Conn, hours: float) -> None:
@@ -121,11 +131,11 @@ def test_runs_admitted_together_or_in_later_passes_do_not_count_the_same_room(co
     conn.commit()
     assert spend.reserve(conn, call_key=f"{ids[0]}:1:1", run_id=ids[0], usd=0.35, caps=(Cap("all", 1.0),)).allowed
     assert admission.admit(conn, 10, None, gate) == []  # counted once: its reservation now, not both
-    assert Room(conn, _gate(day=1.15)).full("acme/widget") is None  # 0.35 held + 0.40 to come + 0.40
+    assert Room(conn, _gate(day=1.20)).full("acme/widget") is None  # two runs at work and a new one, 0.40 each
     call_intents.open_intent(conn, call_key=f"{ids[0]}:1:1", run_id=ids[0], usd=0.35)  # takes the reservation over
     conn.commit()
-    assert Room(conn, _gate(day=1.15)).full("acme/widget") is None
-    assert Room(conn, _gate(day=1.14)).full("acme/widget") == Cap("all", 1.14)
+    assert Room(conn, _gate(day=1.20)).full("acme/widget") is None
+    assert Room(conn, _gate(day=1.19)).full("acme/widget") == Cap("all", 1.19)
     runs.transition(conn, ids[0], State.VERIFYING)  # no more model calls: only what it holds counts
     runs.transition(conn, ids[1], State.CANCELLED, reason="pr_not_open")
     conn.commit()
@@ -171,7 +181,7 @@ def test_a_cap_smaller_than_a_call_holds_nothing(conn: Conn, small: str) -> None
     policy = RepoPolicy(repos={"acme/widget": RepoEntry(daily_budget_usd=0.1 if small == "repo" else None)})
     _paid(conn, "acme/widget", 5.0)
     run = _waiting(conn, 1)
-    assert admission.admit(conn, 5, None, _gate(day=0.3 if small == "all" else 5.0, policy=policy)) == [run]
+    assert admission.admit(conn, 5, None, _gate(day=0.3 if small == "all" else 50.0, policy=policy)) == [run]
 
 
 def test_a_held_run_survives_a_restart_and_starts_once(conn: Conn) -> None:
@@ -210,6 +220,7 @@ def test_an_unlisted_repo_wins_over_a_cap_and_each_change_is_recorded_once(conn:
     twice(lambda _r: False, 5)
     twice(lambda _r: True, 5)
     _move_window(conn, 24)
+    _age_events(conn, run, 11)
     twice(lambda _r: True, 0)  # room under the cap, no place under the limit
     assert _events(conn, run) == [
         ("waiting_unlisted", None),
@@ -294,8 +305,76 @@ def test_a_change_of_cap_keeps_the_time_and_a_release_starts_the_wait_again(conn
     held = report.gather(conn).held
     assert [(h.kind, h.cap) for h in held] == [("repo", "repo acme/widget")]
     assert held[0].held_s == pytest.approx(7 * 3600, abs=60)
-    admission.admit(conn, 0, None, _gate(day=50.0))  # room, but no place
+    admission.admit(conn, 0, None, _gate(day=50.0))  # room, but no place: not recorded yet (SETTLE_S)
+    assert len(report.gather(conn).held) == 1
+    _age_events(conn, run, 11)
+    admission.admit(conn, 0, None, _gate(day=50.0))
     s = report.gather(conn)
     assert s.held == []
     assert s.oldest_waiting is not None
     assert s.oldest_waiting.waited_s < 60  # not 9 h: the active-run limit has kept it only since now
+
+
+def test_a_released_run_has_room_for_all_its_calls(conn: Conn) -> None:
+    """Room for one call is not enough: the run would pay for some calls and then meet the cap with nothing done."""
+    gate, caps = _gate(day=2.0, start=2 * NEED), (Cap("all", 2.0),)
+    _paid(conn, "acme/widget", 1.25)
+    first, second = _waiting(conn, 1), _waiting(conn, 2)
+    assert admission.admit(conn, 5, None, gate) == []  # room for one call, not for a run
+    conn.execute("UPDATE usage_records SET usd = 1.15")
+    conn.commit()
+    assert admission.admit(conn, 5, None, gate) == [first]
+    for turn in range(8):  # $0.40 spent in all, one reservation at a time
+        key = f"{first}:1:{turn}"
+        assert spend.reserve(conn, call_key=key, run_id=first, usd=NEED, caps=caps).allowed
+        conn.execute("DELETE FROM spend_reservations WHERE call_key = %s", (key,))
+        conn.execute(
+            "INSERT INTO usage_records (call_key, request_id, run_id, model, input_tokens, output_tokens, usd,"
+            " pricing_version) VALUES (%s, %s, %s, 'm', 0, 0, 0.05, 'v')",
+            (key, f"req-{key}", first),
+        )
+        conn.commit()
+        assert admission.admit(conn, 5, None, gate) == []  # and the next run does not take the room meanwhile
+    assert admission.is_waiting(conn, second)
+
+
+def test_a_cap_between_one_call_and_a_run_starts_one_run_when_unused(conn: Conn) -> None:
+    gate = _gate(day=0.6, start=2 * NEED)
+    first, second = _waiting(conn, 1), _waiting(conn, 2)
+    assert admission.admit(conn, 5, None, gate) == [first]
+    assert admission.is_waiting(conn, second)
+
+
+def test_the_open_calls_of_an_ended_run_hold_no_room(conn: Conn) -> None:
+    """A run ended `model_refused` leaves its intent open: nothing was paid and no call is coming."""
+    ended = _paid(conn, "acme/widget", 0.0)
+    call_intents.open_intent(conn, call_key=f"{ended}:1:1", run_id=ended, usd=0.5)
+    assert spend.reserve(conn, call_key=f"{ended}:1:2", run_id=ended, usd=0.4, caps=()).allowed
+    conn.commit()
+    run = _waiting(conn, 1)
+    assert committed(conn, Cap("all", 1.0)) == 0.0
+    assert admission.admit(conn, 5, None, _gate(day=1.0)) == [run]
+
+
+def test_a_cap_too_small_for_a_call_does_not_open_the_other_caps(conn: Conn) -> None:
+    policy = RepoPolicy(repos={"acme/widget": RepoEntry(daily_budget_usd=0.1)})
+    _paid(conn, "acme/docs", 0.9)
+    run = _waiting(conn, 1)
+    assert admission.admit(conn, 5, None, _gate(day=1.0, policy=policy)) == []
+    assert _events(conn, run) == [("waiting_capped", "all runs")]
+
+
+def test_a_hold_that_comes_and_goes_writes_little_and_keeps_its_time(conn: Conn) -> None:
+    _paid(conn, "acme/widget", 0.8)
+    run = _waiting(conn, 1)
+    full, free = _gate(day=1.0), _gate(day=50.0)
+    for gate in (full, free) * 10:
+        admission.admit(conn, 0, None, gate)
+    assert _events(conn, run) == [("waiting_capped", "all runs")]
+    conn.execute("UPDATE repair_runs SET created_at = now() - interval '9 hours' WHERE run_id = %s", (run,))
+    _age_events(conn, run, 7 * 60)
+    admission.admit(conn, 0, None, free)
+    _age_events(conn, run, 11)
+    admission.admit(conn, 0, None, full)  # held again after 11 minutes: the same wait
+    assert [k for k, _ in _events(conn, run)] == ["waiting_capped", "waiting_uncapped", "waiting_capped"]
+    assert report.gather(conn).held[0].held_s > 7 * 3600

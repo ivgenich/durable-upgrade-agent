@@ -1,4 +1,4 @@
-"""The room a daily cap needs before a new run may start: what the run's opening model call is expected to reserve.
+"""The room a daily cap needs before a new run may start (storage/cap_room.py), and what its opening call reserves.
 
 Every call reserves its worst case under the caps (workflows/reserve_steps.py). For a run that has not started, the
 request is not known yet, so this prices the largest usual one: the system prompt, the tools and a test output of full
@@ -16,6 +16,13 @@ from ddra.workflows.reserve_steps import local_estimate, worst_case_usd
 
 
 def start_room_usd(model: str, *, fallback: bool) -> float:
+    """What a whole run is expected to need: its last call's reservation, and before it the spend of the run's other
+    calls, taken as one more reservation. No repair run recorded in results/ cost more than one reservation (the
+    dearest with claude-sonnet-5-5: $0.1896)."""
+    return 2 * opening_call_usd(model, fallback=fallback)
+
+
+def opening_call_usd(model: str, *, fallback: bool) -> float:
     """`fallback`: the server-side refusal fallback is on, so a call reserves two attempts."""
     provider = AnthropicProvider(cast(Any, None), model=model, fallback=fallback)  # no client: nothing is called
     tokens = local_estimate([{"role": "user", "content": "x" * OUTPUT_LIMIT}])

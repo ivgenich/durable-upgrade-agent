@@ -66,7 +66,7 @@ REASONS: dict[str, Entry] = {
     "waiting_unlisted": _e("allowlist", _ADMIT, "a waiting run parked: its repo is off the list"),
     "waiting_again": _e("allowlist", _ADMIT, "a never-started run parked again: its repo is off the list"),
     "repo_not_allowed": _e("allowlist", _ADMIT, "why a run was put back to waiting"),
-    "waiting_capped": _e("caps", _ADMIT, "a waiting run held: a daily cap has no room for a model call"),
+    "waiting_capped": _e("caps", _ADMIT, "a waiting run held: a daily cap has no room for a new run"),
     # The drainer ends runs whose workflow cannot go on: the host's trouble, not the repo's.
     "workflow_error": _e(HOST, _DRAIN, "the run's workflow failed"),
     "workflow_cancelled": _e(HOST, _DRAIN, "the run's workflow was cancelled"),
