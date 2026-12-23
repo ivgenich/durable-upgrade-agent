@@ -16,6 +16,7 @@ from functools import cached_property
 from pathlib import Path
 
 from ddra.core import path_policy, secret_paths, secret_text, secret_values
+from ddra.core.patch_hash import patch_sha256
 from ddra.core.path_policy import PolicyError
 from ddra.ecosystems import dispatch
 
@@ -266,13 +267,7 @@ class CanonicalTree:
 
     def patch(self) -> Patch:
         """The agent's edits as {path: bytes} and a hash that depends only on paths and bytes."""
-        digest = hashlib.sha256()
-        for rel in sorted(self._edits):
-            data = self._edits[rel]
-            for chunk in (rel.encode(), data):
-                digest.update(len(chunk).to_bytes(8, "big"))
-                digest.update(chunk)
-        return Patch(dict(sorted(self._edits.items())), digest.hexdigest())
+        return Patch(dict(sorted(self._edits.items())), patch_sha256(self._edits))
 
     def entries(self, *, with_edits: bool = True) -> Iterator[Entry]:
         """Everything a sandbox volume needs, in a stable order."""

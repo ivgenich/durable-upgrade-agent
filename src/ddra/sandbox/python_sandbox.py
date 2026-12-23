@@ -144,6 +144,11 @@ def _layout(tree: CanonicalTree) -> Layout:
     return found
 
 
+def image_name(tree: CanonicalTree) -> str:
+    """The tag of `image_for`, without building or asking Docker."""
+    return images.tag(_layout(tree).python)
+
+
 def image_for(tree: CanonicalTree) -> str:
     return python_images.ensure(_layout(tree).python)
 

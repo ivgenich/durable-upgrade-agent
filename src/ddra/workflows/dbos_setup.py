@@ -184,6 +184,9 @@ from ddra.storage.lock_conn import connect_for_lock
 #         replays it and ends internal_error:<type>, with its hand-over, as before. A spend-cap 429 recorded as
 #         ModelUnavailableError replays its sleeps; the next attempt that is not recorded raises the new error. v0.7.0
 #         cannot read a recorded ModelRefusedError; only a run between that record and its end could meet it.
+#         Later within ddra-11 (no bump): verify_check_step adds the check's image to its evidence row, for the signed
+#         approval record (attest/). Its recorded output is as before, and no step is added or moved. A replayed step
+#         writes no row, so a check recorded before has no image, and the record then says so. Older code ignores it.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

@@ -1,6 +1,7 @@
 """evidence: what verification saw, kept with the run. One row per (run, kind, label); small, never file contents.
 
-  check_output / base | head | patched   exit code, timeout, install failure, duration and the output tail's sha256
+  check_output / base | head | patched   exit code, timeout, install failure, duration, the output tail's sha256
+                                         and the container image the check ran in
   patch        / patch                   the patch sha256 and each file's path, size and sha256
   gate_findings / gates                  the integrity, risk and partial-migration finding codes
   edge_inputs  / release_notes           the release-notes gate's state, reason and per-case verdicts (each call

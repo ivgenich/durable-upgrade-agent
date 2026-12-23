@@ -50,6 +50,7 @@ def deciding_run(
     path, plugin = canary.plugin_file(token)
     edits = {**pristine.deciding_patch(patch_b64, ecosystem), path: base64.b64encode(plugin).decode()}
     result = verify_steps.verify_check(f"{run_id}:{LABEL}", head_dir, edits, canary.command(test_cmd, token), sdists)
+    result.pop("image", None)  # not part of the recorded output
     return {**result, "canary_token": token, "dropped": dropped}
 
 

@@ -313,6 +313,16 @@ def _guarded_check(
     )
 
 
+def image_name(tree: CanonicalTree, image: str) -> str:
+    """The image `run_check` uses for this tree, for the evidence. npm: `image`, pinned by digest. Python: the local tag
+    of the image we build, which holds a hash of its Dockerfile."""
+    if tree.ecosystem in PYTHON:
+        from ddra.sandbox import python_sandbox as python
+
+        return python.image_name(tree)
+    return image
+
+
 def cleanup(run_id: str) -> None:
     """Drop the run's deps volume (checks use no volume of their own)."""
     _NO_REPORT.discard(run_id)
