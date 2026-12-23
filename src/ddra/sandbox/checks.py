@@ -23,6 +23,7 @@ import secrets
 from collections.abc import Sequence
 from pathlib import Path
 
+from ddra.core import secret_text
 from ddra.ecosystems import dispatch
 from ddra.ecosystems.dispatch import PYTHON
 from ddra.ecosystems.npm import instrument as npm_instrument
@@ -224,7 +225,7 @@ def _plain_check(
     with check_limits.slot(), docker_host.sandbox_call():  # process-wide: each check holds its work area in memory
         done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
-        raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
+        raise SandboxInfraError(f"check work area could not be prepared: {secret_text.mask(done.output)[-800:]}")
     return _result(done, output_limit)
 
 
@@ -297,7 +298,7 @@ def _guarded_check(
         finally:
             volumes.remove(files)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
-        raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
+        raise SandboxInfraError(f"check work area could not be prepared: {secret_text.mask(done.output)[-800:]}")
     tail, report = npm_check_script.split(done.stdout, done.stderr, nonce)
     tail = npm_check_script.plain(tail)
     if report is None:

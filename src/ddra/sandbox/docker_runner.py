@@ -9,6 +9,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
+from ddra.core import secret_text
 from ddra.sandbox.bounded_capture import OnOverflow, capture
 
 SANDBOX_USER = "10001:10001"
@@ -229,7 +230,7 @@ def run(spec: RunSpec) -> Completed:
         # The docker CLI was killed by a signal from outside: the container may still run, so remove it.
         remove_quietly(spec.name, OVERFLOW_REMOVE_S)
     if result.exit_code == DOCKER_ERROR:
-        raise SandboxInfraError(f"docker run failed (rc {DOCKER_ERROR}): {result.output[-800:]}")
+        raise SandboxInfraError(f"docker run failed (rc {DOCKER_ERROR}): {secret_text.mask(result.output)[-800:]}")
     # `timeout -s KILL` exits 124 (or 137 if the kill reaches the whole group); only count it near the limit.
     killed = result.exit_code in (124, 137) and result.duration_s >= spec.timeout_s - 0.5
     return Completed(

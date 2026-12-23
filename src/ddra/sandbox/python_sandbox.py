@@ -27,6 +27,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from ddra.core import secret_text
 from ddra.ecosystems.python import images, sdists
 from ddra.ecosystems.python.layout import Layout
 from ddra.ecosystems.python.project_metadata import WRITE_FAILED_MARK
@@ -286,7 +287,7 @@ def run_check(
     with check_limits.slot():
         done = run(spec)
     if done.exit_code == SETUP_FAILED and not done.timed_out:
-        raise SandboxInfraError(f"check work area could not be prepared: {done.output[-800:]}")
+        raise SandboxInfraError(f"check work area could not be prepared: {secret_text.mask(done.output)[-800:]}")
     tail, found = outcomes.split_output(done.stdout, nonce)  # stdout only: the tests can write to stderr freely
     if done.stderr:
         tail = f"{tail}\n{done.stderr}"

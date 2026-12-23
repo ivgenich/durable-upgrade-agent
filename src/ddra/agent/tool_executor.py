@@ -13,7 +13,7 @@ from typing import Any
 
 from ddra.agent import code_search, declare_tool
 from ddra.agent.tool_schemas import TOOL_NAMES
-from ddra.core import path_policy
+from ddra.core import path_policy, secret_text
 from ddra.core.path_policy import PolicyError
 from ddra.release_notes import channel
 from ddra.sandbox.canonical_tree import CanonicalTree, StaleEditError
@@ -55,13 +55,30 @@ def _list(tree: CanonicalTree, directory: str) -> str:
     return shown + (f"\n({more} more files not listed; list a subdirectory)" if more > 0 else "")
 
 
+def _readable(tree: CanonicalTree, path: str) -> str:
+    """The path, normalised; a file that may hold secrets is refused (core/secret_paths.py)."""
+    rel = path_policy.normalize(path)
+    if (why := tree.read_refusal(rel)) is not None:
+        raise PolicyError(why)
+    return rel
+
+
 def _edit(tree: CanonicalTree, path: str, old: str, new: str) -> str:
-    current = tree.read(path)
+    if secret_text.MASK in old or secret_text.MASK in new:
+        raise PolicyError(
+            f"{secret_text.MASK} stands for a value hidden from you, not for the file's text;"
+            " choose an old_string and a new_string without it"
+        )
+    current = tree.read(_readable(tree, path))
     text = current.content.decode()
-    count = text.count(old)
-    if count != 1:
-        raise PolicyError(f"old_string must occur exactly once in {current.path}; found {count}")
-    tree.edit(current.path, text.replace(old, new, 1).encode(), before_sha256=current.sha256)
+    if not old:
+        raise PolicyError("old_string is empty")
+    found = secret_text.places(text, tree.secret_spans(text), old)
+    if len(found) != 1:
+        raise PolicyError(f"old_string must occur exactly once in {current.path}; found {len(found)}")
+    at = found[0]
+    edited = text[:at] + new + text[at + len(old) :]
+    tree.edit(current.path, edited.encode(), before_sha256=current.sha256)
     return f"edited {current.path}"
 
 
@@ -83,8 +100,8 @@ def refused_edit(
 
 
 def _read(tree: CanonicalTree, path: str) -> str:
-    """A file's text. Release notes (a changelog, anywhere) are cleaned by the release-notes gate."""
-    found = tree.read(path)
+    """A file's text, secrets masked. Release notes (a changelog, anywhere) are cleaned by the release-notes gate."""
+    found = tree.read(_readable(tree, path))
     if channel.is_release_notes(found.path):
         return channel.present(found.content)
     return found.content.decode(errors="replace")
@@ -131,15 +148,15 @@ def execute(name: str, args: dict[str, Any], tree: CanonicalTree, run_check: Run
                 out = _edit(tree, args["path"], args["old_string"], args["new_string"])
             case _:
                 result = run_check()
-                out = json.dumps(
-                    {"exit_code": result.exit_code, "timed_out": result.timed_out, "output_tail": result.output_tail}
-                )
+                tail = tree.masked(result.output_tail)  # before json.dumps escapes its lines
+                out = json.dumps({"exit_code": result.exit_code, "timed_out": result.timed_out, "output_tail": tail})
     except (PolicyError, StaleEditError, UnicodeDecodeError) as exc:
         return ToolResult(f"{type(exc).__name__}: {exc}", is_error=True)
     except OSError as exc:
         if (said := _file_error(exc, name, args)) is None:
             raise
         return ToolResult(said, is_error=True)
+    out = tree.masked(out)  # before the cut, which could leave half a key
     if len(out) > MAX_RESULT_CHARS:
         cut = len(out) - MAX_RESULT_CHARS
         out = out[:MAX_RESULT_CHARS] + f"\n(result cut: {cut} more characters not shown)"

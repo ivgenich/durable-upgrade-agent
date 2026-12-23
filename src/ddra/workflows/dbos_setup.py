@@ -158,6 +158,13 @@ from ddra.storage.lock_conn import connect_for_lock
 #         DBOS reads the limit from the decorator at each start, so a recorded run takes the new one. When the
 #         awaited round is past its limit, pr_run ends the run through fail_step where it re-raised before: a
 #         workflow that re-raised there ended ERROR and is never replayed, so no recorded run reaches the new call.
+#         Later within ddra-11 (no bump): the model is not shown secrets (core/secret_paths.py, core/secret_text.py).
+#         Tool results are worked out again on a replay, but only the next, not yet recorded model call reads them:
+#         recorded turns replay as they were. No file the model may edit is among the files it may no longer read
+#         (tests/unit/test_secret_text.py), and an edit is applied to the unmasked text, so replayed edits give the
+#         same patch. One exception: a recorded edit whose old text held a token is refused now. The round's own
+#         answer is recorded once it ends, so this meets only a round in flight, whose patch is then checked again.
+#         Check outputs recorded from now on are masked inside their step; their shape is the same.
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
 #         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
 #         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.

@@ -51,7 +51,11 @@ def search(tree: CanonicalTree, pattern: str) -> str:
     deadline = time.monotonic() + SEARCH_BUDGET_S
     hits: list[str] = []
     skipped = 0
+    held_back = 0
     for rel in itertools.chain(tree.list_files(), tree.deps_files()):  # deps: Python's site-packages only
+        if tree.read_refusal(rel) is not None:
+            held_back += 1
+            continue
         try:
             found = tree.read(rel)
         except PolicyError, FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError:
@@ -60,7 +64,8 @@ def search(tree: CanonicalTree, pattern: str) -> str:
             # One such file must not end every search.
             skipped += 1
             continue
-        text = _text(found.content, rel)
+        # Masked before the search, not after: a pattern must not find out what the mask hides.
+        text = tree.masked(_text(found.content, rel))
         for n, line in enumerate(text.splitlines(), 1):
             if time.monotonic() > deadline:
                 return "\n".join([*hits, f"(search stopped after {SEARCH_BUDGET_S}s; results incomplete)"])
@@ -69,4 +74,6 @@ def search(tree: CanonicalTree, pattern: str) -> str:
                 if len(hits) >= MAX_SEARCH_HITS:
                     return "\n".join(hits)
     note = [f"({skipped} files not searched: their paths cannot be read)"] if skipped else []
+    if held_back:
+        note.append(f"({held_back} files not searched: they may hold secrets)")
     return "\n".join([*(hits or ["no matches"]), *note])

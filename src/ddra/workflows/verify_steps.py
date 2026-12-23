@@ -71,7 +71,7 @@ def verify_check(
         if not installed.passed:
             return {
                 "exit_code": installed.exit_code,
-                "output_tail": installed.output_tail,
+                "output_tail": tree.masked_output(installed.output_tail),
                 "duration_s": 0.0,
                 "timed_out": installed.timed_out,
                 "install_failed": True,
@@ -82,7 +82,7 @@ def verify_check(
             found["results_from_workers"] = r.results_from_workers
         return {
             "exit_code": r.exit_code,
-            "output_tail": r.output_tail,
+            "output_tail": tree.masked_output(r.output_tail),
             "duration_s": r.duration_s,
             "timed_out": r.timed_out,
             "install_failed": False,

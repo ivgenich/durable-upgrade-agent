@@ -14,6 +14,7 @@ from typing import Any
 import psycopg
 
 from ddra.approval import evidence_card_text, proposal_warning, summary_scope
+from ddra.core import secret_text
 from ddra.core.diff import MAX_CHARS, cap, visible
 from ddra.github.client import GitHubClient
 from ddra.github.observe import list_all
@@ -44,7 +45,7 @@ def _fence(text: str) -> str:
 
 
 def _summary(text: str) -> str:
-    text = visible(text)
+    text = visible(secret_text.mask(text))
     return text if len(text) <= MAX_SUMMARY_CHARS else text[:MAX_SUMMARY_CHARS] + "\n... (cut)"
 
 

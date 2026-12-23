@@ -567,6 +567,9 @@ and a scripted model.
   unknown, in the environment, `.env` or `~/.config/ddra/ddra.env`. v0.6.1 ignored it. The error names it and the
   closest known name. Look for such a name before you restart, for example a setting of your own that starts with
   `DDRA_`, and correct or remove it. `DDRA_ENV_FILES` may only be `none`, or left out.
+- **The model no longer sees secrets of a known form.** Nothing to set. A repair that needs a file such as `.env` works
+  without it, so it may end with a person where v0.6.1 went on. Text recorded before the upgrade stays as it is: prune
+  old runs if a secret may be in it ([OPERATIONS.md](OPERATIONS.md#pruning)).
 - **The audit trail says who approved.** A push approved after the upgrade has the approver, the comment's id and the
   patch hash in its `PUBLISHING` row. Rows written before stay as they are.
 
