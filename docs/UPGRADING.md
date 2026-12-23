@@ -20,7 +20,7 @@ settings, get the new code, migrate if needed, start, check. A backup taken whil
 everything up to the stop.
 
 Releases go one step at a time: v0.1.0 to v0.2.0, then v0.2.0 to v0.3.0, then v0.3.0 to v0.4.0, then v0.4.0 to
-v0.5.0, then v0.5.0 to v0.6.0. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
+v0.5.0, then v0.5.0 to v0.6.0, then v0.6.0 to v0.6.1. Skipping a step is not tested. CI tests the step from the last release to the code in the pull request, and v0.3.0 to v0.4.0
 ([RELEASES.md](RELEASES.md#the-upgrade-test-in-ci)). For example, a jump from v0.1.0 straight to v0.3.0 applies
 three migrations (`0001_baseline` adoption, `0002_isolation`, `0003_admission`) and goes from `ddra-9` to `ddra-11`
 at one start.
@@ -34,6 +34,7 @@ at one start.
 | v0.3.0 → v0.4.0 | `ddra-11`, unchanged | `0004_repo_case` | none | none |
 | v0.4.0 → v0.5.0 | `ddra-11`, unchanged | none; DBOS changes its own tables at the start | none | a newer build of Postgres 19 in the compose files |
 | v0.5.0 → v0.6.0 | `ddra-11`, unchanged | none | none | compose: a memory and a process limit for the service, and log rotation |
+| v0.6.0 → v0.6.1 | `ddra-11`, unchanged | none | none | none |
 
 ## From v0.1.0 to v0.2.0
 
@@ -512,6 +513,47 @@ Runs in flight go on: the workflow version is still `ddra-11`. No migration and 
 
 **Compose:** [With the published image](#with-the-published-image-compose).
 
+## From v0.6.0 to v0.6.1
+
+Runs in flight go on: the workflow version is still `ddra-11`. No migration, no setting to add, and `compose.yaml` is
+the same. This upgrade has not been run on a real host; CI runs it with a fake GitHub and a scripted model.
+
+### What changes
+
+- **A run survives 200 starts of the service, not 20.** Runs already in flight get the new limit at the next start.
+  A run that v0.6.0 ended with `workflow_max_recovery_attempts_exceeded` stays ended: `ddra-admin runs retry
+  --include-crashed` gives its PR a new run, which pays for its model calls again. It looks at the last 24 hours; `--since` looks further back.
+- **The service in a container stops when asked.** The stop in this upgrade is still the old one: v0.6.0 may
+  take until Docker kills it (10 seconds by default). Nothing is lost by that.
+
+**Going back to v0.6.0:** the code is enough, no restore. v0.6.0 ends a run in flight at its next start if the service
+has already started 21 times or more in that run's life. Approve or reject what waits before you go back. This comes
+from reading the code; that way back was not run.
+
+### Mac
+
+1. Stop the service: `launchctl bootout gui/$(id -u)/com.ddra.serve`.
+2. Back up: `uv run ddra-mac backup`.
+3. Get the release: `git fetch --tags && git checkout v0.6.1 && uv sync`.
+4. Start: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ddra.serve.plist`.
+5. Check: `uv run ddra-mac status` shows `ddra-11` and a fresh heartbeat, and `uv run ddra-serve --version` shows 0.6.1.
+
+### Linux (systemd)
+
+1. Stop the service: `sudo systemctl stop ddra-serve`.
+2. Back up: `sudo systemctl start ddra-backup.service`, then check `journalctl -u ddra-backup -n 20`.
+3. Get the release:
+
+   ```sh
+   cd /opt/ddra && sudo git fetch --tags && sudo git checkout v0.6.1
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/ddra-python uv sync --locked --no-dev
+   ```
+
+4. Start: `sudo systemctl start ddra-serve`.
+5. Check: `curl -s http://127.0.0.1:8000/healthz` gives 200, and `journalctl -u ddra-serve -n 50` shows no error.
+
+**Compose:** [With the published image](#with-the-published-image-compose).
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general
@@ -532,7 +574,7 @@ Upgrade to vX.Y.Z:
    `sudo docker tag ddra:local ddra:before-upgrade`. The old image is then `ddra:before-upgrade`. Otherwise it is the
    digest in that line.
 2. Find the digest of the new image and check its signature, with the two commands in
-   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.6.0. Stop
+   [The published image](../deploy/compose/README.md#the-published-image) and the new version in place of 0.6.1. Stop
    here if `cosign verify` fails.
 3. Get the release's compose files: `sudo git fetch --tags && sudo git checkout vX.Y.Z`. `compose.yaml` comes from the
    checkout and the service from the image, so keep both at the same release.
@@ -623,7 +665,7 @@ If a migration stopped with an error, that one changed nothing, but each migrati
 the upgrade's migrations is in the table `schema_migrations`, step 2 and a start are enough. When an earlier one of the
 same upgrade is there, restore the backup.
 
-What to undo besides that is in the section of each release: for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
+What to undo besides that is in the section of each release: for v0.6.1, "Going back to v0.6.0" above; for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
 next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by
 v0.3.0 and runs v0.3.0 on it again. No rollback has been run on a real host.
 
