@@ -96,6 +96,9 @@ Do these once. Nothing here is done for you.
    macOS may ask once whether "ddra-serve" and "ddra-mac" may run in the background. Allow it. It may also ask
    whether Script Editor may send notifications. Allow that too, or the summary and alerts stay silent.
 
+8. **Check the key and the model**, for one of your repos: `uv run ddra-admin doctor you/repo-one --check-key`. It also
+   says whether the repo would get runs ([below](#why-does-a-repo-get-no-run)).
+
 ## Start, stop, restart
 
 - Stop everything: `uv run ddra-mac uninstall`. It unloads the agents and removes their plists.
@@ -586,8 +589,9 @@ never touch them.
 [RUNBOOK.md](RUNBOOK.md#restart-the-runs-an-outage-ended-ddra-admin-runs-retry). How it works:
 
 - **Which runs.** `FAILED` runs whose reason is an outage: `github_unavailable`, `model_unavailable`,
-  `docker_unavailable`, `database_unavailable`, `service_unavailable`, or `workflow_version_retired` (an upgrade
-  retired the run's workflow). By default those that ended in the last 24 hours (`--since`). A run
+  `docker_unavailable`, `database_unavailable`, `service_unavailable`, `model_refused` (the model API refused the
+  key, the account or the model id), or `workflow_version_retired` (an upgrade retired the run's workflow). By default
+  those that ended in the last 24 hours (`--since`). A run
   that may have written to the PR's branch never ends `FAILED`, it ends `NEEDS_HUMAN`, and that stays a person's
   call. One `NEEDS_HUMAN` reason is retried too: `daily_cap`. A daily cap stopped that run before it pushed anything, and
   that says nothing about the PR. It counts toward the 3 runs per head, because it may have paid for calls. Never
@@ -603,7 +607,7 @@ never touch them.
 - **The caps, as an early filter.** A model call is refused when what its cap's scope committed in the last 24
   hours plus the call's reservation passes the cap. The command applies the same rule to the new run's first call,
   for the service-wide, account and repo caps. It cannot know that call's input, so it uses a lower bound of its
-  reservation: the model's full output allowance (both attempts with the refusal fallback) and the fixed slack, at
+  reservation: the model's full output allowance (both attempts with the refusal fallback, one with it off) and the fixed slack, at
   the price table's rates (`src/ddra/admin/retry_call_usd.py`). Each run it makes in the same go counts that much
   against its caps, so a batch does not pass a cap the first run already fills. A skipped run can be retried
   later. This only keeps it from making runs that could do no more than wait: the workflow still checks the
@@ -716,6 +720,10 @@ status, so the reads narrow that race but cannot close it. Take a backup before 
     repo left the allowlist is not counted; the report lists those apart;
   - a run a daily cap has held for as long: the text names the cap. Nothing is wrong with the service, and the run
     starts by itself when the cap has room ([RUNBOOK.md](RUNBOOK.md#runs-held-by-a-daily-cap));
+  - a run that ended `model_refused` in the last 24 hours, with no model call answered since: check the key, the credit
+    and `DDRA_MODEL` ([RUNBOOK](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
+  - the last 3 ended runs, of at least two PRs, all `FAILED` in the last 24 hours with an outage reason or an internal
+    error ([RUNBOOK](RUNBOOK.md#the-alert-says-the-last-runs-ended-failed));
   - spend over 80% of `DDRA_BUDGET_USD_PER_DAY` in the last 24 hours (no cap set: no alert);
   - the service down: no heartbeat for over 30 minutes;
   - the database not reachable, or refusing our settings (a wrong password, database or role): checked without
@@ -756,6 +764,8 @@ It checks, for that one repo:
   spelling. Doctor shows both;
 - the lockfile kind on the default branch: npm, yarn v1, uv or pinned pip;
 - the push policy and the approvers in effect, and whether each listed approver still has write access;
+- the model has a price. Without one `ddra-serve` does not start
+  ([below](#the-model-its-price-and-the-fallback));
 - the per-run limits and the daily caps (all runs, the account, the repo) with what each spent in the last 24
   hours. A cap with less room left than a first model call reserves is a FAIL: the service refuses that call;
 - waiting and parked runs, and refused reopens;
@@ -764,9 +774,30 @@ It checks, for that one repo:
 
 It is read-only. GitHub reads use the App's token scoped to the repo; the one POST is GitHub's token mint. The
 database session is read-only (`SET default_transaction_read_only = on`), with short limits (a statement 10 s, a
-lock wait 2 s, an idle transaction 30 s), so it never holds up the service. No model call. Without the database it
+lock wait 2 s, an idle transaction 30 s), so it never holds up the service. Without the database it
 still runs, and says what it could not read. With migrations pending it reads no table and says to run
 `ddra-admin migrate`.
+
+It does not call Anthropic, unless you ask:
+
+```
+uv run ddra-admin doctor acme/widget --check-key
+```
+
+This adds the line `model_key`. Doctor sends one token count of one fixed word with the service's API key and
+`DDRA_MODEL`. Anthropic documents token counting as [free](https://platform.claude.com/docs/en/build-with-claude/token-counting#pricing-and-rate-limits),
+and no model answers. Nothing of the repo is sent. It waits at most 10 seconds for a connection or for the answer, and
+does not try again.
+
+| Line | Meaning |
+|---|---|
+| OK | The key and the model are accepted. It does not say that the account has credit, or room under its spend limit |
+| FAIL | Refused (HTTP 400, 401, 402, 403 or 404), or there is no usable key. The line says what to check |
+| WARN | Not checked: no connection, a rate limit, an error at Anthropic, or a proxy that answered in its place |
+
+The line shows the error's type and status, never the API's text or the key. Use it after you set the service up, and
+after you change the key or the model. `ddra-serve` makes no such call at start: an outage at Anthropic must not stop
+the service from starting.
 
 Run it as the service's user, with its settings, as for `ddra-live`: the settings file loader refuses a file the
 running user can write. Host checks (settings, database, sandbox engine, TLS) are not doctor's job: the start-up
@@ -1185,6 +1216,29 @@ the compose file and the tests use are known too (`src/ddra/core/setting_names.p
 - a repo list: `DDRA_REPOS` or `DDRA_REPO_SETTINGS`;
 - `DDRA_BUDGET_USD_PER_DAY`. It has no default.
 
+#### The model, its price and the fallback
+
+`ddra-serve` and `ddra-live` refuse to start when `DDRA_MODEL` (or `--model`) has no price in ddra's price file
+(`src/ddra/pricing/`). The error names the model and the models that have a price. Set one of those: without a price ddra
+cannot hold the calls to your caps. A price for another model comes with a new ddra release. The check reads that file
+only and calls nothing.
+
+When the service refuses to start, runs in flight stay where they are in the database. Nothing is ended, pushed or
+lost: correct the setting, start again, and they go on from their recorded steps. Meanwhile no approval, CI result or
+reject is read, and a deadline that passes in that time counts.
+
+`DDRA_MODEL_FALLBACK` (default `true`): when the model declines a call, the API may answer with another Anthropic model.
+This is a beta of the API. With `false`:
+
+- neither the beta header nor the `fallbacks` field is sent, and only `DDRA_MODEL` answers;
+- a declined call stays declined, so more runs can end with a person (`agent_refusal`);
+- each call reserves one attempt against the caps, not two.
+
+You can change it while runs are in flight. A call reserved before the restart makes no more attempts than were reserved
+for it. A run whose recorded conversation holds a fallback model's answer goes on without the model's recorded thinking,
+which the API would refuse. This was tested with a scripted API, not with the real one. `ddra-shadow` and the benchmarks do not read
+this setting.
+
 These variables are not in `.env.example`. Set them in the environment of the command: they are not read from `.env`.
 
 | Variable | Read by | What it does |
@@ -1249,7 +1303,7 @@ so a lost delivery that would start a run still starts it. A head delivered both
 comment was caught up live (see "Catch-up after sleep"); a lost run-starting delivery is tested on the fake GitHub
 only.
 
-Both resume unfinished runs after a restart, and both honour the same settings: model and `DDRA_EFFORT`,
+Both resume unfinished runs after a restart, and both honour the same settings: model, `DDRA_MODEL_FALLBACK` and `DDRA_EFFORT`,
 `DDRA_PUSH_POLICY` (`approve_first`, the default, or `auto`; a repo in the settings file can narrow it, never widen it; `auto` is turned off for
 every ecosystem, so every run still waits for an approval, because a test file can forge the per-test results
 ([THREAT_MODEL.md](THREAT_MODEL.md#auto-is-off)); a run that recorded `auto` before this change keeps that route),
@@ -1328,7 +1382,9 @@ reads that before the push (and in the CI wait) and ends `NEEDS_HUMAN merge_conf
 fixed next step for its reason, written in code (`src/ddra/approval/next_steps.py`), never by the model.
 
 **Endings.** An outage is waited out: a model or GitHub read that keeps failing is retried after durable sleeps for
-about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A lost database connection
+about 27 minutes, then the run ends `FAILED model_unavailable` or `github_unavailable`. A model call refused for the
+key, the credit, a spend limit or the model id is not waited out: the run ends `FAILED model_refused` at once, with no
+hand-over comment (`src/ddra/workflows/model_refusal.py`). A lost database connection
 in a step that cannot be run twice (the proposal post) ends the run `FAILED database_unavailable`, with no hand-over
 that blames an internal error. An unexpected error ends a
 run so a bug never blocks its PR: `FAILED` with reason `internal_error:<type>` if nothing reached the branch (or

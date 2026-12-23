@@ -48,7 +48,7 @@ def test_a_cap_smaller_than_a_call_is_an_error_in_the_log(caplog: pytest.LogCapt
 
 def test_the_room_a_start_needs_is_over_the_lower_bound_and_follows_the_fallback() -> None:
     model = _cfg(None).model
-    assert start_room_usd(model, fallback=True) > first_call_usd(model)
+    assert start_room_usd(model, fallback=True) > first_call_usd(model, fallback=True)
     assert start_room_usd(model, fallback=False) < start_room_usd(model, fallback=True)
     assert start_room_usd("mock", fallback=True) == 0.0
 

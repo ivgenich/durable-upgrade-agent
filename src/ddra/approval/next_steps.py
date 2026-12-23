@@ -63,6 +63,10 @@ NEXT_STEP: dict[str, str] = {
     # outages and errors
     "github_unavailable": "GitHub stayed unreachable for about half an hour: reopen the PR to get a new run.",
     "model_unavailable": "The model API stayed unavailable for about half an hour: reopen the PR to get a new run.",
+    "model_refused": (
+        "The model API refused ddra's key, account or model: once the operator has fixed it, reopen the PR to get a "
+        "new run."
+    ),
     "service_unavailable": "A service stayed unavailable for about half an hour: reopen the PR to get a new run.",
     "database_unavailable": (
         "ddra's database was not reachable during this run: once it is back, reopen the PR to get a new run."

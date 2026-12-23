@@ -13,6 +13,7 @@ import anthropic
 from dbos import DBOS
 
 from ddra.agent.pricing import UnpricedModelError
+from ddra.agent.provider import within_attempts
 from ddra.core.failpoints import failpoint
 from ddra.ecosystems import dispatch
 from ddra.github.retry import transient_retry
@@ -22,7 +23,8 @@ from ddra.storage import call_intents, replay_check, runs, spend
 from ddra.storage.db import Conn
 from ddra.workflows import model_errors, runtime, turns
 from ddra.workflows.db_retry import with_db
-from ddra.workflows.durable_retry import ModelUnavailableError
+from ddra.workflows.durable_retry import ModelRefusedError, ModelUnavailableError
+from ddra.workflows.model_refusal import concerns_account
 from ddra.workflows.model_retry import TRANSIENT_MODEL_ERRORS, call_with_retry
 from ddra.workflows.step_trace import annotate, traced
 from ddra.workflows.usage import record_usage, run_spent_usd
@@ -106,6 +108,7 @@ def model_turn_step(
     run_cap_usd: float | None = None,
     repo: str | None = None,
     account_id: int | None = None,
+    attempts: int | None = None,
 ) -> dict[str, Any]:
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
     `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending. `ecosystem` picks the
@@ -114,7 +117,10 @@ def model_turn_step(
     Every attempt, a replay or a recovery included, reads the caps again before the call: the run's own
     (`run_cap_usd`) and the daily caps of all runs, the run's account (`account_id`) and its repo
     (`repo`). Over any of them, the step returns {"refused": why, "daily_cap": whether a daily cap refused} and
-    calls nothing (storage/replay_check.py)."""
+    calls nothing (storage/replay_check.py).
+
+    `attempts`: the model attempts the call's reservation covers. The call makes no more, whatever
+    DDRA_MODEL_FALLBACK says by now."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
     call_key = f"{run_id}:{round_no}:{turn_no}"
@@ -138,8 +144,9 @@ def model_turn_step(
     if refused is not None:
         annotate(refused=refused.why)
         return {"refused": refused.why, "daily_cap": refused.daily}
+    provider = within_attempts(rt.provider, attempts)
     try:
-        turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
+        turn = call_with_retry(lambda: provider.complete(system=system, tools=tools, messages=messages))
         model_errors.note(turn)
     except Exception as exc:
         if _not_billed(exc):  # an error from the API request itself, taken as unpaid (model_retry.py): the intent
@@ -147,6 +154,10 @@ def model_turn_step(
             with_db(rt.database_url, lambda conn: call_intents.release(conn, call_key=call_key, attempt=attempt))
         # Anything else may come after the API answered (reading the reply): the attempt stays 'calling', counted at
         # its reservation, and a retry's new attempt books it as an orphaned call.
+        if concerns_account(
+            exc
+        ):  # the key, the credit or the model id: before the transient check, a spend cap is a 429
+            raise ModelRefusedError(type(exc).__name__) from None
         if isinstance(exc, TRANSIENT_MODEL_ERRORS):  # the round waits durably and calls this step again
             raise ModelUnavailableError(type(exc).__name__) from None
         raise

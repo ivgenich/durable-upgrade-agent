@@ -5,10 +5,12 @@ the start, the recorded random nonce, unpriced models stopping the round, and tr
 """
 
 import shutil
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import anthropic
@@ -448,3 +450,74 @@ def test_timed_out_calls_are_recorded_at_their_reservations_and_retried_once(env
     assert result["usd"] <= 2.0
     left = env.conn.execute("SELECT count(*) FROM spend_reservations").fetchone()
     assert left == (0,)
+
+
+class _Answers:
+    """An API that answers with SCRIPT and records what each create was sent. The process dies before `die_at`."""
+
+    def __init__(self, die_at: int | None = None) -> None:
+        self.creates: list[dict[str, Any]] = []
+        self.messages = self
+        self.beta = self
+        self.max_retries = 0
+        self.die_at = die_at
+
+    def count_tokens(self, **_: Any) -> Any:
+        return SimpleNamespace(input_tokens=1_000)
+
+    def create(self, **kwargs: Any) -> Any:
+        turn_no = sum(1 for m in kwargs["messages"] if m["role"] == "assistant") + 1
+        if self.die_at == turn_no:
+            raise SystemExit("killed")
+        self.creates.append(kwargs)
+        turn = SCRIPT[turn_no - 1]
+        blocks = [SimpleNamespace(**b, to_dict=lambda b=b: b) for b in turn.content]
+        usage = SimpleNamespace(
+            input_tokens=10, output_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0
+        )
+        return SimpleNamespace(
+            content=blocks, stop_reason=turn.stop_reason, usage=usage, model="claude-sonnet-5-5", _request_id=None
+        )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "old_record"),
+    [(False, True, False), (True, False, False), (True, False, True)],  # v0.7.0 always reserved for both attempts
+)
+def test_a_round_replays_when_the_fallback_setting_changed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, before: bool, after: bool, old_record: bool
+) -> None:
+    """Killed after turn 2 was reserved with one value, resumed with the other. The steps replay; turn 2's call makes
+    no more attempts than its recorded reservation covers, and later turns follow the setting."""
+    if old_record:
+        real = round_module.reserve_call_step
+        monkeypatch.setattr(
+            round_module, "reserve_call_step", lambda *a: {k: v for k, v in real(*a).items() if k != "attempts"}
+        )
+    caps = {"budget_usd_per_run": 2.0, "budget_usd_per_day": 10.0}
+    dying = _Answers(die_at=2)
+    env.configure(AnthropicProvider(cast(Any, dying), model="claude-sonnet-5-5", fallback=before), **caps)
+    with SetWorkflowID("round-flip"):
+        handle = DBOS.start_workflow(repair_round, env.spec())
+    _until_turn_2_is_calling(env)
+    DBOS.destroy()
+    resumed = _Answers()
+    env.configure(AnthropicProvider(cast(Any, resumed), model="claude-sonnet-5-5", fallback=after), **caps)
+    DBOS(config=dbos_config(env.url, name="ddra-round-test"))
+    DBOS.launch()
+    result = DBOS.retrieve_workflow(handle.workflow_id).get_result()
+    assert result["outcome"] == "done"
+    assert ["fallbacks" in c for c in dying.creates] == [before]
+    # turn 2 is held to what was reserved; a reservation for two attempts sets no limit on a setting of one
+    assert ["fallbacks" in c for c in resumed.creates] == [before and after, after, after]
+
+
+def _until_turn_2_is_calling(env: Env) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        row = env.conn.execute("SELECT state FROM call_intents WHERE call_key = %s", (f"{RUN_ID}:1:2",)).fetchone()
+        env.conn.commit()
+        if row == ("calling",):
+            return
+        time.sleep(0.05)
+    raise AssertionError("turn 2 was never called")

@@ -17,7 +17,7 @@ def build(cfg: Settings, policy: RepoPolicy) -> CapGate | None:
     caps = every_cap(cfg, policy)
     if not caps:
         return None
-    need = start_room_usd(cfg.model, fallback=True)
+    need = start_room_usd(cfg.model, fallback=cfg.model_fallback)
     for cap in caps:
         if too_small(cap, need):
             log.error(

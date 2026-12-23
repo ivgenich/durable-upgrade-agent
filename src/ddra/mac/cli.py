@@ -9,9 +9,9 @@
   drill --target-db <name>       backup + restore + compare row counts, as JSON
   report                         the last 24 hours
   notify                         the same as a macOS notification
-  alert                          notify at once on a stuck run, spend over 80% of the cap, the service down,
-                                 the database not reachable or refusing our settings, or a missing or stale
-                                 off-host backup copy (when one is configured)
+  alert                          notify at once on a stuck run, runs that keep failing, spend over 80% of the cap,
+                                 the service down, the database not reachable or refusing our settings, or a
+                                 missing or stale off-host backup copy (when one is configured)
 
 Nothing runs at import. Settings (database URL, daily cap) come from the same places as ddra-serve's.
 """
@@ -65,7 +65,9 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--work", type=Path, default=None, help="where the dump goes (default: the state dir)")
     sub.add_parser("report", help="the last 24 hours")
     sub.add_parser("notify", help="the last 24 hours as a notification")
-    sub.add_parser("alert", help="notify on a stuck run, high spend, the service down or a database problem")
+    sub.add_parser(
+        "alert", help="notify on a stuck run, failing runs, high spend, the service down or a database problem"
+    )
     return p
 
 

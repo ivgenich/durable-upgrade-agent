@@ -609,6 +609,22 @@ and a scripted model.
 - **New reason code `daily_cap`** (`NEEDS_HUMAN`) for a run a daily cap stopped part-way. `agent_budget` now means the
   run's own limits. Change a dashboard or a script of your own that looks for `agent_budget`. Runs that ended before the
   upgrade keep their code.
+- **A model with no price stops the start.** `ddra-serve` and `ddra-live` refuse to start when `DDRA_MODEL` has no price
+  in ddra's price file. v0.7.0 started, and each run paid for one call and ended with a person. The default model has a
+  price. If you set another, check before you stop the old service: the models with a price are in
+  `src/ddra/pricing/anthropic-2026-12-22.json`. If the new version does not start, runs in flight wait in the database;
+  correct the setting and start again.
+- **New optional setting:** `DDRA_MODEL_FALLBACK` (default `true`, as v0.7.0 behaves). `false` turns off the API beta in
+  which another Anthropic model may answer ([OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback)).
+- **Going back to v0.7.0, if you set `DDRA_MODEL_FALLBACK`:** remove the line before. v0.7.0 does not know the name and
+  does not start with it.
+- **New reason code `model_refused`.** Runs the model API refused for the key, the credit, a spend limit or the model id
+  ended `internal_error:<type>` (a monthly spend cap: `model_unavailable`). Now they end `FAILED model_refused`, with no
+  comment on the PR, and `ddra-admin runs retry` restarts them. Change a dashboard or a script of your own that looks
+  for the old codes. Runs that ended before the upgrade keep their code, and `runs retry` does not take
+  `internal_error:*`: close and reopen those PRs.
+- **Two new alerts**, with nothing to set: a run ended `model_refused`, and the last 3 runs all failed
+  ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call)).
 
 ## With the published image (compose)
 

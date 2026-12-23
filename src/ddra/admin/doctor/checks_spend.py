@@ -42,7 +42,7 @@ def caps(f: Facts) -> Line:
         return warn("caps", f"{listed}; spend not read: {why}", "check the database and its migrations")
     shown = per_run + "; last 24 h: " + ", ".join(f"{c.label} ${usd:.2f} of ${c.usd:.2f}" for c, usd in spent)
     # The service holds a new run while a cap has less room than this (storage/cap_room.py).
-    need = start_room_usd(s.model, fallback=True)
+    need = start_room_usd(s.model, fallback=s.model_fallback)
     small = [c.label for c, _ in spent if too_small(c, need)]
     if small:
         return fail(

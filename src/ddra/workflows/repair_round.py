@@ -129,6 +129,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
     budget = _budget(spec, begun)
     run_total = {"usd": budget.spent_usd}
     reserved: dict[int, float] = {}  # per turn: the worst case its reservation priced, for its call intent
+    attempts: dict[int, int | None] = {}  # per turn: the model attempts that covers (None: an older record, both)
 
     refused_by = {"daily_cap": False}  # a daily cap, not the run's own budget, refused the next call
 
@@ -142,6 +143,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
             cap, whose = got["day_cap"], got.get("cap_label") or "all runs"  # older records have no label
             raise BudgetExceededError(f"next call could pass the ${cap:.2f} spend cap of {whose} in 24 hours")
         reserved[turn_no] = float(got["usd"])
+        attempts[turn_no] = got.get("attempts")
         return reserved[turn_no]
 
     def call_model(turn_no: int, messages: list[dict[str, Any]]) -> Any:
@@ -158,6 +160,7 @@ def repair_round(spec_data: dict[str, Any]) -> dict[str, Any]:
                 run_cap_usd=budget.max_usd,
                 repo=begun["repo"],
                 account_id=begun.get("account_id"),
+                attempts=attempts.get(turn_no),
             )
         )
         if "refused" in recorded:  # the caps, read again by this attempt, had no room: nothing was called

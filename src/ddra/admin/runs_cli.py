@@ -93,7 +93,7 @@ def command(
         daily_usd=cfg.budget_usd_per_day,
         read_pull=lambda repo, pr: clients(repo).get(f"/repos/{repo}/pulls/{pr}"),
         account_of=account_of,
-        call_usd=first_call_usd(cfg.model),
+        call_usd=first_call_usd(cfg.model, fallback=cfg.model_fallback),
     )
     with connect(database_url or cfg.database_url) as conn:
         if pending := check(conn):

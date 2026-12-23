@@ -17,8 +17,11 @@ ddra sends no usage data to its author or to anyone else.
 | Your alert command or webhook | The text of an alert | Only if you set one (`ddra-alert`) |
 | Your trace collector | Spans: step names, times, ids, costs, token counts; no code or model text | Only if you run `python -m ddra.core.trace_export` yourself |
 
-- **The model fallback is always on.** Each call allows Anthropic to answer with another of its models when the first
-  one declines (`server-side-fallback-2026-07-01`). No setting turns it off.
+- **The model fallback is on by default.** Each call then allows Anthropic to answer with another of its models when
+  yours declines (`server-side-fallback-2026-07-01`, a beta). `DDRA_MODEL_FALLBACK=false` turns it off: neither the beta
+  nor the field is sent. `ddra-shadow` and the benchmarks do not read this setting and keep the fallback on.
+- **`ddra-admin doctor --check-key`** sends Anthropic one fixed word and the model's name, with your API key. Nothing of a
+  repository is in it.
 - **How long Anthropic keeps what it gets** is set by your agreement with Anthropic, not by ddra.
 - **A repository that is not on your list** sends nothing to Anthropic: no run starts for it.
 - **The sandbox** has no network while it runs your tests.

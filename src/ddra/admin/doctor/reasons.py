@@ -80,7 +80,7 @@ REASONS: dict[str, Entry] = {
     "tool call limit {} reached": _e("caps", _BUDGET, "DDRA_MAX_TOOL_CALLS per run"),
     "next call could pass {}": _e("caps", _ROUND, "a daily cap, read again at the call, has no room"),
     "next call could pass the ${} spend cap of {} in 24 hours": _e("caps", _ROUND, "a daily cap has no room"),
-    "no price for model {}: stopped before spending more": _e(HOST, _ROUND, "the price table lacks the model"),
+    "no price for model {}: stopped before spending more": _e("model", _ROUND, "the price table lacks the model"),
     "cap:all": _e("caps", _RUNTIME, "DDRA_BUDGET_USD_PER_DAY over all runs"),
     "cap:account": _e("caps", _RUNTIME, "the account's daily cap in the settings file"),
     "cap:repo": _e("caps", _RUNTIME, "the repo's daily cap in the settings file"),

@@ -5,6 +5,7 @@
 - a run waiting to start (the active-run limit) for over DDRA_ALERT_WAITING_H (6 hours): the service is not
   starting runs, or the limit is too low for the load;
 - a run a daily cap has held for as long (mac/held_runs.py): it starts by itself, or the operator raises the cap;
+- a run the model API refused (`model_refused`), or the last runs all failed (mac/failed_runs.py);
 - the service down: no heartbeat for over 30 minutes, or none ever;
 - the database not reachable, or refusing our settings (`database_down`), or not answering in time
   (`database_slow`): checked without the database, so it is sent while Postgres is down.
@@ -46,6 +47,7 @@ def check(s: Summary, *, now: datetime | None = None, waiting_after_s: float = W
         )
         out.append(Alert(f"waiting:{w.run_id}", text))
     out += [Alert(key, text) for key, text in held_runs.alert_texts(s.held, waiting_after_s)]
+    out += [Alert(f.key, f.text) for f in (s.refused, s.failing) if f is not None]
     cap = s.daily_cap_usd
     if cap and s.spend_usd >= SPEND_SHARE * cap:
         share = s.spend_usd / cap

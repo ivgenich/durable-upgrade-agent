@@ -214,6 +214,17 @@ so neither is reachable from outside. In webhook mode, an unsigned POST must get
 -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
 
+To check the Anthropic key and the model, and whether a repo would get runs, run doctor with the service's settings and
+keys ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)). This form is not tested on a VM:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
+  -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
+  sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" \
+    exec /opt/ddra/.venv/bin/ddra-admin doctor you/repo-one --check-key'
+```
+
 ## Webhooks (optional)
 
 Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`
@@ -280,6 +291,7 @@ With RDS, leave out `--pg-docker ddra-postgres`; `pg_restore` then comes from th
 alerts and some more:
 
 - a stuck run (not finished, no step for 2 hours);
+- a run the model API refused (`model_refused`), or the last 3 runs all failed ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call));
 - a run waiting to start for over 6 hours (`DDRA_ALERT_WAITING_H` in `ddra.env`): the service is not starting
   runs, or `DDRA_MAX_ACTIVE_RUNS` is too low for the load. A run whose repo left the allowlist is not counted:
   `ddra-mac report` lists those apart ("waiting, repo not listed"), and they start if the repo is listed again;

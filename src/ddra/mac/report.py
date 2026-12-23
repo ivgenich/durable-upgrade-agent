@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from ddra.mac import held_runs
+from ddra.mac import failed_runs, held_runs
 from ddra.mac.held_runs import HeldRun
 from ddra.storage import admission, heartbeat
 from ddra.storage.db import Conn
@@ -48,6 +48,8 @@ class Summary:
     waiting_unlisted: int = 0  # waiting runs parked because their repo is off the allowlist
     held: list[HeldRun] = field(default_factory=list)  # waiting runs a daily cap holds
     oldest_waiting: WaitingRun | None = None
+    refused: failed_runs.Refused | None = None  # the model API refuses the key, the credit or the model id
+    failing: failed_runs.Failing | None = None  # the last runs all failed for a reason of the service's own
     beat: heartbeat.Beat | None = None
 
     @property
@@ -162,6 +164,7 @@ def gather(
     out.errors = dict(errors)
     out.stuck = stuck_runs(conn, stuck_after_s)
     out.waiting, out.oldest_waiting, out.waiting_unlisted, out.held = waiting_runs(conn)
+    out.refused, out.failing = failed_runs.refused(conn), failed_runs.failing(conn)
     out.beat = heartbeat.last(conn)
     conn.commit()
     return out
