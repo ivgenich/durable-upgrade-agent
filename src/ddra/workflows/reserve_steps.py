@@ -55,7 +55,9 @@ def _count(provider: TokenCounter, messages: list[dict[str, Any]]) -> tuple[int,
         return provider.count_input_tokens(system=SYSTEM, tools=TOOLS, messages=messages), "api"
     except Exception as exc:  # any failure: an outage, a refused request, an SDK change. Never fail the run on it.
         log.warning("count_tokens failed (%s); reserving from a local estimate", type(exc).__name__)
-        return local_estimate(messages), "local"
+        local = local_estimate(messages)
+        per_call = getattr(provider, "per_call_input", None)  # one call may bill the input once per model attempt
+        return (per_call(local) if per_call else local), "local"
 
 
 @DBOS.step()

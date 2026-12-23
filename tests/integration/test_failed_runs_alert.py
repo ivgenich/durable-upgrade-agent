@@ -111,3 +111,20 @@ def test_many_refused_runs_give_one_alert_and_a_later_refusal_a_new_one(conn: Co
 def test_an_old_refusal_does_not_alert(conn: Conn) -> None:
     _end(conn, 1, "model_refused", min_ago=25 * 60)
     assert _alerts(conn) == []
+
+
+def test_refusals_that_are_over_do_not_hide_a_new_outage(conn: Conn) -> None:
+    runs = [_end(conn, pr, "model_refused", min_ago=30 - pr) for pr in (1, 2)]
+    _spend(conn, runs[0], 0.01)
+    conn.execute("UPDATE usage_records SET created_at = now() - interval '10 minutes'")
+    _end(conn, 3, "github_unavailable", min_ago=1)
+    [alert] = _alerts(conn)
+    assert alert.key == "failing:none"
+    assert "model_refused (2 of 3)" in alert.text
+
+
+def test_a_call_that_timed_out_is_not_an_answer(conn: Conn) -> None:
+    run = _end(conn, 1, "model_refused", min_ago=5)
+    _spend(conn, run, 0.01)
+    conn.execute("UPDATE usage_records SET request_id = 'local:1'")  # as the model step records a timeout
+    assert [a.key for a in _alerts(conn)] == ["model_refused:never"]

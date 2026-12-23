@@ -1236,8 +1236,9 @@ This is a beta of the API. With `false`:
 
 You can change it while runs are in flight. A call reserved before the restart makes no more attempts than were reserved
 for it. A run whose recorded conversation holds a fallback model's answer goes on without the model's recorded thinking,
-which the API would refuse. This was tested with a scripted API, not with the real one. `ddra-shadow` and the benchmarks do not read
-this setting.
+which the API would refuse. Do not turn it off and on again while such a run is in flight: the API may refuse the
+run's next call, and the run then ends `internal_error:BadRequestError`. This was tested with a scripted API, not with
+the real one. `ddra-shadow` and the benchmarks do not read this setting.
 
 These variables are not in `.env.example`. Set them in the environment of the command: they are not read from `.env`.
 

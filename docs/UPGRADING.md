@@ -623,6 +623,8 @@ and a scripted model.
   comment on the PR, and `ddra-admin runs retry` restarts them. Change a dashboard or a script of your own that looks
   for the old codes. Runs that ended before the upgrade keep their code, and `runs retry` does not take
   `internal_error:*`: close and reopen those PRs.
+- **Going back to v0.7.0 with a run that is just ending `model_refused`:** v0.7.0 cannot read that record. The run ends
+  `internal_error:AttributeError` with a comment on the PR. Close and reopen the PR to get a new run.
 - **Two new alerts**, with nothing to set: a run ended `model_refused`, and the last 3 runs all failed
   ([RUNBOOK.md](RUNBOOK.md#the-alert-says-the-model-api-refused-a-call)).
 

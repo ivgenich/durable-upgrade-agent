@@ -82,7 +82,7 @@ Terms used below:
                                      (end: a human merges, or not)
 
  From any non-terminal state:
-   NEEDS_HUMAN  (reason code)        FAILED  (internal_error:<type>, model_unavailable, github_unavailable,
+   NEEDS_HUMAN  (reason code)        FAILED  (internal_error:<type>, model_unavailable, model_refused, github_unavailable,
                                               or workflow_<status> from the reaper)
    SUPERSEDED   (head moved; a new run starts for the new head)     CANCELLED  (PR closed)
 ```

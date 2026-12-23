@@ -4,7 +4,8 @@ Two conditions:
 
 - `Refused`: a run ended FAILED `model_refused` (a dead key, no credit, a retired model) in the last WINDOW_S, and no
   model call was answered after it. One run is enough: every other run meets the same refusal. An answered call is a
-  usage row; a run that merely ended well is no proof, since it may have waited for a person all along.
+  usage row with the API's request id (a call that timed out has a local one); a run that merely ended well is no
+  proof, since it may have waited for a person all along.
 - `Failing`: the last FAILING_RUNS ended runs all ended FAILED with an outage reason or `internal_error:*`, and they
   are of at least two PRs. One PR that hits a bug may fail at each retry, so its runs alone never alert.
   Two failures can be chance (one flaky PR and one short outage); waiting for more than three would
@@ -35,6 +36,7 @@ _BUG = "internal_error:"
 _RETRY = "then `ddra-admin runs retry`"
 
 _NEXT = {
+    MODEL_REFUSED: f"Check the Anthropic key, the credit and spend limits, and DDRA_MODEL, {_RETRY}",
     "model_unavailable": f"Check the network and Anthropic's status page, {_RETRY}",
     "github_unavailable": f"Check the network and GitHub's status page, {_RETRY}",
     "docker_unavailable": f"Check Docker (or the sandbox engine) and its free networks, {_RETRY}",
@@ -59,9 +61,11 @@ _LAST_OTHER = _ENDED + " SELECT run_id FROM e WHERE NOT failed ORDER BY updated_
 _REFUSED = (
     "WITH r AS (SELECT max(updated_at) AS at FROM repair_runs WHERE terminal AND state = %(failed)s"
     " AND reason_code = %(refused)s AND updated_at > now() - make_interval(secs => %(window)s))"
-    " SELECT (SELECT extract(epoch FROM max(u.created_at))::text FROM usage_records u WHERE u.created_at <= r.at)"
+    " SELECT (SELECT extract(epoch FROM max(u.created_at))::text FROM usage_records u WHERE u.created_at <= r.at"
+    " AND NOT starts_with(u.request_id, 'local:'))"
     " FROM r"
-    " WHERE r.at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM usage_records u WHERE u.created_at > r.at)"
+    " WHERE r.at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM usage_records u WHERE u.created_at > r.at"
+    " AND NOT starts_with(u.request_id, 'local:'))"
 )
 
 
@@ -119,14 +123,15 @@ def refused(conn: Conn) -> Refused | None:
 
 
 def failing(conn: Conn) -> Failing | None:
-    """None too when the most common reason is `model_refused`: that has an alert of its own, sent after one run."""
+    """None too when `model_refused` is the most common reason and its own alert is on, or when all the runs ended with
+    it and that alert is over: a call was answered since, so the refusals are past."""
     rows = conn.execute(_NEWEST, _params()).fetchall()
     if len(rows) < FAILING_RUNS or not all(failed and recent for *_, failed, recent in rows):
         return None
     if len({(repo, pr) for repo, pr, *_ in rows}) < 2:
         return None
     reason, count = Counter(str(row[2]) for row in rows).most_common(1)[0]  # a tie: the newest
-    if reason == MODEL_REFUSED:
+    if reason == MODEL_REFUSED and (count == len(rows) or refused(conn) is not None):
         return None
     last = conn.execute(_LAST_OTHER, _params()).fetchone()
     return Failing(reason, count, len(rows), str(last[0]) if last else "none")
