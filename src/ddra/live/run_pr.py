@@ -2,11 +2,12 @@
 
 Waits on GitHub by polling (no webhook endpoint needed for a demo). Safe to stop and start again: the run resumes.
 Reads the same Settings as ddra-serve (DDRA_* / ANTHROPIC_API_KEY in the environment, `.env`, then
-~/.config/ddra/ddra.env): App, model, effort, push policy (approve_first; DDRA_PUSH_POLICY=auto is read but turned
-off), limits and work dir. It reads the repo list and per-repo settings as ddra-serve does (live/repo_gate.py): an
-unlisted repo is refused before any GitHub call, and a listed one gets its approvers, push policy and daily caps
-(per repo and per account). Set DDRA_FAILPOINT to kill the process at a named point for the live kill test.
-Like ddra-serve it does not check for uncommitted code: it writes no benchmark record (ddra.bench.provenance).
+~/.config/ddra/ddra.env): App, model, effort, model fallback, push policy (approve_first; DDRA_PUSH_POLICY=auto is
+read but turned off), limits and work dir. It reads the repo list and per-repo settings as ddra-serve does
+(live/repo_gate.py): an unlisted repo is refused before any GitHub call, and a listed one gets its approvers, push
+policy and daily caps (per repo and per account). Set DDRA_FAILPOINT to kill the process at a named point
+for the live kill test. Like ddra-serve it does not check for uncommitted code: it writes no benchmark record
+(ddra.bench.provenance).
 """
 
 import argparse
@@ -22,7 +23,7 @@ from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import canonical_repo, refusal
 from ddra.live import repo_gate
 from ddra.live.github_app import app_from, app_id_from
-from ddra.pricing import load_prices
+from ddra.pricing import load_prices, start_check
 from ddra.sandbox import check_limits
 from ddra.storage import admission, runs
 from ddra.storage.db import connect
@@ -46,8 +47,9 @@ def live_runtime(settings: Settings, *, model: str, database_url: str, poll_s: f
         max_concurrent=settings.max_concurrent_checks,
         max_installs=settings.max_concurrent_installs,
     )
+    client = make_client(api_key=api_key)
     return runtime.Runtime(
-        provider=AnthropicProvider(make_client(api_key=api_key), model=model, effort=settings.effort),
+        provider=AnthropicProvider(client, model=model, effort=settings.effort, fallback=settings.model_fallback),
         prices=load_prices(),
         database_url=database_url,
         github=github,
@@ -83,8 +85,10 @@ def _prepare(argv: list[str] | None) -> tuple[runtime.Runtime, str, str]:
     args = _parser().parse_args(argv)
     setting_names.check()  # a misspelled DDRA_ name stops here instead of being ignored
     settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
+    model = args.model or settings.model
+    start_check.check(model, setting="--model" if args.model else "DDRA_MODEL")  # as ddra-serve does
     database_url = args.database_url or settings.database_url
-    rt = live_runtime(settings, model=args.model or settings.model, database_url=database_url, poll_s=args.poll_s)
+    rt = live_runtime(settings, model=model, database_url=database_url, poll_s=args.poll_s)
     if (why := repo_gate.refusal(rt.repo_policy, args.repo)) is not None:  # before any GitHub call or model call
         raise SystemExit(f"ddra-live: not running on {args.repo}#{args.pr}: {why}")
     pull = rt.github(args.repo).get(f"/repos/{args.repo}/pulls/{args.pr}")

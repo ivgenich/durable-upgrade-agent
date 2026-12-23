@@ -1,15 +1,17 @@
-"""Provider on the Anthropic SDK: Sonnet 5.5 by default, prompt caching on, server-side refusal fallback on."""
+"""Provider on the Anthropic SDK: Sonnet 5.5 by default, prompt caching on, server-side refusal fallback on unless
+DDRA_MODEL_FALLBACK=false."""
 
 import hashlib
 import json
 import logging
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import anthropic
 
+from ddra.agent.fallback_history import without_fallback
 from ddra.agent.provider import TIMEOUT_TEXT, StopReason, ToolCall, Turn, Usage
 
 log = logging.getLogger(__name__)
@@ -101,6 +103,14 @@ class AnthropicProvider:
         """Model attempts one call can bill: the reply, plus the fallback's when it is on."""
         return 2 if self.fallback else 1
 
+    def within(self, attempts: int | None) -> AnthropicProvider:
+        """This provider, held to the attempts a recorded reservation covers (None: not recorded, no limit). A call
+        reserved with the fallback off and made after a restart with it on is made without it, so it cannot bill more
+        than was reserved."""
+        if attempts is None or attempts >= self.attempts:
+            return self
+        return replace(self, fallback=False, _counted={})  # counts are per call, all attempts included
+
     @property
     def max_tokens(self) -> int:
         """Output tokens one call can bill, every attempt included (the reservation reads this)."""
@@ -111,6 +121,9 @@ class AnthropicProvider:
         extra attempt, so the reservation's margin (reserve_steps.input_bound) covers every attempt."""
         return counted * self.attempts + COUNT_SLACK_TOKENS * (self.attempts - 1)
 
+    def _sent(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return messages if self.fallback else without_fallback(messages)
+
     def count_input_tokens(self, *, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
         """The input one call can bill (per_call_input), from the API's count for this request (free; the API calls
         it an estimate, so callers add a margin). The plain endpoint, no betas: the fallback beta is a property of
@@ -119,7 +132,7 @@ class AnthropicProvider:
             model=self.model,
             system=system,
             tools=cast(Any, tools),
-            messages=cast(Any, messages),
+            messages=cast(Any, self._sent(messages)),
         )
         counted = self.per_call_input(int(resp.input_tokens))
         self._counted[_messages_key(messages)] = counted  # what the reservation saw, for a call that times out
@@ -143,7 +156,7 @@ class AnthropicProvider:
                 max_tokens=self.reply_max_tokens,
                 system=system,
                 tools=cast(Any, tools),
-                messages=cast(Any, messages),
+                messages=cast(Any, self._sent(messages)),
                 output_config=cast(Any, {"effort": self.effort}),
                 cache_control={"type": "ephemeral"},
                 **extra,

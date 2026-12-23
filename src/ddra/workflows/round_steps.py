@@ -13,6 +13,7 @@ import anthropic
 from dbos import DBOS
 
 from ddra.agent.pricing import UnpricedModelError
+from ddra.agent.provider import within_attempts
 from ddra.core.failpoints import failpoint
 from ddra.ecosystems import dispatch
 from ddra.github.retry import transient_retry
@@ -106,6 +107,7 @@ def model_turn_step(
     run_cap_usd: float | None = None,
     repo: str | None = None,
     account_id: int | None = None,
+    attempts: int | None = None,
 ) -> dict[str, Any]:
     """One paid call and its usage row. `priced` is False when no price applies: the row then carries
     `unpriced_usd` (the round's worst case per call), never $0, and the round stops spending. `ecosystem` picks the
@@ -113,7 +115,10 @@ def model_turn_step(
 
     Every attempt, a replay or a recovery included, reads the caps again before the call: the run's own
     (`run_cap_usd`) and the daily caps of all runs, the run's account (`account_id`) and its repo
-    (`repo`). Over any of them, the step returns {"refused": why} and calls nothing (storage/replay_check.py)."""
+    (`repo`). Over any of them, the step returns {"refused": why} and calls nothing (storage/replay_check.py).
+
+    `attempts`: the model attempts the call's reservation covers. The call makes no more, whatever
+    DDRA_MODEL_FALLBACK says by now."""
     rt = runtime.current()
     system, tools = dispatch.agent_text(ecosystem)
     call_key = f"{run_id}:{round_no}:{turn_no}"
@@ -137,8 +142,9 @@ def model_turn_step(
     if refused is not None:
         annotate(refused=refused)
         return {"refused": refused}
+    provider = within_attempts(rt.provider, attempts)
     try:
-        turn = call_with_retry(lambda: rt.provider.complete(system=system, tools=tools, messages=messages))
+        turn = call_with_retry(lambda: provider.complete(system=system, tools=tools, messages=messages))
         model_errors.note(turn)
     except Exception as exc:
         if _not_billed(exc):  # an error from the API request itself, taken as unpaid (model_retry.py): the intent

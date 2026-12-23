@@ -253,14 +253,17 @@ model call, `reserve_call_step` derives that call's worst case: the request's in
 `count_tokens` endpoint counts them, plus 5% and 1,000 tokens (the API calls its count an estimate), all at the
 dearest input rate (a cache write, 1.25x input), plus the full `max_tokens` (16,000, thinking included) at the output
 rate, from the price file for the requested model. With the server-side refusal fallback on (the default), each call
-reserves for two attempts, the declined reply and the fallback's, so the run cap holds even when both are billed. The call is made only if spent + that worst case fits under the
+reserves for two attempts, the declined reply and the fallback's, so the run cap holds even when both are billed. With
+`DDRA_MODEL_FALLBACK=false` it reserves for one. The reservation records its attempts and the call makes no more than that,
+so a restart with the other value cannot bill past it. The call is made only if spent + that worst case fits under the
 cap. After each call the round charges the run's total from `SUM(usd)` of its usage rows, so earlier rounds and
 calls paid twice across a crash count. What this bounds: each call's cost as priced by the requested model's row.
 A call's usage row sums every attempt listed in `usage.iterations` (the declined reply and the fallback's),
 never less than the top-level figure. A model call the client gives up on (300 s) is charged at its reservation;
 the round reserves again and retries once, and a second timeout ends the round for a human (`agent_error`). If
 the cap has no room for the retry, the round ends `budget`. Not bounded: a reply that the API's server-side fallback
-answers with a different, dearer model is priced at that model's rates. A model with no entry in the price file reserves and is
+answers with a different, dearer model is priced at that model's rates. `ddra-serve` and `ddra-live` do not start
+with a model that has no entry in the price file (`pricing/start_check.py`). Behind that, a call no price applies to is
 charged a fixed $0.40 and stops the round. With a daily cap set, the same step also takes the call's room under it
 atomically (`storage/spend.py`): under a Postgres advisory lock it adds the usage rows of the last 24 hours, the open
 reservations of calls in flight and this call's worst case, and inserts a reservation row only if that fits. So

@@ -116,7 +116,7 @@ def test_room_under_the_first_call_fails(monkeypatch: pytest.MonkeyPatch) -> Non
     $0.20 left under a $10 cap is not room for a run, so doctor must not say runs are possible."""
     from ddra.admin.retry_call_usd import first_call_usd
 
-    need = first_call_usd(settings().model)
+    need = first_call_usd(settings().model, fallback=True)
     assert need > 0.20
     _spent(monkeypatch, {"all": 9.80})
     line = checks_spend.caps(facts(db=DB))

@@ -38,6 +38,7 @@ from ddra.core.config import Settings, require_service
 from ddra.core.repo_settings import RepoPolicy
 from ddra.github.app_clients import repo_clients
 from ddra.offhost import status as offhost_status
+from ddra.pricing import start_check
 from ddra.sandbox import check_limits, docker_host
 from ddra.sandbox.sweep import sweep
 from ddra.storage import inbox
@@ -108,6 +109,7 @@ def create_app(
     sandbox = sandbox_start.check(cfg.sandbox_runtime, cfg.require_sandbox_runtime)  # refuses a wrong setting
     if engine is None:
         require_service(cfg)  # the production engine: fail now, before the server binds, naming what is missing
+        start_check.check(cfg.model)  # reads the price file only, never the API: an outage must not stop a start
     # The allowlist and per-repo settings (DDRA_REPO_SETTINGS, else DDRA_REPOS): a bad file stops the start here.
     policy = repo_settings_file.from_settings(cfg)
     log.info("%d repos allowed (%s); any other repo is ignored", len(policy.names), policy.source)

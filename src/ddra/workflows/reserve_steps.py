@@ -74,7 +74,8 @@ def reserve_call_step(
     anyway).
 
     {"usd", "allowed", "day_spent" (what the refusing cap's scope committed, or None), "day_cap" (or None),
-    "cap_label" (whose cap: "all runs", "account <id>", "repo <owner/name>")}."""
+    "cap_label" (whose cap: "all runs", "account <id>", "repo <owner/name>"), "attempts" (the model attempts `usd`
+    covers, or None for a provider without a fallback; the model step makes no more than that)}."""
     rt = runtime.current()
     provider = rt.provider
     if isinstance(provider, TokenCounter):
@@ -94,4 +95,11 @@ def reserve_call_step(
         if got.cap is not None:
             cap_usd, label = got.cap.usd, got.cap.label
     annotate(input_tokens=counted, count_source=source, reserve_usd=round(usd, 6), day_spent=day_spent)
-    return {"usd": usd, "allowed": allowed, "day_spent": day_spent, "day_cap": cap_usd, "cap_label": label}
+    return {
+        "usd": usd,
+        "allowed": allowed,
+        "day_spent": day_spent,
+        "day_cap": cap_usd,
+        "cap_label": label,
+        "attempts": getattr(provider, "attempts", None),
+    }

@@ -14,12 +14,15 @@
       service's own settings: a repo off the list, a closed or merged PR, or a cap without room for a first call
       gets none. Lists them unless --yes. The new runs wait; ddra-serve starts them in its turn. Never retries
       internal_error:* (a bug); a crash loop only with --include-crashed. Needs the service's settings and App key.
-  ddra-admin doctor owner/repo [--json]
+  ddra-admin doctor owner/repo [--check-key] [--json]
       Why a repo gets no run. Read-only: GitHub reads with the App's token scoped to the repo, a read-only
-      database session, no model call. One line per check, OK/WARN/FAIL, why, and what to do: the App installed
-      on the repo, its permissions and events, the allowlist (and its letter case against GitHub's), the lockfile
-      kind on the default branch, push policy and approvers in effect, caps and today's spend, waiting runs, open
-      bump PRs. Exit 0 if the repo would get runs, 1 if not. Run it as the service's user, with its settings.
+      database session, no call to Anthropic unless --check-key is given. One line per check, OK/WARN/FAIL, why,
+      and what to do: the App installed on the repo, its permissions and events, the allowlist (and its letter case
+      against GitHub's), the lockfile kind on the default branch, push policy and approvers in effect, whether the
+      model has a price, caps and today's spend, waiting runs, open bump PRs. Exit 0 if the repo would get runs, 1
+      if not. Run it as the service's user, with its settings.
+      --check-key adds one request to Anthropic: a free token count that says whether the API key and DDRA_MODEL
+      are accepted. Nothing of the repo is sent and no model answers. Use it when you set the service up.
       Host checks (settings, database, sandbox engine, TLS) are not doctor's: the start-up refusals, GET /healthz
       and ddra-alert cover them.
 
@@ -77,11 +80,16 @@ def _parser() -> argparse.ArgumentParser:
     dr = sub.add_parser(
         "doctor",
         help="why a repo gets no run (read-only)",
-        description="Why a repo gets no run. Read-only: no GitHub write, no database write, no model call. Exit 0"
-        " if the repo would get runs, 1 if not. Host checks (settings, database, sandbox engine, TLS) are not"
-        " doctor's: the start-up refusals, GET /healthz and ddra-alert cover them.",
+        description="Why a repo gets no run. Read-only: no GitHub write, no database write, and no call to Anthropic"
+        " unless --check-key is given. Exit 0 if the repo would get runs, 1 if not. Host checks (settings, database,"
+        " sandbox engine, TLS) are not doctor's: the start-up refusals, GET /healthz and ddra-alert cover them.",
     )
     dr.add_argument("repo", help="owner/name")
+    dr.add_argument(
+        "--check-key",
+        action="store_true",
+        help="also ask Anthropic whether it accepts the API key and DDRA_MODEL: one free token count, no model call",
+    )
     dr.add_argument("--json", action="store_true", help="print JSON instead of lines")
     return p
 
@@ -110,7 +118,13 @@ def main(
         cfg = settings()
         if args.database_url:
             cfg = cfg.model_copy(update={"database_url": args.database_url})
-        return doctor(args.repo, as_json_output=args.json, settings=keychain.apply(cfg), out=out or sys.stdout)
+        return doctor(
+            args.repo,
+            as_json_output=args.json,
+            settings=keychain.apply(cfg),
+            out=out or sys.stdout,
+            ask_anthropic=args.check_key,
+        )
     if args.command == "prune" and not (math.isfinite(args.days) and args.days >= MIN_RETENTION_DAYS):
         write(f"ddra-admin: --days must be a number of days, at least {MIN_RETENTION_DAYS:g}\n")
         return 2

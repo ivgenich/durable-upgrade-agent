@@ -30,8 +30,9 @@ def build_runtime(settings: Settings, repo_policy: RepoPolicy | None = None) -> 
     assert settings.anthropic_api_key is not None
     for_repo, account_of = app_access(settings.github_app_id, app_key(settings), settings.github_api_url)
     client = make_client(api_key=settings.anthropic_api_key.get_secret_value())
+    provider = AnthropicProvider(client, model=settings.model, effort=settings.effort, fallback=settings.model_fallback)
     return Runtime(
-        provider=AnthropicProvider(client, model=settings.model, effort=settings.effort),
+        provider=provider,
         prices=load_prices(),
         database_url=settings.database_url,
         github=for_repo,

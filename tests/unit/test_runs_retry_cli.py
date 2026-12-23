@@ -219,7 +219,7 @@ def test_the_first_call_floor_is_below_any_real_reservation() -> None:
     from ddra.workflows.reserve_steps import worst_case_usd
 
     model = Settings(_env_file=None).model  # type: ignore[call-arg]
-    floor = first_call_usd(model)
+    floor = first_call_usd(model, fallback=True)
     assert floor > 0
     provider = AnthropicProvider(None, model=model)  # type: ignore[arg-type]
     for counted in (1, 5_000, 200_000):
@@ -227,7 +227,7 @@ def test_the_first_call_floor_is_below_any_real_reservation() -> None:
             load_prices(), model, counted_input=provider.per_call_input(counted), max_tokens=provider.max_tokens
         )
         assert real >= floor
-    assert first_call_usd("mock") == 0.0
+    assert first_call_usd("mock", fallback=True) == 0.0
 
 
 def test_the_help_says_what_is_never_retried() -> None:

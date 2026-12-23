@@ -73,14 +73,16 @@ def test_every_check_id_has_a_reason_or_is_a_plain_check() -> None:
 def test_admin_cli_dispatches_doctor(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
-    def fake(repo: str, *, as_json_output: bool, settings: Settings, out: object) -> int:
-        seen.update(repo=repo, json=as_json_output, url=settings.database_url)
+    def fake(repo: str, *, as_json_output: bool, settings: Settings, out: object, ask_anthropic: bool) -> int:
+        seen.update(repo=repo, json=as_json_output, url=settings.database_url, ask=ask_anthropic)
         return 1
 
     monkeypatch.setattr(cli, "doctor", fake)
     code = cli.main(["--database-url", "postgresql://x/y", "doctor", "acme/widget", "--json"], settings=settings)
     assert code == 1
-    assert seen == {"repo": "acme/widget", "json": True, "url": "postgresql://x/y"}
+    assert seen == {"repo": "acme/widget", "json": True, "url": "postgresql://x/y", "ask": False}
+    cli.main(["doctor", "acme/widget", "--check-key"], settings=settings)
+    assert seen["ask"] is True
 
 
 @pytest.mark.parametrize("repo", ["acme/.", "acme/.."])

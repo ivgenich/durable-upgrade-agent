@@ -51,6 +51,13 @@ repo gets its push policy, its approvers and its daily cap, and the run's accoun
 it had already recorded: a pre-push approval check made with no approver list, and a round with no account (so no
 account cap for that round). The per-run cap still bounds it. Finish such runs before you upgrade.
 
+## The model fallback is one setting for the service
+
+`DDRA_MODEL_FALLBACK` (default `true`) lets the Anthropic API answer with another of its models when `DDRA_MODEL` declines
+a call. It uses a beta of the API (`server-side-fallback-2026-07-01`). Set it to `false` when your policy forbids a beta or
+a second model. It is an environment setting for every listed repo, not a key of this file. What changes:
+[OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback).
+
 ## The status check is one setting for the service
 
 `DDRA_STATUS_CHECK=true` shows each run's state as a check on its PR, for every listed repo. It is an environment

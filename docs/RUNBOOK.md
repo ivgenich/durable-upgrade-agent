@@ -9,6 +9,10 @@ First, always: `uv run ddra-mac status` and `uv run ddra-mac report`.
 A repo gets no run, and the service is up: `uv run ddra-admin doctor owner/repo` says why
 ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)).
 
+The service does not start and its log says `the model ... has no price`: set `DDRA_MODEL` to one of the models the line
+names and start it again. Runs in flight wait in the database
+([OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback)).
+
 ## Start a run by hand with `ddra-live`
 
 `uv run ddra-live owner/repo <pr>` starts or resumes the run of one PR in its own process. To restart every PR an
@@ -369,7 +373,9 @@ successor run: push a new commit, or start one with `ddra-live`.
 2. Compose: install it as `/etc/ddra/credentials/anthropic-api-key` or `webhook-secret` (above), then
    `$c up -d --wait --force-recreate ddra-remote`. The alert URLs: `sudo -e /etc/ddra/alert.env`; the next alert
    pass reads it. Host install: `sudo -e /etc/ddra/secrets.env` or `alert.env`, then `systemctl restart ddra-serve`.
-3. Disable the old API key or URL. Webhook deliveries signed with the old secret during the switch get 401; the
+3. For the API key: `ddra-admin doctor owner/repo --check-key` says whether Anthropic accepts it
+   ([compose](../deploy/compose/README.md#start-check-stop), [Linux](LINUX.md#7-check-that-it-works)).
+4. Disable the old API key or URL. Webhook deliveries signed with the old secret during the switch get 401; the
    catch-up poll picks them up.
 
 ### Rotate the Postgres password

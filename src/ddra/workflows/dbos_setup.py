@@ -168,6 +168,10 @@ from ddra.storage.lock_conn import connect_for_lock
 #         Later within ddra-11 (no bump): decision_step's answer also holds `by_id`, and the PUBLISHING transition
 #         carries who approved (an argument of transition_step, which answers as before). No step is added or moved.
 #         A decision recorded before has no `by_id`: the audit row then holds None. Older code ignores the key.
+#         Later within ddra-11 (no bump): reserve_call_step's output gains `attempts` and model_turn_step takes it as an
+#         argument, so a call never bills more attempts than its recorded reservation covers when DDRA_MODEL_FALLBACK
+#         changes between the two. No step is added or moved. A reservation recorded before has no `attempts`: the
+#         fallback was always on then, so it covers both attempts, and None sets no limit. Older code ignores the key.
 APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0

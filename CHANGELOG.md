@@ -10,6 +10,19 @@ source.
 
 ## [Unreleased]
 
+### Changed
+
+- `ddra-serve` and `ddra-live` refuse to start when the model has no price, and name the models that have one. Before,
+  each run paid for one call and then stopped as `budget`. See
+  [UPGRADING](docs/UPGRADING.md#from-v070-to-v080).
+
+### Added
+
+- `DDRA_MODEL_FALLBACK` (default `true`, as before): `false` turns off the API's server-side refusal fallback, a beta in
+  which another Anthropic model may answer. Then neither the beta nor the field is sent, and a call reserves one attempt.
+- `ddra-admin doctor` says whether the model has a price. With `--check-key` it also asks Anthropic, with one free token
+  count, whether the API key and the model are accepted.
+
 ## [0.7.0] - 2026-12-23
 
 ### Security

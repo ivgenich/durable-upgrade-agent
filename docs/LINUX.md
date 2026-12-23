@@ -214,6 +214,17 @@ so neither is reachable from outside. In webhook mode, an unsigned POST must get
 -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8000/webhooks/github`. Without the two
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
 
+To check the Anthropic key and the model, and whether a repo would get runs, run doctor with the service's settings and
+keys ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)). This form is not tested on a VM:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
+  -p EnvironmentFile=/etc/ddra/ddra.env -p EnvironmentFile=/etc/ddra/db.env -p EnvironmentFile=/etc/ddra/secrets.env \
+  -p LoadCredential=github-app.pem:/etc/ddra/credentials/github-app.pem \
+  sh -c 'DDRA_GITHUB_PRIVATE_KEY_PATH="$CREDENTIALS_DIRECTORY/github-app.pem" \
+    exec /opt/ddra/.venv/bin/ddra-admin doctor you/repo-one --check-key'
+```
+
 ## Webhooks (optional)
 
 Poll mode (`DDRA_INGEST=poll`, the default in the example) needs no public URL: the service lists `DDRA_REPOS`

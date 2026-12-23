@@ -599,6 +599,20 @@ and a scripted model.
 
 **Compose:** [With the published image](#with-the-published-image-compose).
 
+## From v0.7.0 to v0.8.0
+
+### What changes
+
+- **A model with no price stops the start.** `ddra-serve` and `ddra-live` refuse to start when `DDRA_MODEL` has no price
+  in ddra's price file. v0.7.0 started, and each run paid for one call and ended with a person. The default model has a
+  price. If you set another, check before you stop the old service: the models with a price are in
+  `src/ddra/pricing/anthropic-2026-12-22.json`. If the new version does not start, runs in flight wait in the database;
+  correct the setting and start again.
+- **New optional setting:** `DDRA_MODEL_FALLBACK` (default `true`, as v0.7.0 behaves). `false` turns off the API beta in
+  which another Anthropic model may answer ([OPERATIONS.md](OPERATIONS.md#the-model-its-price-and-the-fallback)).
+- **Going back to v0.7.0, if you set `DDRA_MODEL_FALLBACK`:** remove the line before. v0.7.0 does not know the name and
+  does not start with it.
+
 ## With the published image (compose)
 
 From v0.4.0 on, each release has a signed image, so a compose host does not have to build one. These are the general

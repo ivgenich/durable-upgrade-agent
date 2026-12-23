@@ -153,6 +153,17 @@ $c logs -f ddra-remote
 $c down                               # keeps the database; `down -v` deletes it (below)
 ```
 
+Check the API key and the model, and whether a repo would get runs, before or after the start (use `ddra-local` with that
+profile):
+
+```sh
+$c run --rm ddra-remote ddra-admin doctor you/repo-one --check-key
+```
+
+It runs in a container of its own, with the service's settings and secrets, and starts Postgres if it is down. With
+`--check-key` it sends Anthropic one free token count ([OPERATIONS.md](../../docs/OPERATIONS.md#why-does-a-repo-get-no-run)). The `admin`
+container cannot do this: it has neither key.
+
 `up --wait` returns when Postgres and the service report healthy. Both restart after a crash or a reboot
 (`restart: unless-stopped`). A container you stopped yourself, with `$c stop`, `docker stop` or `docker kill`, is not
 started again by Docker: use `$c up -d`. Run one profile at a time: both publish the same port and take the same

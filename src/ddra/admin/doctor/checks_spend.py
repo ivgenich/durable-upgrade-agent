@@ -41,7 +41,7 @@ def caps(f: Facts) -> Line:
         return warn("caps", f"{listed}; spend not read: {why}", "check the database and its migrations")
     shown = per_run + "; last 24 h: " + ", ".join(f"{c.label} ${usd:.2f} of ${c.usd:.2f}" for c, usd in spent)
     # The service refuses a call when spend plus the call's reservation passes a cap (spend_scope.over).
-    first = first_call_usd(s.model)
+    first = first_call_usd(s.model, fallback=s.model_fallback)
     full = [c.label for c, usd in spent if c.usd - usd < first - EPS_USD]
     if full:
         return fail(
