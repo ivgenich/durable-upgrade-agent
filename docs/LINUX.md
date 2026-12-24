@@ -180,7 +180,7 @@ sudo systemctl restart ddra-serve && journalctl -u ddra-serve -n 50 | grep 'appr
 
 `LoadCredential` is not used for it: systemd may show such a file as readable by a group, and the service refuses that.
 Keep `attest.pub`: `keygen` leaves an existing key as it is, but the `>` empties the file first. To make it again:
-`sudo openssl pkey -in /etc/ddra/credentials/attest.key -pubout > attest.pub`. The log line needs a release after v0.8.0.
+`sudo openssl pkey -in /etc/ddra/credentials/attest.key -pubout > attest.pub`. The log line needs v0.8.1 or later.
 `attest sign` and `attest export` run like `prune` ([Database upkeep](#database-upkeep-ddra-admin)). Tried on an EC2 VM on
 24 December 2026 ([record](../results/linux/upgrade-2026-12-24.json)).
 

@@ -10,6 +10,8 @@ source.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
 ### Fixed
 
 - `ddra-live` and `ddra-serve` work on one database again. DBOS 3.9 lets one application name use a workflow version, and
@@ -17,15 +19,15 @@ source.
   start on a database that `ddra-live` had used first. Both now use one name. A database that an older `ddra-live` owns is
   repaired at the next start; stop that `ddra-live` before. After that, v0.8.0's `ddra-live` does not start on it, as next to any
   service. `ddra-live` now exits when it loses its executor slot, and the service goes on with a dead `ddra-live`'s run after 2
-  minutes; before, it waited for the next `ddra-live`. Found on a Linux server ([record](results/linux/upgrade-2026-12-24.json)).
+  minutes; before, it waited for the next `ddra-live`. Found on a Linux server ([record](results/linux/upgrade-2026-12-24.json)) (#134).
 - `ddra-live` reads the secret files of the compose stack (`DDRA_DATABASE_URL_FILE` and the others), so it runs in the
-  service's container ([RUNBOOK](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
-- `ddra-serve` without `--log-file` (systemd, compose) prints its own INFO lines. Until now only warnings and errors came out.
+  service's container ([RUNBOOK](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)) (#134).
+- `ddra-serve` without `--log-file` (systemd, compose) prints its own INFO lines. Until now only warnings and errors came out (#134).
 
 ### Docs
 
 - The upgrade from v0.7.0 to v0.8.0 and the way back ran on a Linux server, with systemd and with compose, and signed
-  records were made there ([record](results/linux/upgrade-2026-12-24.json)).
+  records were made there ([record](results/linux/upgrade-2026-12-24.json)) (#134).
 
 ## [0.8.0] - 2026-12-23
 
@@ -742,7 +744,8 @@ Tagged at workflow version `ddra-9`. No numbered migrations: each start ran `sch
   started by hand with `ddra-live`; two pushed after a same-day approval, one pushed on an approval from three
   days earlier (the bug fixed in #18). No container was checked for gVisor during those runs.
 
-[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ivgenich/durable-upgrade-agent/compare/v0.6.0...v0.6.1

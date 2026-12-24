@@ -56,7 +56,7 @@ Which items go in which release: [RELEASES.md](RELEASES.md).
 
 ## In progress
 
-- v0.8.0, v0.7.0, v0.6.1 and v0.6.0 came out on 23 Dec 2026, v0.5.0 and v0.4.0 on 22 Dec 2026, v0.3.0 on 20 Dec 2026. What each holds: [RELEASES.md](RELEASES.md). Still
+- v0.8.1 came out on 24 Dec 2026, v0.8.0, v0.7.0, v0.6.1 and v0.6.0 came out on 23 Dec 2026, v0.5.0 and v0.4.0 on 22 Dec 2026, v0.3.0 on 20 Dec 2026. What each holds: [RELEASES.md](RELEASES.md). Still
   `ddra-11`.
 - Waits for people: the blind test of the human approver (idea 7).
 - Waits for the owner's decision: the npm write rule
@@ -269,6 +269,7 @@ Which release takes which ([RELEASES.md](RELEASES.md)):
 - v0.7.0: none of the ideas; secrets kept from the model, unknown settings refused, the approver in the audit trail
   (#126, #127), and a page on data (#128).
 - v0.8.0: idea 9 (#131, #132), and fixes for outages, budgets, metrics and data (#130).
+- v0.8.1: none of the ideas; fixes for `ddra-live` and the log, from a run on a Linux server (#134).
 - Later or research: ideas 7 (moved from v0.5.0: no participants yet), 10, 11, 18.
 
 Sizes are planning numbers. Any paid run needs the owner's OK and a cap the owner sets.
