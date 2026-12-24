@@ -11,11 +11,12 @@ for the live kill test. Like ddra-serve it does not check for uncommitted code: 
 """
 
 import argparse
-import sys
+from typing import NoReturn
 
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
+from ddra.app import serve
 from ddra.console.errors import plain_errors
 from ddra.core import keychain, secret_files, setting_names, version
 from ddra.core.config import Settings
@@ -145,5 +146,11 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def cli() -> NoReturn:
+    """The `ddra-live` command: `main`, then out at once, as ddra-serve. It may have picked up another run from the
+    queue: a worker thread of that run would keep the process and its slot, and the service could not go on with it."""
+    serve.run_and_leave(main)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    cli()

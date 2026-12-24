@@ -20,8 +20,8 @@ calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that for e
 
 ddra-live has slots of its own (LIVE_SLOTS), so it never takes the service's slot and the service's runs with it. Both
 launch under one DBOS application name (app_owner.py). ddra-live checks its slot every LIVE_WATCH_S and exits when it is
-lost. The service recovers a dead ddra-live's workflows only once the slot has been free for LIVE_GRACE_S, which is
-longer than a live process needs to notice (a check on a dead path gives up after about a minute).
+lost or a check gives no answer in SLOT_CHECK_TIMEOUT_S. The service recovers a dead ddra-live's workflows only once it
+has seen the slot free for LIVE_GRACE_S, which is longer than those two together.
 
 Holding the slot. The lock connection (storage/lock_conn.py) sets TCP keepalives on both ends, so a dead path on an
 idle connection is noticed in about a minute instead of hours, and tcp_user_timeout (Linux clients only) ends a
@@ -197,6 +197,7 @@ APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0
+SLOT_CHECK_TIMEOUT_S = 30.0  # a connection that hangs counts as lost
 LIVE_SLOTS = "ddra-live"
 LIVE_WATCH_S = 10.0
 LIVE_GRACE_S = 120.0
@@ -267,11 +268,28 @@ def _die(message: str) -> None:
     hard_exit.die(message)
 
 
+def _slot_lost(conn: psycopg.Connection[Any], name: str, slot: int, timeout_s: float) -> str | None:
+    """Why the slot counts as lost, or None. The question runs on a thread: on a hung connection it never returns."""
+    answer: list[str | None] = []
+
+    def ask() -> None:
+        try:
+            answer.append(None if slot_held(conn, name, slot) else "pg_locks no longer shows the lock")
+        except psycopg.Error as exc:
+            answer.append(f"{type(exc).__name__}: {exc}")
+
+    thread = threading.Thread(target=ask, name="ddra-slot-check", daemon=True)
+    thread.start()
+    thread.join(timeout_s)
+    return answer[0] if answer else f"no answer in {timeout_s:.0f} s"
+
+
 def start_slot_watch(
     database_url: str,
     name: str = "ddra",
     *,
     interval_s: float = SLOT_WATCH_S,
+    timeout_s: float = SLOT_CHECK_TIMEOUT_S,
     on_lost: Callable[[str], None] = _die,
 ) -> threading.Event | None:
     """Watch this process's slot from a daemon thread. Returns an event that stops the watch (None: no slot held,
@@ -287,13 +305,8 @@ def start_slot_watch(
 
     def watch() -> None:
         while not stop.wait(interval_s):
-            try:
-                ok = slot_held(conn, name, slot)
-            except psycopg.Error as exc:
-                ok, why = False, f"{type(exc).__name__}: {exc}"
-            else:
-                why = "pg_locks no longer shows the lock"
-            if not ok and not stop.is_set():
+            why = _slot_lost(conn, name, slot, timeout_s)
+            if why is not None and not stop.is_set():
                 on_lost(f"executor slot {executor} lost ({why}); exiting so no other process runs our workflows too")
                 return
 

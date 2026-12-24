@@ -1074,9 +1074,10 @@ What the lock covers, and what it does not:
 
 - It covers `ddra-serve`, and `uvicorn --factory ddra.app.main:create_app`: both start through the same start-up.
 - It does not cover `ddra-live`. A `ddra-live` run on the same database still runs next to the service, as before:
-  it takes its own DBOS executor slot (`src/ddra/workflows/dbos_setup.py`), and exits when it loses it. The service's
+  it takes its own DBOS executor slot (`src/ddra/workflows/dbos_setup.py`), and exits when it loses it (or cannot check it for 30 seconds). The service's
   reaper recovers that slot's workflows once the slot has been free for 2 minutes. While both run, either may pick up a run
-  that a restart put back in the queue. If `ddra-live` ends first, the service goes on with that run after the 2 minutes.
+  that a restart put back in the queue. If `ddra-live` ends first, the service goes on with that run after the 2 minutes. v0.8.0's service does not: let
+  these runs end, or be picked up, before you go back to it.
   `ddra-bench` uses no database.
 - It is per database. Two services on two databases of one Postgres server do not block each other.
 - The executor slots stay. They keep a second DBOS process (a `ddra-live` run) from running the same workflows.

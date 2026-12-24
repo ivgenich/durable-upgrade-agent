@@ -76,8 +76,12 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
 
 def cli() -> NoReturn:
     """The `ddra-serve` command (pyproject.toml): `main`, then out without waiting for worker threads."""
+    run_and_leave(main)
+
+
+def run_and_leave(command: Callable[[], int]) -> NoReturn:
     try:
-        code: object = main()
+        code: object = command()
     except SystemExit as exc:  # argparse (--help, a bad flag), a start-up error explained in one line
         code = exc.code
     except KeyboardInterrupt:
