@@ -1,0 +1,15 @@
+{
+ "case_id": "gordongeraghty/XRON#191@5a66956a93d9",
+ "graded_at": "2026-12-24T11:07:48+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": "https://github.com/gordongeraghty/XRON/pull/196",
+ "outcome": "not_gradeable",
+ "reason": "superseded by bot PR #196; any fix is on another head",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-18T10:11:35Z"
+ }
+}
