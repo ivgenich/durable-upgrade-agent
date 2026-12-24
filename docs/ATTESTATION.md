@@ -49,7 +49,7 @@ ddra-admin attest verify results/live/attestation-20261223.jsonl --key results/l
 ```
 
 Tried on a Linux server on 24 Dec 2026 with v0.8.0 and a real model, with systemd and with compose
-([record](../results/live/linux-upgrade-2026-12-24.json)). Both records and public keys are in `results/live/` (`attestation-linux-*`).
+([record](../results/linux/upgrade-2026-12-24.json)). Both records and public keys are in `results/live/` (`attestation-linux-*`).
 
 ## What it does not prove
 

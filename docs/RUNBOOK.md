@@ -57,11 +57,12 @@ other hardening (such as `ProtectSystem=strict`) is not copied. The key path is 
 credential folder is known only once the command runs. The command was run on 20 Dec 2026 in systemd 252 and 255
 containers with a stub in place of `ddra-live`: the user, groups, env files, readable key, arguments and exit code
 were as expected. On 24 Dec 2026 it ran on an EC2 VM next to the service: v0.8.0's `ddra-live` made the run and then stopped
-with an error, and the service did the run ([record](../results/live/linux-upgrade-2026-12-24.json)). That is fixed after v0.8.0.
+with an error, and the service did the run ([record](../results/linux/upgrade-2026-12-24.json)). That is fixed after v0.8.0.
 
 **With compose**, run it in the service's container, which has the settings and the key (`$c` as in
 [deploy/compose/README.md](../deploy/compose/README.md#start-check-stop); `ddra-local` with that profile), never with an inline
-list. It needs a release after v0.8.0: up to then `ddra-live` did not read the stack's secret files.
+list. It needs a release after v0.8.0: up to then `ddra-live` did not read the stack's secret files. This command has not been
+tried on a server.
 
 ```sh
 $c exec -T ddra-remote ddra-live owner/repo <pr>

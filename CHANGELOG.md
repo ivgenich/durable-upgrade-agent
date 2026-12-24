@@ -15,7 +15,9 @@ source.
 - `ddra-live` and `ddra-serve` work on one database again. DBOS 3.9 lets one application name use a workflow version, and
   the two launched under different names: `ddra-live` stopped with a traceback next to a service, and `ddra-serve` did not
   start on a database that `ddra-live` had used first. Both now use one name. A database that an older `ddra-live` owns is
-  repaired at the next start; stop that `ddra-live` before. Found on a Linux server ([record](results/live/linux-upgrade-2026-12-24.json)).
+  repaired at the next start; stop that `ddra-live` before. After that, v0.8.0's `ddra-live` does not start on it, as next to any
+  service. `ddra-live` now exits when it loses its executor slot, and the service goes on with a dead `ddra-live`'s run after 2
+  minutes; before, it waited for the next `ddra-live`. Found on a Linux server ([record](results/linux/upgrade-2026-12-24.json)).
 - `ddra-live` reads the secret files of the compose stack (`DDRA_DATABASE_URL_FILE` and the others), so it runs in the
   service's container ([RUNBOOK](docs/RUNBOOK.md#start-a-run-by-hand-with-ddra-live)).
 - `ddra-serve` without `--log-file` (systemd, compose) prints its own INFO lines. Until now only warnings and errors came out.
@@ -23,7 +25,7 @@ source.
 ### Docs
 
 - The upgrade from v0.7.0 to v0.8.0 and the way back ran on a Linux server, with systemd and with compose, and signed
-  records were made there ([record](results/live/linux-upgrade-2026-12-24.json)).
+  records were made there ([record](results/linux/upgrade-2026-12-24.json)).
 
 ## [0.8.0] - 2026-12-23
 

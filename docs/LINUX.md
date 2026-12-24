@@ -182,7 +182,7 @@ sudo systemctl restart ddra-serve && journalctl -u ddra-serve -n 50 | grep 'appr
 Keep `attest.pub`: `keygen` leaves an existing key as it is, but the `>` empties the file first. To make it again:
 `sudo openssl pkey -in /etc/ddra/credentials/attest.key -pubout > attest.pub`. The log line needs a release after v0.8.0.
 `attest sign` and `attest export` run like `prune` ([Database upkeep](#database-upkeep-ddra-admin)). Tried on an EC2 VM on
-24 December 2026 ([record](../results/live/linux-upgrade-2026-12-24.json)).
+24 December 2026 ([record](../results/linux/upgrade-2026-12-24.json)).
 
 **The GitHub App.** Two ways:
 
@@ -370,8 +370,8 @@ sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDR
 `ddra-report.timer` still runs `ddra-mac report` at 09:00 into the journal (`journalctl -u ddra-report`).
 
 The tests use a stub command and a stub webhook on a local port (`tests/unit/test_linux_alert.py`); the units pass
-`systemd-analyze verify` (`deploy/linux/verify-units.sh`). On 24 December 2026 the timer sent an alert through a command on an
-EC2 VM.
+`systemd-analyze verify` (`deploy/linux/verify-units.sh`). On 24 December 2026 the timer ran on an EC2 VM
+and sent an alert (no backup yet) through a command.
 
 The service unit does not act on `/healthz` itself. systemd cannot act on an HTTP answer by itself, and a restart
 on 503 would be wrong for the common cases: a database outage is already waited out by the service, and a stalled
@@ -496,7 +496,7 @@ Later the same day, on the same VM, with the real App and the real model (code 2
 On AWS EC2, 24 December 2026: `t3.xlarge` (x86, 4 vCPUs, 16 GB), v0.7.0 set up as on this page, the upgrade to v0.8.0 with a
 signing key while a run waited for approval, and the way back to v0.7.0 with another run waiting. Both were approved after
 the change and pushed, with green CI. A key Anthropic does not know ended a run `model_refused` with an alert. Record:
-[linux-upgrade-2026-12-24.json](../results/live/linux-upgrade-2026-12-24.json).
+[upgrade-2026-12-24.json](../results/linux/upgrade-2026-12-24.json).
 
 Not tested with the systemd units on this page: RDS, webhooks behind Caddy, `ddra-setup-app` on a VM, and a run that the
 poller started (these were started with `ddra-live`; the service did them). The compose stack did start one by

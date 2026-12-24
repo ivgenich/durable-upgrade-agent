@@ -394,7 +394,7 @@ GitHub: an install of v0.5.0, the upgrade to v0.6.0, the way back, and the RUNBO
 
 On one AWS EC2 host (Ubuntu 24.04, x86), 24 December 2026, `local` profile with gVisor and the published amd64 images: v0.7.0 to
 v0.8.0 and back with a run waiting, a real repair pushed, its signed record, the backup, prune and alert units, and a reboot
-([record](../../results/live/linux-upgrade-2026-12-24.json)).
+([record](../../results/linux/upgrade-2026-12-24.json)).
 
 Not tested: a way back that needs the restore after a real
 migration; webhook mode behind

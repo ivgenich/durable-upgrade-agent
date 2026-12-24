@@ -14,10 +14,14 @@ process waits up to TAKEOVER_GRACE_S for slot 0 before taking a higher one, sinc
 to drop a killed process's lock.)
 
 The service runs as one instance per database (slot 0): app/instance_lock.py refuses a second ddra-serve. A dead
-executor whose slot is never reclaimed (e.g. a crashed ddra-live run, slot 1) keeps its workflows PENDING until a
-process takes slot 1 again or someone calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that
-for every executor whose slot it finds free (dead_executors below). An explicit DBOS__VMID in the environment
-overrides all of this.
+executor whose slot is never reclaimed keeps its workflows PENDING until a process takes that slot again or someone
+calls DBOS.recover_workflows(["<name>-1"]); the drainer's reaper does that for every executor whose slot it finds free
+(dead_executors below). An explicit DBOS__VMID in the environment overrides all of this.
+
+ddra-live has slots of its own (LIVE_SLOTS), so it never takes the service's slot and the service's runs with it. Both
+launch under one DBOS application name (app_owner.py). ddra-live checks its slot every LIVE_WATCH_S and exits when it is
+lost. The service recovers a dead ddra-live's workflows only once the slot has been free for LIVE_GRACE_S, which is
+longer than a live process needs to notice (a check on a dead path gives up after about a minute).
 
 Holding the slot. The lock connection (storage/lock_conn.py) sets TCP keepalives on both ends, so a dead path on an
 idle connection is noticed in about a minute instead of hours, and tcp_user_timeout (Linux clients only) ends a
@@ -193,6 +197,9 @@ APPLICATION_VERSION = "ddra-11"
 MAX_SLOTS = 64
 TAKEOVER_GRACE_S = 5.0
 SLOT_WATCH_S = 30.0
+LIVE_SLOTS = "ddra-live"
+LIVE_WATCH_S = 10.0
+LIVE_GRACE_S = 120.0
 
 log = logging.getLogger(__name__)
 
@@ -322,11 +329,12 @@ def executor_alive(database_url: str, name: str, executor: str | None) -> bool:
     return not dead_executors(database_url, name, [executor])
 
 
-def dbos_config(database_url: str, *, name: str = "ddra") -> DBOSConfig:
+def dbos_config(database_url: str, *, name: str = "ddra", slots: str | None = None) -> DBOSConfig:
+    """`slots`: whose executor slots to use, when not the ones of `name`."""
     return {
         "name": name,
         "system_database_url": database_url,
         "application_version": APPLICATION_VERSION,
-        "executor_id": executor_id(database_url, name),
+        "executor_id": executor_id(database_url, slots or name),
         "log_level": "WARNING",
     }

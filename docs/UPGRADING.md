@@ -603,8 +603,8 @@ and a scripted model.
 ## From v0.7.0 to v0.8.0
 
 Runs in flight go on: the workflow version is still `ddra-11`. No migration, no setting to add. `compose.yaml` changed. This
-upgrade ran on a Linux server on 24 December 2026, with systemd and with compose, each with a run waiting for approval
-([record](../results/live/linux-upgrade-2026-12-24.json)).
+upgrade ran on a Linux server on 24 December 2026, with systemd (a run of v0.7.0 waited for approval) and with compose (a run of
+v0.8.0 waited, and the stack went back to v0.7.0 and forward again) ([record](../results/linux/upgrade-2026-12-24.json)).
 
 ### What changes
 
@@ -758,7 +758,7 @@ The way back to the release before:
 4. `$c up -d --wait --no-build`, then check as in step 8 above.
 
 Run on a Linux host on 24 December 2026, with the published amd64 images and the `local` profile: v0.7.0 to v0.8.0, back, and
-forward again ([record](../results/live/linux-upgrade-2026-12-24.json)). Tried on a Mac with Docker
+forward again ([record](../results/linux/upgrade-2026-12-24.json)). Tried on a Mac with Docker
 Desktop, 23 December 2026, with the published arm64 images by digest and no real GitHub: an install of v0.5.0, the
 upgrade to v0.6.0, the way back, and the restore with the two renames. Not tried: the `remote`
 profile, and a way back that needs the restore after a real migration (v0.6.0 has none). CI starts the

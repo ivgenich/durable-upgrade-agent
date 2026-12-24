@@ -29,7 +29,7 @@ from ddra.storage import admission, runs
 from ddra.storage.db import connect
 from ddra.storage.migrate import migrate
 from ddra.workflows import app_owner, runtime
-from ddra.workflows.dbos_setup import dbos_config
+from ddra.workflows.dbos_setup import LIVE_SLOTS, LIVE_WATCH_S, dbos_config, start_slot_watch
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.workflow_health import DBOSWorkflows
 
@@ -121,13 +121,13 @@ def main(argv: list[str] | None = None) -> int:
     runtime.configure(rt)
     with plain_errors("ddra-live"):
         app_owner.take_over(database_url)
-    DBOS(
-        config=dbos_config(database_url)
-    )  # the service's name: DBOS lets one name use a workflow version (app_owner.py)
+    # The service's application name (app_owner.py says why), and slots of its own.
+    DBOS(config=dbos_config(database_url, slots=LIVE_SLOTS))
     DBOS.launch()
+    start_slot_watch(database_url, LIVE_SLOTS, interval_s=LIVE_WATCH_S)  # slot lost: exit, as the service does
     # A run may belong to a process that died holding another executor slot (e.g. a successor started by an earlier
     # ddra-live that exited). DBOS only recovers its own slot at launch, so pick up dead slots' work here too.
-    recovered = DBOSWorkflows(database_url).recover_dead_executors()
+    recovered = DBOSWorkflows(database_url, name=LIVE_SLOTS).recover_dead_executors()
     if recovered:
         print(f"recovered pending work of dead executors: {', '.join(recovered)}", flush=True)
     with SetWorkflowID(run_id):

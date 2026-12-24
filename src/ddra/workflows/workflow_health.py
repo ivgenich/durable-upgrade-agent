@@ -14,7 +14,6 @@ from typing import Protocol
 from dbos import DBOS, SetWorkflowID
 
 from ddra.workflows import dbos_setup
-from ddra.workflows.app_owner import OLD_LIVE_NAME
 from ddra.workflows.notice_ids import notice_id
 from ddra.workflows.notice_workflow import run_notice
 
@@ -80,7 +79,10 @@ class EngineWorkflows:
 @dataclass
 class DBOSWorkflows:
     database_url: str
-    name: str = "ddra"
+    name: str = "ddra"  # whose executor slots this process uses
+    live_grace_s: float = field(default=dbos_setup.LIVE_GRACE_S, kw_only=True)
+    # ddra-live executor -> when its slot was first seen free
+    _live_free_since: dict[str, float] = field(default_factory=dict, init=False)
 
     def info(self, run_id: str, *, idle_after_s: float) -> WorkflowInfo | None:
         """idle_s is only worked out (a step listing) when the status itself is older than idle_after_s."""
@@ -117,7 +119,8 @@ class DBOSWorkflows:
         return False
 
     def executor_alive(self, executor_id: str | None) -> bool:
-        return dbos_setup.executor_alive(self.database_url, self.name, executor_id)
+        names = {self.name, dbos_setup.LIVE_SLOTS}
+        return any(dbos_setup.executor_alive(self.database_url, name, executor_id) for name in names)
 
     def recover_dead_executors(self) -> list[str]:
         """PENDING workflows of this version whose executor's slot is free belong to a dead process that nobody
@@ -127,11 +130,18 @@ class DBOSWorkflows:
         )
         owners = {w.executor_id for w in pending if w.executor_id}
         dead = dbos_setup.dead_executors(self.database_url, self.name, owners)
-        # A run an older ddra-live left: its executor ids carry that release's name (app_owner.py).
-        dead += dbos_setup.dead_executors(self.database_url, OLD_LIVE_NAME, owners)
+        if self.name != dbos_setup.LIVE_SLOTS:
+            dead += self._dead_live(owners)
         if dead:
             DBOS.recover_workflows(dead)
         return dead
+
+    def _dead_live(self, owners: set[str]) -> list[str]:
+        """The ddra-live executors whose slot has been free for live_grace_s: a live one has exited by then."""
+        now = time.monotonic()
+        free = dbos_setup.dead_executors(self.database_url, dbos_setup.LIVE_SLOTS, owners)
+        self._live_free_since = {e: self._live_free_since.get(e, now) for e in free}
+        return [e for e in free if now - self._live_free_since[e] >= self.live_grace_s]
 
     def watch_slot(self) -> threading.Event | None:
         return dbos_setup.start_slot_watch(self.database_url, self.name)
