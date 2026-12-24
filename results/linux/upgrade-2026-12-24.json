@@ -1,0 +1,32 @@
+{
+  "check": "v0.7.0 to v0.8.0 and back on a real Linux server, with runs waiting for approval, signing on, the real GitHub App and the real model",
+  "date": "2026-12-24",
+  "recorded": "2026-12-24, after the server was deleted. The pull requests belong to the live test matrix and were reset afterwards; the commits stay readable on GitHub by their ids. Host facts come from the operator's session (commands and their output).",
+  "code": "the tags v0.7.0 and v0.8.0; for compose the published images sha256:409fd0a9e6345e2c73540a19bf7652615d301f9385fda8fa6c13cd6f8a85de01 and sha256:b38fda2f34537b3b53985f0b4f92ed7e008f0b636533bd07ab3e8aaf51b1b1c5, both with a good cosign signature",
+  "setup": {
+    "host": "one AWS EC2 t3.xlarge (4 vCPU, 16 GiB, x86_64) in eu-central-1, 40 GB gp3, Ubuntu 24.04.5, kernel 7.0.0-1021-aws, systemd 255",
+    "engine": "Docker 29.10.2, Compose v5.8.1, gVisor runsc release-20261224.0; DDRA_REQUIRE_SANDBOX_RUNTIME=runsc",
+    "ingest": "poll mode, 60 s; DDRA_BUDGET_USD_PER_DAY=1 in each of the two databases",
+    "launched": "2026-12-24T07:34:00Z",
+    "terminated": "by 2026-12-24T08:14:18Z"
+  },
+  "model_spend_usd_recorded_by_ddra": {"systemd, ddra-scratch-unittest#1": 0.013991, "systemd, ddra-scratch-npm#2 (retry)": 0.01279, "compose, ddra-scratch-pytest#1": 0.01775},
+  "results": [
+    {"what": "systemd: v0.7.0 set up as docs/LINUX.md says; a run proposes; stop, backup, v0.8.0 with a signing key, start; approve; push; CI green; signed record", "result": "PASS", "detail": "ddra-scratch-unittest#1, commit 9176ab6cbb7a1e471ae2def6bd8aad7d08edaf29; the record verified GOOD on another machine against the commit; with another key NOT GOOD"},
+    {"what": "a key Anthropic does not know, real API", "result": "PASS", "detail": "doctor --check-key: FAIL model_key (HTTP 401). The run ended FAILED model_refused, the alert was sent through DDRA_ALERT_COMMAND (the unit was started by hand; an earlier pass of ddra-alert.timer had sent the no-backup alert), the PR got no comment. With the real key back, runs retry --yes made a new run"},
+    {"what": "systemd: back to v0.7.0 with that new run waiting for approval; approve there", "result": "PASS", "detail": "ddra-scratch-npm#2, commit 76ae438c226f, CI green. With DDRA_ATTEST_KEY_PATH left in ddra.env v0.7.0 refused to start and named it, as docs/UPGRADING.md says. Back on v0.8.0, attest sign made no record for this run: approved before v0.8.0"},
+    {"what": "compose, local profile, published amd64 images: v0.7.0, v0.8.0 with a signing key, a run proposes, back to v0.7.0, forward to v0.8.0, approve, push, signed record", "result": "PASS", "detail": "ddra-scratch-pytest#1, commit a62e56663a251fdd39555c050742bcfed4dd6e7a; the record verified GOOD on another machine. CI had not finished when the server was deleted"},
+    {"what": "compose jobs under their systemd units: backup, prune, alert", "result": "PASS", "detail": "started by hand, not by their timers. With the service stopped the alert said '/healthz did not answer (ConnectError)'"},
+    {"what": "reboot with the compose stack up", "result": "PASS", "detail": "Postgres and the service came back by themselves"},
+    {"what": "ddra-live beside a running ddra-serve", "result": "FAIL", "detail": "ddra-live stopped with a traceback: DBOS lets one application name use a workflow version. The service did the runs that ddra-live had created. Tried afterwards on a Mac: when ddra-live is first on a database, ddra-serve does not start on it. Both fixed after this run"},
+    {"what": "ddra-live in the compose service's container", "result": "FAIL", "detail": "it did not read the _FILE secrets, so it found no database. For the run above they were put in its environment by hand. Fixed after this run"},
+    {"what": "the log line docs/LINUX.md says to look for after turning signing on", "result": "FAIL", "detail": "ddra-serve printed no INFO line of its own without --log-file. Fixed after this run"}
+  ],
+  "cases": [
+    {"pr": "https://github.com/ivgenich/ddra-scratch-unittest/pull/1", "test": "real repair on a Linux server with systemd, upgraded from v0.7.0 to v0.8.0 while it waited for approval", "action": "`/ddra approve 7afa8837053b` after the upgrade", "run": "pushed 9176ab6; CI test success; AWAITING_REVIEW; signed record good; 4 model calls, $0.013991", "commits_by_app": 1},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/2", "test": "a key Anthropic refuses, on the same server", "action": "ddra-live, then the real key back and `runs retry --yes`", "run": "FAILED model_refused, no comment on the PR, alert sent; the retry made a new run", "commits_by_app": 0},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/2", "test": "the retried run, taken back from v0.8.0 to v0.7.0 while it waited for approval", "action": "`/ddra approve 637ee6d3f8c5` on v0.7.0", "run": "pushed 76ae438; CI test success; AWAITING_REVIEW; 3 model calls, $0.01279", "commits_by_app": 1},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1", "test": "real repair on the same server with compose and the published images, v0.8.0 to v0.7.0 and back while it waited for approval", "action": "`/ddra approve 7afa8837053b` on v0.8.0", "run": "pushed a62e566; AWAITING_CI when the server was deleted; signed record good; 3 model calls, $0.01775", "commits_by_app": 1}
+  ],
+  "not_tested_live": ["the fixes above on a Linux server", "the remote profile", "webhook mode behind Caddy", "RDS", "the timers over a night", "a way back that needs the restore"]
+}

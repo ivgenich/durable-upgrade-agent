@@ -11,13 +11,14 @@ for the live kill test. Like ddra-serve it does not check for uncommitted code: 
 """
 
 import argparse
-import sys
+from typing import NoReturn
 
 from dbos import DBOS, SetWorkflowID
 
 from ddra.agent.anthropic_provider import AnthropicProvider, make_client
+from ddra.app import serve
 from ddra.console.errors import plain_errors
-from ddra.core import keychain, setting_names, version
+from ddra.core import keychain, secret_files, setting_names, version
 from ddra.core.config import Settings
 from ddra.core.images import NODE_IMAGE
 from ddra.github.event_router import canonical_repo, refusal
@@ -28,8 +29,8 @@ from ddra.sandbox import check_limits
 from ddra.storage import admission, runs
 from ddra.storage.db import connect
 from ddra.storage.migrate import migrate
-from ddra.workflows import runtime
-from ddra.workflows.dbos_setup import dbos_config
+from ddra.workflows import app_owner, runtime
+from ddra.workflows.dbos_setup import LIVE_SLOTS, LIVE_WATCH_S, dbos_config, start_slot_watch
 from ddra.workflows.pr_workflow import pr_run
 from ddra.workflows.workflow_health import DBOSWorkflows
 
@@ -83,6 +84,7 @@ def _parser() -> argparse.ArgumentParser:
 def _prepare(argv: list[str] | None) -> tuple[runtime.Runtime, str, str]:
     """The runtime, the database URL and the id of the run to go on with; refuses here what must not run."""
     args = _parser().parse_args(argv)
+    secret_files.load()  # <NAME>_FILE secrets (the compose stack), as ddra-serve does
     setting_names.check()  # a misspelled DDRA_ name stops here instead of being ignored
     settings = keychain.apply(Settings())  # DDRA_SECRETS=keychain: the key and API key from the macOS Keychain
     model = args.model or settings.model
@@ -118,11 +120,15 @@ def main(argv: list[str] | None = None) -> int:
     with plain_errors("ddra-live"):  # not around the run itself: an error out of the workflow keeps its traceback
         rt, database_url, run_id = _prepare(argv)
     runtime.configure(rt)
-    DBOS(config=dbos_config(database_url, name="ddra-live"))
+    with plain_errors("ddra-live"):
+        app_owner.take_over(database_url)
+    # The service's application name (app_owner.py says why), and slots of its own.
+    DBOS(config=dbos_config(database_url, slots=LIVE_SLOTS))
     DBOS.launch()
+    start_slot_watch(database_url, LIVE_SLOTS, interval_s=LIVE_WATCH_S)  # slot lost: exit, as the service does
     # A run may belong to a process that died holding another executor slot (e.g. a successor started by an earlier
     # ddra-live that exited). DBOS only recovers its own slot at launch, so pick up dead slots' work here too.
-    recovered = DBOSWorkflows(database_url, name="ddra-live").recover_dead_executors()
+    recovered = DBOSWorkflows(database_url, name=LIVE_SLOTS).recover_dead_executors()
     if recovered:
         print(f"recovered pending work of dead executors: {', '.join(recovered)}", flush=True)
     with SetWorkflowID(run_id):
@@ -140,5 +146,11 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def cli() -> NoReturn:
+    """The `ddra-live` command: `main`, then out at once, as ddra-serve. It may have picked up another run from the
+    queue: a worker thread of that run would keep the process and its slot, and the service could not go on with it."""
+    serve.run_and_leave(main)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    cli()

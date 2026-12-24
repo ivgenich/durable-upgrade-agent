@@ -603,7 +603,8 @@ and a scripted model.
 ## From v0.7.0 to v0.8.0
 
 Runs in flight go on: the workflow version is still `ddra-11`. No migration, no setting to add. `compose.yaml` changed. This
-upgrade has not been run on a real host; CI runs it with a fake GitHub and a scripted model.
+upgrade ran on a Linux server on 24 December 2026, with systemd (a run of v0.7.0 waited for approval) and with compose (a run of
+v0.8.0 waited, and the stack went back to v0.7.0 and forward again) ([record](../results/linux/upgrade-2026-12-24.json)).
 
 ### What changes
 
@@ -646,8 +647,8 @@ upgrade has not been run on a real host; CI runs it with a fake GitHub and a scr
 - **Compose:** `compose.yaml` has a mount for the optional signing key, and the `admin` job mounts the `ddra-state` volume. With an older `compose.yaml` prune cannot see the trace files,
   and says so.
 
-**Going back to v0.7.0:** the code is enough, no restore, after the two setting lines above are out. This comes from reading the
-code; that way back was not run.
+**Going back to v0.7.0:** the code is enough, no restore, after the two setting lines above are out. That way back ran on the same
+server, with a run waiting that was then approved and pushed.
 
 ### Mac
 
@@ -756,9 +757,10 @@ The way back to the release before:
    when the old release has run for a day.
 4. `$c up -d --wait --no-build`, then check as in step 8 above.
 
-**Not run on a Linux host:** neither the upgrade nor the way back, as written here. Tried on a Mac with Docker
+Run on a Linux host on 24 December 2026, with the published amd64 images and the `local` profile: v0.7.0 to v0.8.0, back, and
+forward again ([record](../results/linux/upgrade-2026-12-24.json)). Tried on a Mac with Docker
 Desktop, 23 December 2026, with the published arm64 images by digest and no real GitHub: an install of v0.5.0, the
-upgrade to v0.6.0, the way back, and the restore with the two renames. Not tried: the amd64 image, the `remote`
+upgrade to v0.6.0, the way back, and the restore with the two renames. Not tried: the `remote`
 profile, and a way back that needs the restore after a real migration (v0.6.0 has none). CI starts the
 amd64 image it builds on an empty database ([RELEASES.md](RELEASES.md#the-image-in-ci)); it does not upgrade with it,
 and it does not start the published image or the arm64 one.
@@ -787,7 +789,7 @@ same upgrade is there, restore the backup.
 
 What to undo besides that is in the section of each release: for v0.8.0, "Going back to v0.7.0" above; for v0.7.0, "Going back to v0.6.1" above; for v0.6.1, "Going back to v0.6.0" above; for v0.6.0, "Going back to v0.5.0" above; for v0.5.0, "Going back to v0.4.0" above; for v0.3.0, the
 next section. From v0.4.0 to v0.3.0 there is nothing besides the code and the backup. CI restores a backup made by
-v0.3.0 and runs v0.3.0 on it again. No rollback has been run on a real host.
+v0.3.0 and runs v0.3.0 on it again. A rollback from v0.8.0 to v0.7.0 has run on a Linux server.
 
 What a rollback does not undo:
 

@@ -68,6 +68,28 @@ def test_a_lost_slot_is_reported_and_a_stopped_watch_is_quiet(
     assert start_slot_watch(url, "svc") is None  # no slot held: nothing to watch
 
 
+def test_a_check_that_gets_no_answer_counts_as_lost(
+    slot: tuple[str, psycopg.Connection[object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path that is open on our side only: the query never returns and never fails."""
+    url, lock_conn = slot
+    hang = threading.Event()
+    monkeypatch.setattr(dbos_setup, "slot_held", lambda *_a: hang.wait())
+    lost: list[str] = []
+    fired = threading.Event()
+
+    def on_lost(message: str) -> None:
+        lost.append(message)
+        fired.set()
+
+    start_slot_watch(url, "svc", interval_s=0.05, timeout_s=0.2, on_lost=on_lost)
+    assert fired.wait(5.0)
+    assert "no answer" in lost[0]
+    hang.set()
+    dbos_setup._held.pop((url, "svc"))
+    lock_conn.close()
+
+
 def test_a_dead_executors_free_slot_is_found_and_a_live_one_is_not(
     conn: Conn, slot: tuple[str, psycopg.Connection[object]]
 ) -> None:

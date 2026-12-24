@@ -136,7 +136,7 @@ def test_ddra_serve_log_file_rotates(tmp_path: Path) -> None:
     )
     seen.clear()
     serve.main([], run=lambda *a, **k: seen.update(k))
-    assert "log_config" not in seen
+    assert set(seen["log_config"]["handlers"]) == {"default", "access"}  # the console, no file
 
 
 def test_xml_special_characters_in_a_path_are_refused(tmp_path: Path) -> None:

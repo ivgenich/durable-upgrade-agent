@@ -392,7 +392,11 @@ setting.
 Tried on 23 December 2026, on a Mac with Docker Desktop, with the published arm64 images by digest and no real
 GitHub: an install of v0.5.0, the upgrade to v0.6.0, the way back, and the RUNBOOK's restore with the two renames.
 
-Not tested: all of that on a Linux host or with the amd64 image; a way back that needs the restore after a real
+On one AWS EC2 host (Ubuntu 24.04, x86), 24 December 2026, `local` profile with gVisor and the published amd64 images: v0.7.0 to
+v0.8.0 and back with a run waiting, a real repair pushed, its signed record, the backup, prune and alert units, and a reboot
+([record](../../results/linux/upgrade-2026-12-24.json)).
+
+Not tested: a way back that needs the restore after a real
 migration; webhook mode behind
 Caddy (a smee relay was used), the backup and prune timers on a real host (the backup job ran by hand),
 `--export-audit` in the compose stack, the `backup-copy` job and the Linux off-host copy unit on a real host (they ran

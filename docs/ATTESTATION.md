@@ -48,6 +48,9 @@ git -C scratch fetch origin 7039bdeeae26dc5fec15c0875553df3f08442b0a
 ddra-admin attest verify results/live/attestation-20261223.jsonl --key results/live/attestation-20261223.pub --repo-dir scratch
 ```
 
+Tried on a Linux server on 24 Dec 2026 with v0.8.0 and a real model, with systemd and with compose
+([record](../results/linux/upgrade-2026-12-24.json)). Both records and public keys are in `results/live/` (`attestation-linux-*`).
+
 ## What it does not prove
 
 - **That the person was the person.** The service signs, not the approver. The record says which GitHub account approved, as

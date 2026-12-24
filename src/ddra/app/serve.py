@@ -28,7 +28,7 @@ from typing import Any, NoReturn
 import uvicorn
 
 from ddra.app import crash_guard, instance_lock
-from ddra.app.logs import rotating_config
+from ddra.app.logs import console_config, rotating_config
 from ddra.console.errors import explain, plain_errors
 from ddra.core import hard_exit, secret_files, version
 
@@ -48,9 +48,8 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
     secret_files.load()  # <NAME>_FILE secrets (the compose stack), before the app reads its settings
     if args.launchd_log is not None:
         crash_guard.rotate(args.launchd_log.expanduser())
-    extra: dict[str, Any] = {}
-    if args.log_file is not None:
-        extra["log_config"] = rotating_config(args.log_file.expanduser())
+    log_config = console_config() if args.log_file is None else rotating_config(args.log_file.expanduser())
+    extra: dict[str, Any] = {"log_config": log_config}
     if args.crash_record is None:
         run("ddra.app.main:create_app", factory=True, host=args.host, port=args.port, **extra)
         return 0
@@ -77,8 +76,12 @@ def main(argv: list[str] | None = None, *, run: Callable[..., Any] = uvicorn.run
 
 def cli() -> NoReturn:
     """The `ddra-serve` command (pyproject.toml): `main`, then out without waiting for worker threads."""
+    run_and_leave(main)
+
+
+def run_and_leave(command: Callable[[], int]) -> NoReturn:
     try:
-        code: object = main()
+        code: object = command()
     except SystemExit as exc:  # argparse (--help, a bad flag), a start-up error explained in one line
         code = exc.code
     except KeyboardInterrupt:

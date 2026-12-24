@@ -5,7 +5,7 @@ For ANTHROPIC_API_KEY, DDRA_DATABASE_URL, DDRA_WEBHOOK_SECRET and DDRA_BACKUP_S3
 settings are read. A value set in an env file is part of the container's configuration, which `docker inspect`
 shows to anyone with the Docker socket; a mounted file is not. Setting both `<NAME>` and `<NAME>_FILE` is
 refused. An empty file counts as unset.
-Called by ddra-serve, ddra-admin, ddra-alert and ddra-offhost before they read their settings.
+Called by ddra-serve, ddra-live, ddra-admin, ddra-alert and ddra-offhost before they read their settings.
 """
 
 import os

@@ -23,7 +23,7 @@ dependencies = [
 
 [project.scripts]
 ddra-bench = "ddra.bench.cli:main"
-ddra-live = "ddra.live.run_pr:main"
+ddra-live = "ddra.live.run_pr:cli"
 ddra-setup-app = "ddra.live.setup_app:main"
 ddra-serve = "ddra.app.serve:cli"
 ddra-mac = "ddra.mac.cli:main"

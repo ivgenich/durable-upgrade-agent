@@ -31,6 +31,7 @@ from ddra.sandbox.runtime_check import SandboxRuntimeError
 from ddra.storage.db_errors import is_connection_loss
 from ddra.storage.migrate import MigrationError
 from ddra.storage.schema_adopt import AdoptionError
+from ddra.workflows.app_owner import OldLiveRunningError
 
 FAILED = 1
 MAX_CHARS = 500
@@ -49,6 +50,7 @@ OWN_WORDS = (
     MigrationError,
     AdoptionError,
     BackupError,
+    OldLiveRunningError,
 )
 URL = "the database URL (DDRA_DATABASE_URL)"
 # What Postgres or psycopg says while connecting, lower case -> what we say. Matched in this order.
