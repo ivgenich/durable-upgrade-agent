@@ -51,7 +51,7 @@ runtime (`src/ddra/sandbox/runtime_check.py`). The error names what to fix.
 - **Network.** Inbound: SSH from your address only. Webhook mode also needs 80 and 443 for Caddy. Poll mode needs
   no inbound port besides SSH.
 - gVisor's default platform (`systrap`) needs no nested virtualisation, so it should work on any instance type.
-  It worked on a `t4g.medium` (Graviton) EC2 instance; other types are not tested.
+  It worked on a `t4g.medium` (Graviton) and a `t3.xlarge` (x86) EC2 instance; other types are not tested.
 
 ## 2. Packages, Docker and gVisor
 
@@ -179,7 +179,10 @@ sudo systemctl restart ddra-serve && journalctl -u ddra-serve -n 50 | grep 'appr
 ```
 
 `LoadCredential` is not used for it: systemd may show such a file as readable by a group, and the service refuses that.
-`attest sign` and `attest export` run like `prune` ([Database upkeep](#database-upkeep-ddra-admin)). Not tested on a VM.
+Keep `attest.pub`: `keygen` leaves an existing key as it is, but the `>` empties the file first. To make it again:
+`sudo openssl pkey -in /etc/ddra/credentials/attest.key -pubout > attest.pub`. The log line needs a release after v0.8.0.
+`attest sign` and `attest export` run like `prune` ([Database upkeep](#database-upkeep-ddra-admin)). Tried on an EC2 VM on
+24 December 2026 ([record](../results/live/linux-upgrade-2026-12-24.json)).
 
 **The GitHub App.** Two ways:
 
@@ -229,7 +232,7 @@ so neither is reachable from outside. In webhook mode, an unsigned POST must get
 `X-GitHub-` headers the answer is 422 instead, before the signature is checked.
 
 To check the Anthropic key and the model, and whether a repo would get runs, run doctor with the service's settings and
-keys ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)). This form is not tested on a VM:
+keys ([OPERATIONS.md](OPERATIONS.md#why-does-a-repo-get-no-run)):
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDRA_ENV_FILES=none \
@@ -367,7 +370,8 @@ sudo systemd-run --quiet --pipe --wait --collect -p User=ddra -p Environment=DDR
 `ddra-report.timer` still runs `ddra-mac report` at 09:00 into the journal (`journalctl -u ddra-report`).
 
 The tests use a stub command and a stub webhook on a local port (`tests/unit/test_linux_alert.py`); the units pass
-`systemd-analyze verify` (`deploy/linux/verify-units.sh`). The timer has not run on a Linux host yet.
+`systemd-analyze verify` (`deploy/linux/verify-units.sh`). On 24 December 2026 the timer sent an alert through a command on an
+EC2 VM.
 
 The service unit does not act on `/healthz` itself. systemd cannot act on an HTTP answer by itself, and a restart
 on 503 would be wrong for the common cases: a database outage is already waited out by the service, and a stalled
@@ -489,8 +493,13 @@ Later the same day, on the same VM, with the real App and the real model (code 2
 - `DDRA_SANDBOX_RUNTIME=runsc` was set, but no container was inspected during these runs. The VM, its databases and
   its logs were deleted afterwards. What remains is GitHub's record and the operator's session log.
 
-Not tested with the systemd units on this page: x86, RDS, webhooks behind Caddy, `ddra-setup-app` on a VM, a run
-started by the service itself (only by hand with `ddra-live`), and upgrades. The compose stack did start one by
+On AWS EC2, 24 December 2026: `t3.xlarge` (x86, 4 vCPUs, 16 GB), v0.7.0 set up as on this page, the upgrade to v0.8.0 with a
+signing key while a run waited for approval, and the way back to v0.7.0 with another run waiting. Both were approved after
+the change and pushed, with green CI. A key Anthropic does not know ended a run `model_refused` with an alert. Record:
+[linux-upgrade-2026-12-24.json](../results/live/linux-upgrade-2026-12-24.json).
+
+Not tested with the systemd units on this page: RDS, webhooks behind Caddy, `ddra-setup-app` on a VM, and a run that the
+poller started (these were started with `ddra-live`; the service did them). The compose stack did start one by
 itself on two EC2 hosts on 20 December 2026, from a webhook through a smee relay
 ([REMOTE-SANDBOX.md](REMOTE-SANDBOX.md#what-was-tested)). The size advice in step 1 is not measured: the tests ran on 2 vCPUs and
 4 GB, one check at a time.

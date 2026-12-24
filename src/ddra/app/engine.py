@@ -14,7 +14,7 @@ from dbos._error import DBOSNonExistentWorkflowError
 from ddra.core.config import Settings
 from ddra.storage import admission
 from ddra.storage.db import connect
-from ddra.workflows import runtime
+from ddra.workflows import app_owner, runtime
 from ddra.workflows.dbos_setup import dbos_config
 from ddra.workflows.notice_workflow import run_notice as run_notice  # registered before launch: DBOS recovers it
 from ddra.workflows.pr_workflow import pr_run
@@ -38,6 +38,7 @@ class DBOSEngine:
 
     def launch(self) -> None:
         runtime.configure(self.runtime_factory(self.settings))
+        app_owner.take_over(self.settings.database_url)
         DBOS(config=dbos_config(self.settings.database_url))
         DBOS.launch()
 

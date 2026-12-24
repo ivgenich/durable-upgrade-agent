@@ -14,6 +14,7 @@ from typing import Protocol
 from dbos import DBOS, SetWorkflowID
 
 from ddra.workflows import dbos_setup
+from ddra.workflows.app_owner import OLD_LIVE_NAME
 from ddra.workflows.notice_ids import notice_id
 from ddra.workflows.notice_workflow import run_notice
 
@@ -126,6 +127,8 @@ class DBOSWorkflows:
         )
         owners = {w.executor_id for w in pending if w.executor_id}
         dead = dbos_setup.dead_executors(self.database_url, self.name, owners)
+        # A run an older ddra-live left: its executor ids carry that release's name (app_owner.py).
+        dead += dbos_setup.dead_executors(self.database_url, OLD_LIVE_NAME, owners)
         if dead:
             DBOS.recover_workflows(dead)
         return dead
