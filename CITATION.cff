@@ -13,8 +13,8 @@ authors:
 repository-code: "https://github.com/ivgenich/durable-upgrade-agent"
 url: "https://ivgenich.github.io/durable-upgrade-agent/"
 license: MIT
-version: 0.8.0
-date-released: "2026-12-23"
+version: 0.8.1
+date-released: "2026-12-24"
 keywords:
   - dependency updates
   - dependabot
