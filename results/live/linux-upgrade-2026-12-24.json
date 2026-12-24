@@ -22,5 +22,11 @@
     {"what": "ddra-live in the compose service's container", "result": "FAIL", "detail": "it did not read the _FILE secrets, so it found no database. For the run above they were put in its environment by hand. Fixed after this run"},
     {"what": "the log line docs/LINUX.md says to look for after turning signing on", "result": "FAIL", "detail": "ddra-serve printed no INFO line of its own without --log-file. Fixed after this run"}
   ],
-  "not_covered": ["the fixes above on a Linux server", "the remote profile", "webhook mode behind Caddy", "RDS", "the timers over a night", "a way back that needs the restore"]
+  "cases": [
+    {"pr": "https://github.com/ivgenich/ddra-scratch-unittest/pull/1", "test": "real repair on a Linux server with systemd, upgraded from v0.7.0 to v0.8.0 while it waited for approval", "action": "`/ddra approve 7afa8837053b` after the upgrade", "run": "pushed 9176ab6; CI test success; AWAITING_REVIEW; signed record good; 4 model calls, $0.013991", "commits_by_app": 1},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/2", "test": "a key Anthropic refuses, on the same server", "action": "ddra-live, then the real key back and `runs retry --yes`", "run": "FAILED model_refused, no comment on the PR, alert sent; the retry made a new run", "commits_by_app": 0},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-npm/pull/2", "test": "the retried run, taken back from v0.8.0 to v0.7.0 while it waited for approval", "action": "`/ddra approve 637ee6d3f8c5` on v0.7.0", "run": "pushed 76ae438; CI test success; AWAITING_REVIEW; 3 model calls, $0.01279", "commits_by_app": 1},
+    {"pr": "https://github.com/ivgenich/ddra-scratch-pytest/pull/1", "test": "real repair on the same server with compose and the published images, v0.8.0 to v0.7.0 and back while it waited for approval", "action": "`/ddra approve 7afa8837053b` on v0.8.0", "run": "pushed a62e566; AWAITING_CI when the server was deleted; signed record good; 3 model calls, $0.01775", "commits_by_app": 1}
+  ],
+  "not_tested_live": ["the fixes above on a Linux server", "the remote profile", "webhook mode behind Caddy", "RDS", "the timers over a night", "a way back that needs the restore"]
 }

@@ -83,7 +83,9 @@ def _live(url: str, tmp_path: Path) -> subprocess.CompletedProcess[str]:
 def _running(program: str, url: str, tmp_path: Path) -> Iterator[None]:
     pipe = subprocess.PIPE
     with subprocess.Popen(_argv(program, url, tmp_path), env=_env(), stdin=pipe, stdout=pipe, stderr=pipe) as p:
-        assert p.stdin is not None and p.stdout is not None and p.stderr is not None
+        assert p.stdin is not None
+        assert p.stdout is not None
+        assert p.stderr is not None
         try:
             if p.stdout.readline() != b"serving\n":
                 raise AssertionError(p.stderr.read().decode()[-1500:])
