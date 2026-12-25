@@ -11,8 +11,8 @@
  },
  "cost_per_correct_usd": null,
  "cost_usd": 3.0328,
- "could_not_install": 13,
- "discovered": 39,
+ "could_not_install": 14,
+ "discovered": 40,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -24,7 +24,7 @@
  },
  "labels": {
   "correct": 0,
-  "could_not_install": 13,
+  "could_not_install": 14,
   "incorrect": 0,
   "lockfile_host_blocked": 0,
   "not_gradeable": 6,
