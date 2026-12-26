@@ -1,0 +1,15 @@
+{
+ "case_id": "aceyash-dev/Typace#141@2e7cc93e4de0",
+ "graded_at": "2026-12-26T10:50:01+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": null,
+ "outcome": "not_gradeable",
+ "reason": "the frozen head is no longer in the merged PR (rebased or force-pushed)",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": "results/shadow/patches/aceyash-dev__Typace__141__2e7cc93e4de0.diff",
+  "patch_sha256": "835986e085258ceabf2ea9f3c9ae356ecc259812ffebc23f05253b8af47e4d7f",
+  "ran_at": "2026-12-17T06:12:40Z"
+ }
+}
