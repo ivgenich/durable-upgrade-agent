@@ -10,9 +10,9 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 3.105,
- "could_not_install": 17,
- "discovered": 44,
+ "cost_usd": 3.2387,
+ "could_not_install": 18,
+ "discovered": 48,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -24,12 +24,12 @@
  },
  "labels": {
   "correct": 0,
-  "could_not_install": 17,
+  "could_not_install": 18,
   "incorrect": 0,
   "lockfile_host_blocked": 0,
   "not_gradeable": 7,
   "not_repaired": 0,
-  "pending": 20
+  "pending": 23
  },
  "lockfile_host_blocked": 0,
  "not_gradeable_reasons": {
@@ -40,7 +40,7 @@
   "the frozen head is no longer in the merged PR": 2
  },
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 27,
+ "repaired": 30,
  "repaired_with_patch": 5,
  "suite": "shadow"
 }
