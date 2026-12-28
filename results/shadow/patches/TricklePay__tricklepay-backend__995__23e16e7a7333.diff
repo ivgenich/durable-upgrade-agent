@@ -1,0 +1,36 @@
+--- a/src/rate-limiter.ts
++++ b/src/rate-limiter.ts
+@@ -244,33 +244,6 @@
+     );
+     const window = getOrResetWindow(clientState, group, limits, now);
+ 
+-    // Get or initialize client state
+-    let clientState = clientStates.get(request.ip);
+-    if (!clientState) {
+-      // Evict the least recently used client if we've hit the tracking limit.
+-      // Map iteration order is maintained as an LRU queue, so this is O(1).
+-      if (clientStates.size >= config.maxTrackedClients) {
+-        const leastRecentlyUsedIp = clientStates.keys().next().value;
+-        if (leastRecentlyUsedIp !== undefined) {
+-          clientStates.delete(leastRecentlyUsedIp);
+-        }
+-      }
+-      clientState = new Map();
+-      clientStates.set(request.ip, clientState);
+-    } else {
+-      // Refresh the client's position on every request, including rejected
+-      // requests, so active clients are not evicted ahead of idle clients.
+-      clientStates.delete(request.ip);
+-      clientStates.set(request.ip, clientState);
+-    }
+-
+-    // Get or initialize the window for this group
+-    let window = clientState.get(group);
+-    if (!window || window.resetAt <= now) {
+-      window = { requests: 0, resetAt: now + limits.windowMs };
+-      clientState.set(group, window);
+-    }
+-
+     // Check if limit is exceeded
+     if (window.requests >= limits.max) {
+       const retryAfter = Math.max(1, Math.ceil((window.resetAt - now) / 1000));
