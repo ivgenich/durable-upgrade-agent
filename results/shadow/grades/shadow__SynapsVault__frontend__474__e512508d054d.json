@@ -1,0 +1,15 @@
+{
+ "case_id": "SynapsVault/frontend#474@e512508d054d",
+ "graded_at": "2026-12-28T12:46:53+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": null,
+ "outcome": "not_gradeable",
+ "reason": "merged as the bot left it: no commit after the frozen head",
+ "repair": {
+  "end_state": "BUDGET_EXCEEDED",
+  "model": "claude-sonnet-5-5",
+  "patch_path": "results/shadow/patches/SynapsVault__frontend__474__e512508d054d.diff",
+  "patch_sha256": "e255f1c9242a89706ad5f16d90e7edd5b181f9d5d4b222e960712daf77a4da37",
+  "ran_at": "2026-12-26T10:43:01Z"
+ }
+}
