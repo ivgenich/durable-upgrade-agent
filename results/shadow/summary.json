@@ -10,9 +10,9 @@
   ]
  },
  "cost_per_correct_usd": null,
- "cost_usd": 3.3584,
+ "cost_usd": 3.4215,
  "could_not_install": 18,
- "discovered": 52,
+ "discovered": 53,
  "false_accepts": {
   "k": 0,
   "n": 0,
@@ -27,20 +27,20 @@
   "could_not_install": 18,
   "incorrect": 0,
   "lockfile_host_blocked": 0,
-  "not_gradeable": 9,
+  "not_gradeable": 11,
   "not_repaired": 0,
-  "pending": 25
+  "pending": 24
  },
  "lockfile_host_blocked": 0,
  "not_gradeable_reasons": {
-  "closed without merge": 2,
+  "closed without merge": 3,
   "human fix out of scope or not fetchable": 1,
   "merged as the bot left it": 2,
   "superseded by bot PR #N": 2,
-  "the frozen head is no longer in the merged PR": 2
+  "the frozen head is no longer in the merged PR": 3
  },
  "note": "Shadow cases only, never pooled with the synthetic, real or hold-out suites.",
- "repaired": 34,
+ "repaired": 35,
  "repaired_with_patch": 6,
  "suite": "shadow"
 }

@@ -1,0 +1,15 @@
+{
+ "case_id": "Pinchloaf/compute-on-demand-mainnet#3@7bf50f04bf80",
+ "graded_at": "2026-12-29T11:50:38+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": null,
+ "outcome": "not_gradeable",
+ "reason": "closed without merge; no later PR names the package",
+ "repair": {
+  "end_state": "BUDGET_EXCEEDED",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-27T10:49:06Z"
+ }
+}
