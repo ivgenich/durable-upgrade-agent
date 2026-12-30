@@ -1,0 +1,28 @@
+--- a/packages/matrix-design-system/src/hooks/use-device-capabilities.test.ts
++++ b/packages/matrix-design-system/src/hooks/use-device-capabilities.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, it, expect } from "vitest";
++import { describe, it, expect, vi } from "vitest";
+ import { renderHook } from "@testing-library/react";
+ import { useDeviceCapabilities } from "./use-device-capabilities";
+ 
+@@ -29,9 +29,16 @@
+     });
+ 
+     describe("isLowEnd derivation logic (unit)", () => {
+-        it("isLowEnd is false when no low-end signal is present (jsdom defaults)", () => {
+-            const { result } = renderHook(() => useDeviceCapabilities());
+-            expect(result.current.isLowEnd).toBe(false);
++        it("isLowEnd is false when no low-end signal is present (jsdom defaults)", async () => {
++            vi.resetModules();
++            vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
++            try {
++                const mod = await import("./use-device-capabilities");
++                const { result } = renderHook(() => mod.useDeviceCapabilities());
++                expect(result.current.isLowEnd).toBe(false);
++            } finally {
++                vi.unstubAllGlobals();
++            }
+         });
+     });
+ });

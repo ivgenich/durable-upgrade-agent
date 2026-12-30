@@ -1,0 +1,12 @@
+--- a/tests/controllers/ai_controller.test.js
++++ b/tests/controllers/ai_controller.test.js
+@@ -10,7 +10,8 @@
+     let token;
+ 
+     beforeAll(() => {
+-        token = jwt.sign({ email: 'test@example.com' }, process.env.JWT_SECRET || 'secret');
++        process.env.JWT_SECRET = process.env.JWT_SECRET || 'secret';
++        token = jwt.sign({ email: 'test@example.com' }, process.env.JWT_SECRET);
+     });
+ 
+     describe('GET /api/ai/get-result', () => {
