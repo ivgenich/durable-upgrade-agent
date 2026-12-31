@@ -1,0 +1,15 @@
+{
+ "case_id": "doctorcorelabs/strokesenseai#33@908942f648cb",
+ "graded_at": "2026-12-31T11:41:25+00:00",
+ "hidden_tests": [],
+ "human_fix_ref": "https://github.com/doctorcorelabs/strokesenseai/pull/34",
+ "outcome": "not_gradeable",
+ "reason": "superseded by bot PR #34; any fix is on another head",
+ "repair": {
+  "end_state": "NEEDS_HUMAN",
+  "model": "claude-sonnet-5-5",
+  "patch_path": null,
+  "patch_sha256": null,
+  "ran_at": "2026-12-24T11:05:05Z"
+ }
+}
