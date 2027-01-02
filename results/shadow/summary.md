@@ -4,11 +4,11 @@ Shadow cases only, never pooled with the synthetic, real or hold-out suites.
 
 | What | Count |
 |---|---|
-| Discovered (registered before repair) | 60 |
+| Discovered (registered before repair) | 62 |
 | Repaired / with a patch / accepted by the gates | 39 / 9 / 3 |
-| Could not install in the sandbox (no model call) | 21 |
+| Could not install in the sandbox (no model call) | 23 |
 | Lockfile needs a host the sandbox blocks (no model call) | 0 |
-| Correct / incorrect / not gradeable / pending / could not install / host blocked / not repaired | 0 / 0 / 13 / 26 / 21 / 0 / 0 |
+| Correct / incorrect / not gradeable / pending / could not install / host blocked / not repaired | 0 / 0 / 13 / 26 / 23 / 0 / 0 |
 | Correct among gradeable | 0 of 0 (nothing graded yet) |
 | Wrong among accepted (false accepts) | 0 of 0 (nothing graded yet) |
 | Cost booked against the caps | $3.5267 |
